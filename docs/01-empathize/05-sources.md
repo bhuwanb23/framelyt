@@ -47,3 +47,22 @@
 
 ## Pattern only (TreeHacks — different event)
 - TreeHacks galleries 2017/2019/2022/2023 on Devpost; Stanford Daily TreeHacks 2024 (Baymax, VR-Tines).
+
+## Deepened Empathize round (Dec 14, for summary.md)
+- Pathify fragmented systems survey Dec 2025: https://pathify.com/news/new-survey-finds-fragmented-digital-systems-are-eroding-student-success-belonging-and-satisfaction-across-u-s-colleges-says-pathify
+- PLOS One multi-platform cognitive load 2026: https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0347566
+- Jisc Student Digital Experience 2023/24: https://repository.jisc.ac.uk/9646/1/DEI-2024-student-he-report.pdf
+- UK student data overload study 2022: https://www.tandfonline.com/doi/full/10.1080/0144929X.2022.2126948
+- Email as mass communication 2024: https://www.tandfonline.com/doi/full/10.1080/13603108.2024.2440705
+- Maastricht Observant messages Oct 2025: https://www.observantonline.nl/english/Home/Articles/id/63749/students-overwhelmed-by-messages-too-much-noise-too-little-use
+- GenAI low-risk help-seeking Sci Rep 2026: https://www.nature.com/articles/s41598-026-72421-1
+- Own brain / ownership MDPI 2026: https://www.mdpi.com/2079-3200/14/11/273
+- Feeling AI Higher Education 2026: https://link.springer.com/article/10.1007/s10734-026-01658-6
+- Help-seeking 2.0 STEM JCITE 2026: https://link.springer.com/article/10.1007/s12528-026-09504-5
+- Udine ChatGPT study 2025: https://besjournals.onlinelibrary.wiley.com/doi/full/10.1111/ejed.70094
+- Camilo Jose Cela trust case 2025: https://www.mdpi.com/2227-7102/15/10/1307
+- Stanford burnout feature 2019: https://stanforddaily.com/2019/03/13/feeling-the-heat-a-closer-look-at-stanford-burnout
+- Stanford SPARQ first-gen interview: https://sparqtools.org/firstgenascend-stories/connecting-with-busy-students-qa-with-jennifer-rolen
+- Stanford Medicine first-gen belonging: https://mededpublish.org/articles/13-288
+- Working students stressors Sage 2025: https://journals.sagepub.com/doi/full/10.1177/15210251221149209
+- First-gen help-seeking Sage 2025: https://journals.sagepub.com/doi/full/10.1177/15210251231198006
