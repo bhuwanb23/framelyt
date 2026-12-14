@@ -183,3 +183,4 @@ export * from "./artifacts.js";
 export * from "./knowledge.js";
 export * from "./context.js";
 export * from "./agent.js";
+export * from "./staged-changes.js";

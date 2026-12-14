@@ -10,14 +10,33 @@ import { createArtifactSchema, parseJsonSafe, type ToolName } from "@onesource/s
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ArtifactsService } from "../artifacts/artifacts.service.js";
 import { KnowledgeService } from "../knowledge/knowledge.service.js";
+import { StagedChangesService } from "./staged-changes.service.js";
 
 /**
- * Phase 2.6.3: typed tool registry.
- * Every tool validates its input with a shared schema before it runs.
- * ASK and PLAN reject write tools. AGENT writes drafts only.
+ * Phase 2.6.3 + 2.7: typed tool registry with a permission map.
+ * Every call checks identity, membership, project access, mode, permission,
+ * and target resource before it runs. No tool holds APPROVE, PUBLISH, or
+ * EXTERNAL_ACCESS. Draft edits are staged, never written directly.
  */
 
 export const WRITE_TOOL_NAMES = new Set(["artifact.create_draft", "artifact.update_draft"]);
+
+export const TOOL_PERMISSIONS: Record<string, string[]> = {
+  "workspace.read": ["READ"],
+  "project.read": ["READ"],
+  "product_entity.search": ["READ"],
+  "product_entity.read": ["READ"],
+  "artifact.read": ["READ"],
+  "artifact.create_draft": ["CREATE_DRAFT"],
+  "artifact.update_draft": ["EDIT_DRAFT", "PROPOSE_CHANGE"],
+  "knowledge.search": ["READ"],
+};
+
+export const AGENT_FORBIDDEN_PERMISSIONS = new Set([
+  "APPROVE_CHANGE",
+  "PUBLISH",
+  "EXTERNAL_ACCESS",
+]);
 
 export interface ToolContext {
   userId: string;
@@ -39,6 +58,7 @@ export class ToolsService {
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ArtifactsService) private readonly artifacts: ArtifactsService,
     @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
+    @Inject(StagedChangesService) private readonly staged: StagedChangesService,
   ) {}
 
   private assertModeAllows(ctx: ToolContext, tool: ToolName): void {
@@ -49,8 +69,27 @@ export class ToolsService {
     }
   }
 
+  private assertPermission(ctx: ToolContext, tool: ToolName): void {
+    if (!ctx.userId) {
+      throw new ForbiddenException("Agent runs need a signed-in user.");
+    }
+    const required = TOOL_PERMISSIONS[tool] ?? [];
+    for (const permission of required) {
+      if (AGENT_FORBIDDEN_PERMISSIONS.has(permission)) {
+        throw new ForbiddenException(
+          `Tool ${tool} needs ${permission}. Agents never hold approval or publish authority.`,
+        );
+      }
+    }
+    if (required.length === 0) {
+      throw new ForbiddenException(`Tool ${tool} has no permission mapping. Access denied.`);
+    }
+  }
+
   async execute(ctx: ToolContext, tool: ToolName, rawInput: unknown): Promise<unknown> {
+    this.assertPermission(ctx, tool);
     this.assertModeAllows(ctx, tool);
+    await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);
     const input = asRecord(rawInput);
 
     switch (tool) {
@@ -158,18 +197,22 @@ export class ToolsService {
         if (current.projectId !== ctx.projectId) {
           throw new NotFoundException("Artifact not found in this project");
         }
+        // Sandbox rule: agents never edit approved artifacts, and draft edits
+        // are staged for a person to approve. Status arguments are ignored.
         if (current.status !== "DRAFT") {
-          throw new BadRequestException(
-            "artifact.update_draft only edits DRAFT artifacts. This artifact is " +
-              current.status +
-              ".",
+          throw new ForbiddenException(
+            "Agents cannot modify approved artifacts. Only DRAFT artifacts can be staged.",
           );
         }
-        const updated = await this.artifacts.updateArtifact(ctx.userId, artifactId, {
-          content: typeof input.content === "string" ? input.content : current.content,
-          expectedVersion,
+        const proposed = typeof input.content === "string" ? input.content : current.content;
+        const staged = await this.staged.proposeEdit({
+          userId: ctx.userId,
+          projectId: ctx.projectId,
+          artifactId,
+          baseVersion: expectedVersion,
+          proposedContent: proposed,
         });
-        return updated;
+        return { stagedChange: staged, applied: false };
       }
       case "knowledge.search": {
         await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);

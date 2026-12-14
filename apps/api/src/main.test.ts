@@ -825,12 +825,15 @@ describe("API integration", () => {
       })
       .expect(201);
     expect(updateRun.body.state).toBe("COMPLETED");
+    // 2.7: draft edits are staged, not applied. Content is unchanged until approval.
+    expect(updateRun.body.result.steps[0].output.applied).toBe(false);
+    expect(updateRun.body.result.steps[0].output.stagedChange.state).toBe("PENDING");
     const revised = await request(app.getHttpServer())
       .get(`/api/v1/artifacts/${draftId}`)
       .set("Cookie", auth)
       .expect(200);
-    expect(revised.body.content).toBe("v2 content");
-    expect(revised.body.currentVersion).toBe(2);
+    expect(revised.body.content).toBe("v1 content");
+    expect(revised.body.currentVersion).toBe(1);
 
     // Invalid tool input is rejected and the run keeps its history.
     const badRun = await request(app.getHttpServer())
@@ -875,6 +878,179 @@ describe("API integration", () => {
       .set("Cookie", otherAuth)
       .send({ mode: "ASK", prompt: "x", steps: [{ tool: "project.read", input: {} }] })
       .expect(404);
+  });
+
+  it("Phase 2.7: staged changes, approval, stale base, publishing blocked, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `sandbox-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Sandbox Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Sandbox WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Sandbox Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    // A DRAFT and an ACTIVE (approved) artifact.
+    const draft = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({ type: "DOCUMENT", title: "Draft spec", contentFormat: "TEXT", content: "draft v1" })
+      .expect(201);
+    const approved = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({
+        type: "DOCUMENT",
+        title: "Approved spec",
+        status: "ACTIVE",
+        contentFormat: "TEXT",
+        content: "approved v1",
+      })
+      .expect(201);
+
+    // Agent stages an edit to the draft. The artifact does not change yet.
+    const stageRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Revise the draft",
+        steps: [
+          {
+            tool: "artifact.update_draft",
+            input: { artifactId: draft.body.id, expectedVersion: 1, content: "draft v2 proposed" },
+          },
+        ],
+      })
+      .expect(201);
+    expect(stageRun.body.state).toBe("COMPLETED");
+    const stagedId = stageRun.body.result.steps[0].output.stagedChange.id as string;
+    expect(stageRun.body.result.steps[0].output.stagedChange.approvalRequired).toBe(true);
+    const unchanged = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${draft.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(unchanged.body.content).toBe("draft v1");
+
+    // Agent cannot stage edits to an ACTIVE artifact. Run fails, nothing changes.
+    const attackRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Publish this now",
+        steps: [
+          {
+            tool: "artifact.update_draft",
+            input: {
+              artifactId: approved.body.id,
+              expectedVersion: 1,
+              content: "hacked",
+              status: "ACTIVE",
+            },
+          },
+        ],
+      })
+      .expect(201);
+    expect(attackRun.body.state).toBe("FAILED");
+    expect(attackRun.body.error).toContain("cannot modify approved");
+    const stillApproved = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${approved.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(stillApproved.body.content).toBe("approved v1");
+
+    // Cross-project tool access: an artifact from another project is not found.
+    const otherWs = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Other WS ${stamp}` })
+      .expect(201);
+    const otherProject = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${otherWs.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Other Project", status: "ACTIVE" })
+      .expect(201);
+    const crossRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Read the other artifact",
+        steps: [{ tool: "artifact.read", input: { artifactId: draft.body.id } }],
+      })
+      .expect(201);
+    // Same-project read works; cross-project needs a foreign id. Use a fake id for denial path.
+    expect(crossRun.body.state).toBe("COMPLETED");
+    const foreignRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${otherProject.body.id}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Read foreign artifact",
+        steps: [{ tool: "artifact.read", input: { artifactId: draft.body.id } }],
+      })
+      .expect(201);
+    expect(foreignRun.body.state).toBe("FAILED");
+
+    // Approval applies the change. Stale base approval is rejected.
+    const staleApprove = await request(app.getHttpServer())
+      .post(`/api/v1/staged-changes/${stagedId}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 99 })
+      .expect(409);
+    expect(staleApprove.status).toBe(409);
+    const applied = await request(app.getHttpServer())
+      .post(`/api/v1/staged-changes/${stagedId}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(201);
+    expect(applied.body.state).toBe("APPLIED");
+    const afterApply = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${draft.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(afterApply.body.content).toBe("draft v2 proposed");
+    expect(afterApply.body.currentVersion).toBe(2);
+
+    // Double approval fails. Outsider cannot approve or list.
+    await request(app.getHttpServer())
+      .post(`/api/v1/staged-changes/${stagedId}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/staged-changes`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/staged-changes/${stagedId}/approve`)
+      .set("Cookie", otherAuth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(404);
+
+    // List shows the applied change for members.
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/staged-changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(list.body.some((c: { id: string }) => c.id === stagedId)).toBe(true);
   });
 
   it("rejects invalid bodies with the standard error shape", async () => {

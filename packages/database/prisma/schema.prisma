@@ -35,6 +35,8 @@ model User {
   artifactRevisions ArtifactRevision[] @relation("RevisionCreator")
   ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
   agentRuns AgentRun[] @relation("RunCreator")
+  proposedChanges StagedChange[] @relation("ChangeProposer")
+  decidedChanges StagedChange[] @relation("ChangeDecider")
 
   @@map("users")
 }
@@ -132,6 +134,7 @@ model Project {
   artifacts       Artifact[]
   knowledgeChunks KnowledgeChunk[]
   agentRuns AgentRun[]
+  stagedChanges StagedChange[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -209,6 +212,7 @@ model Artifact {
   updatedAt      DateTime @updatedAt
 
   revisions ArtifactRevision[]
+  stagedChanges StagedChange[]
 
   @@index([projectId, type])
   @@index([status])
@@ -296,6 +300,30 @@ model AgentEvent {
   @@unique([runId, seq])
   @@index([runId, seq])
   @@map("agent_events")
+}
+
+// Phase 2.7: staged changes. Agents propose; people approve.
+model StagedChange {
+  id               String   @id @default(cuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  artifactId       String
+  artifact         Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  kind             String   @default("EDIT_ARTIFACT") // EDIT_ARTIFACT
+  state            String   @default("PENDING") // PENDING | APPLIED | REJECTED
+  baseVersion      Int
+  preview          String   @default("")
+  proposedContent  String   @default("")
+  proposedBy       String
+  proposer         User     @relation("ChangeProposer", fields: [proposedBy], references: [id], onDelete: Cascade)
+  decidedBy        String?
+  decider          User?    @relation("ChangeDecider", fields: [decidedBy], references: [id], onDelete: SetNull)
+  decidedAt        DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([projectId, state])
+  @@map("staged_changes")
 }
 
 model AuditEvent {
