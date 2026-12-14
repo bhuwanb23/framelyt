@@ -1,7 +1,7 @@
 # Progress Tracker — What Truly Works
 
 Rule: "implemented" is not "works." A row moves only after a real run: service healthy, flow done end to end, tests pass.
-Coding started Dec 14, 2026 on user instruction. Scope now: Stage 1 Phases 1.1–1.16 built. Plan copies live in `plans/stage-1-foundation/`. Project renamed **Framelyt** (user decision, Dec 14): visible product name and titles updated in code; `@onesource/*` package names intentionally kept to avoid a risky rename of every import. Historical docs still say OneSource — update later only if user asks.
+Coding started Dec 14, 2026 on user instruction. Scope now: Stage 1 Phases 1.1–1.16 built; Stage 2 overview received, detail pending. Plan copies live in `plans/stage-1-foundation/` and `plans/stage-2-core-platform/`. Project renamed **Framelyt** (user decision, Dec 14): visible product name and titles updated in code; `@onesource/*` package names intentionally kept to avoid a risky rename of every import. Historical docs still say OneSource — update later only if user asks.
 
 ## Stage 1 — Project Foundation
 
@@ -21,7 +21,7 @@ Coding started Dec 14, 2026 on user instruction. Scope now: Stage 1 Phases 1.1�
 | 1.15     | CI/CD Foundation                           | Done (files)      | `.github/workflows/ci.yml` written: lint, format, typecheck, test with Postgres/Redis services, build, secret scan, audit, artifacts, e2e job. First PR run is pending proof; branch protection is a GitHub settings step                                                                                     |
 | 1.16     | Final Integration and Handoff              | Done (local)      | Clean gates pass locally (build, typecheck, lint, tests, E2E, secret scan). Docs in `docs/08-stage1-handoff/`. Docker full-stack proof deferred with 1.14                                                                                                                                                     |
 
-Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase 1.14). Next: Stage 2 when the user sends it.
+Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase 1.14). Stage 2 overview received Dec 14, 2026. Do not code Stage 2 until user sends subphase detail and says to start.
 
 ## Stage 2 — Core Platform Layers
 
@@ -42,5 +42,5 @@ See `02-feature-registry.md`. All Planned. A feature moves only with full-gate p
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).
-- Phases 1.9–1.16 detail now received from user and built (Dec 14, 2026). Do not start Stage 2 until sent.
+- Phases 1.9–1.16 detail received from user and built (Dec 14, 2026). Stage 2 = 12 subphases (2.1–2.12), 68 units. Overview only so far. Do not start coding until user sends detail.
 - `*.tsbuildinfo` gitignored and untracked (user decision): TypeScript cache files, regenerated on every build like `node_modules`.

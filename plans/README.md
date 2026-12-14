@@ -23,3 +23,7 @@ Stage 1 plan sent by user (full text as received, in `stage-1-foundation/`):
 Scope rule (user, this chat): build only the phases the user sends. Phases 1.9–1.16 are now sent and built. Do not build Stage 2 until the user sends it.
 
 Build tracker lives in `docs/07-development-plan/03-progress-tracker.md` (updated during coding).
+
+Stage 2 plan (user sent overview Dec 14, 2026):
+
+1. `stage-2-core-platform/00-stage2-overview.md` — Stage 2 objectives, architecture layers, roadmap 2.1–2.12 (68 units). Detail text per subphase not yet sent. Do not code until user sends it and says to start.
