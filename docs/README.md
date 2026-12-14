@@ -34,13 +34,19 @@
 19. `03-ideate/02-feature-blueprint.md` — Full 12-module blueprint: best of rivals + gaps G1–G7 fixed
 20. `03-ideate/03-blueprint-roadmap.md` — Architecture, Phases 0–4 to real world, pricing vision, moat, gates
 21. `03-ideate/04-complete-idea-explained.md` — Complete idea in plain words: offer, example, all features Now/Next/Later, vs rivals, demo script (start here)
-22. `05-onesource-v2/01-vision-and-overview.md` — v2 vision: big idea, audience, lifecycle, 4 pillars (current master)
+22. `05-onesource-v2/01-vision-and-overview.md` — v2 vision HISTORY (superseded by Vision v1.0 below; keep for model detail)
 23. `05-onesource-v2/02-product-brain.md` — Product Brain model: domains, entities, links, trust, Time Travel (core file)
 24. `05-onesource-v2/03-workspace-and-copilot.md` — 6 areas, 5 Copilot modes, signature flows
 25. `05-onesource-v2/04-twelve-modules.md` — All 12 modules end to end; Module 9 Impact Graph = core
 26. `05-onesource-v2/05-architecture.md` — 10 layers, tech candidates, coherence rules
 27. `05-onesource-v2/06-mvp-and-roadmap.md` — One MVP workflow, success targets, Phases 0–6, high-end list
-28. `05-onesource-v2/07-gaps-and-validation.md` — Honest unknowns, H1–H8 tests, Phase 0 validation plan
+28. `05-onesource-v2/07-gaps-and-validation.md` — Honest unknowns, H1–H8 tests, Phase 0 validation plan (HISTORY; tests carry into Stage 0)
+29. `06-vision-v1/01-vision-and-positioning.md` — Vision v1.0 MASTER: tagline, users, boundary, locked decisions (current)
+30. `06-vision-v1/02-product-brain-and-agents.md` — Agents 21–48 + Brain 49–67, Sandbox
+31. `06-vision-v1/03-research-ideation-strategy.md` — Research 68–92, Ideation 93–112, Strategy 169–187
+32. `06-vision-v1/04-design-and-creation.md` — Canvas 113–140, Documents 141–168, Presentations 263–280
+33. `06-vision-v1/05-planning-execution-intelligence.md` — Requirements 188–205, Roadmap 206–225, Execution 226–244, Decisions 245–262, Analytics 281–295
+34. `06-vision-v1/06-platform-build-order.md` — IDE 1–20, Collaboration, Integrations, Platform, 5 additions, P0 slice, Stages 0–12
 13. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
 14. `04-strategy/02-demo-script.md` — 3-minute video template
 15. `04-strategy/03-devpost-checklist.md` — submit checklist
