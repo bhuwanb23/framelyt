@@ -33,6 +33,7 @@ model User {
   createdArtifacts Artifact[] @relation("ArtifactCreator")
   updatedArtifacts Artifact[] @relation("ArtifactUpdater")
   artifactRevisions ArtifactRevision[] @relation("RevisionCreator")
+  ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
 
   @@map("users")
 }
@@ -128,6 +129,7 @@ model Project {
   workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   productEntities ProductEntity[]
   artifacts       Artifact[]
+  knowledgeChunks KnowledgeChunk[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -225,6 +227,30 @@ model ArtifactRevision {
   @@unique([artifactId, version])
   @@index([artifactId, version])
   @@map("artifact_revisions")
+}
+
+// Phase 2.4: knowledge chunks. One row per passage of a source.
+// Chunk id is deterministic from project, source, version, index, and hash.
+model KnowledgeChunk {
+  id            String   @id
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceKind    String // TEXT | ARTIFACT | ENTITY
+  sourceId      String?
+  sourceTitle   String
+  sourceVersion Int      @default(0)
+  chunkIndex    Int
+  startOffset   Int
+  endOffset     Int
+  contentHash   String
+  text          String
+  createdBy     String
+  creator       User     @relation("ChunkCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([projectId, sourceKind, sourceId, sourceVersion, chunkIndex])
+  @@index([projectId, sourceKind])
+  @@map("knowledge_chunks")
 }
 
 model AuditEvent {

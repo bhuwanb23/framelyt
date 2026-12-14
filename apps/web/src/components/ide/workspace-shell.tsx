@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type {
   ArtifactDto,
   ArtifactSummaryDto,
+  SearchHitDto,
   ProductEntityDto,
   ProductEntityType,
   ProjectDto,
@@ -64,6 +65,10 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
   const [artifactError, setArtifactError] = useState("");
+  // Phase 2.4: knowledge search panel.
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<SearchHitDto[]>([]);
+  const [searchError, setSearchError] = useState("");
 
   const loadProjects = useCallback(async () => {
     try {
@@ -181,6 +186,21 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
       await loadArtifacts();
     } catch (err) {
       setArtifactError(err instanceof Error ? err.message : "Create failed");
+    }
+  };
+
+  const runSearch = async (): Promise<void> => {
+    const query = searchQuery.trim();
+    if (!brainProjectId || !query) return;
+    try {
+      const res = await apiFetch<{ projectId: string; mode: string; hits: SearchHitDto[] }>(
+        `/projects/${brainProjectId}/search`,
+        { method: "POST", body: JSON.stringify({ query, mode: "keyword", limit: 5 }) },
+      );
+      setSearchHits(res.hits);
+      setSearchError("");
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : "Search failed");
     }
   };
 
@@ -568,6 +588,48 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                       </li>
                     ))}
                   </ul>
+                  <div className="mt-8 border-t pt-4">
+                    <h3 className="font-semibold">Knowledge search</h3>
+                    <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                      Keyword search over ingested text, artifacts, and entities.
+                    </p>
+                    <form
+                      className="mt-2 flex gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void runSearch();
+                      }}
+                    >
+                      <label className="sr-only" htmlFor="knowledge-query">
+                        Search query
+                      </label>
+                      <input
+                        id="knowledge-query"
+                        value={searchQuery}
+                        onChange={(event) => setSearchQuery(event.target.value)}
+                        placeholder="Search the project"
+                        className="rounded border px-2 py-1 text-sm"
+                      />
+                      <Button type="submit">Search</Button>
+                    </form>
+                    {searchError ? (
+                      <p role="alert" className="mt-2 text-sm text-red-600">
+                        {searchError}
+                      </p>
+                    ) : null}
+                    <ul className="mt-3 space-y-1">
+                      {searchHits.map((hit) => (
+                        <li key={hit.chunkId} className="text-sm">
+                          <span className="font-medium">{hit.sourceTitle}</span> · {hit.sourceKind}{" "}
+                          · v{hit.sourceVersion} · score {hit.score}
+                          <span className="block" style={{ color: "var(--muted)" }}>
+                            {hit.text}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
                   {brainProjectId && artifacts.length === 0 && !artifactError ? (
                     <p className="mt-2 text-sm">No artifacts yet in this project.</p>
                   ) : null}

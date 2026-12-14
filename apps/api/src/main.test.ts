@@ -443,6 +443,134 @@ describe("API integration", () => {
     expect(list.body[0].content).toBeUndefined();
   });
 
+  it("Phase 2.4: ingest text, artifact, entity; search with source; duplicates; isolation; deleted excluded", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `know-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Know Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Know WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Know Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    // Ingest plain text notes, then a requirement entity, then an artifact.
+    const noteText =
+      "Users must export reports as PDF. The export button sits on the dashboard. Export speed matters.";
+    const ingested = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/knowledge/ingest`)
+      .set("Cookie", auth)
+      .send({ sourceKind: "TEXT", title: "Interview notes", text: noteText })
+      .expect(201);
+    expect(ingested.body.chunkCount).toBeGreaterThan(0);
+    expect(ingested.body.duplicatesSkipped).toBe(false);
+
+    // Re-ingest of identical text is a duplicate. Rows are not rewritten.
+    const again = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/knowledge/ingest`)
+      .set("Cookie", auth)
+      .send({ sourceKind: "TEXT", title: "Interview notes", text: noteText })
+      .expect(201);
+    expect(again.body.duplicatesSkipped).toBe(true);
+
+    const entity = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "PDF export",
+        payload: { statement: "Export reports as PDF", priority: "MUST" },
+      })
+      .expect(201);
+    const entIngest = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/knowledge/ingest`)
+      .set("Cookie", auth)
+      .send({ sourceKind: "ENTITY", sourceId: entity.body.id })
+      .expect(201);
+    expect(entIngest.body.sourceVersion).toBe(1);
+
+    const artifact = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({
+        type: "DOCUMENT",
+        title: "Spec",
+        contentFormat: "TEXT",
+        content: "The PDF export uses a queue.",
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/knowledge/ingest`)
+      .set("Cookie", auth)
+      .send({ sourceKind: "ARTIFACT", sourceId: artifact.body.id })
+      .expect(201);
+
+    // Search finds the requirement passage with a correct source reference.
+    const found = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "export reports as PDF", mode: "keyword", limit: 5 })
+      .expect(201);
+    expect(found.body.hits.length).toBeGreaterThan(0);
+    const topKinds = found.body.hits.map((h: { sourceKind: string }) => h.sourceKind);
+    expect(topKinds).toContain("ENTITY");
+    const entityHit = found.body.hits.find(
+      (h: { sourceKind: string }) => h.sourceKind === "ENTITY",
+    );
+    expect(entityHit.sourceId).toBe(entity.body.id);
+    expect(entityHit.sourceTitle).toBe("PDF export");
+    expect(entityHit.text).toContain("Export reports as PDF");
+
+    // Semantic mode is honest: 400 until an embedding provider exists.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "export", mode: "semantic" })
+      .expect(400);
+
+    // Archive the entity. Its chunks must leave default search results.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${entity.body.id}/archive`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    const afterArchive = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "export reports", mode: "keyword", limit: 10 })
+      .expect(201);
+    expect(
+      afterArchive.body.hits.some((h: { sourceId: string }) => h.sourceId === entity.body.id),
+    ).toBe(false);
+
+    // Workspace isolation: outsider gets 404 on ingest and search.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/search`)
+      .set("Cookie", otherAuth)
+      .send({ query: "export", mode: "keyword" })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/knowledge/ingest`)
+      .set("Cookie", otherAuth)
+      .send({ sourceKind: "TEXT", title: "x", text: "export" })
+      .expect(404);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")
