@@ -80,6 +80,23 @@
 - PostHog no PM by default: https://posthog.com/founders/how-come-we-ship-so-much
 - First Round when to hire first PM: https://review.firstround.com/when-to-hire-your-first-pm
 
+## End-to-end Empathize round (Dec 14)
+- Coworker AI PM tools compare Oct 2026: https://coworker.ai/blog/best-ai-tools-for-product-managers
+- Hokai best AI for PMs Dec 2026: https://hokai.io/guides/best-ai-for-product-managers-2027
+- UXMagic PM tools by job Sep 2026: https://uxmagic.ai/blog/ai-tools-for-product-managers
+- Cysoro AI PM tools Dec 2026: https://www.cysoro.com/blog/best-ai-tools-for-product-managers
+- LinkVetted PM tools compare Nov 2026: https://linkvetted.com/blog/best-ai-tools-for-product-managers
+- Uxcel PM tools Oct 2026: https://uxcel.com/blog/best-product-management-tools
+- Gleap PM tools Sep 2026: https://www.gleap.ai/blog/ai-tools-for-product-managers
+- Atlassian State of Product 2027 PDF (evidence trace 4%): https://dam-cdn.atl.orangelogic.com/CDNLink/AT12OX96.pdf
+- Miro roadmap alignment / Forrester friction via Miro: https://miro.com/roadmapping/product-roadmap-alignment
+- Productboard State of Product Excellence 2024: https://www.productboard.com/wp-content/uploads/2024/05/PE-Survey-2024.pdf
+- ProductPlan State of PM 2023: https://assets.productplan.com/content/The-State-of-Product-Management-Annual-Report-2023.pdf
+- State of Product 2026 (49% time): https://files.ziftone.com/p/fa6726b45a224f6091c59b8f5b222d1f/State+of+Product+2026_FINAL_G.pdf
+- Startup roadmapping study PMD 2020: https://pmd.igdp.org.br/article/10.4322/pmd.2019.020/pdf/pmd-18-1-92.pdf
+- Balsamiq roadmaps: https://balsamiq.com/company/news/how-balsamiq-does-product-roadmaps
+- PostHog product people reflection 2022: https://posthog.com/founders/product-360
+
 ## Deepened Empathize round (Dec 14, for summary.md)
 - Pathify fragmented systems survey Dec 2025: https://pathify.com/news/new-survey-finds-fragmented-digital-systems-are-eroding-student-success-belonging-and-satisfaction-across-u-s-colleges-says-pathify
 - PLOS One multi-platform cognitive load 2026: https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0347566
