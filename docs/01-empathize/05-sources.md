@@ -48,6 +48,38 @@
 ## Pattern only (TreeHacks — different event)
 - TreeHacks galleries 2017/2019/2022/2023 on Devpost; Stanford Daily TreeHacks 2024 (Baymax, VR-Tines).
 
+## Cursor for PM idea rival check (Dec 14)
+- HiFred: https://hifred.ai/
+- Cursor for Product Managers GitHub: https://github.com/jinjin1/Cursor-for-Product-Managers
+- ChatPRD: https://www.chatprd.ai/ and https://www.chatprd.ai/product/features/write-prd
+- Productboard Spark: https://www.productboard.com/product/spark
+- Praxiom AI for PMs: https://praxiomai.xyz/for/product-managers
+- 1Brain: https://1brain.app/
+- Idam AI: https://www.idam.ai/
+- ProdPad CoPilot: https://www.prodpad.com/features/ai-for-product-managers
+- Small-business PM software compare Dec 2026: https://thecollaborativeorganization.com/blog/best-product-management-software-for-small-business
+- AI PM tools compare 2026: https://management.org/ai/best-ai-tools-for-product-management
+
+## Cursor for PM deep research round (Dec 14)
+- State of Product Management 2026 (fragmentation 40%, one-system 22.5%): https://3434168.fs1.hubspotusercontent-na1.net/hubfs/3434168/SPM26/State%20of%20Product%20Management%202026_Final.pdf
+- Product Focus PM Survey 2026 (n=677): https://www.productfocus.com/product-management-resources/profession-survey/ and https://www.productfocus.com/wp/wp-content/uploads/2026/03/Product-Focus-Industry-Survey-Report-2026.pdf
+- Figma Shifting Roles report 2025 (n=1,199 + 51 interviews): https://www.figma.com/blog/2025-shifting-roles-report
+- ProductPlan State of PM 2024: https://assets.productplan.com/content/The-2024-State-of-Product-Management-Report.pdf
+- ProductPlan State of PM 2025: https://assets.productplan.com/content/The-State-of-Product-Management-Report-2025.pdf
+- Lokalise tool fatigue Sep 2025 (general workers): https://lokalise.com/blog/blog-tool-fatigue-productivity-report
+- HiFred FAQ: https://hifred.ai/faq.html
+- ChatPRD pricing: https://www.chatprd.ai/pricing
+- ChatPRD review Dec 2026: https://better-design.com/blog/chatprd
+- ChatPRD review Jun 2026: https://makerstack.co/reviews/chatprd-review
+- Cursor for PMs official: https://cursor.com/for/product-managers
+- Cursor for PMs guide (MCP friction): https://www.builder.io/blog/cursor-for-product-managers
+- Atlassian live roadmap case Apr 2026: https://www.atlassian.com/blog/jira-product-discovery/system-of-truth-live-roadmap
+- Atlassian PM AI quality guide Feb 2026: https://www.atlassian.com/blog/ai-at-work/pm-guide-to-good-ai
+- Startups PM grounded theory 2024: https://jyx.jyu.fi/bitstreams/21c6ae03-3c73-4e2c-8686-b779de67042c/download
+- Mind the Product no-PM case 2022: https://www.mindtheproduct.com/a-case-study-building-a-product-without-any-full-time-product-managers
+- PostHog no PM by default: https://posthog.com/founders/how-come-we-ship-so-much
+- First Round when to hire first PM: https://review.firstround.com/when-to-hire-your-first-pm
+
 ## Deepened Empathize round (Dec 14, for summary.md)
 - Pathify fragmented systems survey Dec 2025: https://pathify.com/news/new-survey-finds-fragmented-digital-systems-are-eroding-student-success-belonging-and-satisfaction-across-u-s-colleges-says-pathify
 - PLOS One multi-platform cognitive load 2026: https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0347566

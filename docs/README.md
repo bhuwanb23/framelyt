@@ -24,7 +24,9 @@
 9. `01-empathize/04-interview-guide.md` — 10-minute script and quote log
 10. `01-empathize/05-sources.md` — every URL used
 11. `01-empathize/summary.md` — Empathize summary and handoff questions for Define (phase not moved yet)
-12. `02-define/01-point-of-view.md` — pick ONE problem framing (parked draft)
+12. `01-empathize/cursor-for-pm-idea.md` — Cursor for PMs idea note with rival check (Empathize only)
+13. `01-empathize/cursor-for-pm-deep-research.md` — Deep research and conditional verdict on Cursor for PMs (Empathize only)
+14. `02-define/01-point-of-view.md` — pick ONE problem framing (parked draft)
 12. `03-ideate/01-concepts-ranked.md` — 3 concepts scored vs criteria
 13. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
 14. `04-strategy/02-demo-script.md` — 3-minute video template
