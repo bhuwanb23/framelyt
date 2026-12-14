@@ -47,6 +47,9 @@
 32. `06-vision-v1/04-design-and-creation.md` — Canvas 113–140, Documents 141–168, Presentations 263–280
 33. `06-vision-v1/05-planning-execution-intelligence.md` — Requirements 188–205, Roadmap 206–225, Execution 226–244, Decisions 245–262, Analytics 281–295
 34. `06-vision-v1/06-platform-build-order.md` — IDE 1–20, Collaboration, Integrations, Platform, 5 additions, P0 slice, Stages 0–12
+35. `07-development-plan/01-development-plan.md` — **LOCKED build method**: hybrid foundation + vertical slices, modular monolith, Stage 1–3, feature order 1–16, completion gate (last plan part; **no coding until user says start**)
+36. `07-development-plan/02-feature-registry.md` — 16 features with status (all Planned)
+37. `07-development-plan/03-progress-tracker.md` — what truly works vs. only written (nothing built yet)
 13. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
 14. `04-strategy/02-demo-script.md` — 3-minute video template
 15. `04-strategy/03-devpost-checklist.md` — submit checklist
