@@ -15,8 +15,13 @@ test("open app, register, open workspace, sign out", async ({ page }) => {
   await page.getByRole("button", { name: /create account/i }).click();
 
   await expect(page).toHaveURL(/\/workspace/);
-  await page.getByRole("link", { name: /demo workspace/i }).click();
-  await expect(page.getByText(/demo project/i).first()).toBeVisible();
+  await page.getByLabel(/new workspace name/i).fill("E2E Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /e2e workspace/i }).click();
+
+  await page.getByLabel(/new project name/i).fill("E2E Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await expect(page.getByText(/e2e project/i).first()).toBeVisible();
 
   // Workspace shell sections and AI panel are present.
   await expect(page.getByText(/overview/i).first()).toBeVisible();

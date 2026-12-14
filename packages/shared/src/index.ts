@@ -73,20 +73,37 @@ export const workspaceDtoSchema = z.object({
   id: idSchema,
   name: z.string(),
   role: workspaceRoleSchema,
+  settings: z.record(z.string(), z.unknown()).default({}),
+  archivedAt: timestampSchema.nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
 export type WorkspaceDto = z.infer<typeof workspaceDtoSchema>;
 
+export const projectStatusSchema = z.enum(["DRAFT", "ACTIVE", "PAUSED", "ARCHIVED"]);
+export type ProjectStatus = z.infer<typeof projectStatusSchema>;
+
 export const projectDtoSchema = z.object({
   id: idSchema,
   name: z.string(),
   description: z.string().nullable(),
+  status: projectStatusSchema,
+  ownerId: idSchema,
   workspaceId: idSchema,
+  archivedAt: timestampSchema.nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
 export type ProjectDto = z.infer<typeof projectDtoSchema>;
+
+export const memberDtoSchema = z.object({
+  userId: idSchema,
+  email: z.string().email(),
+  name: z.string(),
+  role: workspaceRoleSchema,
+  createdAt: timestampSchema,
+});
+export type MemberDto = z.infer<typeof memberDtoSchema>;
 
 export const healthDtoSchema = z.object({
   status: z.string(),
@@ -98,11 +115,44 @@ export type HealthDto = z.infer<typeof healthDtoSchema>;
 export const createWorkspaceSchema = z.object({ name: z.string().trim().min(1).max(120) });
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceSchema>;
 
+export const workspaceSettingsSchema = z
+  .object({
+    allowViewerCreate: z.boolean().optional(),
+    defaultProjectStatus: projectStatusSchema.optional(),
+  })
+  .passthrough();
+export type WorkspaceSettings = z.infer<typeof workspaceSettingsSchema>;
+
+export const updateWorkspaceSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  settings: workspaceSettingsSchema.optional(),
+  expectedUpdatedAt: timestampSchema,
+});
+export type UpdateWorkspaceInput = z.infer<typeof updateWorkspaceSchema>;
+
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(2000).optional(),
+  status: projectStatusSchema.optional(),
 });
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
+
+export const updateProjectSchema = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  status: projectStatusSchema.optional(),
+  expectedUpdatedAt: timestampSchema,
+});
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+
+export const addMemberSchema = z.object({
+  email: z.string().email(),
+  role: workspaceRoleSchema.default("member"),
+});
+export type AddMemberInput = z.infer<typeof addMemberSchema>;
+
+export const updateMemberSchema = z.object({ role: workspaceRoleSchema });
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 
 // ---- Small utilities (1.6.4) ----
 export function isValidId(value: unknown): value is Id {

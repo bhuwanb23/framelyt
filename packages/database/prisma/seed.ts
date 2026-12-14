@@ -33,6 +33,8 @@ async function main(): Promise<void> {
       id: "demo-project",
       name: "Demo Project",
       description: "Seeded demo project (Phase 1.5).",
+      status: "ACTIVE",
+      ownerId: demoUser.id,
       workspaceId: demoWorkspace.id,
     },
   });

@@ -21,19 +21,19 @@ Coding started Dec 14, 2026 on user instruction. Scope now: Stage 1 Phases 1.1�
 | 1.15     | CI/CD Foundation                           | Done (files)      | `.github/workflows/ci.yml` written: lint, format, typecheck, test with Postgres/Redis services, build, secret scan, audit, artifacts, e2e job. First PR run is pending proof; branch protection is a GitHub settings step                                                                                     |
 | 1.16     | Final Integration and Handoff              | Done (local)      | Clean gates pass locally (build, typecheck, lint, tests, E2E, secret scan). Docs in `docs/08-stage1-handoff/`. Docker full-stack proof deferred with 1.14                                                                                                                                                     |
 
-Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase 1.14). Stage 2 overview received Dec 14, 2026. Do not code Stage 2 until user sends subphase detail and says to start.
+Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase 1.14). Subphase 2.1 built Dec 14, 2026. Do not start 2.2 until user sends it.
 
 ## Stage 2 — Core Platform Layers
 
-| Layer                          | State       | Proof needed                                       |
-| ------------------------------ | ----------- | -------------------------------------------------- |
-| Workspace + Project management | Not started | Create workspace/project via API + UI              |
-| Product Brain foundation       | Not started | Store and retrieve one Brain item with source link |
-| Artifact storage               | Not started | Save an artifact; reopen it                        |
-| AI model gateway               | Not started | One model call through the gateway                 |
-| Agent tool framework           | Not started | One safe tool call with approval boundary          |
-| Event/change tracking          | Not started | One change logged with actor                       |
-| Permissions + sandbox          | Not started | AI write stays a proposal until approved           |
+| Layer                          | State       | Proof needed                                                                                                                                                                                                |
+| ------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace + Project management | Done (2.1)  | API tests pass: create/rename workspace, add member/viewer, outsider 404, viewer create 403, project archive/restore, stale update 409. Browser smoke pass: create workspace + project in UI (Dec 14, 2026) |
+| Product Brain foundation       | Not started | Store and retrieve one Brain item with source link                                                                                                                                                          |
+| Artifact storage               | Not started | Save an artifact; reopen it                                                                                                                                                                                 |
+| AI model gateway               | Not started | One model call through the gateway                                                                                                                                                                          |
+| Agent tool framework           | Not started | One safe tool call with approval boundary                                                                                                                                                                   |
+| Event/change tracking          | Not started | One change logged with actor                                                                                                                                                                                |
+| Permissions + sandbox          | Not started | AI write stays a proposal until approved                                                                                                                                                                    |
 
 ## Stage 3 — Features 1–16
 
@@ -42,5 +42,5 @@ See `02-feature-registry.md`. All Planned. A feature moves only with full-gate p
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).
-- Phases 1.9–1.16 detail received from user and built (Dec 14, 2026). Stage 2 = 12 subphases (2.1–2.12), 68 units. Overview only so far. Do not start coding until user sends detail.
+- Subphase 2.1 detail received and built (Dec 14, 2026). Subphases 2.2–2.12 not yet sent. Do not start 2.2 until sent.
 - `*.tsbuildinfo` gitignored and untracked (user decision): TypeScript cache files, regenerated on every build like `node_modules`.

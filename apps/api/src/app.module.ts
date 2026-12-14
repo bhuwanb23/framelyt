@@ -8,10 +8,12 @@ import { WorkspacesModule } from "./workspaces/workspaces.module";
 import { ProjectsModule } from "./projects/projects.module";
 import { AiModule } from "./ai/ai.module";
 import { JobsModule } from "./jobs/jobs.module";
+import { AuthorizationModule } from "./common/authorization.module";
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: (env) => parseServerEnv(env) }),
+    AuthorizationModule,
     HealthModule,
     AuthModule,
     UsersModule,

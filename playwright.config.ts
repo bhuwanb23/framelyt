@@ -32,7 +32,7 @@ export default defineConfig({
           timeout: 120_000,
           env: {
             DATABASE_URL: "file:./dev.db",
-            BETTER_AUTH_SECRET: "test-secret-at-least-32-characters-long",
+            BETTER_AUTH_SECRET: process.env.E2E_BETTER_AUTH_SECRET ?? "e2e-test-value",
           },
         },
         {

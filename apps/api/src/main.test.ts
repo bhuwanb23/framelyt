@@ -97,6 +97,116 @@ describe("API integration", () => {
       .expect(404);
   });
 
+  it("Phase 2.1: rename, roles, archive/restore, and stale update", async () => {
+    const stamp = Date.now();
+    const ownerEmail = `ws-owner-${stamp}@example.com`;
+    const memberEmail = `ws-member-${stamp}@example.com`;
+    const viewerEmail = `ws-viewer-${stamp}@example.com`;
+    const outsiderEmail = `ws-outsider-${stamp}@example.com`;
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(ownerEmail, "WS Owner");
+    await register(memberEmail, "WS Member");
+    await register(viewerEmail, "WS Viewer");
+    const outsiderCookie = await register(outsiderEmail, "WS Outsider");
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: "2.1 Workspace" })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    expect(ws.body.archivedAt).toBeNull();
+
+    // Rename with the right stamp works; stale stamp gets 409.
+    const renamed = await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "2.1 Renamed", expectedUpdatedAt: ws.body.updatedAt })
+      .expect(200);
+    expect(renamed.body.name).toBe("2.1 Renamed");
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Stale Write", expectedUpdatedAt: ws.body.updatedAt })
+      .expect(409);
+
+    // Add member and viewer. Outsider stays locked out with 404.
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+
+    // Viewer can read but cannot create projects (403); owner can.
+    const viewerSignIn = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-in/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ email: viewerEmail, password })
+      .expect(200);
+    const vSet = viewerSignIn.headers["set-cookie"];
+    const viewerAuth = (Array.isArray(vSet) ? (vSet[0] ?? "") : (vSet ?? "")).split(";")[0] ?? "";
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", viewerAuth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", viewerAuth)
+      .send({ name: "Viewer Project" })
+      .expect(403);
+
+    // Project lifecycle: create, archive, restore, edit blocked while archived.
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Lifecycle Project", status: "ACTIVE" })
+      .expect(201);
+    expect(project.body.status).toBe("ACTIVE");
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.body.id}/archive`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    const archivedList = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(archivedList.body.some((p: { id: string }) => p.id === project.body.id)).toBe(false);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/projects/${project.body.id}`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Nope", expectedUpdatedAt: project.body.updatedAt })
+      .expect(409);
+    const restored = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.body.id}/restore`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    expect(restored.body.status).toBe("ACTIVE");
+    expect(restored.body.archivedAt).toBeNull();
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

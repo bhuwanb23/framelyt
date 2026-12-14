@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, type JSX } from "react";
+import { useCallback, useEffect, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
+import type { ProjectDto, ProjectStatus } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/lib/api-client";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +41,72 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [chatMode, setChatMode] = useState<ChatMode>("Ask");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Phase 2.1.5: real projects for this workspace.
+  const [projects, setProjects] = useState<ProjectDto[]>([]);
+  const [projectName, setProjectName] = useState("");
+  const [projectError, setProjectError] = useState("");
+
+  const loadProjects = useCallback(async () => {
+    try {
+      const rows = await apiFetch<ProjectDto[]>(
+        `/workspaces/${workspaceId}/projects?includeArchived=true`,
+      );
+      setProjects(rows);
+      setProjectError("");
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : "Could not load projects");
+    }
+  }, [workspaceId]);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  const createProject = async (): Promise<void> => {
+    const name = projectName.trim();
+    if (!name) return;
+    try {
+      await apiFetch<ProjectDto>(`/workspaces/${workspaceId}/projects`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      setProjectName("");
+      await loadProjects();
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : "Create failed");
+    }
+  };
+
+  const setProjectStatus = async (project: ProjectDto, status: ProjectStatus): Promise<void> => {
+    try {
+      await apiFetch<ProjectDto>(`/projects/${project.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, expectedUpdatedAt: project.updatedAt }),
+      });
+      await loadProjects();
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : "Update failed");
+      await loadProjects();
+    }
+  };
+
+  const archiveProject = async (project: ProjectDto): Promise<void> => {
+    try {
+      await apiFetch<ProjectDto>(`/projects/${project.id}/archive`, { method: "POST" });
+      await loadProjects();
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : "Archive failed");
+    }
+  };
+
+  const restoreProject = async (project: ProjectDto): Promise<void> => {
+    try {
+      await apiFetch<ProjectDto>(`/projects/${project.id}/restore`, { method: "POST" });
+      await loadProjects();
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : "Restore failed");
+    }
+  };
 
   const openSection = (section: Section): void => {
     setOpenTabs((prev) => (prev.includes(section) ? prev : [...prev, section]));
@@ -73,9 +141,9 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
         className="flex items-center justify-between gap-3 border-b px-4 py-2"
         style={{ borderColor: "var(--border)" }}
       >
-        <span className="text-sm font-semibold">Demo Project</span>
+        <span className="text-sm font-semibold">Framelyt workspace</span>
         <span className="hidden text-xs sm:block" style={{ color: "var(--muted)" }}>
-          Workspace {workspaceId} · shell only
+          Workspace {workspaceId}
         </span>
         <Button
           onClick={() => {
@@ -102,7 +170,7 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
             className="px-4 pt-3 text-xs font-semibold tracking-wide"
             style={{ color: "var(--muted)" }}
           >
-            DEMO PROJECT
+            DEMO SECTIONS
           </p>
           <nav aria-label="Workspace sections" className="flex flex-wrap gap-1 p-2 sm:block">
             {SECTIONS.map((section) => (
@@ -179,10 +247,71 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
 
           <div className="flex-1 p-6">
             <h2 className="text-xl font-semibold">{activeTab}</h2>
-            <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
-              This section arrives with its own feature phase. The Stage 1 shell only proves layout,
-              tabs, and navigation.
-            </p>
+            {activeTab === "Overview" ? (
+              <div className="mt-4">
+                <h3 className="font-semibold">Projects</h3>
+                <form
+                  className="mt-2 flex gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void createProject();
+                  }}
+                >
+                  <label className="sr-only" htmlFor="new-project">
+                    New project name
+                  </label>
+                  <input
+                    id="new-project"
+                    value={projectName}
+                    onChange={(event) => setProjectName(event.target.value)}
+                    placeholder="New project name"
+                    className="rounded border px-3 py-2"
+                  />
+                  <Button type="submit">Create project</Button>
+                </form>
+                {projectError ? (
+                  <p role="alert" className="mt-2 text-sm text-red-600">
+                    {projectError}
+                  </p>
+                ) : null}
+                <ul className="mt-3 space-y-2">
+                  {projects.map((project) => (
+                    <li key={project.id} className="rounded border p-3">
+                      <span className="font-medium">{project.name}</span>{" "}
+                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                        {project.status}
+                      </span>
+                      {project.description ? (
+                        <p className="mt-1 text-sm">{project.description}</p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {project.status !== "ARCHIVED" ? (
+                          <>
+                            <Button onClick={() => void setProjectStatus(project, "ACTIVE")}>
+                              Activate
+                            </Button>
+                            <Button onClick={() => void setProjectStatus(project, "PAUSED")}>
+                              Pause
+                            </Button>
+                            <Button onClick={() => void archiveProject(project)}>Archive</Button>
+                          </>
+                        ) : (
+                          <Button onClick={() => void restoreProject(project)}>Restore</Button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {projects.length === 0 && !projectError ? (
+                  <p className="mt-3 text-sm">No projects yet. Create your first one above.</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+                This section arrives with its own feature phase. The shell proves layout, tabs, and
+                navigation.
+              </p>
+            )}
           </div>
         </section>
 

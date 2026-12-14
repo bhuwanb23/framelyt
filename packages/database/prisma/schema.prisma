@@ -26,6 +26,7 @@ model User {
   accounts    Account[]
   memberships Membership[]
   auditEvents AuditEvent[]
+  projects    Project[] @relation("ProjectOwner")
 
   @@map("users")
 }
@@ -80,10 +81,12 @@ model Verification {
 // --- Framelyt entities (1.5.3) ---
 
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(cuid())
+  name         String
+  settingsJson String    @default("{}") // JSON text (SQLite has no Json type)
+  archivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   memberships Membership[]
   projects    Project[]
@@ -110,12 +113,17 @@ model Project {
   id          String    @id @default(cuid())
   name        String
   description String?
+  status      String    @default("DRAFT") // DRAFT | ACTIVE | PAUSED | ARCHIVED (2.1.2)
+  ownerId     String
+  owner       User      @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  archivedAt  DateTime?
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   @@index([workspaceId])
+  @@index([ownerId])
   @@map("projects")
 }
 

@@ -35,6 +35,7 @@ export async function apiFetch<T>(
   try {
     response = await fetch(`${baseUrl}${path}`, {
       ...requestInit,
+      credentials: "include",
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
