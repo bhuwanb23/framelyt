@@ -1,0 +1,209 @@
+"use client";
+
+import { useEffect, useRef, useState, type JSX } from "react";
+import { useRouter } from "next/navigation";
+import type { ProjectDto } from "@onesource/shared";
+import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { useIde } from "@/features/ide/state/ide-context";
+import { useProjects } from "@/features/ide/hooks/use-ide-projects";
+import { useWorkspaces } from "@/features/ide/hooks/use-ide-workspaces";
+import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
+import { signOut, useSession } from "@/lib/auth-client";
+import { cn } from "@/lib/utils";
+
+/**
+ * 3.1.2: IDE top navigation.
+ * Workspace and project selectors switch routes for real.
+ * Search and palette buttons are slots: the palette dialog arrives in 3.1.6
+ * and workspace search in 3.1.7. They say so and do nothing else.
+ */
+export function TopBar(): JSX.Element {
+  const ide = useIde();
+  const router = useRouter();
+  const { workspaces, loading: wsLoading } = useWorkspaces();
+  const { projects, loading: prLoading } = useProjects(ide.workspaceId);
+  const { approvals } = useApprovals(ide.projectId);
+  const { data: session } = useSession();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const pending = approvals.filter(
+    (item) => item.state === "SUBMITTED" || item.state === "UNDER_REVIEW",
+  ).length;
+  const activeProject: ProjectDto | undefined = projects.find(
+    (project) => project.id === ide.projectId,
+  );
+  const activeTab = ide.tabs.find((tab) => tab.id === ide.session.activeTabId);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    const onClick = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onClick);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onClick);
+    };
+  }, [menuOpen]);
+
+  const switchWorkspace = (nextId: string): void => {
+    if (!nextId || nextId === ide.workspaceId) return;
+    router.push(`/workspace/${nextId}`);
+  };
+
+  const switchProject = (nextId: string): void => {
+    if (!nextId || nextId === ide.projectId) return;
+    router.push(`/workspace/${ide.workspaceId}/projects/${nextId}`);
+  };
+
+  const userLabel = session?.user?.name ?? session?.user?.email ?? "Signed in";
+
+  return (
+    <header
+      className="flex flex-wrap items-center gap-2 border-b px-3 py-2"
+      style={{ borderColor: "var(--border)" }}
+    >
+      <span className="text-sm font-semibold">Framelyt</span>
+
+      <label className="sr-only" htmlFor="ide-workspace-select">
+        Workspace
+      </label>
+      <select
+        id="ide-workspace-select"
+        value={ide.workspaceId}
+        onChange={(event) => switchWorkspace(event.target.value)}
+        className="max-w-44 rounded border px-2 py-1 text-sm"
+        disabled={wsLoading && workspaces.length === 0}
+      >
+        {workspaces.length === 0 ? (
+          <option value={ide.workspaceId}>Workspace</option>
+        ) : (
+          workspaces.map((workspace) => (
+            <option key={workspace.id} value={workspace.id}>
+              {workspace.name}
+            </option>
+          ))
+        )}
+      </select>
+
+      <label className="sr-only" htmlFor="ide-project-select">
+        Project
+      </label>
+      <select
+        id="ide-project-select"
+        value={ide.projectId}
+        onChange={(event) => switchProject(event.target.value)}
+        className="max-w-44 rounded border px-2 py-1 text-sm"
+        disabled={prLoading && projects.length === 0}
+      >
+        {ide.projectId === "" ? <option value="">No project</option> : null}
+        {projects.map((project) => (
+          <option key={project.id} value={project.id}>
+            {project.name}
+          </option>
+        ))}
+      </select>
+
+      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-sm md:flex">
+        <a className="truncate underline" href={`/workspace/${ide.workspaceId}`}>
+          {workspaces.find((workspace) => workspace.id === ide.workspaceId)?.name ?? "Workspace"}
+        </a>
+        <span aria-hidden="true" style={{ color: "var(--muted)" }}>
+          /
+        </span>
+        <span className="truncate">{activeProject?.name ?? "No project"}</span>
+        {activeTab ? (
+          <>
+            <span aria-hidden="true" style={{ color: "var(--muted)" }}>
+              /
+            </span>
+            <span className="truncate" aria-current="page">
+              {activeTab.title}
+            </span>
+          </>
+        ) : null}
+      </nav>
+
+      <div className="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          disabled
+          title="Global search arrives in 3.1.7"
+          className="rounded border px-2 py-1 text-sm opacity-60"
+        >
+          Search
+        </button>
+        <button
+          type="button"
+          disabled
+          title="Command palette arrives in 3.1.6 (Ctrl/Cmd+K)"
+          className="rounded border px-2 py-1 text-sm opacity-60"
+        >
+          Commands
+        </button>
+        <button
+          type="button"
+          onClick={() => ide.openBottomPanel("activity")}
+          className="rounded border px-2 py-1 text-sm"
+          aria-label={`Notifications, ${pending} pending approvals`}
+        >
+          Notifications{pending > 0 ? ` (${pending})` : ""}
+        </button>
+        <Button onClick={ide.toggleAiPanel} aria-pressed={ide.session.aiPanelOpen}>
+          {ide.session.aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
+        </Button>
+
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            className="rounded border px-2 py-1 text-sm"
+          >
+            {userLabel}
+          </button>
+          {menuOpen ? (
+            <div
+              role="menu"
+              aria-label="Profile menu"
+              className="absolute right-0 z-30 mt-1 w-52 rounded border bg-[var(--background)] p-2 shadow-lg"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <p className="px-2 py-1 text-sm font-medium">{session?.user?.name ?? "User"}</p>
+              <p className="px-2 pb-2 text-xs" style={{ color: "var(--muted)" }}>
+                {session?.user?.email ?? ""}
+              </p>
+              <div className="border-t px-2 py-2" style={{ borderColor: "var(--border)" }}>
+                <ThemeToggle />
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                className="w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                onClick={() => {
+                  void signOut().finally(() => {
+                    router.push("/login");
+                    router.refresh();
+                  });
+                }}
+              >
+                Sign out
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <span className={cn("sr-only")}>Pending approvals: {pending}</span>
+    </header>
+  );
+}

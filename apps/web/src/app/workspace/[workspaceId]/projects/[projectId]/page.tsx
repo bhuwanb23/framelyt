@@ -4,12 +4,13 @@ import { useEffect, useState, type JSX } from "react";
 import { useParams } from "next/navigation";
 import type { ProjectDto, WorkspaceDto } from "@onesource/shared";
 import { WorkspaceShell } from "@/components/ide/workspace-shell";
+import { IdeShell } from "@/components/ide/shell/ide-shell";
 import { IdeProvider } from "@/features/ide/state/ide-context";
 import { ApiError, apiFetch } from "@/lib/api-client";
 
 /**
- * 3.1.1: IDE route. Access is proven by the backend before content shows.
- * 401 -> sign-in block. 404 -> not-found block. Valid -> shell with this project.
+ * 3.1.1 + 3.1.2: IDE route. Access is proven by the backend before content shows.
+ * 401 -> sign-in block. 404 -> not-found block. Valid -> full application shell.
  */
 type Gate =
   | { kind: "loading" }
@@ -17,6 +18,31 @@ type Gate =
   | { kind: "signin" }
   | { kind: "notfound" }
   | { kind: "error"; message: string };
+
+function GateSkeleton(): JSX.Element {
+  return (
+    <div className="flex h-dvh flex-col" aria-label="Loading project">
+      <div className="h-12 animate-pulse border-b" style={{ borderColor: "var(--border)" }} />
+      <div className="flex flex-1">
+        <div
+          className="hidden w-56 animate-pulse border-r md:block"
+          style={{ borderColor: "var(--border)" }}
+        />
+        <div className="flex-1 space-y-3 p-6">
+          <div className="h-6 w-48 animate-pulse rounded" />
+          <div className="h-4 w-72 animate-pulse rounded" />
+          <div className="h-24 animate-pulse rounded" />
+        </div>
+        <div
+          className="hidden w-80 animate-pulse border-l lg:block"
+          style={{ borderColor: "var(--border)" }}
+        />
+      </div>
+      <div className="h-8 animate-pulse border-t" style={{ borderColor: "var(--border)" }} />
+      <p className="sr-only">Opening project…</p>
+    </div>
+  );
+}
 
 export default function ProjectIdePage(): JSX.Element {
   const params = useParams<{ workspaceId: string; projectId: string }>();
@@ -59,7 +85,7 @@ export default function ProjectIdePage(): JSX.Element {
   }, [workspaceId, projectId]);
 
   if (gate.kind === "loading") {
-    return <p className="p-6 text-sm">Opening project…</p>;
+    return <GateSkeleton />;
   }
   if (gate.kind === "signin") {
     return (
@@ -101,7 +127,9 @@ export default function ProjectIdePage(): JSX.Element {
 
   return (
     <IdeProvider workspaceId={workspaceId} projectId={projectId}>
-      <WorkspaceShell workspaceId={workspaceId} projectId={projectId} />
+      <IdeShell>
+        <WorkspaceShell workspaceId={workspaceId} projectId={projectId} />
+      </IdeShell>
     </IdeProvider>
   );
 }

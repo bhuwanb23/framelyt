@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import type { ChatMode, IdeSession } from "../types/ide";
+import type { BottomTab, ChatMode, IdeSession, IdeTab } from "../types/ide";
 
 /**
- * 3.1.1: IDE session state. UI state only.
+ * 3.1.1 + 3.1.2: IDE session state. UI state only.
  * Product data (projects, entities, artifacts) lives in the hooks and the API.
  * This context never stores product content.
  */
@@ -17,6 +17,16 @@ export type IdeContextValue = {
   closeSection: (id: string) => void;
   setChatMode: (mode: ChatMode) => void;
   toggleAiPanel: () => void;
+  // 3.1.2: shell tabs and panels.
+  tabs: IdeTab[];
+  openTab: (tab: IdeTab) => void;
+  closeTab: (id: string) => void;
+  setActiveTabId: (id: string | null) => void;
+  toggleSplit: () => void;
+  toggleBottom: () => void;
+  setBottomTab: (tab: BottomTab) => void;
+  openBottomPanel: (tab: BottomTab) => void;
+  toggleSidebar: () => void;
 };
 
 const IdeContext = createContext<IdeContextValue | null>(null);
@@ -31,11 +41,18 @@ export function IdeProvider({
   children: ReactNode;
 }) {
   const [session, setSession] = useState<IdeSession>({
-    openTabIds: [],
-    activeTabId: null,
+    openTabIds: projectId === "" ? ["section:Overview"] : [`section:Overview`],
+    activeTabId: "section:Overview",
     aiPanelOpen: true,
     chatMode: "Ask",
+    splitOpen: false,
+    bottomOpen: false,
+    bottomTab: "activity",
+    sidebarOpen: true,
   });
+  const [tabs, setTabs] = useState<IdeTab[]>([
+    { kind: "section", id: "section:Overview", title: "Overview", projectId },
+  ]);
 
   const value = useMemo<IdeContextValue>(
     () => ({
@@ -58,8 +75,35 @@ export function IdeProvider({
         }),
       setChatMode: (mode) => setSession((prev) => ({ ...prev, chatMode: mode })),
       toggleAiPanel: () => setSession((prev) => ({ ...prev, aiPanelOpen: !prev.aiPanelOpen })),
+      tabs,
+      openTab: (tab) => {
+        setTabs((prev) => (prev.some((item) => item.id === tab.id) ? prev : [...prev, tab]));
+        setSession((prev) => ({
+          ...prev,
+          openTabIds: prev.openTabIds.includes(tab.id)
+            ? prev.openTabIds
+            : [...prev.openTabIds, tab.id],
+          activeTabId: tab.id,
+        }));
+      },
+      closeTab: (id) => {
+        setTabs((prev) => prev.filter((item) => item.id !== id));
+        setSession((prev) => {
+          const next = prev.openTabIds.filter((tab) => tab !== id);
+          const active =
+            prev.activeTabId === id ? (next[next.length - 1] ?? null) : prev.activeTabId;
+          return { ...prev, openTabIds: next, activeTabId: active };
+        });
+      },
+      setActiveTabId: (id) => setSession((prev) => ({ ...prev, activeTabId: id })),
+      toggleSplit: () => setSession((prev) => ({ ...prev, splitOpen: !prev.splitOpen })),
+      toggleBottom: () => setSession((prev) => ({ ...prev, bottomOpen: !prev.bottomOpen })),
+      setBottomTab: (tab) => setSession((prev) => ({ ...prev, bottomTab: tab })),
+      openBottomPanel: (tab) =>
+        setSession((prev) => ({ ...prev, bottomOpen: true, bottomTab: tab })),
+      toggleSidebar: () => setSession((prev) => ({ ...prev, sidebarOpen: !prev.sidebarOpen })),
     }),
-    [workspaceId, projectId, session],
+    [workspaceId, projectId, session, tabs],
   );
 
   return <IdeContext.Provider value={value}>{children}</IdeContext.Provider>;

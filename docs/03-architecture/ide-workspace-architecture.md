@@ -1,6 +1,6 @@
 # IDE Workspace Architecture (Stage 3.1)
 
-Date: Dec 14, 2026. Status: 3.1.1 structure in place. Panels move in 3.1.2–3.1.10.
+Date: Dec 14, 2026. Status: 3.1.2 shell in place. Explorer content (3.1.3), editor (3.1.4), assistant runs (3.1.5), palette (3.1.6), search (3.1.7), resize (3.1.8), persistence (3.1.9) follow.
 
 ## Route
 
@@ -18,22 +18,28 @@ The old route `/workspace/[workspaceId]` stays. It lists projects and links into
 apps/web/src/
   app/workspace/[workspaceId]/projects/[projectId]/page.tsx   route + access proof
   components/ide/
-    shell/      layout frame (3.1.2)
+    shell/      ide-shell (frame), top-bar, left-sidebar, error-boundary
     explorer/   project explorer (3.1.3)
-    editor/     tabs + editor (3.1.4)
-    assistant/  AI assistant panel (3.1.5)
+    editor/     editor-area + tab-bar (3.1.2 frame, 3.1.4 editing)
+    assistant/  right AI panel (3.1.2 frame, 3.1.5 runs)
     commands/   command palette (3.1.6)
     search/     global search (3.1.7)
-    activity/   activity center (3.1.10)
-    status/     status bar (3.1.10)
+    activity/   bottom panel (3.1.2)
+    status/     status bar (3.1.2)
   features/ide/
     api/        feature-level API helpers (reserved)
-    hooks/      useProjects, useBrain, useArtifacts, useApprovals, useKnowledge
+    hooks/      useProjects, useWorkspaces, useBrain, useArtifacts, useApprovals, useKnowledge, useActivity
     state/      IdeProvider (UI state only, no product data)
-    types/      IdeTab, IdeSession, re-exported shared DTOs
+    types/      IdeTab, IdeSession, BottomTab, re-exported shared DTOs
     utils/      reserved for small pure helpers
-  lib/api/      typed wrappers: context, search, agent
+  lib/api/      typed wrappers: context, search, agent, activity
 ```
+
+## Shell layout (3.1.2)
+
+`IdeShell` is a full-viewport grid: top bar, then left sidebar | center | right panel, then bottom panel, then status bar. The root layout no longer centers pages in a column; non-IDE pages keep a readable width in their own container, and the global header renders only outside the IDE route. Panels that fail show a plain message through `ShellErrorBoundary`. Small screens collapse the sidebar and hide the right panel behind toggles.
+
+Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The split editor is a state flag with an empty pane slot until its subphase. The command palette button and global search slot are visible in 3.1.2 but inert (labeled as arriving in 3.1.6 / 3.1.7); they never pretend to work.
 
 ## Dependency boundaries
 
@@ -46,10 +52,10 @@ apps/web/src/
 
 ## Typed interfaces
 
-`features/ide/types/ide.ts` re-exports the shared DTOs (`ProjectDto`, `ProductEntityDto`, `ArtifactSummaryDto`, `ApprovalDto`, `AgentRunDto`, `SearchHitDto`, `BuildContextResultDto`) and adds `IdeTab`, `IdeSession`, `IdePanelState`, `ChatMode`. Component props use these types.
+`features/ide/types/ide.ts` re-exports the shared DTOs (`ProjectDto`, `ProductEntityDto`, `ArtifactSummaryDto`, `ApprovalDto`, `AgentRunDto`, `SearchHitDto`, `BuildContextResultDto`, `WorkspaceDto`) and adds `IdeTab`, `IdeSession`, `BottomTab`, `ChatMode`. Component props use these types.
 
-## What 3.1.1 does not do
+## What 3.1.2 does not do
 
-- No layout change. The old shell layout stays until 3.1.2.
-- No new backend endpoint. Access proof uses existing routes.
-- No new library.
+- No explorer tree content (3.1.3), no artifact editing (3.1.4), no real AI runs (3.1.5).
+- The palette and workspace search are slots only (3.1.6, 3.1.7). No resize handles (3.1.8). No saved session (3.1.9).
+- No new backend endpoint. No new library.
