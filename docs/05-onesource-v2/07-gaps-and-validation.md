@@ -3,6 +3,7 @@
 Honest file. Vision strength is not evidence. This file lists what team input asserts, what research supports, and what nobody has proven yet.
 
 Labels:
+
 - **Team vision** = from Dec 14 v2 input. User/team decision, not external proof.
 - **Supported** = published research in `../01-empathize/` (check strength labels there).
 - **Hypothesis** = must test before public claim.
@@ -18,20 +19,20 @@ Labels:
 - Tool sprawl grows with role blur: avg 7.6 categories (Figma 2025).
 - No-PM small-team wedge, coach need, trust need: synthesis in `../01-empathize/cursor-for-pm-end-to-end.md` §3 P1–P8.
 
-These support the *problem*. They do not prove OneSource solution wins.
+These support the _problem_. They do not prove OneSource solution wins.
 
 ## 2. Team-vision assertions to test (Hypotheses)
 
-| # | Assertion | Test |
-|---|---|---|
-| H1 | Users hit requirement-change impact pain often enough to pay/switch | Interviews: last change story, cost in hours, current workaround |
-| H2 | Impact preview is the "I need this" moment (4/5 testers, file 06) | Prototype click test: remove feature, watch understanding/recall |
-| H3 | Brain trace (evidence→outcome) beats docs/trackers for small teams | Timed rebuild: our chain vs current tools, same messy input |
-| H4 | Founders/designers/PMs share one workspace without role friction | Prototype test with mixed trio; observe mode use |
-| H5 | Copilot cited answers trusted enough to act | Trust probe: catch planted unsupported claim; count catches |
-| H6 | Living Canvas/Documents beat static Miro/docs on staleness | Change fact, measure review-flag detection + fix time |
-| H7 | Agent multi-step drafts save time vs chat prompting | Timed task both ways; approval edit burden counted |
-| H8 | Combination (4 pillars, file 01 §5) is defensible vs Notion/Linear/Productboard/Aha/Miro/AI doc tools | Live rival hands-checks; feature-parity table with dates |
+| #   | Assertion                                                                                             | Test                                                             |
+| --- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| H1  | Users hit requirement-change impact pain often enough to pay/switch                                   | Interviews: last change story, cost in hours, current workaround |
+| H2  | Impact preview is the "I need this" moment (4/5 testers, file 06)                                     | Prototype click test: remove feature, watch understanding/recall |
+| H3  | Brain trace (evidence→outcome) beats docs/trackers for small teams                                    | Timed rebuild: our chain vs current tools, same messy input      |
+| H4  | Founders/designers/PMs share one workspace without role friction                                      | Prototype test with mixed trio; observe mode use                 |
+| H5  | Copilot cited answers trusted enough to act                                                           | Trust probe: catch planted unsupported claim; count catches      |
+| H6  | Living Canvas/Documents beat static Miro/docs on staleness                                            | Change fact, measure review-flag detection + fix time            |
+| H7  | Agent multi-step drafts save time vs chat prompting                                                   | Timed task both ways; approval edit burden counted               |
+| H8  | Combination (4 pillars, file 01 §5) is defensible vs Notion/Linear/Productboard/Aha/Miro/AI doc tools | Live rival hands-checks; feature-parity table with dates         |
 
 ## 3. Unknowns blocking public claims
 
@@ -54,15 +55,15 @@ Record results in new `docs/06-validation/` folder when run. Do not edit this fi
 
 ## 5. Risks specific to v2 (beyond v1 blueprint risks)
 
-| Risk | Mitigation |
-|---|---|
-| 12-module sprawl before proof | MVP single workflow (file 06 §1); phase gates |
-| Brain model wrong → rework everywhere | Prototype entity draft + 3 real workflows before Foundation lock |
-| Canvas/editor tech lock-in cost | Candidate evaluation (file 05 §5); slice test first |
-| Agent trust failure (silent/wrong writes) | Proposal-only writes, provenance log, zero-tolerance test |
-| Sync overwrite destroys tracker trust | Sync-state + drift proposal rule (Module 8) |
-| Scope creep from high-end list | §4 features need MVP retention signal first |
-| Causation overclaim in analytics | Observed-links-only copy rule (Module 11) |
+| Risk                                      | Mitigation                                                       |
+| ----------------------------------------- | ---------------------------------------------------------------- |
+| 12-module sprawl before proof             | MVP single workflow (file 06 §1); phase gates                    |
+| Brain model wrong → rework everywhere     | Prototype entity draft + 3 real workflows before Foundation lock |
+| Canvas/editor tech lock-in cost           | Candidate evaluation (file 05 §5); slice test first              |
+| Agent trust failure (silent/wrong writes) | Proposal-only writes, provenance log, zero-tolerance test        |
+| Sync overwrite destroys tracker trust     | Sync-state + drift proposal rule (Module 8)                      |
+| Scope creep from high-end list            | §4 features need MVP retention signal first                      |
+| Causation overclaim in analytics          | Observed-links-only copy rule (Module 11)                        |
 
 ## 6. Trace: v2 supersedes what
 
@@ -75,4 +76,5 @@ Record results in new `docs/06-validation/` folder when run. Do not edit this fi
 Confirm: (a) v2 vision lock, (b) Brain open questions direction, (c) move to Phase 0 Validation + Prototype. No build until (c) said.
 
 ---
+
 End of v2 pack. Start at `01-vision-and-overview.md`, core at `02-product-brain.md`.

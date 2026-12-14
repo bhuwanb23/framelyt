@@ -13,6 +13,7 @@ Companion detail files: `01-concepts-ranked.md`, `02-feature-blueprint.md`, `03-
 You paste messy notes.
 You answer 6 simple questions.
 You get 4 things at once:
+
 1. Clear plan (spec). What to build, why, done when.
 2. Task list. Who does what, by when.
 3. Slides (deck). 5 clean slides.
@@ -32,6 +33,7 @@ We do not name it Cursor. Cursor is a real company name.
 ## 2. Who is it for
 
 Main user:
+
 - Small team. About 4 to 8 people.
 - No full-time PM. PM means product manager. Person who decides what to build.
 - Founder or team lead does PM work at night.
@@ -42,12 +44,14 @@ She talks to users.
 She still must write plans, assign work, make slides.
 
 Not for:
+
 - Big companies with PM teams, budgets, fixed process.
-We start small. Big comes later, if ever needed.
+  We start small. Big comes later, if ever needed.
 
 ## 3. Problem today
 
 Maya has this mess:
+
 - User notes in chat.
 - Plan in a doc.
 - Tasks in another app.
@@ -58,6 +62,7 @@ Copies go old in days.
 After 1 month, nobody recalls why a choice was made.
 
 Research facts (see `../01-empathize/`):
+
 - 40% of teams spread product work across many tools.
 - Only 22.5% keep it in 1 main system.
 - Feedback is logged, but rarely traced to choices. Only 4% trace every choice.
@@ -70,6 +75,7 @@ Plain pain:
 ## 4. Our offer — what we give
 
 ### Core promise
+
 1. **No setup.** Open and your sample team is ready. Paste your own note when ready.
 2. **Coach mode.** 6 plain questions. No PM textbook words first.
 3. **Trust tags.** Each plan line shows Linked or To confirm.
@@ -77,14 +83,16 @@ Plain pain:
 5. **Send-ready fast.** From messy note to slides in minutes.
 
 ### The 4 outputs
-| Output | Plain meaning | Who reads it |
-|---|---|---|
-| Spec (plan) | What, why, for whom, in scope, out of scope, done when | Lead, builders |
-| Tasks | Small work items with owner and date | Whole team |
-| Deck (slides) | 5 slides, big clear text | Boss, investor, lead |
-| Update + Handoff | Short update text; build checklist | Team, engineers |
+
+| Output           | Plain meaning                                          | Who reads it         |
+| ---------------- | ------------------------------------------------------ | -------------------- |
+| Spec (plan)      | What, why, for whom, in scope, out of scope, done when | Lead, builders       |
+| Tasks            | Small work items with owner and date                   | Whole team           |
+| Deck (slides)    | 5 slides, big clear text                               | Boss, investor, lead |
+| Update + Handoff | Short update text; build checklist                     | Team, engineers      |
 
 ### Trust rule (key difference)
+
 - Line has source? Tag = **Linked**.
 - Line has no source? Tag = **To confirm**.
 - AI never invents numbers, dates, quotes.
@@ -100,6 +108,7 @@ No login wall. No setup steps.
 
 **Step 1 — Paste messy note**
 Maya uses sample note:
+
 > S1 Users miss deadlines on phone.
 > S2 Users reopen app 4 times a day.
 > S3 Teacher says reminder text too long.
@@ -107,6 +116,7 @@ Maya uses sample note:
 App lists lines S1, S2, S3 as sources.
 
 **Step 2 — Answer 6 questions (coach)**
+
 1. What problem? → Users miss deadlines after phone pickup.
 2. For whom? → Students on phone.
 3. Evidence? → S1, S2, S3 linked.
@@ -118,18 +128,21 @@ Empty fields show To confirm. App invents nothing.
 
 **Step 3 — Read tagged plan**
 Example lines:
+
 - “Show last step in 2 minutes.” Linked S1.
 - “Return rate rises 20%.” To confirm. No source yet.
-Maya edits line 2. Clicks confirm as her judgment.
+  Maya edits line 2. Clicks confirm as her judgment.
 
 **Step 4 — Tasks appear**
 Auto-split from plan lines:
+
 - Build restart card. Owner: Dev. Date: Maya sets. Linked line chip.
 - Test with 3 users. Owner: Maya.
-One line in plan = one or more tasks. Link stays.
+  One line in plan = one or more tasks. Link stays.
 
 **Step 5 — Slides + update appear**
 Deck slides:
+
 1. Problem
 2. Evidence (S1–S3)
 3. Plan + tasks summary
@@ -155,6 +168,7 @@ Demo target: 90 seconds.
 ## 6. Screens — what user sees
 
 Only 5 screens in first version:
+
 1. **Home** — Team name, project, Start from note button.
 2. **Plan builder** — Left: sources. Middle: questions + plan lines with tags. Right: progress, To confirm count.
 3. **Tasks** — Table. Owner picker, date, done box, plan link per row.
@@ -166,6 +180,7 @@ Expert mode later: full editor, inline AI fix on selected text. Coach mode stays
 ## 7. All features — now, next, later
 
 ### Now — first version (Phase 0)
+
 - Sample team preloaded
 - Paste note, auto source lines
 - 6 coach questions
@@ -180,6 +195,7 @@ Expert mode later: full editor, inline AI fix on selected text. Coach mode stays
 - Works on device. No signup needed for demo
 
 ### Next — real MVP (Phase 1)
+
 - Real accounts, create own workspace
 - 10 plan templates (new feature, fix, experiment, launch)
 - Inline AI help: select text, fix vague line, shorten for boss
@@ -193,6 +209,7 @@ Expert mode later: full editor, inline AI fix on selected text. Coach mode stays
 - Decision log: choice, reason, score, who, when
 
 ### Later — growth (Phase 2–3)
+
 - Connect Google Drive, Notion, Slack, meeting tools
 - Figma design links
 - Two-way task sync (changes flow back, drift warns)
@@ -206,6 +223,7 @@ Expert mode later: full editor, inline AI fix on selected text. Coach mode stays
 - Auto drafts: weekly update draft, human approves send
 
 ### Much later — only if users demand (Phase 4)
+
 - Company-wide teams, permissions, single sign-on
 - Audit log, data retention controls
 - Public template gallery
@@ -217,16 +235,16 @@ Rule: later features need real user demand first. Chain first, breadth second.
 
 Others are good at 1 job. We link all jobs.
 
-| Other tool | Good at | Weak for Maya | Our answer |
-|---|---|---|---|
-| ChatPRD | Writes plan drafts, coach tips | Plan only. Tasks/slides separate. Copies drift | Plan + tasks + slides linked |
-| HiFred | Claims full chain like ours | Live depth/price unknown to us | Demo proves chain. Honest limits stated |
-| Cursor | AI helper inside code editor | Wrong home for non-coder lead. Setup heavy | Plain PM home. Paste first |
-| Notion | Flexible home base | Maya must build system herself | System ready on open |
-| Linear / Jira | Task tracking | Slides and plan weak | Tracker gets tasks from plan |
-| Productboard / Aha | Roadmaps, feedback ranking | Heavy, costly for 5 people | Light Now/Next/Later |
-| ChatGPT / Claude | Fast draft text | Blank box. Forgets project. No links | Persistent sources + tags |
-| Sheets + Slides | Free, familiar | Retyping, stale copies | Beat on time. Paste works, no migration |
+| Other tool         | Good at                        | Weak for Maya                                  | Our answer                              |
+| ------------------ | ------------------------------ | ---------------------------------------------- | --------------------------------------- |
+| ChatPRD            | Writes plan drafts, coach tips | Plan only. Tasks/slides separate. Copies drift | Plan + tasks + slides linked            |
+| HiFred             | Claims full chain like ours    | Live depth/price unknown to us                 | Demo proves chain. Honest limits stated |
+| Cursor             | AI helper inside code editor   | Wrong home for non-coder lead. Setup heavy     | Plain PM home. Paste first              |
+| Notion             | Flexible home base             | Maya must build system herself                 | System ready on open                    |
+| Linear / Jira      | Task tracking                  | Slides and plan weak                           | Tracker gets tasks from plan            |
+| Productboard / Aha | Roadmaps, feedback ranking     | Heavy, costly for 5 people                     | Light Now/Next/Later                    |
+| ChatGPT / Claude   | Fast draft text                | Blank box. Forgets project. No links           | Persistent sources + tags               |
+| Sheets + Slides    | Free, familiar                 | Retyping, stale copies                         | Beat on time. Paste works, no migration |
 
 Honest line: rivals exist and are strong.
 Our edge must show on screen: linked edit + trust tags + coach for no-PM lead.
@@ -237,6 +255,7 @@ Final rival claim waits for live HiFred check. Do not claim “no competitor.”
 Rival prices today punish tiny teams: per-person fees plus AI credits.
 
 Our vision:
+
 - **Free starter:** 1 project, small team, core chain, copy export.
 - **Team plan:** Flat workspace price. Not per-person trap for 4–8 people.
 - **Pro:** More projects, sync, slide export, Ask, agents.
@@ -257,13 +276,13 @@ Why this matters: 1 object = no drift. Drift is the disease. Object is cure.
 
 ## 11. Roadmap — big vision, safe order
 
-| Phase | Goal | Key features |
-|---|---|---|
-| 0 Demo slice | Win demo, prove chain | §7 Now list |
-| 1 Real MVP | Real teams use weekly | §7 Next list |
-| 2 Deepen chain | Stop copy drift | Connects, two-way sync, stale alerts, themes |
-| 3 Learn loop | Prove choices worked | Metrics, Ask across projects, review queue |
-| 4 Scale | Big org needs | Permissions, SSO, audit, API |
+| Phase          | Goal                  | Key features                                 |
+| -------------- | --------------------- | -------------------------------------------- |
+| 0 Demo slice   | Win demo, prove chain | §7 Now list                                  |
+| 1 Real MVP     | Real teams use weekly | §7 Next list                                 |
+| 2 Deepen chain | Stop copy drift       | Connects, two-way sync, stale alerts, themes |
+| 3 Learn loop   | Prove choices worked  | Metrics, Ask across projects, review queue   |
+| 4 Scale        | Big org needs         | Permissions, SSO, audit, API                 |
 
 Big is allowed. Order protects quality.
 Never build later breadth before chain metric passes.
@@ -299,6 +318,7 @@ Backup video recorded offline. Demo path needs no live AI luck.
 - Sample team is fake, labelled Sample. Real quotes need permission.
 
 Next steps close these gaps before big build spend:
+
 1. Live HiFred check (15 min).
 2. Timed rebuild with 3–5 users.
 3. Trust test: spot the To confirm line.
@@ -332,4 +352,5 @@ Pass bars and kill bars: `../02-define/03-scope-metrics-risks.md`.
 **Proof needed next:** HiFred check + timed tests with real leads. Then Prototype screens, then build.
 
 ---
+
 Files for deep detail: blueprint `02-feature-blueprint.md`, roadmap `03-blueprint-roadmap.md`, concepts `01-concepts-ranked.md`.

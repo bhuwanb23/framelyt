@@ -4,6 +4,7 @@
 This file defines that memory system. Build this right, features stay coherent. Build it loose, product becomes 12 disconnected generators.
 
 Plain words:
+
 - Entity = one tracked thing in brain: a requirement, a decision, a research note.
 - Link = relation between entities. Example: Requirement R1 comes from Evidence E4.
 - Version = saved past state of an entity. Lets us answer "what was true 3 weeks ago?"
@@ -19,6 +20,7 @@ It is NOT only chatbot memory. It is NOT only a vector database.
 Vector search helps find text. It does not hold truth, owners, status, or history.
 
 Brain answers four questions for every object:
+
 1. What is it?
 2. Where did it come from? (sources)
 3. What does it affect? (links)
@@ -26,18 +28,18 @@ Brain answers four questions for every object:
 
 ## 2. Knowledge domains
 
-| Domain | Brain understands | Example objects |
-|---|---|---|
-| Product identity | Vision, mission, target audience | Vision, persona |
-| Research | Interviews, feedback, competitors, market | Source, insight, competitor |
-| Strategy | Goals, positioning, opportunities, priorities | Goal, opportunity |
-| Requirements | Features, constraints, acceptance criteria | Feature, requirement, story |
-| Design | User flows, diagrams, wireframes | Flow, diagram element |
-| Decisions | What was decided, why, by whom | Decision |
-| Planning | Roadmaps, milestones, dependencies | Milestone, roadmap item |
-| Execution | Tasks, owners, blockers, progress | Task, release |
-| Outcomes | Metrics, experiments, results | Metric, experiment, learning |
-| History | Changes, versions, approvals | Event, version |
+| Domain           | Brain understands                             | Example objects              |
+| ---------------- | --------------------------------------------- | ---------------------------- |
+| Product identity | Vision, mission, target audience              | Vision, persona              |
+| Research         | Interviews, feedback, competitors, market     | Source, insight, competitor  |
+| Strategy         | Goals, positioning, opportunities, priorities | Goal, opportunity            |
+| Requirements     | Features, constraints, acceptance criteria    | Feature, requirement, story  |
+| Design           | User flows, diagrams, wireframes              | Flow, diagram element        |
+| Decisions        | What was decided, why, by whom                | Decision                     |
+| Planning         | Roadmaps, milestones, dependencies            | Milestone, roadmap item      |
+| Execution        | Tasks, owners, blockers, progress             | Task, release                |
+| Outcomes         | Metrics, experiments, results                 | Metric, experiment, learning |
+| History          | Changes, versions, approvals                  | Event, version               |
 
 Traceability chain target:
 Research → Decision → Requirement → Release → Metric → Learning.
@@ -46,6 +48,7 @@ Each arrow is a stored link, not an AI guess at query time.
 ## 3. Every object carries the same fields
 
 Required on every brain entity:
+
 - **Unique identity:** stable id. Renames never break links.
 - **Source references:** ids of sources, or empty = To confirm.
 - **Relationships:** typed links (depends on, derived from, affects, supersedes).
@@ -106,6 +109,7 @@ Rule: untyped "related" links are debt. Add type or do not link.
 ## 7. Authoritative facts vs free writing
 
 Practical split (team proposal, adopt):
+
 - **Structured entities** hold authoritative facts: scope, status, owner, dates, sources.
 - **Rich documents** hold human explanation around those facts.
 - Documents reference entities by id. When fact changes, document shows review flag: "This section cites older date. Review suggested update."
@@ -144,4 +148,5 @@ PRD section, 3 stories, 2 milestones, 1 diagram, 1 metric, 1 decision note. (Fil
 Do not lock these in Ideate. Prototype tests with real workflows decide.
 
 ---
+
 Next: `03-workspace-and-copilot.md`.

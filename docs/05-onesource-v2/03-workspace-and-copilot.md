@@ -4,6 +4,7 @@
 Areas are views into Product Brain (`02-product-brain.md`). They are not six separate products.
 
 Plain words:
+
 - Copilot = AI assistant inside workspace with Brain context.
 - Agent Mode = Copilot does multi-step work, shows plan, waits for approval.
 - Proposal = draft change. Nothing applies until human approves.
@@ -12,26 +13,26 @@ Plain words:
 
 ## 1. Six workspace areas
 
-| Area | Purpose | Main Brain objects |
-|---|---|---|
-| Home | Product overview, current priorities | Project, goals, open To-confirm count, milestones |
-| AI Workspace | Conversational product development | Copilot, proposals, agent runs |
-| Canvas | Visual thinking and product design | Diagrams, flows, linked elements |
-| Documents | Structured product documentation | Docs referencing entities |
-| Planning | Roadmaps, requirements, execution | Requirements, roadmap, tasks |
-| Intelligence | Research, decisions, changes, insights | Sources, decisions, impact graph, history |
+| Area         | Purpose                                | Main Brain objects                                |
+| ------------ | -------------------------------------- | ------------------------------------------------- |
+| Home         | Product overview, current priorities   | Project, goals, open To-confirm count, milestones |
+| AI Workspace | Conversational product development     | Copilot, proposals, agent runs                    |
+| Canvas       | Visual thinking and product design     | Diagrams, flows, linked elements                  |
+| Documents    | Structured product documentation       | Docs referencing entities                         |
+| Planning     | Roadmaps, requirements, execution      | Requirements, roadmap, tasks                      |
+| Intelligence | Research, decisions, changes, insights | Sources, decisions, impact graph, history         |
 
 Persistent Copilot reachable from every area. Context selection: user pins specific docs, decisions, research, roadmap items into prompt. Copilot cites ids used.
 
 ## 2. Five interaction modes
 
-| Mode | User does | OneSource does | Writes? |
-|---|---|---|---|
-| Ask | Ask about product | Retrieve + explain with citations. Refuses if not in workspace | No |
-| Explore | Investigate problem/idea | Research, compare, synthesize options | Draft only |
-| Create | Generate artifact | Draft document, diagram, plan, deck | Proposal draft |
-| Edit | Modify existing work | Propose scoped change to selection | Proposal, needs approve |
-| Agent | Delegate workflow | Plan steps → execute approved steps → report | Only approved steps |
+| Mode    | User does                | OneSource does                                                 | Writes?                 |
+| ------- | ------------------------ | -------------------------------------------------------------- | ----------------------- |
+| Ask     | Ask about product        | Retrieve + explain with citations. Refuses if not in workspace | No                      |
+| Explore | Investigate problem/idea | Research, compare, synthesize options                          | Draft only              |
+| Create  | Generate artifact        | Draft document, diagram, plan, deck                            | Proposal draft          |
+| Edit    | Modify existing work     | Propose scoped change to selection                             | Proposal, needs approve |
+| Agent   | Delegate workflow        | Plan steps → execute approved steps → report                   | Only approved steps     |
 
 Example questions (Ask): What should we build next? Why was Feature A deprioritized? Biggest MVP gaps? Requirements without customer evidence? What changed since last planning meeting?
 
@@ -54,15 +55,19 @@ Key principle: AI proposes. Humans keep control over consequential decisions.
 ## 4. Signature flows
 
 ### Flow A — Start from one line
+
 Type idea → Brain creates Project shell (To confirm fields) → Copilot proposes discovery plan → user approves → research workspace seeded. No generic PRD dump.
 
 ### Flow B — Remove feature (Impact Graph moment)
+
 User removes appointment reminders → Brain walks links → impact list with suggested actions → user approves each → events logged, decision supersedes old decision. Detail in file 04 Module 9.
 
 ### Flow C — Agent research to MVP draft
+
 Agent reads sources, themes problems, proposes 3 solutions, comparison matrix, visual map, candidate MVP, draft PRD, candidate tasks + milestones. All as proposals. User edits and approves item by item.
 
 ### Flow D — Canvas to document
+
 Select journey cards on Canvas → "Turn into requirements" → draft requirements linked to cards + sources → approve → tasks/roadmap candidates offered.
 
 ## 5. Living surfaces (why areas feel alive)
@@ -83,4 +88,5 @@ Comments, mentions, review requests, approvals, activity feed, notifications, sh
 - Canvas drawings detached from entities forever. Draft allowed, flag until linked. (Open question, file 02 §10.)
 
 ---
+
 Next: `04-twelve-modules.md` — full feature blueprint.

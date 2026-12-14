@@ -1,11 +1,13 @@
 # Sources — Full List
 
 ## Official event (primary)
+
 - Overview: https://silicon-valley-buildathon.devpost.com/
 - Rules: https://silicon-valley-buildathon.devpost.com/rules
 - Dates: https://silicon-valley-buildathon.devpost.com/details/dates
 
 ## Event mirrors / aggregators (cross-check only; official wins on conflict)
+
 - Hackathon Tracker: https://hackathontracker.com/hackathons/silicon-valley-buildathon-14he6 (467 signed up as of Dec 8, 2026; $500; Nov 8–Dec 15)
 - LaunchPanda: https://www.launchpanda.dev/vibe-jams/silicon-valley-buildathon (508 registered snippet)
 - The Tech Hut: https://thetechhut.co/hackathons/event/silicon-valley-buildathon-32060 (608 joined snippet)
@@ -15,12 +17,15 @@
 - Brabble: https://brabble.ai/s/devpost-32060 (close-time variant — approximate)
 
 ## Rival (snippet only; fetch 403)
+
 - Saarthi: https://devpost.com/software/saarthi-local-work-posted-in-your-own-words-azv58y
 
 ## Different event — do not confuse (SiliconXHacks, SJSU 2024)
+
 - https://siliconxhacks.devpost.com/
 
 ## Student evidence (primary surveys/papers first)
+
 - Healthy Minds Study 2025–26: https://healthymindsnetwork.org/wp-content/uploads/2026/09/2025-2026-HMS-National-Data-Report.pdf and https://sph.umich.edu/news/2026posts/healthy-minds-study-25-26.html
 - Inside Higher Ed Student Voice 2026–27 (AI + barriers): https://www.insidehighered.com/news/student-success/academic-life/2026/11/17/ai-changing-college-old-challenges-persist ; Gen Z priorities: https://www.insidehighered.com/news/student-success/college-experience/2026/11/24/5-findings-gen-zs-changing-priorities
 - Fear of detector flag (n=2,373): https://www.insidehighered.com/news/faculty/learning-assessment/2026/02/25/fear-being-flagged-ai-detectors-drives-student-stress
@@ -40,15 +45,18 @@
 - Finals survey (commercial, low weight): https://www.flytedesk.com/insights/fall-2026-student-survey-finals-season
 
 ## Judge/demo guidance (general Devpost)
+
 - https://info.devpost.com/blog/6-tips-for-making-a-hackathon-demo-video
 - https://info.devpost.com/blog/hackathon-judging-tips
 - https://info.devpost.com/blog/how-to-present-a-successful-hackathon-demo
 - https://help.devpost.com/article/84-video-making-best-practices
 
 ## Pattern only (TreeHacks — different event)
+
 - TreeHacks galleries 2017/2019/2022/2023 on Devpost; Stanford Daily TreeHacks 2024 (Baymax, VR-Tines).
 
 ## Cursor for PM idea rival check (Dec 14)
+
 - HiFred: https://hifred.ai/
 - Cursor for Product Managers GitHub: https://github.com/jinjin1/Cursor-for-Product-Managers
 - ChatPRD: https://www.chatprd.ai/ and https://www.chatprd.ai/product/features/write-prd
@@ -61,6 +69,7 @@
 - AI PM tools compare 2026: https://management.org/ai/best-ai-tools-for-product-management
 
 ## Cursor for PM deep research round (Dec 14)
+
 - State of Product Management 2026 (fragmentation 40%, one-system 22.5%): https://3434168.fs1.hubspotusercontent-na1.net/hubfs/3434168/SPM26/State%20of%20Product%20Management%202026_Final.pdf
 - Product Focus PM Survey 2026 (n=677): https://www.productfocus.com/product-management-resources/profession-survey/ and https://www.productfocus.com/wp/wp-content/uploads/2026/03/Product-Focus-Industry-Survey-Report-2026.pdf
 - Figma Shifting Roles report 2025 (n=1,199 + 51 interviews): https://www.figma.com/blog/2025-shifting-roles-report
@@ -81,6 +90,7 @@
 - First Round when to hire first PM: https://review.firstround.com/when-to-hire-your-first-pm
 
 ## End-to-end Empathize round (Dec 14)
+
 - Coworker AI PM tools compare Oct 2026: https://coworker.ai/blog/best-ai-tools-for-product-managers
 - Hokai best AI for PMs Dec 2026: https://hokai.io/guides/best-ai-for-product-managers-2027
 - UXMagic PM tools by job Sep 2026: https://uxmagic.ai/blog/ai-tools-for-product-managers
@@ -98,6 +108,7 @@
 - PostHog product people reflection 2022: https://posthog.com/founders/product-360
 
 ## Deepened Empathize round (Dec 14, for summary.md)
+
 - Pathify fragmented systems survey Dec 2025: https://pathify.com/news/new-survey-finds-fragmented-digital-systems-are-eroding-student-success-belonging-and-satisfaction-across-u-s-colleges-says-pathify
 - PLOS One multi-platform cognitive load 2026: https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0347566
 - Jisc Student Digital Experience 2023/24: https://repository.jisc.ac.uk/9646/1/DEI-2024-student-he-report.pdf

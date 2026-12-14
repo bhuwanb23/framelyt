@@ -1,18 +1,21 @@
 # Docs Index — Silicon Valley Buildathon
 
 ## Deadline (read first)
+
 - **Hard deadline: Dec 15, 2026, 11:45 pm EST** (= Dec 16, 04:15 UTC = Dec 16, 09:45 IST). [Times shown by aggregators vary by a few minutes; Devpost EST time is authoritative.]
 - **Our submit target: Dec 15, 5:00 pm IST.** Leave buffer for upload errors.
 - **Feature freeze: Dec 15, 1:00 pm IST.** After this, only bug fixes and video/text.
 - Winners announced: Dec 21, 2026, 9:00 am EST (Devpost dates page).
 
 ## Status legend used in every file
+
 - **Verified** = read on official Devpost page or in a named source with sample/date.
 - **Estimate** = third-party estimate (e.g. project count). Do not quote as fact.
 - **Unknown** = not found. Do not guess. Recheck on Dec 15 morning.
 - **Hypothesis** = our synthesis. Must test with real students before claiming.
 
 ## Reading order
+
 1. `00-hackathon/01-overview.md` — what this event is
 2. `00-hackathon/02-timeline-and-rules.md` — dates, eligibility, submission rules
 3. `00-hackathon/03-prizes-judges-criteria.md` — prizes and how judging works
@@ -49,15 +52,17 @@
 34. `06-vision-v1/06-platform-build-order.md` — IDE 1–20, Collaboration, Integrations, Platform, 5 additions, P0 slice, Stages 0–12
 35. `07-development-plan/01-development-plan.md` — **LOCKED build method**: hybrid foundation + vertical slices, modular monolith, Stage 1–3, feature order 1–16, completion gate (last plan part; **no coding until user says start**)
 36. `07-development-plan/02-feature-registry.md` — 16 features with status (all Planned)
-37. `07-development-plan/03-progress-tracker.md` — what truly works vs. only written (nothing built yet)
-13. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
-14. `04-strategy/02-demo-script.md` — 3-minute video template
-15. `04-strategy/03-devpost-checklist.md` — submit checklist
-16. `04-strategy/04-build-plan.md` — hour plan to deadline
+37. `07-development-plan/03-progress-tracker.md` — what truly works vs. only written (Stage 1 Phases 1.1–1.4 done Dec 14; browser click-test pending)
+38. `../plans/README.md` — user-sent build plans index (Stage 1 phases 1.1–1.4 received; 1.5+ pending)
+39. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
+40. `04-strategy/02-demo-script.md` — 3-minute video template
+41. `04-strategy/03-devpost-checklist.md` — submit checklist
+42. `04-strategy/04-build-plan.md` — hour plan to deadline
 
 ## Honest limits
+
 - Targeted research only. Not 100–200 full sites read.
 - Devpost project gallery and rival project page returned HTTP 403 when fetched. Rival list is incomplete.
-- No past winners found for *this* event. TreeHacks examples are pattern only, labelled in `03-prizes-judges-criteria.md`.
+- No past winners found for _this_ event. TreeHacks examples are pattern only, labelled in `03-prizes-judges-criteria.md`.
 - No named judges or sponsors found on the official page as of Dec 14 fetch.
 - Official team-size limit not stated on pages read. One aggregator says 1–5: unverified. Confirm before adding a 5th member; solo is safe.

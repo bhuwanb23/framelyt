@@ -1,6 +1,7 @@
 # Devpost Submission Checklist
 
 Official requirements (Verified, Devpost overview/rules — recheck Dec 15 morning):
+
 - [ ] Registered on Devpost; eligibility confirmed for every member (student + above legal age of majority).
 - [ ] Original work built during event; reused tools/assets/components disclosed with credits/links.
 - [ ] Only material with permission (demo data labelled sample/composite; quotes permissioned).
@@ -18,16 +19,19 @@ Official requirements (Verified, Devpost overview/rules — recheck Dec 15 morni
 - [ ] Screenshot confirmation page. Save submission URL.
 
 ## Team/eligibility block (fill before submit)
+
 | Member | Student? (course/institution, not shown publicly if sensitive) | Above legal age? | Contribution |
-|---|---|---|---|
-| | | | |
+| ------ | -------------------------------------------------------------- | ---------------- | ------------ |
+|        |                                                                |                  |              |
 
 ## Reused-assets disclosure block (fill honestly)
+
 | Asset/tool | Source/license | What we changed |
-|---|---|---|
-| | | |
+| ---------- | -------------- | --------------- |
+|            |                |                 |
 
 ## Unknowns to resolve before submit
+
 - Official team-size limit (ask organizer if >4 members planned): now_hack@yahoo.com
 - Whether AI-assistance disclosure needs a specific format on the form: check submission form fields Dec 15.
 - Video length/host constraints on the form itself (not stated on overview read): follow form prompts.

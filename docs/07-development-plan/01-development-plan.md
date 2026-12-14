@@ -6,12 +6,12 @@ This plan controls how we build. Vision v1.0 (`docs/06-vision-v1/`) controls wha
 
 ## 1. Method verdict
 
-| Approach | Verdict | Reason |
-|---|---|---|
-| Feature by feature only | Good | Each feature usable; architecture can drift |
-| Layer by layer only | Not recommended alone | Backend may finish with no working product |
-| Build everything, integrate at end | Avoid | Integration problems pile up |
-| **Hybrid** | **Best — LOCKED** | Shared base first, then complete features, integrated one by one |
+| Approach                           | Verdict               | Reason                                                           |
+| ---------------------------------- | --------------------- | ---------------------------------------------------------------- |
+| Feature by feature only            | Good                  | Each feature usable; architecture can drift                      |
+| Layer by layer only                | Not recommended alone | Backend may finish with no working product                       |
+| Build everything, integrate at end | Avoid                 | Integration problems pile up                                     |
+| **Hybrid**                         | **Best — LOCKED**     | Shared base first, then complete features, integrated one by one |
 
 Rule: **Foundation → Minimum Core Platform → Complete Feature → Immediate Integration → Validation → Next Feature.**
 Do not wait until the end to integrate. Do not overbuild all 353 capabilities upfront. Make interfaces that can grow.
@@ -52,24 +52,24 @@ Build only the base every feature needs:
 
 Build features in this order. Each feature is a **complete vertical slice**, not a loose part:
 
-| # | Feature |
-|---|---|
-| 1 | Cursor-like IDE workspace |
-| 2 | AI Chat: Ask, Plan, Agent |
-| 3 | Product Brain and context retrieval |
-| 4 | Document Studio |
-| 5 | Research Agent |
-| 6 | AI Canvas and diagrams |
-| 7 | Ideation Studio |
-| 8 | Requirements Management |
-| 9 | Roadmap Studio |
-| 10 | Task Management |
-| 11 | Decision Intelligence |
-| 12 | Product Impact Graph |
-| 13 | Presentations |
-| 14 | Product Analytics |
-| 15 | Collaboration |
-| 16 | External integrations |
+| #   | Feature                             |
+| --- | ----------------------------------- |
+| 1   | Cursor-like IDE workspace           |
+| 2   | AI Chat: Ask, Plan, Agent           |
+| 3   | Product Brain and context retrieval |
+| 4   | Document Studio                     |
+| 5   | Research Agent                      |
+| 6   | AI Canvas and diagrams              |
+| 7   | Ideation Studio                     |
+| 8   | Requirements Management             |
+| 9   | Roadmap Studio                      |
+| 10  | Task Management                     |
+| 11  | Decision Intelligence               |
+| 12  | Product Impact Graph                |
+| 13  | Presentations                       |
+| 14  | Product Analytics                   |
+| 15  | Collaboration                       |
+| 16  | External integrations               |
 
 Each feature includes all of these before it counts as done:
 
@@ -127,26 +127,26 @@ These folders are **logical boundaries inside one system**, not separate service
 
 ## 7. Completion gate (every feature must pass all)
 
-| Check | Required |
-|---|---|
-| Frontend implemented | Yes |
-| Backend implemented | Yes |
-| Database integrated | Yes |
-| AI working, if the feature uses AI | Yes |
-| Product Brain connected | Yes |
-| Tests passing | Yes |
-| Existing features still work | Yes |
-| Documentation updated | Yes |
+| Check                              | Required |
+| ---------------------------------- | -------- |
+| Frontend implemented               | Yes      |
+| Backend implemented                | Yes      |
+| Database integrated                | Yes      |
+| AI working, if the feature uses AI | Yes      |
+| Product Brain connected            | Yes      |
+| Tests passing                      | Yes      |
+| Existing features still work       | Yes      |
+| Documentation updated              | Yes      |
 
 ## 8. Tracking files we will maintain
 
-| File | Holds |
-|---|---|
+| File                    | Holds                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------- |
 | Master Development Plan | All stages, subphases, dependencies (this file leads; detail files added as we go) |
-| Feature Registry | 16 features above: Planned → In progress → Integrated → Tested → Completed |
-| Architecture Decisions | Why each choice was made (small decision log) |
-| Integration Contracts | How modules talk to each other (inputs, outputs, rules) |
-| Progress Tracker | What truly works vs. what is only written |
+| Feature Registry        | 16 features above: Planned → In progress → Integrated → Tested → Completed         |
+| Architecture Decisions  | Why each choice was made (small decision log)                                      |
+| Integration Contracts   | How modules talk to each other (inputs, outputs, rules)                            |
+| Progress Tracker        | What truly works vs. what is only written                                          |
 
 Update these as work happens. Never mark done what is not tested end to end.
 
@@ -165,8 +165,8 @@ Then we work in order: **Stage 1 → Subphase 1.1 → 1.2 → 1.3 …**, each pa
 
 ## 10. Relation to Vision v1.0 stages (no conflict)
 
-- Vision v1.0 **Stages 0–12** (`06-vision-v1/06-platform-build-order.md`) say *what* to validate and build, in product order.
-- This plan's **Stages 1–3** say *how* to engineer it: foundation, shared base, then the 16 vertical slices.
+- Vision v1.0 **Stages 0–12** (`06-vision-v1/06-platform-build-order.md`) say _what_ to validate and build, in product order.
+- This plan's **Stages 1–3** say _how_ to engineer it: foundation, shared base, then the 16 vertical slices.
 - Map on use: Vision Stage 0 research still comes first when user says go. Vision Stages 3 (Prototype) practices — fastest proof screens — inform each slice's Design step. Vision Stage 11 validation = this plan's Test/Validate steps, then a final hardening pass.
 - The 16-feature order above is the locked engineering order. Vision P0 items (Brain, Diff, Sandbox…) land inside slices 2, 3, 11, 12.
 

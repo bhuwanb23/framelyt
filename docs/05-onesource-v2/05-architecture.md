@@ -3,6 +3,7 @@
 Separate platform into layers. Brain owns truth. Views render and reference. (Model detail: `02-product-brain.md`.)
 
 Plain words:
+
 - Layer = job group in system.
 - Candidate = suggested tool, not locked choice. Check licence, fit, cost before adopt. (Hypothesis until evaluated.)
 
@@ -10,24 +11,25 @@ Plain words:
 
 ## 1. Ten layers
 
-| Layer | Responsibility |
-|---|---|
-| Experience | Workspace areas, editors, canvas, roadmaps, dashboards |
-| AI Interaction | Chat, inline editing, agent workflows |
+| Layer               | Responsibility                                             |
+| ------------------- | ---------------------------------------------------------- |
+| Experience          | Workspace areas, editors, canvas, roadmaps, dashboards     |
+| AI Interaction      | Chat, inline editing, agent workflows                      |
 | Agent Orchestration | Planning steps, tool calls, permissions, execution control |
-| Product Brain | Structured entities, relationships, versions (file 02) |
-| Knowledge | Documents store, semantic search, source retrieval |
-| Change Intelligence | Dependencies, impact analysis, conflict detection |
-| Artifact Engine | Documents, diagrams, decks, reports rendered from Brain |
-| Workflow Engine | Tasks, approvals, events, notifications |
-| Integration | Jira, Linear, Figma, GitHub, analytics, docs/chat tools |
-| Data and Security | Persistence, identity, access control, audit |
+| Product Brain       | Structured entities, relationships, versions (file 02)     |
+| Knowledge           | Documents store, semantic search, source retrieval         |
+| Change Intelligence | Dependencies, impact analysis, conflict detection          |
+| Artifact Engine     | Documents, diagrams, decks, reports rendered from Brain    |
+| Workflow Engine     | Tasks, approvals, events, notifications                    |
+| Integration         | Jira, Linear, Figma, GitHub, analytics, docs/chat tools    |
+| Data and Security   | Persistence, identity, access control, audit               |
 
 Rule chain: AI Interaction proposes through Orchestration. Orchestration checks permissions. Brain changes only on approval event. Artifact Engine renders; never masters facts.
 
 ## 2. Suggested technology direction (candidates)
 
 For initial production-oriented build:
+
 - Frontend: Next.js, React, TypeScript.
 - Rich-text editor: Tiptap.
 - Canvas: React Flow for structured diagrams; tldraw candidate for freeform canvas.
@@ -75,4 +77,5 @@ Demo slice exception (from v1, still valid): Phase 0 can run browser-local with 
 Prototype stage picks smallest stack that passes MVP workflow (file 06). Re-evaluate at each phase gate.
 
 ---
+
 Next: `06-mvp-and-roadmap.md`.

@@ -3,11 +3,12 @@
 **Status: Ideate active. User decision Dec 14: build the full real-world product idea. Do not shrink vision to hackathon-only. Winning slice ships first, full vision follows in phases (file 03).**
 
 Plain words:
+
 - Concept = one product shape. Same user, same pain, different hero.
 - Hero = first wow judges/users see.
 - Slice = first working part of full product. Not a smaller idea.
 
-Inputs locked in Define: POV (no-PM lead, one linked source), jobs J1–J7, trust rules, refusals (no uncited facts, no everything-clone *as first build*).
+Inputs locked in Define: POV (no-PM lead, one linked source), jobs J1–J7, trust rules, refusals (no uncited facts, no everything-clone _as first build_).
 Inputs from Empathize: competitor map (HiFred, ChatPRD, Cursor, Notion, ClickUp, Linear, Productboard, Aha!/ProductPlan, Dovetail, general AI). Full synthesis in file 02.
 
 ---
@@ -49,13 +50,13 @@ Inputs from Empathize: competitor map (HiFred, ChatPRD, Cursor, Notion, ClickUp,
 
 ## Rejected shapes (do not revive without falsifying evidence)
 
-| Shape | Why rejected |
-|---|---|
+| Shape                                                    | Why rejected                                                              |
+| -------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Everything workspace clone (Notion+Linear+Slides in one) | Execution collapse; setup-heavy incumbents already win there; demo sprawl |
-| Generic AI chat writer | ChatGPT/Claude free-rider; no chain, no trust; Originality 1–2 |
-| Roadmap/Gantt tool first | Aha!/Productboard/Linear home turf; no-PM lead needs spec+align first |
-| Feedback analytics first | Dovetail/Productboard bar high; small team lacks volume |
-| Prompt/skill pack for Cursor/ChatGPT | No product proof; thin hackathon entry; keep as distribution later |
+| Generic AI chat writer                                   | ChatGPT/Claude free-rider; no chain, no trust; Originality 1–2            |
+| Roadmap/Gantt tool first                                 | Aha!/Productboard/Linear home turf; no-PM lead needs spec+align first     |
+| Feedback analytics first                                 | Dovetail/Productboard bar high; small team lacks volume                   |
+| Prompt/skill pack for Cursor/ChatGPT                     | No product proof; thin hackathon entry; keep as distribution later        |
 
 ## Decision
 
@@ -64,11 +65,11 @@ This honors user direction (full features, real world) without building sprawl f
 
 Scoring summary (5 best):
 
-| Concept | Execution | Originality | Value | Demo/Iteration | Total |
-|---|---:|---:|---:|---:|---:|
-| A OneSource (+coach) | 5 | 4 | 5 | 5 | **19** |
-| B PM IDE | 4 | 3 | 4 | 4 | 15 |
-| C Coach+Chain alone | 4 | 4 | 5 | 4 | 17 |
+| Concept              | Execution | Originality | Value | Demo/Iteration |  Total |
+| -------------------- | --------: | ----------: | ----: | -------------: | -----: |
+| A OneSource (+coach) |         5 |           4 |     5 |              5 | **19** |
+| B PM IDE             |         4 |           3 |     4 |              4 |     15 |
+| C Coach+Chain alone  |         4 |           4 |     5 |              4 |     17 |
 
 ## Hero order locked for Prototype
 

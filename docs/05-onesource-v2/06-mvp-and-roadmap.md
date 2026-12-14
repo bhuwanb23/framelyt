@@ -4,6 +4,7 @@ Vision is complete. Build order is narrow.
 **Do not build all 12 modules at once.** Start with one complete workflow that proves the signature promise.
 
 Plain words:
+
 - MVP = smallest real version proving core value.
 - Vertical slice = thin path through many modules, not deep build of one module.
 - Phase gate = pass bar. Fail = fix or stop, do not march on.
@@ -15,6 +16,7 @@ Plain words:
 Messy research → Product definition → Visual flow → Requirements → Roadmap → Tasks → Change impact
 
 User steps:
+
 1. Create product workspace.
 2. Import notes and research.
 3. Chat with context-aware Copilot (cited).
@@ -43,15 +45,15 @@ Kill/loop-back rule from v1 Define still applies: if timed rebuild vs current to
 
 ## 3. Seven phases
 
-| Phase | Goal | Major deliverables |
-|---|---|---|
-| 0 Validation | Prove core problem | Interviews, competitor live tests, interactive prototype |
-| 1 Foundation | Establish Product Brain | Workspaces, entities, relationships, version/event history |
-| 2 AI-Native Core | Cursor-like experience | Copilot chat/modes, contextual editing, Document Studio |
-| 3 Visual Studio | Visual product development | AI Canvas, diagram kinds, linked visual elements |
-| 4 Planning+Execution | Strategy to delivery | Requirements full, roadmap studio, tasks, handoffs, 1 tracker push |
-| 5 Intelligence | Changes understandable | Impact Graph full, decision intelligence, approvals, Time Travel |
-| 6 Connected Platform | Real teams at scale | Integrations, collaboration depth, analytics connect, agent workflows |
+| Phase                | Goal                       | Major deliverables                                                    |
+| -------------------- | -------------------------- | --------------------------------------------------------------------- |
+| 0 Validation         | Prove core problem         | Interviews, competitor live tests, interactive prototype              |
+| 1 Foundation         | Establish Product Brain    | Workspaces, entities, relationships, version/event history            |
+| 2 AI-Native Core     | Cursor-like experience     | Copilot chat/modes, contextual editing, Document Studio               |
+| 3 Visual Studio      | Visual product development | AI Canvas, diagram kinds, linked visual elements                      |
+| 4 Planning+Execution | Strategy to delivery       | Requirements full, roadmap studio, tasks, handoffs, 1 tracker push    |
+| 5 Intelligence       | Changes understandable     | Impact Graph full, decision intelligence, approvals, Time Travel      |
+| 6 Connected Platform | Real teams at scale        | Integrations, collaboration depth, analytics connect, agent workflows |
 
 Phases are capability order. Thin vertical slices may cross modules early (MVP workflow above) before any module is "complete."
 
@@ -59,20 +61,20 @@ Hackathon slice mapping: v1 Phase 0 demo (note→spec→tasks→deck→linked ed
 
 ## 4. Long-term high-end features (after MVP proof)
 
-| Feature | Enables |
-|---|---|
-| Product Memory | Persistent understanding across months of decisions (= Brain maturity) |
-| AI Research Agents | Delegated competitor/market investigations with cited reports |
-| Product Impact Graph | Visual dependencies + change consequences (Module 9) |
-| Living Canvas | Diagrams bound to live requirements (Module 2) |
-| Product Time Travel | Historical state reconstruction (Module 9) |
-| Strategy Consistency AI | Goal vs execution conflicts (Module 5) |
-| Roadmap Scenario Simulator | Plan compare under stated assumptions (Module 7) |
-| Product Review Agent | Critique requirements, evidence, scope (Modules 4/6) |
-| Stakeholder AI | Audience-tailored communication (Module 10) |
-| Decision-to-Outcome Intelligence | Decisions traced to measured results (Module 11) |
-| Custom PM Agents | Specialized discovery/planning/review workflows (Module 1) |
-| Workspace Automation | Review workflows triggered by important changes (Module 12) |
+| Feature                          | Enables                                                                |
+| -------------------------------- | ---------------------------------------------------------------------- |
+| Product Memory                   | Persistent understanding across months of decisions (= Brain maturity) |
+| AI Research Agents               | Delegated competitor/market investigations with cited reports          |
+| Product Impact Graph             | Visual dependencies + change consequences (Module 9)                   |
+| Living Canvas                    | Diagrams bound to live requirements (Module 2)                         |
+| Product Time Travel              | Historical state reconstruction (Module 9)                             |
+| Strategy Consistency AI          | Goal vs execution conflicts (Module 5)                                 |
+| Roadmap Scenario Simulator       | Plan compare under stated assumptions (Module 7)                       |
+| Product Review Agent             | Critique requirements, evidence, scope (Modules 4/6)                   |
+| Stakeholder AI                   | Audience-tailored communication (Module 10)                            |
+| Decision-to-Outcome Intelligence | Decisions traced to measured results (Module 11)                       |
+| Custom PM Agents                 | Specialized discovery/planning/review workflows (Module 1)             |
+| Workspace Automation             | Review workflows triggered by important changes (Module 12)            |
 
 Explicit non-goal: autonomous product management. AI accelerates analysis and execution. Judgment, customer understanding, accountability stay human.
 
@@ -93,4 +95,5 @@ Explicit non-goal: autonomous product management. AI accelerates analysis and ex
 4. Then Foundation build. No code in Ideate stage per team process.
 
 ---
+
 -companion: `07-gaps-and-validation.md` for unknowns.

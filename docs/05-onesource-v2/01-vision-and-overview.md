@@ -8,6 +8,7 @@ Older packs stay as history: Define in `../02-define/`, first Ideate in `../03-i
 Where old and new differ, this v2 pack wins for planning. Facts marked Hypothesis need tests.
 
 Plain words:
+
 - Brain = Product Brain. System that remembers product facts and links.
 - Artifact = output user sees: document, diagram, roadmap, task list, slides.
 - Agent = AI helper that does steps and waits for approval.
@@ -17,6 +18,7 @@ Plain words:
 ## 1. Big idea in one page
 
 Open OneSource. Type one line:
+
 > "I want to build a healthcare scheduling platform for small clinics."
 
 You do NOT get one generic document.
@@ -29,6 +31,7 @@ Nothing is a loose copy.
 Signature moment:
 You remove "appointment reminders" from scope.
 OneSource lists what changes:
+
 - PRD section to update.
 - 3 user stories.
 - 2 roadmap milestones.
@@ -59,6 +62,7 @@ AI editors fail when they only see the current prompt.
 Product work has the same disease, worse: evidence in chats, plans in docs, tasks in trackers, slides in copies.
 
 OneSource applies the same logic to products:
+
 - Codebase → Product Brain.
 - Files → Connected product objects.
 - Edit file → Change propagates with review.
@@ -69,20 +73,20 @@ Guard: every claim shows source or To confirm. AI proposes, human decides.
 
 ## 4. Complete lifecycle (12 stages)
 
-| Stage | What happens | Brain objects touched |
-|---|---|---|
-| 1 Discover | Market, competitors, interviews, feedback | Research, sources |
-| 2 Understand | Themes, personas, problem definition | Insights, problems |
-| 3 Ideate | Brainstorm, concepts, canvas | Concepts, opportunities |
-| 4 Validate | Hypotheses, experiments, evidence check | Hypotheses, experiments |
-| 5 Strategize | Positioning, goals, priorities | Goals, strategy |
-| 6 Define | PRD, requirements, acceptance criteria | Requirements, features |
-| 7 Design | Flows, diagrams, UX briefs | Diagrams, flows |
-| 8 Plan | Roadmap, milestones, dependencies | Roadmap items |
-| 9 Execute | Tasks, sprints, handoffs | Tasks, releases |
-| 10 Communicate | Slides, updates, reports | Views, exports |
-| 11 Measure | Metrics, results, feedback | Metrics, outcomes |
-| 12 Improve | Learnings, decision updates | Decisions, learnings |
+| Stage          | What happens                              | Brain objects touched   |
+| -------------- | ----------------------------------------- | ----------------------- |
+| 1 Discover     | Market, competitors, interviews, feedback | Research, sources       |
+| 2 Understand   | Themes, personas, problem definition      | Insights, problems      |
+| 3 Ideate       | Brainstorm, concepts, canvas              | Concepts, opportunities |
+| 4 Validate     | Hypotheses, experiments, evidence check   | Hypotheses, experiments |
+| 5 Strategize   | Positioning, goals, priorities            | Goals, strategy         |
+| 6 Define       | PRD, requirements, acceptance criteria    | Requirements, features  |
+| 7 Design       | Flows, diagrams, UX briefs                | Diagrams, flows         |
+| 8 Plan         | Roadmap, milestones, dependencies         | Roadmap items           |
+| 9 Execute      | Tasks, sprints, handoffs                  | Tasks, releases         |
+| 10 Communicate | Slides, updates, reports                  | Views, exports          |
+| 11 Measure     | Metrics, results, feedback                | Metrics, outcomes       |
+| 12 Improve     | Learnings, decision updates               | Decisions, learnings    |
 
 Continuity rule: Stage 1 insight stays linked to requirement, task, outcome. No stage starts from blank copy.
 
@@ -90,6 +94,7 @@ Continuity rule: Stage 1 insight stays linked to requirement, task, outcome. No 
 
 No single feature is unique. AI writing, diagrams, roadmaps, tracking all exist.
 Claimed difference is the combination of four:
+
 1. **Persistent product understanding.** Brain holds history, decisions, evidence, current state.
 2. **Connected artifacts.** Documents, diagrams, tasks, roadmaps reference one state.
 3. **Change intelligence.** Changes list downstream effects for approval. (Signature: Product Impact Graph, file 04.)
@@ -101,14 +106,14 @@ Do not claim defensible gap until competitor live tests pass (file 07).
 
 ## 6. What v2 changes from v1
 
-| v1 (03-ideate) | v2 (this pack) | Why |
-|---|---|---|
-| Spec object = master | Product Brain = master, spec is one object inside | Canvas/strategy/decisions need same home |
-| 5 screens, coach first | 6 workspace areas + persistent assistant | Full lifecycle, power PMs included |
-| Impact = linked edit wow | Impact Graph + review-before-apply | Remove feature → see all effects |
-| Ask = Phase 1 lite | Copilot modes Ask/Explore/Create/Edit/Agent | Cursor-like operation is core |
-| Phases 0–4 | Phases 0–6 with validation first | Prove pain before foundation spend |
-| MVP = note→deck | MVP = research→change impact | Prove signature, not just draft speed |
+| v1 (03-ideate)           | v2 (this pack)                                    | Why                                      |
+| ------------------------ | ------------------------------------------------- | ---------------------------------------- |
+| Spec object = master     | Product Brain = master, spec is one object inside | Canvas/strategy/decisions need same home |
+| 5 screens, coach first   | 6 workspace areas + persistent assistant          | Full lifecycle, power PMs included       |
+| Impact = linked edit wow | Impact Graph + review-before-apply                | Remove feature → see all effects         |
+| Ask = Phase 1 lite       | Copilot modes Ask/Explore/Create/Edit/Agent       | Cursor-like operation is core            |
+| Phases 0–4               | Phases 0–6 with validation first                  | Prove pain before foundation spend       |
+| MVP = note→deck          | MVP = research→change impact                      | Prove signature, not just draft speed    |
 
 Kept from v1: no-PM coach entry, trust tags, human approval, paste-first, refusals (no invented facts, no auto-send, no forced migration).
 
@@ -131,4 +136,5 @@ Kept from v1: no-PM coach entry, trust tags, human approval, paste-first, refusa
 7. `07-gaps-and-validation.md` — honest unknowns and tests.
 
 ---
+
 Next: `02-product-brain.md`.
