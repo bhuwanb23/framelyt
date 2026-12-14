@@ -30,6 +30,9 @@ model User {
   createdEntities ProductEntity[] @relation("EntityCreator")
   updatedEntities ProductEntity[] @relation("EntityUpdater")
   sourceRefsCreated SourceReference[] @relation("SourceRefCreator")
+  createdArtifacts Artifact[] @relation("ArtifactCreator")
+  updatedArtifacts Artifact[] @relation("ArtifactUpdater")
+  artifactRevisions ArtifactRevision[] @relation("RevisionCreator")
 
   @@map("users")
 }
@@ -124,6 +127,7 @@ model Project {
   workspaceId     String
   workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   productEntities ProductEntity[]
+  artifacts       Artifact[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -182,6 +186,46 @@ model SourceReference {
   @@map("source_references")
 }
 
+
+// Phase 2.3: artifacts. Metadata points at the current immutable revision.
+// Small content lives in the revision row. Large content later uses object storage.
+model Artifact {
+  id             String   @id @default(cuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type           String // DOCUMENT | DIAGRAM | CANVAS | ROADMAP | PRESENTATION | REPORT | DATASET
+  title          String
+  status         String   @default("DRAFT") // DRAFT | ACTIVE | ARCHIVED
+  currentVersion Int      @default(1)
+  createdBy      String
+  creator        User     @relation("ArtifactCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  updatedBy      String
+  updater        User     @relation("ArtifactUpdater", fields: [updatedBy], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  revisions ArtifactRevision[]
+
+  @@index([projectId, type])
+  @@index([status])
+  @@map("artifacts")
+}
+
+model ArtifactRevision {
+  id            String   @id @default(cuid())
+  artifactId    String
+  artifact      Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  version       Int
+  contentFormat String   @default("TEXT") // TEXT | JSON | MARKDOWN
+  content       String   @default("")
+  createdBy     String
+  creator       User     @relation("RevisionCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([artifactId, version])
+  @@index([artifactId, version])
+  @@map("artifact_revisions")
+}
 
 model AuditEvent {
   id        String   @id @default(cuid())

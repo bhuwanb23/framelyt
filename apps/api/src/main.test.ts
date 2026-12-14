@@ -345,6 +345,104 @@ describe("API integration", () => {
     expect(metrics.body).toHaveLength(1);
   });
 
+  it("Phase 2.3: artifact create, edit, old version, restore, stale write, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `art-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Art Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Art WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Art Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    // Create v1.
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({ type: "DOCUMENT", title: "Spec", contentFormat: "MARKDOWN", content: "# v1 draft" })
+      .expect(201);
+    expect(created.body.currentVersion).toBe(1);
+    expect(created.body.content).toBe("# v1 draft");
+
+    // Stale write is rejected before any edit succeeds.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${created.body.id}`)
+      .set("Cookie", auth)
+      .send({ content: "stale", expectedVersion: 9 })
+      .expect(409);
+
+    // Edit makes v2. Old v1 stays readable and immutable.
+    const edited = await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${created.body.id}`)
+      .set("Cookie", auth)
+      .send({ content: "# v2 final", expectedVersion: 1 })
+      .expect(200);
+    expect(edited.body.currentVersion).toBe(2);
+    expect(edited.body.content).toBe("# v2 final");
+
+    const oldVersion = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${created.body.id}/versions/1`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(oldVersion.body.content).toBe("# v1 draft");
+
+    const versions = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${created.body.id}/versions`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(versions.body).toHaveLength(2);
+
+    // Restore v1 copies it forward as v3. History is not rewritten.
+    const restored = await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${created.body.id}/restore`)
+      .set("Cookie", auth)
+      .send({ version: 1, expectedVersion: 2 })
+      .expect(201);
+    expect(restored.body.currentVersion).toBe(3);
+    expect(restored.body.content).toBe("# v1 draft");
+
+    const afterRestore = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${created.body.id}/versions`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(afterRestore.body).toHaveLength(3);
+    expect(afterRestore.body[1].content).toBe("# v2 final");
+
+    // Cross-project denial: outsider gets 404 on read and list.
+    await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${created.body.id}`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+
+    // List summaries for members work and hide content.
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0].content).toBeUndefined();
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
 import type {
+  ArtifactDto,
+  ArtifactSummaryDto,
   ProductEntityDto,
   ProductEntityType,
   ProjectDto,
@@ -57,6 +59,11 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [brainTitle, setBrainTitle] = useState("");
   const [brainBody, setBrainBody] = useState("");
   const [brainError, setBrainError] = useState("");
+  // Phase 2.3: artifacts panel (create + list current versions).
+  const [artifacts, setArtifacts] = useState<ArtifactSummaryDto[]>([]);
+  const [artifactTitle, setArtifactTitle] = useState("");
+  const [artifactContent, setArtifactContent] = useState("");
+  const [artifactError, setArtifactError] = useState("");
 
   const loadProjects = useCallback(async () => {
     try {
@@ -137,6 +144,45 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   useEffect(() => {
     void loadBrain();
   }, [loadBrain]);
+
+  const loadArtifacts = useCallback(async () => {
+    if (!brainProjectId) return;
+    try {
+      const rows = await apiFetch<ArtifactSummaryDto[] | null>(
+        `/projects/${brainProjectId}/artifacts`,
+      );
+      setArtifacts(rows ?? []);
+      setArtifactError("");
+    } catch (err) {
+      setArtifactError(err instanceof Error ? err.message : "Could not load artifacts");
+    }
+  }, [brainProjectId]);
+
+  useEffect(() => {
+    void loadArtifacts();
+  }, [loadArtifacts]);
+
+  const createArtifact = async (): Promise<void> => {
+    const title = artifactTitle.trim();
+    if (!brainProjectId || !title) return;
+    try {
+      const created = await apiFetch<ArtifactDto>(`/projects/${brainProjectId}/artifacts`, {
+        method: "POST",
+        body: JSON.stringify({
+          type: "DOCUMENT",
+          title,
+          contentFormat: "TEXT",
+          content: artifactContent,
+        }),
+      });
+      void created;
+      setArtifactTitle("");
+      setArtifactContent("");
+      await loadArtifacts();
+    } catch (err) {
+      setArtifactError(err instanceof Error ? err.message : "Create failed");
+    }
+  };
 
   const createBrainEntity = async (): Promise<void> => {
     const title = brainTitle.trim();
@@ -472,6 +518,58 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                   </ul>
                   {brainProjectId && brainEntities.length === 0 && !brainError ? (
                     <p className="mt-2 text-sm">No entities yet in this project.</p>
+                  ) : null}
+                </div>
+
+                <div className="mt-8 border-t pt-4">
+                  <h3 className="font-semibold">Artifacts</h3>
+                  <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                    Versioned documents for the chosen project above.
+                  </p>
+                  <form
+                    className="mt-2 flex flex-wrap gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void createArtifact();
+                    }}
+                  >
+                    <label className="sr-only" htmlFor="artifact-title">
+                      Artifact title
+                    </label>
+                    <input
+                      id="artifact-title"
+                      value={artifactTitle}
+                      onChange={(event) => setArtifactTitle(event.target.value)}
+                      placeholder="Artifact title"
+                      className="rounded border px-2 py-1 text-sm"
+                    />
+                    <label className="sr-only" htmlFor="artifact-content">
+                      Artifact content
+                    </label>
+                    <input
+                      id="artifact-content"
+                      value={artifactContent}
+                      onChange={(event) => setArtifactContent(event.target.value)}
+                      placeholder="Content"
+                      className="rounded border px-2 py-1 text-sm"
+                    />
+                    <Button type="submit">Create artifact</Button>
+                  </form>
+                  {artifactError ? (
+                    <p role="alert" className="mt-2 text-sm text-red-600">
+                      {artifactError}
+                    </p>
+                  ) : null}
+                  <ul className="mt-3 space-y-1">
+                    {artifacts.map((artifact) => (
+                      <li key={artifact.id} className="text-sm">
+                        <span className="font-medium">{artifact.title}</span> · {artifact.type} · v
+                        {artifact.currentVersion}
+                      </li>
+                    ))}
+                  </ul>
+                  {brainProjectId && artifacts.length === 0 && !artifactError ? (
+                    <p className="mt-2 text-sm">No artifacts yet in this project.</p>
                   ) : null}
                 </div>
               </div>

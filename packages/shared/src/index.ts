@@ -174,8 +174,9 @@ export function parseJsonSafe<T>(text: string | null | undefined, fallback: T): 
   }
 }
 
-// Phases 1.9 to 1.12 additions, then Phase 2.2 Product Brain.
+// Phases 1.9 to 1.12 additions, then Phase 2.2 Product Brain, then 2.3 artifacts.
 export * from "./ai.js";
 export * from "./jobs.js";
 export * from "./security.js";
 export * from "./product-brain.js";
+export * from "./artifacts.js";

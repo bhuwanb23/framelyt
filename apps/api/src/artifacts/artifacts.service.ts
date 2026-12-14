@@ -1,0 +1,240 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { prisma } from "@onesource/database";
+import {
+  type ArtifactDto,
+  type ArtifactRevisionDto,
+  type ArtifactStatus,
+  type ArtifactSummaryDto,
+  type ArtifactType,
+  type ContentFormat,
+  type CreateArtifactInput,
+  type RestoreArtifactInput,
+  type UpdateArtifactInput,
+} from "@onesource/shared";
+import { AuthorizationService } from "../common/authorization.service.js";
+import {
+  ARTIFACT_STORE,
+  type ArtifactRow,
+  type ArtifactStore,
+  type RevisionRow,
+} from "./artifacts.store.js";
+
+function toSummary(row: ArtifactRow): ArtifactSummaryDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    type: row.type as ArtifactType,
+    title: row.title,
+    contentFormat: "TEXT",
+    status: row.status as ArtifactStatus,
+    currentVersion: row.currentVersion,
+    createdBy: row.createdBy,
+    updatedBy: row.updatedBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toDto(row: ArtifactRow, revision: RevisionRow): ArtifactDto {
+  return {
+    ...toSummary(row),
+    contentFormat: revision.contentFormat as ContentFormat,
+    content: revision.content,
+  };
+}
+
+function toRevisionDto(row: RevisionRow): ArtifactRevisionDto {
+  return {
+    id: row.id,
+    artifactId: row.artifactId,
+    version: row.version,
+    contentFormat: row.contentFormat as ContentFormat,
+    content: row.content,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+async function writeAudit(
+  actorId: string,
+  action: string,
+  artifactId: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  await prisma.auditEvent.create({
+    data: {
+      actorId,
+      action,
+      entity: "artifact",
+      entityId: artifactId,
+      metadata: JSON.stringify(metadata),
+    },
+  });
+}
+
+/**
+ * Phase 2.3 artifact engine.
+ * Every content edit makes a new immutable revision. Restore copies forward.
+ * Title-only edits do not make a revision and do not grow the version.
+ * Access goes through the project. Viewer reads. Member and up writes.
+ */
+@Injectable()
+export class ArtifactsService {
+  constructor(
+    @Inject(ARTIFACT_STORE) private readonly store: ArtifactStore,
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+  ) {}
+
+  private async loadProjectForWrite(userId: string, projectId: string) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "modify artifacts");
+    if (project.status === "ARCHIVED") {
+      throw new ConflictException("This project is archived. Restore it before editing artifacts.");
+    }
+    return project;
+  }
+
+  private async loadArtifact(userId: string, artifactId: string) {
+    const row = await this.store.findArtifact(artifactId);
+    if (!row) throw new NotFoundException("Artifact not found");
+    await this.authz.assertProjectAccess(userId, row.projectId);
+    return row;
+  }
+
+  private async loadArtifactForWrite(userId: string, artifactId: string) {
+    const row = await this.loadArtifact(userId, artifactId);
+    await this.loadProjectForWrite(userId, row.projectId);
+    return row;
+  }
+
+  async createArtifact(
+    userId: string,
+    projectId: string,
+    input: CreateArtifactInput,
+  ): Promise<ArtifactDto> {
+    const project = await this.loadProjectForWrite(userId, projectId);
+    const { artifact, revision } = await this.store.createArtifactWithRevision({
+      projectId: project.id,
+      type: input.type,
+      title: input.title,
+      status: input.status ?? "DRAFT",
+      contentFormat: input.contentFormat ?? "TEXT",
+      content: input.content ?? "",
+      createdBy: userId,
+    });
+    await writeAudit(userId, "artifact.created", artifact.id, { type: artifact.type, version: 1 });
+    return toDto(artifact, revision);
+  }
+
+  async listArtifacts(userId: string, projectId: string): Promise<ArtifactSummaryDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await this.store.listArtifacts(projectId);
+    return rows.map(toSummary);
+  }
+
+  async getArtifact(userId: string, artifactId: string): Promise<ArtifactDto> {
+    const row = await this.loadArtifact(userId, artifactId);
+    const revision = await this.store.findCurrentRevision(artifactId, row.currentVersion);
+    if (!revision) throw new NotFoundException("Current revision not found");
+    return toDto(row, revision);
+  }
+
+  async updateArtifact(
+    userId: string,
+    artifactId: string,
+    input: UpdateArtifactInput,
+  ): Promise<ArtifactDto> {
+    const row = await this.loadArtifactForWrite(userId, artifactId);
+    if (row.status === "ARCHIVED") {
+      throw new ConflictException("This artifact is archived and cannot be edited.");
+    }
+    const current = await this.store.findCurrentRevision(artifactId, row.currentVersion);
+    if (!current) throw new NotFoundException("Current revision not found");
+
+    const hasContentEdit = input.content !== undefined || input.contentFormat !== undefined;
+    if (!hasContentEdit) {
+      const updated = await this.store.updateTitleAndStatus({
+        artifactId,
+        expectedVersion: input.expectedVersion,
+        title: input.title,
+        status: input.status,
+        updatedBy: userId,
+      });
+      if (!updated) {
+        throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
+      }
+      await writeAudit(userId, "artifact.updated", artifactId, { metadataOnly: true });
+      return toDto(updated, current);
+    }
+
+    const nextContent = input.content ?? current.content;
+    const nextFormat = input.contentFormat ?? current.contentFormat;
+    const appended = await this.store.appendRevision({
+      artifactId,
+      expectedVersion: input.expectedVersion,
+      title: input.title,
+      status: input.status,
+      contentFormat: nextFormat,
+      content: nextContent,
+      createdBy: userId,
+    });
+    if (!appended) {
+      throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
+    }
+    await writeAudit(userId, "artifact.edited", artifactId, {
+      version: appended.artifact.currentVersion,
+    });
+    return toDto(appended.artifact, appended.revision);
+  }
+
+  async listVersions(userId: string, artifactId: string): Promise<ArtifactRevisionDto[]> {
+    await this.loadArtifact(userId, artifactId);
+    const rows = await this.store.listRevisions(artifactId);
+    return rows.map(toRevisionDto);
+  }
+
+  async getVersion(
+    userId: string,
+    artifactId: string,
+    version: number,
+  ): Promise<ArtifactRevisionDto> {
+    await this.loadArtifact(userId, artifactId);
+    const revision = await this.store.findRevision(artifactId, version);
+    if (!revision) throw new NotFoundException("Version not found");
+    return toRevisionDto(revision);
+  }
+
+  async restoreArtifact(
+    userId: string,
+    artifactId: string,
+    input: RestoreArtifactInput,
+  ): Promise<ArtifactDto> {
+    const row = await this.loadArtifactForWrite(userId, artifactId);
+    if (row.status === "ARCHIVED") {
+      throw new ConflictException("This artifact is archived and cannot be restored.");
+    }
+    const target = await this.store.findRevision(artifactId, input.version);
+    if (!target) throw new BadRequestException("Version not found for this artifact");
+    const appended = await this.store.appendRevision({
+      artifactId,
+      expectedVersion: input.expectedVersion,
+      contentFormat: target.contentFormat,
+      content: target.content,
+      createdBy: userId,
+    });
+    if (!appended) {
+      throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
+    }
+    await writeAudit(userId, "artifact.restored", artifactId, {
+      fromVersion: input.version,
+      newVersion: appended.artifact.currentVersion,
+    });
+    return toDto(appended.artifact, appended.revision);
+  }
+}

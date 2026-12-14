@@ -10,6 +10,7 @@ import { AiModule } from "./ai/ai.module";
 import { JobsModule } from "./jobs/jobs.module";
 import { AuthorizationModule } from "./common/authorization.module";
 import { ProductBrainModule } from "./product-brain/product-brain.module.js";
+import { ArtifactsModule } from "./artifacts/artifacts.module.js";
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ProductBrainModule } from "./product-brain/product-brain.module.js";
     AiModule,
     JobsModule,
     ProductBrainModule,
+    ArtifactsModule,
   ],
 })
 export class AppModule {}
