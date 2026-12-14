@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
 import type {
   ArtifactDto,
+  BuildContextResultDto,
   ArtifactSummaryDto,
   SearchHitDto,
   ProductEntityDto,
@@ -69,6 +70,10 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<SearchHitDto[]>([]);
   const [searchError, setSearchError] = useState("");
+  // Phase 2.5: context panel (build only, no model call).
+  const [contextPrompt, setContextPrompt] = useState("");
+  const [contextResult, setContextResult] = useState<BuildContextResultDto | null>(null);
+  const [contextError, setContextError] = useState("");
 
   const loadProjects = useCallback(async () => {
     try {
@@ -189,6 +194,20 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
     }
   };
 
+  const buildContext = async (): Promise<void> => {
+    const prompt = contextPrompt.trim();
+    if (!brainProjectId || !prompt) return;
+    try {
+      const res = await apiFetch<BuildContextResultDto>(`/projects/${brainProjectId}/context`, {
+        method: "POST",
+        body: JSON.stringify({ prompt }),
+      });
+      setContextResult(res);
+      setContextError("");
+    } catch (err) {
+      setContextError(err instanceof Error ? err.message : "Build context failed");
+    }
+  };
   const runSearch = async (): Promise<void> => {
     const query = searchQuery.trim();
     if (!brainProjectId || !query) return;
@@ -628,6 +647,54 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                         </li>
                       ))}
                     </ul>
+                  </div>
+
+                  <div className="mt-8 border-t pt-4">
+                    <h3 className="font-semibold">AI context</h3>
+                    <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                      Assembles authorized project context for the model. No model call here.
+                    </p>
+                    <form
+                      className="mt-2 flex gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void buildContext();
+                      }}
+                    >
+                      <label className="sr-only" htmlFor="context-prompt">
+                        Context prompt
+                      </label>
+                      <input
+                        id="context-prompt"
+                        value={contextPrompt}
+                        onChange={(event) => setContextPrompt(event.target.value)}
+                        placeholder="Ask about the project"
+                        className="rounded border px-2 py-1 text-sm"
+                      />
+                      <Button type="submit">Build context</Button>
+                    </form>
+                    {contextError ? (
+                      <p role="alert" className="mt-2 text-sm text-red-600">
+                        {contextError}
+                      </p>
+                    ) : null}
+                    {contextResult ? (
+                      <div className="mt-3 text-sm">
+                        <p>
+                          Tokens {contextResult.diagnostics.tokensUsed} /
+                          {contextResult.diagnostics.tokenBudget} · Uncertainty{" "}
+                          {contextResult.diagnostics.uncertaintyLevel}
+                        </p>
+                        <ul className="mt-2 space-y-1">
+                          {contextResult.sources.map((source, index) => (
+                            <li key={index}>
+                              {source.kind} · {source.title} · v{source.version} · {source.tokens}{" "}
+                              tokens
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                   </div>
 
                   {brainProjectId && artifacts.length === 0 && !artifactError ? (
