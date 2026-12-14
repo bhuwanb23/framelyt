@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Inject,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import type {
   ApproveStagedChangeInput,
@@ -13,12 +7,12 @@ import type {
   StagedChangeState,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
-import { ArtifactsService } from "../artifacts/artifacts.service.js";
+import { ApprovalsService } from "./approvals.service.js";
 
 /**
- * Phase 2.7 staged changes.
- * Agents propose. People approve. A stale base version never applies.
- * The proposed content is stored here, not written to the artifact.
+ * Phase 2.7 staged changes, now backed by Phase 2.11 approvals.
+ * Proposals create both rows. Decisions go through ApprovalsService,
+ * which enforces owner/admin approval and the self-approval setting.
  */
 
 function toDto(row: {
@@ -54,28 +48,11 @@ function toDto(row: {
   };
 }
 
-async function writeAudit(
-  actorId: string,
-  action: string,
-  changeId: string,
-  metadata: Record<string, unknown> = {},
-): Promise<void> {
-  await prisma.auditEvent.create({
-    data: {
-      actorId,
-      action,
-      entity: "staged_change",
-      entityId: changeId,
-      metadata: JSON.stringify(metadata),
-    },
-  });
-}
-
 @Injectable()
 export class StagedChangesService {
   constructor(
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
-    @Inject(ArtifactsService) private readonly artifacts: ArtifactsService,
+    @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
   ) {}
 
   async proposeEdit(params: {
@@ -85,27 +62,13 @@ export class StagedChangesService {
     baseVersion: number;
     proposedContent: string;
   }): Promise<StagedChangeDto> {
-    await this.authz.assertProjectAccess(params.userId, params.projectId);
-    const current = await prisma.artifact.findUnique({ where: { id: params.artifactId } });
-    if (!current || current.projectId !== params.projectId) {
-      throw new NotFoundException("Artifact not found in this project");
-    }
-    const preview = params.proposedContent.slice(0, 500);
-    const row = await prisma.stagedChange.create({
-      data: {
-        projectId: params.projectId,
-        artifactId: params.artifactId,
-        kind: "EDIT_ARTIFACT",
-        state: "PENDING",
-        baseVersion: params.baseVersion,
-        preview,
-        proposedContent: params.proposedContent,
-        proposedBy: params.userId,
-      },
-    });
-    await writeAudit(params.userId, "change.staged", row.id, {
+    const approval = await this.approvals.createDraft(params.userId, params.projectId, {
       artifactId: params.artifactId,
       baseVersion: params.baseVersion,
+      proposedContent: params.proposedContent,
+    });
+    const row = await prisma.stagedChange.findUniqueOrThrow({
+      where: { id: approval.stagedChangeId },
     });
     return toDto(row);
   }
@@ -136,54 +99,16 @@ export class StagedChangesService {
     changeId: string,
     input: ApproveStagedChangeInput,
   ): Promise<StagedChangeDto> {
-    const { role } = await this.authz.assertProjectAccess(
-      userId,
-      await this.loadProjectOf(changeId),
-    );
-    this.authz.assertRole(role, "member", "approve staged changes");
-    const row = await this.loadChange(userId, changeId);
-    if (row.state !== "PENDING") {
-      throw new BadRequestException("Only PENDING changes can be approved.");
-    }
-    if (input.expectedBaseVersion !== row.baseVersion) {
-      throw new ConflictException("Stale approval base. Reload the change and try again.");
-    }
-    const artifact = await this.artifacts.getArtifact(userId, row.artifactId);
-    if (artifact.currentVersion !== row.baseVersion) {
-      throw new ConflictException(
-        "Target artifact moved since this change was staged. Stale change.",
-      );
-    }
-    await this.artifacts.updateArtifact(userId, row.artifactId, {
-      content: row.proposedContent,
-      expectedVersion: row.baseVersion,
+    await this.loadChange(userId, changeId);
+    await this.approvals.approveByStaged(userId, changeId, {
+      expectedBaseVersion: input.expectedBaseVersion,
     });
-    const updated = await prisma.stagedChange.update({
-      where: { id: changeId },
-      data: { state: "APPLIED", decidedBy: userId, decidedAt: new Date() },
-    });
-    await writeAudit(userId, "change.approved", changeId, { artifactId: row.artifactId });
-    return toDto(updated);
+    return this.getChange(userId, changeId);
   }
 
   async reject(userId: string, changeId: string): Promise<StagedChangeDto> {
-    const row = await this.loadChange(userId, changeId);
-    const { role } = await this.authz.assertProjectAccess(userId, row.projectId);
-    this.authz.assertRole(role, "member", "reject staged changes");
-    if (row.state === "APPLIED") {
-      throw new BadRequestException("An applied change cannot be rejected.");
-    }
-    const updated = await prisma.stagedChange.update({
-      where: { id: changeId },
-      data: { state: "REJECTED", decidedBy: userId, decidedAt: new Date() },
-    });
-    await writeAudit(userId, "change.rejected", changeId, { artifactId: row.artifactId });
-    return toDto(updated);
-  }
-
-  private async loadProjectOf(changeId: string): Promise<string> {
-    const row = await prisma.stagedChange.findUnique({ where: { id: changeId } });
-    if (!row) throw new NotFoundException("Staged change not found");
-    return row.projectId;
+    await this.loadChange(userId, changeId);
+    await this.approvals.rejectByStaged(userId, changeId, {});
+    return this.getChange(userId, changeId);
   }
 }

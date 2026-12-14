@@ -187,3 +187,4 @@ export * from "./staged-changes.js";
 export * from "./events.js";
 export * from "./relationships.js";
 export * from "./changes.js";
+export * from "./approvals.js";

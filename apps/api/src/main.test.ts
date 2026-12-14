@@ -1495,6 +1495,303 @@ describe("API integration", () => {
       .expect(401);
   });
 
+  it("Phase 2.11: approval workflow, policies, stale apply, revision, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    async function reg(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password: "TestPass123!" })
+        .expect(200);
+      const sc = res.headers["set-cookie"];
+      return ((Array.isArray(sc) ? (sc[0] ?? "") : (sc ?? "")).split(";")[0] ?? "") as string;
+    }
+    const memberAuth = await reg(`appr-member-${stamp}@example.com`, "Appr Member");
+    const outsiderAuth = await reg(`appr-out-${stamp}@example.com`, "Appr Outsider");
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Appr WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", auth)
+      .send({ email: `appr-member-${stamp}@example.com`, role: "member" })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Appr Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+    const mkArt = async (title: string, content: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/artifacts`)
+        .set("Cookie", auth)
+        .send({ type: "DOCUMENT", title, contentFormat: "TEXT", content })
+        .expect(201);
+    const propose = async (artifactId: string, baseVersion: number, proposedContent: string) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/approvals`)
+        .set("Cookie", auth)
+        .send({ artifactId, baseVersion, proposedContent })
+        .expect(201);
+
+    // Happy path: DRAFT preview, submit, under review, approve applies with revision and change record.
+    const art1 = await mkArt("Spec A", "v1 line\nold line");
+    const ap1 = await propose(art1.body.id, 1, "v1 line\nnew line");
+    expect(ap1.body.state).toBe("DRAFT");
+    expect(ap1.body.stagedChangeId).toBeTruthy();
+    expect(ap1.body.beforeContent).toContain("old line");
+    expect(ap1.body.afterContent).toContain("new line");
+    expect(ap1.body.textDiff.addedLines.join(" ")).toContain("new line");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(400);
+    const submitted = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/submit`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(submitted.body.state).toBe("SUBMITTED");
+    const opened = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${ap1.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(opened.body.state).toBe("UNDER_REVIEW");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/approve`)
+      .set("Cookie", memberAuth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 99 })
+      .expect(409);
+    const applied1 = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(201);
+    expect(applied1.body.state).toBe("APPLIED");
+    const art1After = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${art1.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(art1After.body.content).toContain("new line");
+    expect(art1After.body.currentVersion).toBe(2);
+    const staged1 = await request(app.getHttpServer())
+      .get(`/api/v1/staged-changes/${ap1.body.stagedChangeId}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(staged1.body.state).toBe("APPLIED");
+    const artChanges = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${art1.body.id}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(artChanges.body.length).toBeGreaterThan(0);
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(400);
+
+    // Reject path: artifact unchanged, later approve is 400.
+    const art2 = await mkArt("Spec B", "keep me");
+    const ap2 = await propose(art2.body.id, 1, "change me");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap2.body.id}/submit`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    const rejected = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap2.body.id}/reject`)
+      .set("Cookie", auth)
+      .send({ note: "Not now" })
+      .expect(201);
+    expect(rejected.body.state).toBe("REJECTED");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap2.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(400);
+    const art2After = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${art2.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(art2After.body.content).toBe("keep me");
+    expect(art2After.body.currentVersion).toBe(1);
+
+    // Request revision returns to DRAFT. Non-requester cancel is 403. Requester cancel works.
+    const art3 = await mkArt("Spec C", "draft c");
+    const ap3 = await propose(art3.body.id, 1, "draft c v2");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap3.body.id}/submit`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    const revised = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap3.body.id}/request-revision`)
+      .set("Cookie", auth)
+      .send({ note: "Fix tone" })
+      .expect(201);
+    expect(revised.body.state).toBe("DRAFT");
+    expect(revised.body.note).toContain("Fix tone");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap3.body.id}/cancel`)
+      .set("Cookie", memberAuth)
+      .send({})
+      .expect(403);
+    const cancelled = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap3.body.id}/cancel`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(cancelled.body.state).toBe("CANCELLED");
+
+    // Self-approval restrict: owner cannot approve own request until setting allows it again.
+    const art4 = await mkArt("Spec D", "self v1");
+    const ap4 = await propose(art4.body.id, 1, "self v2");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap4.body.id}/submit`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    const wsNow = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", auth)
+      .send({
+        settings: { approval: { selfApproval: "restrict" } },
+        expectedUpdatedAt: wsNow.body.updatedAt,
+      })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap4.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(403);
+    const wsNow2 = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/workspaces/${workspaceId}`)
+      .set("Cookie", auth)
+      .send({
+        settings: { approval: { selfApproval: "allow" } },
+        expectedUpdatedAt: wsNow2.body.updatedAt,
+      })
+      .expect(200);
+    const applied4 = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap4.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(201);
+    expect(applied4.body.state).toBe("APPLIED");
+
+    // Concurrent edit: approve fails 409, request stays APPROVED, apply retry fails, new proposal recovers.
+    const art5 = await mkArt("Spec E", "base5");
+    const ap5 = await propose(art5.body.id, 1, "proposed5");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap5.body.id}/submit`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${art5.body.id}`)
+      .set("Cookie", auth)
+      .send({ content: "direct5", expectedVersion: 1 })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap5.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(409);
+    const ap5Now = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${ap5.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(ap5Now.body.state).toBe("APPROVED");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap5.body.id}/apply`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(409);
+    const art5Now = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${art5.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(art5Now.body.content).toBe("direct5");
+    const ap6 = await propose(art5.body.id, 2, "final5");
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap6.body.id}/submit`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    const applied6 = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap6.body.id}/approve`)
+      .set("Cookie", auth)
+      .send({ expectedBaseVersion: 2 })
+      .expect(201);
+    expect(applied6.body.state).toBe("APPLIED");
+
+    // Agent proposal: tool stages a DRAFT approval and writes nothing to the artifact.
+    const art7 = await mkArt("Agent Draft", "agent v1");
+    const run = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Revise draft",
+        steps: [
+          {
+            tool: "artifact.update_draft",
+            input: { artifactId: art7.body.id, expectedVersion: 1, content: "agent v2" },
+          },
+        ],
+      })
+      .expect(201);
+    expect(run.body.state).toBe("COMPLETED");
+    const stagedId = run.body.result.steps[0].output.stagedChange.id as string;
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/approvals`)
+      .set("Cookie", auth)
+      .expect(200);
+    const linked = list.body.find((a: { stagedChangeId: string }) => a.stagedChangeId === stagedId);
+    expect(linked).toBeTruthy();
+    expect(linked.state).toBe("DRAFT");
+    const art7After = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${art7.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(art7After.body.content).toBe("agent v1");
+    expect(art7After.body.currentVersion).toBe(1);
+
+    // Isolation: outsider 404, anon 401.
+    await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${ap1.body.id}`)
+      .set("Cookie", outsiderAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${ap1.body.id}/approve`)
+      .set("Cookie", outsiderAuth)
+      .send({ expectedBaseVersion: 1 })
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/approvals`)
+      .set("Cookie", "framelyt.session_token=invalid")
+      .expect(401);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

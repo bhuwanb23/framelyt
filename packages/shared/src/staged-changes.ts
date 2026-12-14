@@ -4,7 +4,7 @@ import { idSchema, timestampSchema } from "./schemas.js";
 // Phase 2.7: staged change contracts.
 // An agent proposes. A person approves. Stale bases never apply.
 
-export const stagedChangeStateSchema = z.enum(["PENDING", "APPLIED", "REJECTED"]);
+export const stagedChangeStateSchema = z.enum(["PENDING", "APPLIED", "REJECTED", "CANCELLED"]);
 export type StagedChangeState = z.infer<typeof stagedChangeStateSchema>;
 
 export const stagedChangeKindSchema = z.enum(["EDIT_ARTIFACT"]);

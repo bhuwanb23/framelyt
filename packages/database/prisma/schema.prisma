@@ -40,6 +40,8 @@ model User {
   outboxEvents OutboxEvent[]
   changeRecords ChangeRecord[]
   decidedChanges StagedChange[] @relation("ChangeDecider")
+  approvalRequests ApprovalRequest[] @relation("ApprovalRequester")
+  decidedApprovals ApprovalRequest[] @relation("ApprovalReviewer")
 
   @@map("users")
 }
@@ -139,6 +141,7 @@ model Project {
   knowledgeChunks KnowledgeChunk[]
   agentRuns AgentRun[]
   stagedChanges StagedChange[]
+  approvalRequests ApprovalRequest[]
   outboxEvents OutboxEvent[]
   changeRecords ChangeRecord[]
   createdAt       DateTime  @default(now())
@@ -221,6 +224,7 @@ model Artifact {
 
   revisions ArtifactRevision[]
   stagedChanges StagedChange[]
+  approvalRequests ApprovalRequest[]
 
   @@index([projectId, type])
   @@index([status])
@@ -413,6 +417,32 @@ model ChangeRecord {
   @@index([projectId, createdAt])
   @@index([subject, subjectId])
   @@map("change_records")
+}
+
+// Phase 2.11: workflow approval requests. One row per proposal; linked staged change holds 2.7 compat.
+model ApprovalRequest {
+  id               String   @id @default(cuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  artifactId       String
+  artifact         Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  stagedChangeId   String   @unique
+  proposedAction   String   @default("EDIT_ARTIFACT")
+  state            String   @default("DRAFT") // DRAFT | SUBMITTED | UNDER_REVIEW | APPROVED | REJECTED | APPLIED | CANCELLED
+  baseVersion      Int
+  preview          String   @default("")
+  proposedContent  String   @default("")
+  requesterId      String
+  requester        User     @relation("ApprovalRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  reviewerId       String?
+  reviewer         User?    @relation("ApprovalReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  note             String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([projectId, state])
+  @@index([requesterId])
+  @@map("approval_requests")
 }
 
 model AuditEvent {

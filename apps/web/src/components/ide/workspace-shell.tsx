@@ -12,6 +12,7 @@ import type {
   ProductEntityType,
   ProjectDto,
   ProjectStatus,
+  ApprovalDto,
 } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
@@ -79,6 +80,10 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentRun, setAgentRun] = useState<AgentRunDto | null>(null);
   const [agentError, setAgentError] = useState("");
+  // Phase 2.11: approval review panel (uses the Product Brain project selection).
+  const [approvals, setApprovals] = useState<ApprovalDto[]>([]);
+  const [approvalError, setApprovalError] = useState("");
+  const [approvalNote, setApprovalNote] = useState("");
 
   const loadProjects = useCallback(async () => {
     try {
@@ -196,6 +201,53 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
       await loadArtifacts();
     } catch (err) {
       setArtifactError(err instanceof Error ? err.message : "Create failed");
+    }
+  };
+
+  const loadApprovals = useCallback(async () => {
+    if (!brainProjectId) {
+      setApprovals([]);
+      return;
+    }
+    try {
+      const rows = await apiFetch<ApprovalDto[]>(`/projects/${brainProjectId}/approvals`);
+      setApprovals(rows);
+      setApprovalError("");
+    } catch (err) {
+      setApprovalError(err instanceof Error ? err.message : "Could not load approvals");
+    }
+  }, [brainProjectId]);
+
+  useEffect(() => {
+    void loadApprovals();
+  }, [loadApprovals]);
+
+  const approvalAction = async (id: string, action: string): Promise<void> => {
+    const item = approvals.find((a) => a.id === id);
+    try {
+      if (action === "approve") {
+        await apiFetch(`/approvals/${id}/approve`, {
+          method: "POST",
+          body: JSON.stringify({
+            expectedBaseVersion: item?.baseVersion ?? 1,
+            ...(approvalNote.trim() ? { note: approvalNote.trim() } : {}),
+          }),
+        });
+      } else if (action === "reject" || action === "request-revision" || action === "cancel") {
+        await apiFetch(`/approvals/${id}/${action}`, {
+          method: "POST",
+          body: JSON.stringify(approvalNote.trim() ? { note: approvalNote.trim() } : {}),
+        });
+      } else {
+        await apiFetch(`/approvals/${id}/${action}`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+      }
+      setApprovalError("");
+      await loadApprovals();
+    } catch (err) {
+      setApprovalError(err instanceof Error ? err.message : "Action failed");
     }
   };
 
@@ -754,6 +806,118 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                         State {agentRun.state} · Mode {agentRun.mode} · {agentRun.toolCallCount}{" "}
                         tool calls
                       </p>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-8 border-t pt-4">
+                    <h3 className="font-semibold">Approvals</h3>
+                    <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                      Review proposed changes for the project picked in the Product Brain panel.
+                      Only workspace owners and admins can approve or reject.
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        value={approvalNote}
+                        onChange={(event) => setApprovalNote(event.target.value)}
+                        placeholder="Note for reject or revision"
+                        className="rounded border px-2 py-1 text-sm"
+                        aria-label="Approval note"
+                      />
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          void loadApprovals();
+                        }}
+                      >
+                        Refresh
+                      </Button>
+                    </div>
+                    {approvalError ? (
+                      <p role="alert" className="mt-2 text-sm text-red-600">
+                        {approvalError}
+                      </p>
+                    ) : null}
+                    <ul className="mt-3 space-y-3">
+                      {approvals.map((item) => (
+                        <li key={item.id} className="rounded border p-2 text-sm">
+                          <p>
+                            {item.targetTitle || "Artifact"} · {item.state} · base v
+                            {item.baseVersion}
+                          </p>
+                          <p className="mt-1" style={{ color: "var(--muted)" }}>
+                            Added {item.textDiff.addedLines.length} lines · Removed{" "}
+                            {item.textDiff.removedLines.length} lines
+                          </p>
+                          <p className="mt-1 font-medium">Before</p>
+                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-2 text-xs">
+                            {item.beforeContent || "(empty)"}
+                          </pre>
+                          <p className="mt-2 font-medium">After</p>
+                          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-2 text-xs">
+                            {item.afterContent || "(empty)"}
+                          </pre>
+                          {item.note ? <p className="mt-1">Note: {item.note}</p> : null}
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {item.state === "DRAFT" ? (
+                              <Button
+                                type="button"
+                                onClick={() => void approvalAction(item.id, "submit")}
+                              >
+                                Submit
+                              </Button>
+                            ) : null}
+                            {item.state === "SUBMITTED" ||
+                            item.state === "UNDER_REVIEW" ||
+                            item.state === "APPROVED" ? (
+                              <Button
+                                type="button"
+                                onClick={() => void approvalAction(item.id, "approve")}
+                              >
+                                Approve
+                              </Button>
+                            ) : null}
+                            {item.state === "APPROVED" ? (
+                              <Button
+                                type="button"
+                                onClick={() => void approvalAction(item.id, "apply")}
+                              >
+                                Apply
+                              </Button>
+                            ) : null}
+                            {item.state === "SUBMITTED" ||
+                            item.state === "UNDER_REVIEW" ||
+                            item.state === "APPROVED" ? (
+                              <Button
+                                type="button"
+                                onClick={() => void approvalAction(item.id, "reject")}
+                              >
+                                Reject
+                              </Button>
+                            ) : null}
+                            {item.state === "SUBMITTED" || item.state === "UNDER_REVIEW" ? (
+                              <Button
+                                type="button"
+                                onClick={() => void approvalAction(item.id, "request-revision")}
+                              >
+                                Request revision
+                              </Button>
+                            ) : null}
+                            {item.state === "DRAFT" ||
+                            item.state === "SUBMITTED" ||
+                            item.state === "UNDER_REVIEW" ? (
+                              <Button
+                                type="button"
+                                onClick={() => void approvalAction(item.id, "cancel")}
+                              >
+                                Cancel
+                              </Button>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    {brainProjectId && approvals.length === 0 ? (
+                      <p className="mt-2 text-sm">No approval requests in this project yet.</p>
                     ) : null}
                   </div>
 

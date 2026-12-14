@@ -7,11 +7,13 @@ import { AgentService } from "./agent.service.js";
 import { ToolsService } from "./tools.service.js";
 import { StagedChangesController } from "./staged-changes.controller.js";
 import { StagedChangesService } from "./staged-changes.service.js";
+import { ApprovalsController } from "./approvals.controller.js";
+import { ApprovalsService } from "./approvals.service.js";
 
 @Module({
   imports: [AuthModule, ArtifactsModule, KnowledgeModule],
-  controllers: [AgentController, StagedChangesController],
-  providers: [AgentService, ToolsService, StagedChangesService],
-  exports: [AgentService, StagedChangesService],
+  controllers: [AgentController, StagedChangesController, ApprovalsController],
+  providers: [AgentService, ToolsService, StagedChangesService, ApprovalsService],
+  exports: [AgentService, StagedChangesService, ApprovalsService],
 })
 export class AgentModule {}
