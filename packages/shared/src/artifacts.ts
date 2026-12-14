@@ -96,6 +96,7 @@ export const updateArtifactSchema = z
     status: artifactStatusSchema.optional(),
     contentFormat: contentFormatSchema.optional(),
     content: artifactContentSchema.optional(),
+    reason: z.string().trim().max(500).optional(),
     expectedVersion: z.number().int().min(1),
   })
   .strict()
@@ -109,6 +110,7 @@ export const restoreArtifactSchema = z
   .object({
     version: z.number().int().min(1),
     expectedVersion: z.number().int().min(1),
+    reason: z.string().trim().max(500).optional(),
   })
   .strict();
 export type RestoreArtifactInput = z.infer<typeof restoreArtifactSchema>;

@@ -20,6 +20,8 @@ import {
   type VerificationStatus,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service";
+import { ChangesService } from "../changes/changes.service.js";
+import { diffEntity } from "../changes/diff.engine.js";
 import {
   PRODUCT_BRAIN_REPOSITORY,
   type EntityRow,
@@ -88,6 +90,7 @@ export class ProductBrainService {
   constructor(
     @Inject(PRODUCT_BRAIN_REPOSITORY) private readonly repo: ProductBrainRepository,
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(ChangesService) private readonly changes: ChangesService,
   ) {}
 
   private async loadProjectForWrite(userId: string, projectId: string) {
@@ -183,6 +186,29 @@ export class ProductBrainService {
         "Entity changed since you loaded it (version conflict). Reload and try again.",
       );
     }
+    const before = {
+      title: row.title,
+      status: row.status,
+      payload: parseJsonSafe<Record<string, unknown>>(row.payloadJson, {}),
+    };
+    const after = {
+      title: updated.title,
+      status: updated.status,
+      payload: parseJsonSafe<Record<string, unknown>>(updated.payloadJson, {}),
+    };
+    const fields = diffEntity(before, after);
+    if (fields.length > 0) {
+      await this.changes.record({
+        subject: "ENTITY",
+        subjectId: entityId,
+        projectId: row.projectId,
+        versionFrom: row.version,
+        versionTo: updated.version,
+        fields,
+        actorId: userId,
+        reason: input.reason ?? null,
+      });
+    }
     await writeAudit(userId, "entity.updated", entityId, { version: updated.version });
     return toEntityDto(updated);
   }
@@ -196,6 +222,22 @@ export class ProductBrainService {
       updatedBy: userId,
     });
     if (!updated) throw new ConflictException("Version conflict. Reload and try again.");
+    await this.changes.record({
+      subject: "ENTITY",
+      subjectId: entityId,
+      projectId: row.projectId,
+      versionFrom: row.version,
+      versionTo: updated.version,
+      fields: diffEntity(
+        { title: row.title, status: row.status, payload: parseJsonSafe(row.payloadJson, {}) },
+        {
+          title: updated.title,
+          status: updated.status,
+          payload: parseJsonSafe(updated.payloadJson, {}),
+        },
+      ),
+      actorId: userId,
+    });
     await writeAudit(userId, "entity.archived", entityId, {});
     return toEntityDto(updated);
   }
@@ -211,6 +253,22 @@ export class ProductBrainService {
       updatedBy: userId,
     });
     if (!updated) throw new ConflictException("Version conflict. Reload and try again.");
+    await this.changes.record({
+      subject: "ENTITY",
+      subjectId: entityId,
+      projectId: row.projectId,
+      versionFrom: row.version,
+      versionTo: updated.version,
+      fields: diffEntity(
+        { title: row.title, status: row.status, payload: parseJsonSafe(row.payloadJson, {}) },
+        {
+          title: updated.title,
+          status: updated.status,
+          payload: parseJsonSafe(updated.payloadJson, {}),
+        },
+      ),
+      actorId: userId,
+    });
     await writeAudit(userId, "entity.restored", entityId, {});
     return toEntityDto(updated);
   }

@@ -228,6 +228,7 @@ export const updateEntitySchema = z
     title: shortText.optional(),
     status: entityStatusSchema.optional(),
     payload: z.record(z.string(), z.unknown()).optional(),
+    reason: z.string().trim().max(500).optional(),
     expectedVersion: z.number().int().min(1),
   })
   .strict();

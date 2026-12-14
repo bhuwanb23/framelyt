@@ -186,3 +186,4 @@ export * from "./agent.js";
 export * from "./staged-changes.js";
 export * from "./events.js";
 export * from "./relationships.js";
+export * from "./changes.js";

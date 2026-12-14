@@ -40,6 +40,7 @@ export const createRelationshipSchema = z
     type: relationshipTypeSchema,
     verificationStatus: verificationStatusSchema.default("UNVERIFIED"),
     explanation: z.string().trim().max(1000).optional(),
+    reason: z.string().trim().max(500).optional(),
   })
   .strict()
   .refine((v) => v.verificationStatus !== "SUPPORTED" || (v.explanation ?? "").trim().length > 0, {

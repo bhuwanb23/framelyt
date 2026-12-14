@@ -1287,6 +1287,214 @@ describe("API integration", () => {
     expect(incoming.body.some((r: { id: string }) => r.id === dep.body.id)).toBe(false);
   });
 
+  it("Phase 2.10: requirement diff, impact traversal, artifact diff, stale no-record, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `chg-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Chg Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Chg WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Chg Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+    const mk = async (type: string, title: string, payload: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/entities`)
+        .set("Cookie", auth)
+        .send({ type, title, payload })
+        .expect(201);
+
+    const requirement = await mk("REQUIREMENT", "PDF export unique", {
+      statement: "Export as PDF",
+      priority: "MUST",
+    });
+    const task = await mk("TASK", "Build exporter", { description: "Exporter flow" });
+    const oldTask = await mk("TASK", "Old exporter archive", { description: "Archived task" });
+
+    // Task implements requirement (direct dependency). Archived task also links but must be excluded.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: requirement.body.id, type: "IMPLEMENTS" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${oldTask.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: requirement.body.id, type: "IMPLEMENTS" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${oldTask.body.id}/archive`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+
+    // Artifact mentions requirement title in current content (text match, documented).
+    const artifact = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({
+        type: "DOCUMENT",
+        title: "Spec",
+        contentFormat: "TEXT",
+        content: "line one\nPDF export unique needs queue\nline three",
+      })
+      .expect(201);
+
+    // Stale update: 409 and no new change record.
+    const beforeStale = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${requirement.body.id}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/entities/${requirement.body.id}`)
+      .set("Cookie", auth)
+      .send({ title: "Stale", expectedVersion: 99 })
+      .expect(409);
+    const afterStale = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${requirement.body.id}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(afterStale.body).toHaveLength(beforeStale.body.length);
+
+    // Real update with reason: correct field diff, version 1->2, reason stored, unchanged fields absent.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/entities/${requirement.body.id}`)
+      .set("Cookie", auth)
+      .send({
+        payload: { statement: "Export as CSV and PDF", priority: "MUST" },
+        expectedVersion: 1,
+        reason: "User asked for CSV too",
+      })
+      .expect(200);
+    const hist = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${requirement.body.id}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(hist.body.length).toBeGreaterThan(0);
+    const rec = hist.body[0];
+    expect(rec.subject).toBe("ENTITY");
+    expect(rec.versionFrom).toBe(1);
+    expect(rec.versionTo).toBe(2);
+    expect(rec.reason).toContain("CSV");
+    const paths = rec.fields.map((f: { path: string }) => f.path);
+    expect(paths).toContain("payload.statement");
+    expect(paths).not.toContain("payload.priority");
+    const stmt = rec.fields.find((f: { path: string }) => f.path === "payload.statement");
+    expect(stmt.before).toContain("PDF");
+    expect(stmt.after).toContain("CSV");
+
+    // No-op patch (same values, new version) writes no record. Version still increments per 2.2/2.3 rules.
+    const noop = await request(app.getHttpServer())
+      .patch(`/api/v1/entities/${requirement.body.id}`)
+      .set("Cookie", auth)
+      .send({
+        payload: { statement: "Export as CSV and PDF", priority: "MUST" },
+        expectedVersion: 2,
+      })
+      .expect(200);
+    const histAfterNoop = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${requirement.body.id}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(histAfterNoop.body).toHaveLength(hist.body.length);
+    void noop;
+
+    // Impact: direct task, artifact by mention, archived excluded, certain always false, note present.
+    const impact = await request(app.getHttpServer())
+      .post(`/api/v1/entities/${requirement.body.id}/impact`)
+      .set("Cookie", auth)
+      .send({ maxDepth: 3, changedFields: ["payload.statement"] })
+      .expect(201);
+    expect(impact.body.note).toContain("not guaranteed");
+    expect(impact.body.items.every((i: { certain: boolean }) => i.certain === false)).toBe(true);
+    const taskItem = impact.body.items.find((i: { id: string }) => i.id === task.body.id);
+    expect(taskItem).toBeTruthy();
+    expect(taskItem.category).toBe("DIRECT_DEPENDENCY");
+    expect(impact.body.items.some((i: { id: string }) => i.id === oldTask.body.id)).toBe(false);
+    const artItem = impact.body.items.find((i: { id: string }) => i.id === artifact.body.id);
+    expect(artItem).toBeTruthy();
+    expect(artItem.kind).toBe("ARTIFACT");
+
+    // Artifact edit v2 then version diff endpoint.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${artifact.body.id}`)
+      .set("Cookie", auth)
+      .send({
+        content: "line one\nPDF export unique needs queue fast\nline four",
+        expectedVersion: 1,
+        reason: "Speed note",
+      })
+      .expect(200);
+    const diff = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${artifact.body.id}/diff?from=1&to=2`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(diff.body.textDiff.addedLines.join(" ")).toContain("fast");
+    expect(diff.body.textDiff.removedLines.join(" ")).toContain("line three");
+    const artHist = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${artifact.body.id}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(artHist.body.length).toBeGreaterThan(0);
+    expect(artHist.body[0].textDiff.addedLines.length).toBeGreaterThan(0);
+
+    // Relationship create/remove produce RELATIONSHIP records.
+    const rel = await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: requirement.body.id, type: "REFERENCES", reason: "doc link" })
+      .expect(201);
+    const projChanges = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(projChanges.body.some((c: { subject: string }) => c.subject === "RELATIONSHIP")).toBe(
+      true,
+    );
+    await request(app.getHttpServer())
+      .delete(`/api/v1/relationships/${rel.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    const projChanges2 = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/changes`)
+      .set("Cookie", auth)
+      .expect(200);
+    const relRecords = projChanges2.body.filter(
+      (c: { subject: string }) => c.subject === "RELATIONSHIP",
+    );
+    expect(relRecords.length).toBeGreaterThanOrEqual(2);
+
+    // Isolation: outsider 404 on history and impact; anon 401.
+    await request(app.getHttpServer())
+      .get(`/api/v1/entities/${requirement.body.id}/changes`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${requirement.body.id}/impact`)
+      .set("Cookie", otherAuth)
+      .send({})
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/changes`)
+      .set("Cookie", "framelyt.session_token=invalid")
+      .expect(401);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

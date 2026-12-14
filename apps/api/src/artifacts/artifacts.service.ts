@@ -18,6 +18,8 @@ import {
   type UpdateArtifactInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { ChangesService } from "../changes/changes.service.js";
+import { diffArtifactFields, diffText } from "../changes/diff.engine.js";
 import {
   ARTIFACT_STORE,
   type ArtifactRow,
@@ -89,6 +91,7 @@ export class ArtifactsService {
   constructor(
     @Inject(ARTIFACT_STORE) private readonly store: ArtifactStore,
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(ChangesService) private readonly changes: ChangesService,
   ) {}
 
   private async loadProjectForWrite(userId: string, projectId: string) {
@@ -169,6 +172,22 @@ export class ArtifactsService {
       if (!updated) {
         throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
       }
+      const headerFields = diffArtifactFields(
+        { title: row.title, status: row.status, contentFormat: current.contentFormat },
+        { title: updated.title, status: updated.status, contentFormat: current.contentFormat },
+      );
+      if (headerFields.length > 0) {
+        await this.changes.record({
+          subject: "ARTIFACT",
+          subjectId: artifactId,
+          projectId: row.projectId,
+          versionFrom: row.currentVersion,
+          versionTo: updated.currentVersion,
+          fields: headerFields,
+          actorId: userId,
+          reason: input.reason ?? null,
+        });
+      }
       await writeAudit(userId, "artifact.updated", artifactId, { metadataOnly: true });
       return toDto(updated, current);
     }
@@ -187,6 +206,24 @@ export class ArtifactsService {
     if (!appended) {
       throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
     }
+    await this.changes.record({
+      subject: "ARTIFACT",
+      subjectId: artifactId,
+      projectId: row.projectId,
+      versionFrom: row.currentVersion,
+      versionTo: appended.artifact.currentVersion,
+      fields: diffArtifactFields(
+        { title: row.title, status: row.status, contentFormat: current.contentFormat },
+        {
+          title: appended.artifact.title,
+          status: appended.artifact.status,
+          contentFormat: nextFormat,
+        },
+      ),
+      textDiff: diffText(current.content, nextContent),
+      actorId: userId,
+      reason: input.reason ?? null,
+    });
     await writeAudit(userId, "artifact.edited", artifactId, {
       version: appended.artifact.currentVersion,
     });
@@ -231,6 +268,29 @@ export class ArtifactsService {
     if (!appended) {
       throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
     }
+    const currentRevision = await this.store.findRevision(artifactId, row.currentVersion);
+    await this.changes.record({
+      subject: "ARTIFACT",
+      subjectId: artifactId,
+      projectId: row.projectId,
+      versionFrom: row.currentVersion,
+      versionTo: appended.artifact.currentVersion,
+      fields: diffArtifactFields(
+        {
+          title: row.title,
+          status: row.status,
+          contentFormat: currentRevision?.contentFormat ?? target.contentFormat,
+        },
+        {
+          title: appended.artifact.title,
+          status: appended.artifact.status,
+          contentFormat: target.contentFormat,
+        },
+      ),
+      textDiff: diffText(currentRevision?.content ?? "", target.content),
+      actorId: userId,
+      reason: input.reason ?? null,
+    });
     await writeAudit(userId, "artifact.restored", artifactId, {
       fromVersion: input.version,
       newVersion: appended.artifact.currentVersion,

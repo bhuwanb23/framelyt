@@ -38,6 +38,7 @@ model User {
   proposedChanges StagedChange[] @relation("ChangeProposer")
   relationshipsCreated Relationship[] @relation("RelCreator")
   outboxEvents OutboxEvent[]
+  changeRecords ChangeRecord[]
   decidedChanges StagedChange[] @relation("ChangeDecider")
 
   @@map("users")
@@ -139,6 +140,7 @@ model Project {
   agentRuns AgentRun[]
   stagedChanges StagedChange[]
   outboxEvents OutboxEvent[]
+  changeRecords ChangeRecord[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -390,6 +392,27 @@ model ConsumedEvent {
 
   @@unique([consumer, eventId])
   @@map("consumed_events")
+}
+
+// Phase 2.10: change records. One row per successful write, with field and text diffs.
+model ChangeRecord {
+  id           String   @id @default(cuid())
+  subject      String   // ENTITY | ARTIFACT | RELATIONSHIP
+  subjectId    String
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionFrom  Int?
+  versionTo    Int?
+  fieldsJson   String   @default("[]")
+  textDiffJson String?
+  actorId      String
+  actor        User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  reason       String?
+  createdAt    DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@index([subject, subjectId])
+  @@map("change_records")
 }
 
 model AuditEvent {

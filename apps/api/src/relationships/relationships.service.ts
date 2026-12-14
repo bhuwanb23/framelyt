@@ -15,6 +15,7 @@ import type {
   TraceNode,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { ChangesService } from "../changes/changes.service.js";
 
 /**
  * Phase 2.9 relationship and dependency engine.
@@ -131,7 +132,10 @@ function toDto(row: EdgeRow, sourceType: string, targetType: string): Relationsh
 
 @Injectable()
 export class RelationshipsService {
-  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(ChangesService) private readonly changes: ChangesService,
+  ) {}
 
   private async loadEntity(userId: string, entityId: string) {
     const entity = await prisma.productEntity.findUnique({ where: { id: entityId } });
@@ -224,6 +228,20 @@ export class RelationshipsService {
         createdBy: userId,
       },
     });
+    await this.changes.record({
+      subject: "RELATIONSHIP",
+      subjectId: row.id,
+      projectId: source.projectId,
+      versionFrom: null,
+      versionTo: null,
+      fields: [
+        { path: "sourceId", before: null, after: source.id },
+        { path: "targetId", before: null, after: target.id },
+        { path: "type", before: null, after: input.type },
+      ],
+      actorId: userId,
+      reason: input.reason ?? null,
+    });
     await writeAudit(userId, "relationship.created", row.id, {
       sourceId: source.id,
       targetId: target.id,
@@ -238,6 +256,19 @@ export class RelationshipsService {
     const source = await this.loadForWrite(userId, row.sourceId);
     void source;
     await prisma.relationship.delete({ where: { id: relationshipId } });
+    await this.changes.record({
+      subject: "RELATIONSHIP",
+      subjectId: relationshipId,
+      projectId: source.projectId,
+      versionFrom: null,
+      versionTo: null,
+      fields: [
+        { path: "sourceId", before: row.sourceId, after: null },
+        { path: "targetId", before: row.targetId, after: null },
+        { path: "type", before: row.type, after: null },
+      ],
+      actorId: userId,
+    });
     await writeAudit(userId, "relationship.removed", relationshipId, { type: row.type });
     return { removed: true };
   }
