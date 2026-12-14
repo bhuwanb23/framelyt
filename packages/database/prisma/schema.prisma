@@ -27,6 +27,9 @@ model User {
   memberships Membership[]
   auditEvents AuditEvent[]
   projects    Project[] @relation("ProjectOwner")
+  createdEntities ProductEntity[] @relation("EntityCreator")
+  updatedEntities ProductEntity[] @relation("EntityUpdater")
+  sourceRefsCreated SourceReference[] @relation("SourceRefCreator")
 
   @@map("users")
 }
@@ -90,6 +93,7 @@ model Workspace {
 
   memberships Membership[]
   projects    Project[]
+  productEntities ProductEntity[]
 
   @@map("workspaces")
 }
@@ -116,16 +120,68 @@ model Project {
   status      String    @default("DRAFT") // DRAFT | ACTIVE | PAUSED | ARCHIVED (2.1.2)
   ownerId     String
   owner       User      @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  archivedAt  DateTime?
-  workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  archivedAt      DateTime?
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  productEntities ProductEntity[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@index([workspaceId])
   @@index([ownerId])
   @@map("projects")
 }
+
+// Phase 2.2: Product Brain. One common identity for all knowledge types.
+// payloadJson holds strict per-type fields; SQLite has no Json type, so code validates the shape.
+model ProductEntity {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type         String // PRODUCT | SOURCE | INSIGHT | OPPORTUNITY | GOAL | REQUIREMENT | FEATURE | DECISION | TASK | MILESTONE | METRIC | ASSUMPTION | RISK
+  title        String
+  status       String    @default("DRAFT") // DRAFT | ACTIVE | ARCHIVED
+  version      Int       @default(1)
+  payloadJson  String    @default("{}")
+  createdBy    String
+  creator      User      @relation("EntityCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  updatedBy    String
+  updater      User      @relation("EntityUpdater", fields: [updatedBy], references: [id], onDelete: Cascade)
+  archivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sourceReferences SourceReference[] @relation("EntitySources")
+  referencedBy     SourceReference[] @relation("SourceEntity")
+
+  @@index([projectId, type])
+  @@index([workspaceId])
+  @@index([status])
+  @@map("product_entities")
+}
+
+model SourceReference {
+  id                 String        @id @default(cuid())
+  entityId           String
+  entity             ProductEntity @relation("EntitySources", fields: [entityId], references: [id], onDelete: Cascade)
+  sourceId           String?
+  sourceEntity       ProductEntity? @relation("SourceEntity", fields: [sourceId], references: [id], onDelete: SetNull)
+  sourceLocation     String
+  excerpt            String?
+  verificationStatus String        @default("UNVERIFIED") // SUPPORTED | UNVERIFIED | CONTRADICTED | STALE
+  retrievedAt        DateTime?
+  createdBy          String
+  creator            User          @relation("SourceRefCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([entityId])
+  @@index([sourceId])
+  @@map("source_references")
+}
+
 
 model AuditEvent {
   id        String   @id @default(cuid())

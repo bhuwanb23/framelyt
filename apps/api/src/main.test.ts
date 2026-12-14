@@ -207,6 +207,144 @@ describe("API integration", () => {
     expect(restored.body.archivedAt).toBeNull();
   });
 
+  it("Phase 2.2: Product Brain entity lifecycle, strict schemas, sources, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `brain-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Brain Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Brain WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Brain Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    // Create a SOURCE, a REQUIREMENT, and a METRIC with strict payloads.
+    const source = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "SOURCE",
+        title: "Interview 1",
+        payload: { kind: "INTERVIEW", origin: "5 users" },
+      })
+      .expect(201);
+    expect(source.body.version).toBe(1);
+    expect(source.body.projectId).toBe(projectId);
+
+    const reqEntity = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "Must export",
+        payload: { statement: "Export as PDF", priority: "MUST" },
+      })
+      .expect(201);
+
+    // Wrong payload field for the type must fail (metricName on a requirement).
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({ type: "REQUIREMENT", title: "Bad", payload: { statement: "x", metricName: "nope" } })
+      .expect(400);
+
+    // Missing required field for METRIC must fail.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({ type: "METRIC", title: "Bad metric", payload: { definition: "missing name" } })
+      .expect(400);
+
+    // SUPPORTED without an excerpt must fail (2.2.4 core rule).
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${reqEntity.body.id}/sources`)
+      .set("Cookie", auth)
+      .send({ sourceId: source.body.id, sourceLocation: "p.4", verificationStatus: "SUPPORTED" })
+      .expect(400);
+
+    // With an excerpt it passes.
+    const ref = await request(app.getHttpServer())
+      .post(`/api/v1/entities/${reqEntity.body.id}/sources`)
+      .set("Cookie", auth)
+      .send({
+        sourceId: source.body.id,
+        sourceLocation: "p.4",
+        excerpt: "Users asked for PDF export twice",
+        verificationStatus: "SUPPORTED",
+      })
+      .expect(201);
+    expect(ref.body.verificationStatus).toBe("SUPPORTED");
+
+    // Version conflict: stale expectedVersion gets 409, correct one grows version to 2.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/entities/${reqEntity.body.id}`)
+      .set("Cookie", auth)
+      .send({ title: "Stale", expectedVersion: 99 })
+      .expect(409);
+    const updated = await request(app.getHttpServer())
+      .patch(`/api/v1/entities/${reqEntity.body.id}`)
+      .set("Cookie", auth)
+      .send({ title: "Must export PDF", expectedVersion: 1 })
+      .expect(200);
+    expect(updated.body.version).toBe(2);
+
+    // Archive blocks edits; restore needs ARCHIVED state.
+    const archived = await request(app.getHttpServer())
+      .post(`/api/v1/entities/${reqEntity.body.id}/archive`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(archived.body.status).toBe("ARCHIVED");
+    await request(app.getHttpServer())
+      .patch(`/api/v1/entities/${reqEntity.body.id}`)
+      .set("Cookie", auth)
+      .send({ title: "Nope", expectedVersion: archived.body.version })
+      .expect(409);
+    const restored = await request(app.getHttpServer())
+      .post(`/api/v1/entities/${reqEntity.body.id}/restore`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(restored.body.status).toBe("ACTIVE");
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${reqEntity.body.id}/restore`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(400);
+
+    // Project isolation: outsider cannot read or list.
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/entities/${reqEntity.body.id}`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+
+    // Filter by type works for members.
+    const metrics = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/entities?type=SOURCE`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(metrics.body).toHaveLength(1);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

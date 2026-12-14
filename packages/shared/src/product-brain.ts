@@ -1,0 +1,234 @@
+import { z } from "zod";
+import { idSchema, timestampSchema } from "./schemas.js";
+
+// Phase 2.2: Product Brain contracts.
+// One common identity for every knowledge type. Strict per-type payloads in code.
+// A requirement and a metric do not share fields: unknown fields fail validation.
+
+const shortText = z.string().trim().min(1).max(300);
+const longText = z.string().trim().min(1).max(4000);
+const optionalText = z.string().trim().max(4000).optional();
+
+export const productEntityTypeSchema = z.enum([
+  "PRODUCT",
+  "SOURCE",
+  "INSIGHT",
+  "OPPORTUNITY",
+  "GOAL",
+  "REQUIREMENT",
+  "FEATURE",
+  "DECISION",
+  "TASK",
+  "MILESTONE",
+  "METRIC",
+  "ASSUMPTION",
+  "RISK",
+]);
+export type ProductEntityType = z.infer<typeof productEntityTypeSchema>;
+
+export const entityStatusSchema = z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]);
+export type EntityStatus = z.infer<typeof entityStatusSchema>;
+
+export const verificationStatusSchema = z.enum([
+  "SUPPORTED",
+  "UNVERIFIED",
+  "CONTRADICTED",
+  "STALE",
+]);
+export type VerificationStatus = z.infer<typeof verificationStatusSchema>;
+
+// ---- Per-type payloads (2.2.2). Strict: extra fields are rejected. ----
+
+export const productPayloadSchema = z
+  .object({
+    summary: optionalText,
+    targetUsers: z.array(shortText).max(20).optional(),
+  })
+  .strict();
+export const sourcePayloadSchema = z
+  .object({
+    kind: z.enum(["INTERVIEW", "SURVEY", "DOCUMENT", "WEB", "DATA", "OTHER"]),
+    url: z.string().url().max(1000).optional(),
+    origin: optionalText,
+  })
+  .strict();
+export const insightPayloadSchema = z.object({ evidenceSummary: longText }).strict();
+export const opportunityPayloadSchema = z
+  .object({ problem: longText, upside: optionalText })
+  .strict();
+export const goalPayloadSchema = z.object({ outcome: longText }).strict();
+export const requirementPayloadSchema = z
+  .object({
+    statement: longText,
+    priority: z.enum(["MUST", "SHOULD", "COULD", "WONT"]).optional(),
+  })
+  .strict();
+export const featurePayloadSchema = z
+  .object({ capability: longText, scope: optionalText })
+  .strict();
+export const decisionPayloadSchema = z
+  .object({
+    question: longText,
+    choice: longText,
+    rationale: optionalText,
+    decisionStatus: z.enum(["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"]).optional(),
+  })
+  .strict();
+export const taskPayloadSchema = z
+  .object({
+    description: longText,
+    assigneeId: idSchema.optional(),
+    dueDate: timestampSchema.optional(),
+  })
+  .strict();
+export const milestonePayloadSchema = z
+  .object({ targetDate: timestampSchema, exitCriteria: optionalText })
+  .strict();
+export const metricPayloadSchema = z
+  .object({
+    metricName: shortText,
+    definition: longText,
+    baseline: z.number().optional(),
+    target: z.number().optional(),
+    unit: shortText.optional(),
+  })
+  .strict();
+export const assumptionPayloadSchema = z
+  .object({ belief: longText, testPlan: optionalText })
+  .strict();
+export const riskPayloadSchema = z
+  .object({
+    riskStatement: longText,
+    likelihood: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
+    impact: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
+    mitigation: optionalText,
+  })
+  .strict();
+
+export const entityPayloadSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("PRODUCT"), payload: productPayloadSchema }),
+  z.object({ type: z.literal("SOURCE"), payload: sourcePayloadSchema }),
+  z.object({ type: z.literal("INSIGHT"), payload: insightPayloadSchema }),
+  z.object({ type: z.literal("OPPORTUNITY"), payload: opportunityPayloadSchema }),
+  z.object({ type: z.literal("GOAL"), payload: goalPayloadSchema }),
+  z.object({ type: z.literal("REQUIREMENT"), payload: requirementPayloadSchema }),
+  z.object({ type: z.literal("FEATURE"), payload: featurePayloadSchema }),
+  z.object({ type: z.literal("DECISION"), payload: decisionPayloadSchema }),
+  z.object({ type: z.literal("TASK"), payload: taskPayloadSchema }),
+  z.object({ type: z.literal("MILESTONE"), payload: milestonePayloadSchema }),
+  z.object({ type: z.literal("METRIC"), payload: metricPayloadSchema }),
+  z.object({ type: z.literal("ASSUMPTION"), payload: assumptionPayloadSchema }),
+  z.object({ type: z.literal("RISK"), payload: riskPayloadSchema }),
+]);
+export type EntityPayloadInput = z.infer<typeof entityPayloadSchema>;
+
+/** Validate one payload against its type rules. Throws a ZodError the API filter turns into 400. */
+export function parseEntityPayload(
+  type: ProductEntityType,
+  payload: unknown,
+): Record<string, unknown> {
+  const parsed = entityPayloadSchema.parse({ type, payload });
+  return parsed.payload as Record<string, unknown>;
+}
+
+// ---- Source references (2.2.4) ----
+
+export const createSourceReferenceSchema = z
+  .object({
+    sourceId: idSchema.optional(),
+    sourceLocation: shortText,
+    excerpt: z.string().trim().max(4000).optional(),
+    verificationStatus: verificationStatusSchema.default("UNVERIFIED"),
+    retrievedAt: timestampSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.verificationStatus !== "SUPPORTED" || (value.excerpt ?? "").trim().length > 0,
+    {
+      message: "SUPPORTED requires an evidence excerpt. A reference alone does not prove support.",
+      path: ["excerpt"],
+    },
+  );
+export type CreateSourceReferenceInput = z.infer<typeof createSourceReferenceSchema>;
+
+export const updateSourceReferenceSchema = z
+  .object({
+    sourceLocation: shortText.optional(),
+    excerpt: z.string().trim().max(4000).optional(),
+    verificationStatus: verificationStatusSchema.optional(),
+    retrievedAt: timestampSchema.optional(),
+  })
+  .strict();
+export type UpdateSourceReferenceInput = z.infer<typeof updateSourceReferenceSchema>;
+
+export const sourceReferenceDtoSchema = z.object({
+  id: idSchema,
+  entityId: idSchema,
+  sourceId: idSchema.nullable(),
+  sourceLocation: z.string(),
+  excerpt: z.string().nullable(),
+  verificationStatus: verificationStatusSchema,
+  retrievedAt: timestampSchema.nullable(),
+  createdBy: idSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type SourceReferenceDto = z.infer<typeof sourceReferenceDtoSchema>;
+
+// ---- Entity DTO and request bodies (2.2.2, 2.2.3, 2.2.6) ----
+
+export const productEntityDtoSchema = z.object({
+  id: idSchema,
+  workspaceId: idSchema,
+  projectId: idSchema,
+  type: productEntityTypeSchema,
+  title: shortText,
+  status: entityStatusSchema,
+  version: z.number().int().min(1),
+  payload: z.record(z.string(), z.unknown()).default({}),
+  createdBy: idSchema,
+  updatedBy: idSchema,
+  archivedAt: timestampSchema.nullable(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type ProductEntityDto = z.infer<typeof productEntityDtoSchema>;
+
+export const createEntitySchema = z
+  .object({
+    type: productEntityTypeSchema,
+    title: shortText,
+    status: entityStatusSchema.optional(),
+    payload: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const result = entityPayloadSchema.safeParse({ type: value.type, payload: value.payload });
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["payload", ...issue.path],
+          message: issue.message,
+        });
+      }
+    }
+    if (value.status === "ARCHIVED") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["status"],
+        message: "New entities cannot start archived. Use DRAFT or ACTIVE.",
+      });
+    }
+  });
+export type CreateEntityInput = z.input<typeof createEntitySchema>;
+
+export const updateEntitySchema = z
+  .object({
+    title: shortText.optional(),
+    status: entityStatusSchema.optional(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+    expectedVersion: z.number().int().min(1),
+  })
+  .strict();
+export type UpdateEntityInput = z.infer<typeof updateEntitySchema>;

@@ -62,4 +62,10 @@ export class AuthorizationService {
     this.assertRole(role, "member", "create or modify artifacts");
     return role;
   }
+
+  /** Phase 2.2: entity access goes through its workspace. Returns role or 404. */
+  async assertEntityAccess(userId: string, entity: { workspaceId: string }) {
+    const role = await this.assertWorkspaceAccess(userId, entity.workspaceId);
+    return role;
+  }
 }

@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
-import type { ProjectDto, ProjectStatus } from "@onesource/shared";
+import type {
+  ProductEntityDto,
+  ProductEntityType,
+  ProjectDto,
+  ProjectStatus,
+} from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
 import { signOut } from "@/lib/auth-client";
@@ -45,6 +50,13 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [projectName, setProjectName] = useState("");
   const [projectError, setProjectError] = useState("");
+  // Phase 2.2: Product Brain panel (one project at a time).
+  const [brainProjectId, setBrainProjectId] = useState("");
+  const [brainEntities, setBrainEntities] = useState<ProductEntityDto[]>([]);
+  const [brainType, setBrainType] = useState<ProductEntityType>("INSIGHT");
+  const [brainTitle, setBrainTitle] = useState("");
+  const [brainBody, setBrainBody] = useState("");
+  const [brainError, setBrainError] = useState("");
 
   const loadProjects = useCallback(async () => {
     try {
@@ -105,6 +117,62 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
       await loadProjects();
     } catch (err) {
       setProjectError(err instanceof Error ? err.message : "Restore failed");
+    }
+  };
+
+  // Phase 2.2: load and create Product Brain entities for the chosen project.
+  const loadBrain = useCallback(async () => {
+    if (!brainProjectId) return;
+    try {
+      const rows = await apiFetch<ProductEntityDto[] | null>(
+        `/projects/${brainProjectId}/entities?includeArchived=true`,
+      );
+      setBrainEntities(rows ?? []);
+      setBrainError("");
+    } catch (err) {
+      setBrainError(err instanceof Error ? err.message : "Could not load Product Brain");
+    }
+  }, [brainProjectId]);
+
+  useEffect(() => {
+    void loadBrain();
+  }, [loadBrain]);
+
+  const createBrainEntity = async (): Promise<void> => {
+    const title = brainTitle.trim();
+    if (!brainProjectId || !title) return;
+    const payload: Record<string, string> =
+      brainType === "METRIC"
+        ? { metricName: title, definition: brainBody.trim() || title }
+        : { evidenceSummary: brainBody.trim() || brainType };
+    const sendPayload =
+      brainType === "METRIC"
+        ? payload
+        : brainType === "INSIGHT"
+          ? payload
+          : brainType === "GOAL"
+            ? { outcome: brainBody.trim() || title }
+            : brainType === "REQUIREMENT"
+              ? { statement: brainBody.trim() || title }
+              : brainType === "FEATURE"
+                ? { capability: brainBody.trim() || title }
+                : brainType === "ASSUMPTION"
+                  ? { belief: brainBody.trim() || title }
+                  : brainType === "RISK"
+                    ? { riskStatement: brainBody.trim() || title }
+                    : brainType === "OPPORTUNITY"
+                      ? { problem: brainBody.trim() || title }
+                      : payload;
+    try {
+      await apiFetch<ProductEntityDto>(`/projects/${brainProjectId}/entities`, {
+        method: "POST",
+        body: JSON.stringify({ type: brainType, title, payload: sendPayload }),
+      });
+      setBrainTitle("");
+      setBrainBody("");
+      await loadBrain();
+    } catch (err) {
+      setBrainError(err instanceof Error ? err.message : "Create failed");
     }
   };
 
@@ -305,6 +373,107 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                 {projects.length === 0 && !projectError ? (
                   <p className="mt-3 text-sm">No projects yet. Create your first one above.</p>
                 ) : null}
+
+                <div className="mt-8 border-t pt-4">
+                  <h3 className="font-semibold">Product Brain</h3>
+                  <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                    Structured product knowledge for one project.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <label className="sr-only" htmlFor="brain-project">
+                      Project for Product Brain
+                    </label>
+                    <select
+                      id="brain-project"
+                      value={brainProjectId}
+                      onChange={(event) => setBrainProjectId(event.target.value)}
+                      className="rounded border px-2 py-1 text-sm"
+                    >
+                      <option value="">Choose a project</option>
+                      {projects.map((project) => (
+                        <option key={project.id} value={project.id}>
+                          {project.name}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="sr-only" htmlFor="brain-type">
+                      Entity type
+                    </label>
+                    <select
+                      id="brain-type"
+                      value={brainType}
+                      onChange={(event) => setBrainType(event.target.value as ProductEntityType)}
+                      className="rounded border px-2 py-1 text-sm"
+                    >
+                      {(
+                        [
+                          "INSIGHT",
+                          "GOAL",
+                          "REQUIREMENT",
+                          "FEATURE",
+                          "METRIC",
+                          "ASSUMPTION",
+                          "RISK",
+                          "OPPORTUNITY",
+                          "SOURCE",
+                          "DECISION",
+                          "TASK",
+                          "MILESTONE",
+                          "PRODUCT",
+                        ] as ProductEntityType[]
+                      ).map((type) => (
+                        <option key={type} value={type}>
+                          {type}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <form
+                    className="mt-2 flex flex-wrap gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void createBrainEntity();
+                    }}
+                  >
+                    <label className="sr-only" htmlFor="brain-title">
+                      Entity title
+                    </label>
+                    <input
+                      id="brain-title"
+                      value={brainTitle}
+                      onChange={(event) => setBrainTitle(event.target.value)}
+                      placeholder="Entity title"
+                      className="rounded border px-2 py-1 text-sm"
+                    />
+                    <label className="sr-only" htmlFor="brain-body">
+                      Entity detail
+                    </label>
+                    <input
+                      id="brain-body"
+                      value={brainBody}
+                      onChange={(event) => setBrainBody(event.target.value)}
+                      placeholder="Detail (required field per type)"
+                      className="rounded border px-2 py-1 text-sm"
+                    />
+                    <Button type="submit">Add to Product Brain</Button>
+                  </form>
+                  {brainError ? (
+                    <p role="alert" className="mt-2 text-sm text-red-600">
+                      {brainError}
+                    </p>
+                  ) : null}
+                  <ul className="mt-3 space-y-1">
+                    {brainEntities.map((entity) => (
+                      <li key={entity.id} className="text-sm">
+                        <span className="font-medium">{entity.title}</span> · {entity.type} ·{" "}
+                        {entity.status} · v{entity.version}
+                      </li>
+                    ))}
+                  </ul>
+                  {brainProjectId && brainEntities.length === 0 && !brainError ? (
+                    <p className="mt-2 text-sm">No entities yet in this project.</p>
+                  ) : null}
+                </div>
               </div>
             ) : (
               <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
