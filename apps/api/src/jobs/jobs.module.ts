@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
+import { JobsController } from "./jobs.controller";
+import { JobsService } from "./jobs.service";
 
-// Background jobs are Phase 1.10.
-@Module({})
+@Module({ controllers: [JobsController], providers: [JobsService] })
 export class JobsModule {}

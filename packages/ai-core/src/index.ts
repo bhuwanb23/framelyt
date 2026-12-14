@@ -1,5 +1,398 @@
-// Placeholder for Phase 1.1. Real implementation lands in its own phase.
+import { runWithRetry, type ChatMessage, type ModelInfo, type Usage } from "@onesource/shared";
+
+// Phase 1.9: AI provider foundation. One interface. Many providers. No agent logic here.
 export const packageName = "@onesource/ai-core" as const;
 export type PackageName = typeof packageName;
 
-export type { PackageName as SharedPackageName } from "@onesource/shared";
+export type AiProviderId = "openai-compatible" | "anthropic" | "google" | "test";
+
+export interface GenerateInput {
+  model?: string;
+  messages: ChatMessage[];
+  maxTokens?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface GenerateResult {
+  provider: AiProviderId;
+  model: string;
+  text: string;
+  usage: Usage;
+  finishReason: string;
+  latencyMs: number;
+}
+
+export interface ToolCallShape {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface StructuredResult<T = unknown> {
+  data: T;
+  rawText: string;
+  usage: Usage;
+  model: string;
+  provider: AiProviderId;
+}
+
+export class AiProviderError extends Error {
+  readonly code: string;
+  readonly status?: number;
+  constructor(code: string, message: string, status?: number) {
+    super(message);
+    this.name = "AiProviderError";
+    this.code = code;
+    if (status !== undefined) this.status = status;
+  }
+}
+
+/** 1.9.1: the provider contract. */
+export interface AiProvider {
+  readonly id: AiProviderId;
+  listModels(): Promise<ModelInfo[]>;
+  generate(input: GenerateInput): Promise<GenerateResult>;
+  stream(input: GenerateInput): AsyncIterable<string>;
+  generateStructured<T>(input: GenerateInput): Promise<StructuredResult<T>>;
+  callTools(
+    input: GenerateInput,
+    tools: unknown[],
+  ): Promise<{ text: string; toolCalls: ToolCallShape[]; usage: Usage; model: string }>;
+  isConfigured(): boolean;
+}
+
+export interface AiConfig {
+  provider?: string;
+  defaultModel?: string;
+  timeoutMs?: number;
+  maxRetries?: number;
+  tokenBudget?: number;
+  openaiApiKey?: string;
+  openaiBaseUrl?: string;
+  anthropicApiKey?: string;
+  googleApiKey?: string;
+}
+
+function estimateText(messages: ChatMessage[]): string {
+  return messages
+    .map((m) => m.content)
+    .join("\n")
+    .trim();
+}
+
+function countApprox(text: string): number {
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+// 1.9.5: deterministic fake provider. Same input gives same output. Tests need no paid key.
+export class TestAiProvider implements AiProvider {
+  readonly id: AiProviderId = "test";
+  constructor(private readonly fixedModel = "test-model-1") {}
+
+  isConfigured(): boolean {
+    return true;
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    return [
+      {
+        provider: "test",
+        id: this.fixedModel,
+        displayName: "Test model (fake)",
+        capabilities: ["text", "streaming", "structured-output", "tool-calling"],
+        contextLimit: 8192,
+      },
+    ];
+  }
+
+  async generate(input: GenerateInput): Promise<GenerateResult> {
+    const source = estimateText(input.messages);
+    const text =
+      source.length > 0 ? `Fake reply: ${source.slice(0, 200)}` : "Fake reply: (empty input)";
+    const promptTokens = countApprox(source);
+    const completionTokens = countApprox(text);
+    return {
+      provider: "test",
+      model: input.model ?? this.fixedModel,
+      text,
+      usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
+      finishReason: "stop",
+      latencyMs: 1,
+    };
+  }
+
+  async *stream(input: GenerateInput): AsyncIterable<string> {
+    const result = await this.generate(input);
+    for (const chunk of result.text.split(" ")) {
+      yield chunk + " ";
+    }
+  }
+
+  async generateStructured<T>(input: GenerateInput): Promise<StructuredResult<T>> {
+    const source = estimateText(input.messages);
+    const rawText = JSON.stringify({ echo: source.slice(0, 500), ok: true });
+    const tokens = countApprox(source + rawText);
+    return {
+      data: JSON.parse(rawText) as T,
+      rawText,
+      usage: { promptTokens: tokens, completionTokens: tokens, totalTokens: tokens * 2 },
+      model: input.model ?? this.fixedModel,
+      provider: "test",
+    };
+  }
+
+  async callTools(
+    input: GenerateInput,
+    tools: unknown[],
+  ): Promise<{ text: string; toolCalls: ToolCallShape[]; usage: Usage; model: string }> {
+    const result = await this.generate(input);
+    const names = Array.isArray(tools) ? tools : [];
+    const toolCalls: ToolCallShape[] = names.slice(0, 1).map((tool) => {
+      const name =
+        typeof tool === "object" && tool !== null && "name" in tool
+          ? String((tool as { name: unknown }).name)
+          : "unknown-tool";
+      return { id: "fake-call-1", name, arguments: {} };
+    });
+    return { text: result.text, toolCalls, usage: result.usage, model: result.model };
+  }
+}
+
+interface OpenAiChatResponse {
+  model?: string;
+  choices?: Array<{
+    message?: { content?: string; tool_calls?: unknown[] };
+    finish_reason?: string;
+  }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+}
+
+// 1.9.2: OpenAI-compatible adapter over fetch. One real adapter first. No SDK lock-in.
+export class OpenAiCompatibleProvider implements AiProvider {
+  readonly id: AiProviderId = "openai-compatible";
+  constructor(
+    private readonly apiKey: string,
+    private readonly baseUrl: string,
+    private readonly defaultModel: string,
+    private readonly timeoutMs = 60000,
+    private readonly maxRetries = 2,
+  ) {}
+
+  isConfigured(): boolean {
+    return this.apiKey.length > 0;
+  }
+
+  private modelId(input?: string): string {
+    return input && input.trim().length > 0 ? input : this.defaultModel;
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    // Capability data comes from the provider response, never from guesses.
+    try {
+      const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/models`, {
+        headers: { Authorization: `Bearer ${this.apiKey}` },
+        signal: AbortSignal.timeout(Math.min(this.timeoutMs, 10000)),
+      });
+      if (!res.ok) return [];
+      const body = (await res.json()) as { data?: Array<{ id?: string }> };
+      const list = Array.isArray(body.data) ? body.data : [];
+      return list
+        .filter((m) => typeof m.id === "string")
+        .map((m) => ({
+          provider: "openai-compatible",
+          id: m.id as string,
+          displayName: m.id as string,
+          capabilities: ["text" as const],
+          contextLimit: null,
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  private async postChat(input: GenerateInput): Promise<OpenAiChatResponse> {
+    const model = this.modelId(input.model);
+    const runOnce = async (attempt: number, signal: AbortSignal): Promise<OpenAiChatResponse> => {
+      void attempt;
+      const body = {
+        model,
+        messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
+        ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+      };
+      const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: input.signal ?? signal,
+      });
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        throw new AiProviderError(
+          "AI_PROVIDER_ERROR",
+          `AI provider returned ${res.status}. ${detail.slice(0, 300)}`,
+          res.status,
+        );
+      }
+      return (await res.json()) as OpenAiChatResponse;
+    };
+    const policy = {
+      maxAttempts: Math.max(1, this.maxRetries + 1),
+      backoffMs: 300,
+      timeoutMs: input.timeoutMs ?? this.timeoutMs,
+    };
+    try {
+      return await runWithRetry(runOnce, policy);
+    } catch (error) {
+      if (error instanceof AiProviderError) throw error;
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        error instanceof Error ? error.message : "AI request failed",
+      );
+    }
+  }
+
+  async generate(input: GenerateInput): Promise<GenerateResult> {
+    const started = Date.now();
+    const data = await this.postChat(input);
+    const choice = data.choices?.[0];
+    const text = choice?.message?.content ?? "";
+    const usage: Usage = {
+      promptTokens: data.usage?.prompt_tokens ?? 0,
+      completionTokens: data.usage?.completion_tokens ?? 0,
+      totalTokens: data.usage?.total_tokens ?? 0,
+    };
+    return {
+      provider: "openai-compatible",
+      model: data.model ?? this.modelId(input.model),
+      text,
+      usage,
+      finishReason: choice?.finish_reason ?? "stop",
+      latencyMs: Date.now() - started,
+    };
+  }
+
+  async *stream(input: GenerateInput): AsyncIterable<string> {
+    // Simple buffered stream: one chunk. Real token streaming can come later.
+    const result = await this.generate(input);
+    yield result.text;
+  }
+
+  async generateStructured<T>(input: GenerateInput): Promise<StructuredResult<T>> {
+    const result = await this.generate(input);
+    let data: T;
+    try {
+      data = JSON.parse(result.text) as T;
+    } catch {
+      throw new AiProviderError(
+        "AI_INVALID_STRUCTURED_OUTPUT",
+        "Provider reply was not valid JSON",
+      );
+    }
+    return {
+      data,
+      rawText: result.text,
+      usage: result.usage,
+      model: result.model,
+      provider: "openai-compatible",
+    };
+  }
+
+  async callTools(
+    input: GenerateInput,
+    tools: unknown[],
+  ): Promise<{ text: string; toolCalls: ToolCallShape[]; usage: Usage; model: string }> {
+    void tools;
+    const result = await this.generate(input);
+    return { text: result.text, toolCalls: [], usage: result.usage, model: result.model };
+  }
+}
+
+/** Prepared adapters. They fail with a clear error until a key and a real need exist. */
+export class StubProvider implements AiProvider {
+  constructor(
+    readonly id: AiProviderId,
+    private readonly label: string,
+  ) {}
+
+  isConfigured(): boolean {
+    return false;
+  }
+
+  private fail(): never {
+    throw new AiProviderError(
+      "AI_PROVIDER_NOT_CONFIGURED",
+      `${this.label} adapter is not wired yet. Add its API key handling when needed.`,
+    );
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    return [];
+  }
+  async generate(...args: [GenerateInput]): Promise<GenerateResult> {
+    void args;
+    return this.fail();
+  }
+  async *stream(...args: [GenerateInput]): AsyncIterable<string> {
+    void args;
+    this.fail();
+  }
+  async generateStructured<T>(...args: [GenerateInput]): Promise<StructuredResult<T>> {
+    void args;
+    return this.fail();
+  }
+  async callTools(
+    ...args: [GenerateInput, unknown[]]
+  ): Promise<{ text: string; toolCalls: ToolCallShape[]; usage: Usage; model: string }> {
+    void args;
+    return this.fail();
+  }
+}
+
+// 1.9.3 + 1.9.4: registry and factory. Config in. Provider out. Defaults stay honest.
+export class ModelRegistry {
+  constructor(private readonly providers: AiProvider[]) {}
+
+  activeIds(): AiProviderId[] {
+    return this.providers.filter((p) => p.isConfigured()).map((p) => p.id);
+  }
+
+  get(id: string): AiProvider | undefined {
+    return this.providers.find((p) => p.id === id);
+  }
+
+  async listAllModels(): Promise<ModelInfo[]> {
+    const groups = await Promise.all(this.providers.map((p) => p.listModels().catch(() => [])));
+    return groups.flat();
+  }
+}
+
+export function createRegistry(config: AiConfig): { registry: ModelRegistry; active: AiProvider } {
+  const test = new TestAiProvider();
+  const openai = new OpenAiCompatibleProvider(
+    config.openaiApiKey ?? "",
+    config.openaiBaseUrl ?? "https://api.openai.com/v1",
+    config.defaultModel ?? "gpt-4o-mini",
+    config.timeoutMs ?? 60000,
+    config.maxRetries ?? 2,
+  );
+  const anthropic = new StubProvider("anthropic", "Anthropic");
+  const google = new StubProvider("google", "Google");
+  const registry = new ModelRegistry([openai, anthropic, google, test]);
+
+  let active: AiProvider = test;
+  const wanted = (config.provider ?? "").trim().toLowerCase();
+  if (wanted === "openai-compatible" || wanted === "openai") {
+    active = openai.isConfigured() ? openai : test;
+  } else if (wanted === "anthropic") {
+    active = anthropic.isConfigured() ? anthropic : test;
+  } else if (wanted === "google") {
+    active = google.isConfigured() ? google : test;
+  } else if (openai.isConfigured()) {
+    active = openai;
+  }
+  return { registry, active };
+}

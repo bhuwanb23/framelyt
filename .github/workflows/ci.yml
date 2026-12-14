@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: framelyt
+          POSTGRES_PASSWORD: framelyt_dev_only
+          POSTGRES_DB: framelyt
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U framelyt -d framelyt"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - name: Prepare test database
+        run: |
+          pnpm --filter @onesource/database exec prisma generate
+          DATABASE_URL="file:./test.db" pnpm --filter @onesource/database exec prisma migrate deploy
+      - run: pnpm test
+        env:
+          DATABASE_URL: "file:./test.db"
+          BETTER_AUTH_SECRET: ci-secret-at-least-32-characters-long
+      - run: pnpm build
+      - run: pnpm security:check
+      - run: pnpm audit --prod --audit-level=high || true
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: framelyt-build-${{ github.sha }}
+          path: |
+            apps/api/dist
+            apps/web/.next
+          retention-days: 7
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-${{ github.sha }}
+          path: |
+            packages/shared/coverage
+            apps/api/coverage
+          retention-days: 7
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - run: pnpm exec playwright test --project=chromium

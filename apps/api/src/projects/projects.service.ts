@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Inject } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import type { ProjectDto } from "@onesource/shared";
 import { WorkspacesService } from "../workspaces/workspaces.service";
@@ -6,7 +6,7 @@ import { WorkspacesService } from "../workspaces/workspaces.service";
 /** Phase 1.5 gate surface: the API reads projects, always behind the membership check (1.7.5). */
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly workspaces: WorkspacesService) {}
+  constructor(@Inject(WorkspacesService) private readonly workspaces: WorkspacesService) {}
 
   async listForWorkspace(userId: string, workspaceId: string): Promise<ProjectDto[]> {
     await this.workspaces.assertMember(userId, workspaceId);

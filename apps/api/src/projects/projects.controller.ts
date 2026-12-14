@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Req, UseGuards, Inject } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import { createProjectSchema, type CreateProjectInput, type ProjectDto } from "@onesource/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -10,7 +10,7 @@ import { ProjectsService } from "./projects.service";
 @Controller("workspaces/:workspaceId/projects")
 @UseGuards(AuthGuard)
 export class ProjectsController {
-  constructor(private readonly projects: ProjectsService) {}
+  constructor(@Inject(ProjectsService) private readonly projects: ProjectsService) {}
 
   @Get()
   @ApiOperation({ summary: "List projects in a workspace (member only)" })

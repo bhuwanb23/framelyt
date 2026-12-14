@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --ext .ts,.tsx",
     "test": "node -e \"console.log('no tests yet')\"",
-    "test:e2e": "node -e \"console.log('e2e arrives in Phase 1.13')\"",
+    "test:e2e": "playwright test",
     "start": "next start -p 3000"
   },
   "dependencies": {

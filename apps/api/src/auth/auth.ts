@@ -9,6 +9,10 @@ export const auth = betterAuth({
   basePath: "/auth",
   secret: process.env.BETTER_AUTH_SECRET ?? "dev-only-secret-change-me",
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:4000/api/v1",
+  trustedOrigins: (process.env.CORS_ORIGINS ?? "http://localhost:3000,http://localhost:4000")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean),
   emailAndPassword: {
     enabled: true,
     // Password reset + email verification need a mail sender; wire in Stage 2. Config surface is ready.

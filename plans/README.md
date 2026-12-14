@@ -11,7 +11,15 @@ Stage 1 plan sent by user (full text as received, in `stage-1-foundation/`):
 7. `stage-1-foundation/06-shared-contracts-1.6.md` — Phase 1.6 Shared Packages and Contracts.
 8. `stage-1-foundation/07-auth-1.7.md` — Phase 1.7 Authentication Foundation.
 9. `stage-1-foundation/08-workspace-shell-1.8.md` — Phase 1.8 IDE Workspace Shell.
+10. `stage-1-foundation/09-ai-provider-1.9.md` — Phase 1.9 AI Provider Foundation.
+11. `stage-1-foundation/10-worker-1.10.md` — Phase 1.10 Background Worker Foundation.
+12. `stage-1-foundation/11-config-security-1.11.md` — Phase 1.11 Configuration and Security.
+13. `stage-1-foundation/12-observability-1.12.md` — Phase 1.12 Observability and Error Handling.
+14. `stage-1-foundation/13-testing-1.13.md` — Phase 1.13 Testing Infrastructure.
+15. `stage-1-foundation/14-docker-1.14.md` — Phase 1.14 Docker Development Environment.
+16. `stage-1-foundation/15-cicd-1.15.md` — Phase 1.15 CI/CD Foundation.
+17. `stage-1-foundation/16-final-integration-1.16.md` — Phase 1.16 Final Integration and Handoff.
 
-Scope rule (user, this chat): build only the phases the user sends. Phases 1.9–1.16 are named in the overview but their detail text has not been sent yet. Do not build them until the user sends them.
+Scope rule (user, this chat): build only the phases the user sends. Phases 1.9–1.16 are now sent and built. Do not build Stage 2 until the user sends it.
 
 Build tracker lives in `docs/07-development-plan/03-progress-tracker.md` (updated during coding).

@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, type JSX } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 // Phase 1.8: IDE workspace shell. Layout + tabs + AI panel placeholder. No AI execution yet (1.9).
@@ -29,6 +31,7 @@ interface ChatMessage {
 }
 
 export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.Element {
+  const router = useRouter();
   const [openTabs, setOpenTabs] = useState<Section[]>(["Overview"]);
   const [activeTab, setActiveTab] = useState<Section>("Overview");
   const [dirtyTabs, setDirtyTabs] = useState<ReadonlySet<Section>>(new Set());
@@ -74,6 +77,16 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
         <span className="hidden text-xs sm:block" style={{ color: "var(--muted)" }}>
           Workspace {workspaceId} · shell only
         </span>
+        <Button
+          onClick={() => {
+            void signOut().finally(() => {
+              router.push("/login");
+              router.refresh();
+            });
+          }}
+        >
+          Sign out
+        </Button>
         <Button onClick={() => setAiPanelOpen((v) => !v)} aria-pressed={aiPanelOpen}>
           {aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
         </Button>

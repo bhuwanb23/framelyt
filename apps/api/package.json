@@ -6,29 +6,40 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint \"src/**/*.ts\"",
-    "test": "node -e \"console.log('no tests yet')\"",
+    "test": "vitest run --coverage",
     "dev": "ts-node src/main.ts",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "test:legacy": "node -e \"console.log('no tests yet')\""
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
+    "@nestjs/config": "^4.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
-    "@nestjs/config": "^4.0.0",
     "@nestjs/swagger": "^11.0.0",
-    "zod": "^3.24.0",
+    "@onesource/ai-core": "workspace:*",
+    "@onesource/config": "workspace:*",
+    "@onesource/database": "workspace:*",
+    "@onesource/observability": "workspace:*",
+    "@onesource/shared": "workspace:*",
+    "better-auth": "^1.2.0",
+    "bullmq": "^6.7.14",
+    "ioredis": "^6.1.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.0",
-    "@onesource/shared": "workspace:*",
-    "@onesource/database": "workspace:*",
-    "better-auth": "^1.2.0"
+    "zod": "^3.24.0"
   },
   "devDependencies": {
-    "typescript": "^5.8.0",
+    "@nestjs/testing": "^11.2.12",
     "@types/node": "^24.0.0",
-    "ts-node": "^10.9.2",
+    "@types/supertest": "^6.0.3",
+    "@vitest/coverage-v8": "^3.2.7",
     "eslint": "^9.0.0",
+    "supertest": "^7.3.2",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
     "typescript-eslint": "^8.0.0",
-    "tsx": "^4.19.0"
+    "vitest": "^3.2.0"
   }
 }

@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
+import { AiController } from "./ai.controller";
+import { AiGatewayService } from "./ai.service";
 
-// AI provider foundation is Phase 1.9.
-@Module({})
+@Module({ controllers: [AiController], providers: [AiGatewayService] })
 export class AiModule {}

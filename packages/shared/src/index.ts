@@ -15,12 +15,25 @@ export const timestampSchema = z.string().datetime({ offset: true });
 export type Timestamp = z.infer<typeof timestampSchema>;
 
 // ---- API error schema (matches the API exception filter shape) ----
+export const errorCategorySchema = z.enum([
+  "validation",
+  "authentication",
+  "authorization",
+  "database",
+  "ai-provider",
+  "queue",
+  "internal",
+]);
+export type ErrorCategory = z.infer<typeof errorCategorySchema>;
+
 export const apiErrorSchema = z.object({
   error: z.object({
     code: z.string(),
     message: z.string(),
+    category: errorCategorySchema.optional(),
     details: z.unknown().optional(),
   }),
+  requestId: z.string().optional(),
   path: z.string(),
   timestamp: timestampSchema,
 });
@@ -110,3 +123,8 @@ export function parseJsonSafe<T>(text: string | null | undefined, fallback: T): 
     return fallback;
   }
 }
+
+// Phases 1.9 to 1.12 additions.
+export * from "./ai.js";
+export * from "./jobs.js";
+export * from "./security.js";

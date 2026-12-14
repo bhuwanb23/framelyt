@@ -6,14 +6,22 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src --ext .ts",
-    "test": "node -e \"console.log('no tests yet')\"",
+    "test": "vitest run",
     "dev": "tsc -p tsconfig.json && node dist/main.js",
     "start": "node dist/main.js"
   },
   "devDependencies": {
-    "typescript": "^5.8.0",
-    "eslint": "^9.0.0",
     "@types/node": "^24.0.0",
-    "typescript-eslint": "^8.0.0"
+    "eslint": "^9.0.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^3.2.0"
+  },
+  "dependencies": {
+    "@onesource/config": "workspace:*",
+    "@onesource/observability": "workspace:*",
+    "@onesource/shared": "workspace:*",
+    "bullmq": "^6.7.14",
+    "ioredis": "^6.1.1"
   }
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Post, Req, UseGuards, Inject } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   createWorkspaceSchema,
@@ -14,7 +14,7 @@ import { WorkspacesService } from "./workspaces.service";
 @Controller("workspaces")
 @UseGuards(AuthGuard)
 export class WorkspacesController {
-  constructor(private readonly workspaces: WorkspacesService) {}
+  constructor(@Inject(WorkspacesService) private readonly workspaces: WorkspacesService) {}
 
   @Get()
   @ApiOperation({ summary: "List workspaces the signed-in user belongs to" })

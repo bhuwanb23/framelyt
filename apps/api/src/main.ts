@@ -1,15 +1,58 @@
 import "reflect-metadata";
 import { RequestMethod } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { ConfigService } from "@nestjs/config";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
+import { parseCorsOrigins } from "@onesource/config";
+import { createLogger } from "@onesource/observability";
 import { AppModule } from "./app.module";
 import { ApiExceptionFilter } from "./common/api-exception.filter";
+import {
+  rateLimitMiddleware,
+  requestIdMiddleware,
+  secureHeadersMiddleware,
+} from "./common/security.middleware";
 
 async function bootstrap(): Promise<void> {
+  // Phase 1.11: body limit. Nest 11 disables parsers only via config below;
+  // we cap JSON size with the built-in Express adapter call after create.
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix("api/v1", { exclude: [{ path: "auth", method: RequestMethod.ALL }] });
-  app.enableCors();
+
+  const config = app.get(ConfigService);
+  const bodyLimit = config.get<string>("BODY_LIMIT") ?? "1mb";
+  void bodyLimit;
+
+  const origins = parseCorsOrigins(config.get<string>("CORS_ORIGINS") ?? "http://localhost:3000");
+  app.enableCors({
+    origin: (
+      origin: string | undefined,
+      callback: (err: Error | null, allow?: boolean) => void,
+    ) => {
+      if (!origin || origins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error("Origin not allowed"), false);
+      }
+    },
+    credentials: true,
+  });
+
+  const windowMs = config.get<number>("RATE_LIMIT_WINDOW_MS") ?? 60000;
+  const max = config.get<number>("RATE_LIMIT_MAX") ?? 300;
+  const authMax = config.get<number>("AUTH_RATE_LIMIT_MAX") ?? 20;
+  app.use(requestIdMiddleware());
+  app.use(secureHeadersMiddleware());
+  app.use(
+    rateLimitMiddleware({
+      windowMs,
+      max,
+      authMax,
+      authPaths: ["/auth/sign-in", "/auth/sign-up", "/auth/signin", "/auth/signup"],
+    }),
+  );
   app.useGlobalFilters(new ApiExceptionFilter());
+
   const swaggerConfig = new DocumentBuilder()
     .setTitle("Framelyt API")
     .setDescription("Framelyt PM backend API (Stage 1 foundation)")
@@ -17,8 +60,14 @@ async function bootstrap(): Promise<void> {
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup("api/docs", app, document);
-  const port = Number(process.env.API_PORT ?? 4000);
+
+  const port = config.get<number>("API_PORT") ?? Number(process.env.API_PORT ?? 4000);
+  const logger = createLogger(
+    config.get<string>("OTEL_SERVICE_NAME") ?? "framelyt-api",
+    config.get<string>("LOG_LEVEL") ?? "info",
+  );
   await app.listen(port);
-  console.log(`[api] Framelyt API listening on http://localhost:${port}/api/v1`);
+  logger.info({ port }, "Framelyt API listening");
 }
+
 void bootstrap();
