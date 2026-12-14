@@ -33,6 +33,7 @@
 18. `03-ideate/01-concepts-ranked.md` — PM concepts scored; winner OneSource chain (+coach) (Ideate active)
 19. `03-ideate/02-feature-blueprint.md` — Full 12-module blueprint: best of rivals + gaps G1–G7 fixed
 20. `03-ideate/03-blueprint-roadmap.md` — Architecture, Phases 0–4 to real world, pricing vision, moat, gates
+21. `03-ideate/04-complete-idea-explained.md` — Complete idea in plain words: offer, example, all features Now/Next/Later, vs rivals, demo script (start here)
 13. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
 14. `04-strategy/02-demo-script.md` — 3-minute video template
 15. `04-strategy/03-devpost-checklist.md` — submit checklist
