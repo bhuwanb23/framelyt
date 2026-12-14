@@ -47,6 +47,10 @@ Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase
 
 See `02-feature-registry.md`. All Planned. A feature moves only with full-gate proof (UI, backend, database, Brain link, tests, no regression, docs updated).
 
+Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-development/01-ide-workspace-3.1-overview.md`).
+
+| IDE Architecture (3.1.1) | Done | Module folders `components/ide/{shell,explorer,editor,assistant,commands,search,activity,status}` + `features/ide/{api,hooks,state,types,utils}` + `lib/api/{context,search,agent}`. Panels now read data through hooks (`useProjects/useBrain/useArtifacts/useApprovals/useKnowledge`); the shell no longer calls `apiFetch` directly. `IdeProvider` holds UI state only. New route `/workspace/[workspaceId]/projects/[projectId]` proves access via existing APIs (401 sign-in block, 404 not-found block, wrong-workspace project blocked) and opens the IDE with that project active; `Open IDE` links added in the project list. `docs/03-architecture/ide-workspace-architecture.md` records modules and dependency boundaries. E2E: 2 passed (register->workspace->project->Open IDE->shell->sign out; anonymous IDE route blocked). Gates pass: build 15/15, typecheck 21/21, lint 15/15, API tests 22 passed, secret scan 261 files. No layout change, no new backend route, no new library. Web panels still not visually checked (screenshot pass is 3.1.12). |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

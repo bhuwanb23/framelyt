@@ -2,24 +2,19 @@
 
 import { useCallback, useEffect, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
-import type {
-  AgentRunDto,
-  ArtifactDto,
-  BuildContextResultDto,
-  ArtifactSummaryDto,
-  SearchHitDto,
-  ProductEntityDto,
-  ProductEntityType,
-  ProjectDto,
-  ProjectStatus,
-  ApprovalDto,
-} from "@onesource/shared";
+import type { ProductEntityType } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
-import { apiFetch } from "@/lib/api-client";
+import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
+import { useBrain } from "@/features/ide/hooks/use-ide-brain";
+import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
+import { useProjects } from "@/features/ide/hooks/use-ide-projects";
+import { useIde } from "@/features/ide/state/ide-context";
 import { signOut } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
-// Phase 1.8: IDE workspace shell. Layout + tabs + AI panel placeholder. No AI execution yet (1.9).
+// 3.1.1: IDE shell. Panels now read data through features/ide hooks.
+// Layout stays the same until 3.1.2. AI execution stays honest (test provider).
 
 const SECTIONS = [
   "Overview",
@@ -43,296 +38,109 @@ interface ChatMessage {
   text: string;
 }
 
-export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.Element {
+export function WorkspaceShell({
+  workspaceId,
+  projectId: routeProjectId,
+}: {
+  workspaceId: string;
+  /** 3.1.1: active project from the route. Empty string on the old workspace route. */
+  projectId?: string;
+}): JSX.Element {
+  const ide = useIde();
+  const activeProjectId = routeProjectId ?? ide.projectId;
   const router = useRouter();
   const [openTabs, setOpenTabs] = useState<Section[]>(["Overview"]);
   const [activeTab, setActiveTab] = useState<Section>("Overview");
   const [dirtyTabs, setDirtyTabs] = useState<ReadonlySet<Section>>(new Set());
-  const [aiPanelOpen, setAiPanelOpen] = useState(true);
+  const aiPanelOpen = ide.session.aiPanelOpen;
   const [chatMode, setChatMode] = useState<ChatMode>("Ask");
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  // Phase 2.1.5: real projects for this workspace.
-  const [projects, setProjects] = useState<ProjectDto[]>([]);
+  // 3.1.1: data now comes from hooks. Panels do no direct fetch work.
+  const {
+    projects,
+    error: projectError,
+    createProject: createProjectHook,
+    setProjectStatus,
+    archiveProject,
+    restoreProject,
+  } = useProjects(workspaceId);
   const [projectName, setProjectName] = useState("");
-  const [projectError, setProjectError] = useState("");
-  // Phase 2.2: Product Brain panel (one project at a time).
-  const [brainProjectId, setBrainProjectId] = useState("");
-  const [brainEntities, setBrainEntities] = useState<ProductEntityDto[]>([]);
+  const [brainProjectId, setBrainProjectId] = useState(routeProjectId ?? "");
   const [brainType, setBrainType] = useState<ProductEntityType>("INSIGHT");
   const [brainTitle, setBrainTitle] = useState("");
   const [brainBody, setBrainBody] = useState("");
-  const [brainError, setBrainError] = useState("");
-  // Phase 2.3: artifacts panel (create + list current versions).
-  const [artifacts, setArtifacts] = useState<ArtifactSummaryDto[]>([]);
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
-  const [artifactError, setArtifactError] = useState("");
-  // Phase 2.4: knowledge search panel.
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchHits, setSearchHits] = useState<SearchHitDto[]>([]);
-  const [searchError, setSearchError] = useState("");
-  // Phase 2.5: context panel (build only, no model call).
   const [contextPrompt, setContextPrompt] = useState("");
-  const [contextResult, setContextResult] = useState<BuildContextResultDto | null>(null);
-  const [contextError, setContextError] = useState("");
-  // Phase 2.6: agent panel (Ask read-only demo run).
   const [agentPrompt, setAgentPrompt] = useState("");
-  const [agentRun, setAgentRun] = useState<AgentRunDto | null>(null);
-  const [agentError, setAgentError] = useState("");
-  // Phase 2.11: approval review panel (uses the Product Brain project selection).
-  const [approvals, setApprovals] = useState<ApprovalDto[]>([]);
-  const [approvalError, setApprovalError] = useState("");
-  const [approvalNote, setApprovalNote] = useState("");
-
-  const loadProjects = useCallback(async () => {
-    try {
-      const rows = await apiFetch<ProjectDto[]>(
-        `/workspaces/${workspaceId}/projects?includeArchived=true`,
-      );
-      setProjects(rows);
-      setProjectError("");
-    } catch (err) {
-      setProjectError(err instanceof Error ? err.message : "Could not load projects");
-    }
-  }, [workspaceId]);
 
   useEffect(() => {
-    void loadProjects();
-  }, [loadProjects]);
+    if (routeProjectId) setBrainProjectId(routeProjectId);
+  }, [routeProjectId]);
+
+  const { entities: brainEntities, error: brainError, createEntity } = useBrain(brainProjectId);
+  const {
+    artifacts,
+    error: artifactError,
+    createArtifact: createArtifactHook,
+  } = useArtifacts(brainProjectId);
+  const {
+    approvals,
+    error: approvalError,
+    note: approvalNote,
+    setNote: setApprovalNote,
+    load: loadApprovals,
+    act: approvalAction,
+  } = useApprovals(brainProjectId);
+  const {
+    hits: searchHits,
+    searchError,
+    search: runSearchHook,
+    context: contextResult,
+    contextError,
+    build: buildContextHook,
+    agentRun,
+    agentError,
+    ask: runAskHook,
+  } = useKnowledge(brainProjectId);
 
   const createProject = async (): Promise<void> => {
     const name = projectName.trim();
     if (!name) return;
-    try {
-      await apiFetch<ProjectDto>(`/workspaces/${workspaceId}/projects`, {
-        method: "POST",
-        body: JSON.stringify({ name }),
-      });
-      setProjectName("");
-      await loadProjects();
-    } catch (err) {
-      setProjectError(err instanceof Error ? err.message : "Create failed");
-    }
+    if (await createProjectHook(name)) setProjectName("");
   };
-
-  const setProjectStatus = async (project: ProjectDto, status: ProjectStatus): Promise<void> => {
-    try {
-      await apiFetch<ProjectDto>(`/projects/${project.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status, expectedUpdatedAt: project.updatedAt }),
-      });
-      await loadProjects();
-    } catch (err) {
-      setProjectError(err instanceof Error ? err.message : "Update failed");
-      await loadProjects();
-    }
-  };
-
-  const archiveProject = async (project: ProjectDto): Promise<void> => {
-    try {
-      await apiFetch<ProjectDto>(`/projects/${project.id}/archive`, { method: "POST" });
-      await loadProjects();
-    } catch (err) {
-      setProjectError(err instanceof Error ? err.message : "Archive failed");
-    }
-  };
-
-  const restoreProject = async (project: ProjectDto): Promise<void> => {
-    try {
-      await apiFetch<ProjectDto>(`/projects/${project.id}/restore`, { method: "POST" });
-      await loadProjects();
-    } catch (err) {
-      setProjectError(err instanceof Error ? err.message : "Restore failed");
-    }
-  };
-
-  // Phase 2.2: load and create Product Brain entities for the chosen project.
-  const loadBrain = useCallback(async () => {
-    if (!brainProjectId) return;
-    try {
-      const rows = await apiFetch<ProductEntityDto[] | null>(
-        `/projects/${brainProjectId}/entities?includeArchived=true`,
-      );
-      setBrainEntities(rows ?? []);
-      setBrainError("");
-    } catch (err) {
-      setBrainError(err instanceof Error ? err.message : "Could not load Product Brain");
-    }
-  }, [brainProjectId]);
-
-  useEffect(() => {
-    void loadBrain();
-  }, [loadBrain]);
-
-  const loadArtifacts = useCallback(async () => {
-    if (!brainProjectId) return;
-    try {
-      const rows = await apiFetch<ArtifactSummaryDto[] | null>(
-        `/projects/${brainProjectId}/artifacts`,
-      );
-      setArtifacts(rows ?? []);
-      setArtifactError("");
-    } catch (err) {
-      setArtifactError(err instanceof Error ? err.message : "Could not load artifacts");
-    }
-  }, [brainProjectId]);
-
-  useEffect(() => {
-    void loadArtifacts();
-  }, [loadArtifacts]);
 
   const createArtifact = async (): Promise<void> => {
-    const title = artifactTitle.trim();
-    if (!brainProjectId || !title) return;
-    try {
-      const created = await apiFetch<ArtifactDto>(`/projects/${brainProjectId}/artifacts`, {
-        method: "POST",
-        body: JSON.stringify({
-          type: "DOCUMENT",
-          title,
-          contentFormat: "TEXT",
-          content: artifactContent,
-        }),
-      });
-      void created;
+    if (!artifactTitle.trim()) return;
+    if (await createArtifactHook(artifactTitle, artifactContent)) {
       setArtifactTitle("");
       setArtifactContent("");
-      await loadArtifacts();
-    } catch (err) {
-      setArtifactError(err instanceof Error ? err.message : "Create failed");
-    }
-  };
-
-  const loadApprovals = useCallback(async () => {
-    if (!brainProjectId) {
-      setApprovals([]);
-      return;
-    }
-    try {
-      const rows = await apiFetch<ApprovalDto[]>(`/projects/${brainProjectId}/approvals`);
-      setApprovals(rows);
-      setApprovalError("");
-    } catch (err) {
-      setApprovalError(err instanceof Error ? err.message : "Could not load approvals");
-    }
-  }, [brainProjectId]);
-
-  useEffect(() => {
-    void loadApprovals();
-  }, [loadApprovals]);
-
-  const approvalAction = async (id: string, action: string): Promise<void> => {
-    const item = approvals.find((a) => a.id === id);
-    try {
-      if (action === "approve") {
-        await apiFetch(`/approvals/${id}/approve`, {
-          method: "POST",
-          body: JSON.stringify({
-            expectedBaseVersion: item?.baseVersion ?? 1,
-            ...(approvalNote.trim() ? { note: approvalNote.trim() } : {}),
-          }),
-        });
-      } else if (action === "reject" || action === "request-revision" || action === "cancel") {
-        await apiFetch(`/approvals/${id}/${action}`, {
-          method: "POST",
-          body: JSON.stringify(approvalNote.trim() ? { note: approvalNote.trim() } : {}),
-        });
-      } else {
-        await apiFetch(`/approvals/${id}/${action}`, {
-          method: "POST",
-          body: JSON.stringify({}),
-        });
-      }
-      setApprovalError("");
-      await loadApprovals();
-    } catch (err) {
-      setApprovalError(err instanceof Error ? err.message : "Action failed");
     }
   };
 
   const runAsk = async (): Promise<void> => {
-    const prompt = agentPrompt.trim();
-    if (!brainProjectId || !prompt) return;
-    try {
-      const res = await apiFetch<AgentRunDto>(`/projects/${brainProjectId}/agent-runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          mode: "ASK",
-          prompt,
-          steps: [{ tool: "project.read", input: {} }],
-        }),
-      });
-      setAgentRun(res);
-      setAgentError("");
-    } catch (err) {
-      setAgentError(err instanceof Error ? err.message : "Agent run failed");
-    }
+    if (!agentPrompt.trim()) return;
+    await runAskHook();
   };
+
   const buildContext = async (): Promise<void> => {
-    const prompt = contextPrompt.trim();
-    if (!brainProjectId || !prompt) return;
-    try {
-      const res = await apiFetch<BuildContextResultDto>(`/projects/${brainProjectId}/context`, {
-        method: "POST",
-        body: JSON.stringify({ prompt }),
-      });
-      setContextResult(res);
-      setContextError("");
-    } catch (err) {
-      setContextError(err instanceof Error ? err.message : "Build context failed");
-    }
+    if (!contextPrompt.trim()) return;
+    await buildContextHook(contextPrompt);
   };
+
   const runSearch = async (): Promise<void> => {
-    const query = searchQuery.trim();
-    if (!brainProjectId || !query) return;
-    try {
-      const res = await apiFetch<{ projectId: string; mode: string; hits: SearchHitDto[] }>(
-        `/projects/${brainProjectId}/search`,
-        { method: "POST", body: JSON.stringify({ query, mode: "keyword", limit: 5 }) },
-      );
-      setSearchHits(res.hits);
-      setSearchError("");
-    } catch (err) {
-      setSearchError(err instanceof Error ? err.message : "Search failed");
-    }
+    if (!searchQuery.trim()) return;
+    await runSearchHook(searchQuery);
   };
 
   const createBrainEntity = async (): Promise<void> => {
     const title = brainTitle.trim();
     if (!brainProjectId || !title) return;
-    const payload: Record<string, string> =
-      brainType === "METRIC"
-        ? { metricName: title, definition: brainBody.trim() || title }
-        : { evidenceSummary: brainBody.trim() || brainType };
-    const sendPayload =
-      brainType === "METRIC"
-        ? payload
-        : brainType === "INSIGHT"
-          ? payload
-          : brainType === "GOAL"
-            ? { outcome: brainBody.trim() || title }
-            : brainType === "REQUIREMENT"
-              ? { statement: brainBody.trim() || title }
-              : brainType === "FEATURE"
-                ? { capability: brainBody.trim() || title }
-                : brainType === "ASSUMPTION"
-                  ? { belief: brainBody.trim() || title }
-                  : brainType === "RISK"
-                    ? { riskStatement: brainBody.trim() || title }
-                    : brainType === "OPPORTUNITY"
-                      ? { problem: brainBody.trim() || title }
-                      : payload;
-    try {
-      await apiFetch<ProductEntityDto>(`/projects/${brainProjectId}/entities`, {
-        method: "POST",
-        body: JSON.stringify({ type: brainType, title, payload: sendPayload }),
-      });
+    if (await createEntity(brainType, title, brainBody)) {
       setBrainTitle("");
       setBrainBody("");
-      await loadBrain();
-    } catch (err) {
-      setBrainError(err instanceof Error ? err.message : "Create failed");
     }
   };
 
@@ -371,7 +179,7 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
       >
         <span className="text-sm font-semibold">Framelyt workspace</span>
         <span className="hidden text-xs sm:block" style={{ color: "var(--muted)" }}>
-          Workspace {workspaceId}
+          Workspace {workspaceId} · Project {activeProjectId || "none"}
         </span>
         <Button
           onClick={() => {
@@ -383,7 +191,7 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
         >
           Sign out
         </Button>
-        <Button onClick={() => setAiPanelOpen((v) => !v)} aria-pressed={aiPanelOpen}>
+        <Button onClick={() => ide.toggleAiPanel()} aria-pressed={aiPanelOpen}>
           {aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
         </Button>
       </div>
@@ -515,6 +323,12 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                       <div className="mt-2 flex flex-wrap gap-2">
                         {project.status !== "ARCHIVED" ? (
                           <>
+                            <a
+                              className="text-sm font-medium underline"
+                              href={`/workspace/${workspaceId}/projects/${project.id}`}
+                            >
+                              Open IDE
+                            </a>
                             <Button onClick={() => void setProjectStatus(project, "ACTIVE")}>
                               Activate
                             </Button>
