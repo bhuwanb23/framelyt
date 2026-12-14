@@ -1139,6 +1139,154 @@ describe("API integration", () => {
       .expect(401);
   });
 
+  it("Phase 2.9: graph chain, trace to evidence, cycle and duplicate blocks, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Graph WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Graph Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+    const mk = async (type: string, title: string, payload: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/entities`)
+        .set("Cookie", auth)
+        .send({ type, title, payload })
+        .expect(201);
+    const feedback = await mk("SOURCE", "Customer feedback", {
+      kind: "INTERVIEW",
+      origin: "5 user calls",
+    });
+    const insight = await mk("INSIGHT", "Onboarding is confusing", {
+      evidenceSummary: "5 of 6 users stalled at setup",
+    });
+    const requirement = await mk("REQUIREMENT", "Guided setup", {
+      statement: "Users must complete setup with guidance",
+    });
+    const task = await mk("TASK", "Build setup wizard", { description: "Wizard flow" });
+    const milestone = await mk("MILESTONE", "Beta launch", {
+      targetDate: new Date().toISOString(),
+    });
+
+    // Insight supported by feedback. Requirement derived from insight,
+    // supported by feedback. Task implements requirement. Milestone depends on task.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${insight.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({
+        targetId: feedback.body.id,
+        type: "SUPPORTED_BY",
+        verificationStatus: "SUPPORTED",
+        explanation: "5 interviews",
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${requirement.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: insight.body.id, type: "DERIVED_FROM" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${requirement.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: feedback.body.id, type: "SUPPORTED_BY" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: requirement.body.id, type: "IMPLEMENTS" })
+      .expect(201);
+    const dep = await request(app.getHttpServer())
+      .post(`/api/v1/entities/${milestone.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: task.body.id, type: "DEPENDS_ON" })
+      .expect(201);
+
+    // Trace from task reaches requirement, insight, and feedback evidence.
+    const trace = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${task.body.id}/trace`)
+      .set("Cookie", auth)
+      .expect(200);
+    const upIds = trace.body.upstream.map((n: { entityId: string }) => n.entityId);
+    expect(upIds).toContain(requirement.body.id);
+    expect(upIds).toContain(insight.body.id);
+    expect(upIds).toContain(feedback.body.id);
+
+    // Dependencies: milestone depends on task transitively.
+    const deps = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${milestone.body.id}/dependencies`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(deps.body.map((n: { entityId: string }) => n.entityId)).toContain(task.body.id);
+
+    // Duplicate is blocked.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: requirement.body.id, type: "IMPLEMENTS" })
+      .expect(409);
+
+    // Cycle is blocked: task DEPENDS_ON milestone would loop with milestone DEPENDS_ON task.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: milestone.body.id, type: "DEPENDS_ON" })
+      .expect(409);
+
+    // Invalid combination is blocked: SOURCE cannot IMPLEMENTS.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${feedback.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: task.body.id, type: "IMPLEMENTS" })
+      .expect(400);
+
+    // Self-link blocked.
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: task.body.id, type: "RELATES_TO" })
+      .expect(400);
+
+    // Cross-project target is hidden (404).
+    const otherProject = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Other Graph Project", status: "ACTIVE" })
+      .expect(201);
+    const foreign = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${otherProject.body.id}/entities`)
+      .set("Cookie", auth)
+      .send({ type: "REQUIREMENT", title: "Foreign req", payload: { statement: "x" } })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${task.body.id}/relationships`)
+      .set("Cookie", auth)
+      .send({ targetId: foreign.body.id, type: "IMPLEMENTS" })
+      .expect(404);
+
+    // Outsider cannot read the trace.
+    await request(app.getHttpServer())
+      .get(`/api/v1/entities/${task.body.id}/trace`)
+      .set("Cookie", "framelyt.session_token=invalid")
+      .expect(401);
+
+    // Removal works, then incoming list loses the edge.
+    await request(app.getHttpServer())
+      .delete(`/api/v1/relationships/${dep.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    const incoming = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${task.body.id}/relationships/incoming`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(incoming.body.some((r: { id: string }) => r.id === dep.body.id)).toBe(false);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

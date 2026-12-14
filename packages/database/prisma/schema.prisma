@@ -36,6 +36,7 @@ model User {
   ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
   agentRuns AgentRun[] @relation("RunCreator")
   proposedChanges StagedChange[] @relation("ChangeProposer")
+  relationshipsCreated Relationship[] @relation("RelCreator")
   outboxEvents OutboxEvent[]
   decidedChanges StagedChange[] @relation("ChangeDecider")
 
@@ -169,6 +170,8 @@ model ProductEntity {
 
   sourceReferences SourceReference[] @relation("EntitySources")
   referencedBy     SourceReference[] @relation("SourceEntity")
+  outgoingRelationships Relationship[] @relation("RelSource")
+  incomingRelationships Relationship[] @relation("RelTarget")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -327,6 +330,27 @@ model StagedChange {
 
   @@index([projectId, state])
   @@map("staged_changes")
+}
+
+// Phase 2.8: transactional outbox. Domain write + event in one transaction.
+// Phase 2.9: relationship graph edges between Product Brain entities.
+model Relationship {
+  id                 String   @id @default(cuid())
+  sourceId           String
+  source             ProductEntity @relation("RelSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  targetId           String
+  target             ProductEntity @relation("RelTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  type               String
+  verificationStatus String   @default("UNVERIFIED")
+  explanation        String?
+  createdBy          String
+  creator            User     @relation("RelCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt          DateTime @default(now())
+
+  @@unique([sourceId, targetId, type])
+  @@index([sourceId])
+  @@index([targetId])
+  @@map("relationships")
 }
 
 // Phase 2.8: transactional outbox. Domain write + event in one transaction.

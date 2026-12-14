@@ -36,6 +36,7 @@ Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase
 | Agent tool framework            | Done (2.6)  | API test pass: ASK reads only, ASK/PLAN write attempts FAILED with nothing created, AGENT creates + updates DRAFT artifact, bad input FAILED with history kept, unknown tool 400, outsider 404. Caller-supplied steps (no model tool-calling claimed). WAITING_FOR_APPROVAL reserved, not entered in 2.6. Agent panel in shell. Browser smoke pass (Dec 14, 2026)     |
 
 | Event/change tracking | Done (2.8) | Outbox events in the same transaction as the write. Test pass: order, dispatch, duplicate-safe, rollback leaves nothing. |
+| Relationship engine | Done (2.9) | API test pass Dec 14, 2026: chain SOURCE→INSIGHT→REQUIREMENT→TASK→MILESTONE, trace (downstream walk) from task reaches requirement, insight, and feedback evidence; milestone DEPENDENCIES includes task; duplicate 409, cycle 409, invalid combo 400, self-link 400, cross-project 404, outsider 401, DELETE removes edge. Full gates pass: build 15/15, typecheck 21/21, lint 15/15, tests 30 tasks (API 17 tests), E2E 1 passed, secret scan 229 files. SQLite stays (PostgreSQL text not used; no graph DB). |
 | Permissions + sandbox | Done (2.7) | AI writes are staged proposals. API test pass: ACTIVE edit blocked, stale base 409, cross-project denied, outsider 404. Human approval applies the change. |
 
 ## Stage 3 — Features 1–16
