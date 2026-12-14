@@ -13,6 +13,7 @@ import { ProductBrainModule } from "./product-brain/product-brain.module.js";
 import { ArtifactsModule } from "./artifacts/artifacts.module.js";
 import { KnowledgeModule } from "./knowledge/knowledge.module.js";
 import { ContextModule } from "./context/context.module.js";
+import { AgentModule } from "./agent/agent.module.js";
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { ContextModule } from "./context/context.module.js";
     ArtifactsModule,
     KnowledgeModule,
     ContextModule,
+    AgentModule,
   ],
 })
 export class AppModule {}

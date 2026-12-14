@@ -34,6 +34,7 @@ model User {
   updatedArtifacts Artifact[] @relation("ArtifactUpdater")
   artifactRevisions ArtifactRevision[] @relation("RevisionCreator")
   ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
+  agentRuns AgentRun[] @relation("RunCreator")
 
   @@map("users")
 }
@@ -130,6 +131,7 @@ model Project {
   productEntities ProductEntity[]
   artifacts       Artifact[]
   knowledgeChunks KnowledgeChunk[]
+  agentRuns AgentRun[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -251,6 +253,49 @@ model KnowledgeChunk {
   @@unique([projectId, sourceKind, sourceId, sourceVersion, chunkIndex])
   @@index([projectId, sourceKind])
   @@map("knowledge_chunks")
+}
+
+// Phase 2.6: agent runs. One row per run; events hold step history.
+model AgentRun {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workspaceId   String
+  mode          String // ASK | PLAN | AGENT
+  state         String   @default("CREATED") // CREATED | QUEUED | RUNNING | WAITING_FOR_APPROVAL | COMPLETED | FAILED | CANCELLED
+  prompt        String
+  model         String   @default("caller-steps")
+  toolCallCount Int      @default(0)
+  error         String?
+  resultJson    String   @default("null")
+  cancelRequested Boolean @default(false)
+  createdBy     String
+  creator       User     @relation("RunCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  events AgentEvent[]
+
+  @@index([projectId, createdAt])
+  @@map("agent_runs")
+}
+
+model AgentEvent {
+  id        String   @id @default(cuid())
+  runId     String
+  run       AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  seq       Int
+  type      String // STATE | TOOL_CALL | TOOL_RESULT | ERROR
+  tool      String?
+  status    String   @default("ok") // ok | error | skipped
+  message   String   @default("")
+  inputJson String?
+  outputJson String?
+  createdAt DateTime @default(now())
+
+  @@unique([runId, seq])
+  @@index([runId, seq])
+  @@map("agent_events")
 }
 
 model AuditEvent {

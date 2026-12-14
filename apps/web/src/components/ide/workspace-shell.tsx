@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
 import type {
+  AgentRunDto,
   ArtifactDto,
   BuildContextResultDto,
   ArtifactSummaryDto,
@@ -74,6 +75,10 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
   const [contextPrompt, setContextPrompt] = useState("");
   const [contextResult, setContextResult] = useState<BuildContextResultDto | null>(null);
   const [contextError, setContextError] = useState("");
+  // Phase 2.6: agent panel (Ask read-only demo run).
+  const [agentPrompt, setAgentPrompt] = useState("");
+  const [agentRun, setAgentRun] = useState<AgentRunDto | null>(null);
+  const [agentError, setAgentError] = useState("");
 
   const loadProjects = useCallback(async () => {
     try {
@@ -194,6 +199,24 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
     }
   };
 
+  const runAsk = async (): Promise<void> => {
+    const prompt = agentPrompt.trim();
+    if (!brainProjectId || !prompt) return;
+    try {
+      const res = await apiFetch<AgentRunDto>(`/projects/${brainProjectId}/agent-runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "ASK",
+          prompt,
+          steps: [{ tool: "project.read", input: {} }],
+        }),
+      });
+      setAgentRun(res);
+      setAgentError("");
+    } catch (err) {
+      setAgentError(err instanceof Error ? err.message : "Agent run failed");
+    }
+  };
   const buildContext = async (): Promise<void> => {
     const prompt = contextPrompt.trim();
     if (!brainProjectId || !prompt) return;
@@ -694,6 +717,43 @@ export function WorkspaceShell({ workspaceId }: { workspaceId: string }): JSX.El
                           ))}
                         </ul>
                       </div>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-8 border-t pt-4">
+                    <h3 className="font-semibold">Agent run</h3>
+                    <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                      Ask mode reads the project. Agent mode creates drafts only.
+                    </p>
+                    <form
+                      className="mt-2 flex gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void runAsk();
+                      }}
+                    >
+                      <label className="sr-only" htmlFor="agent-prompt">
+                        Agent prompt
+                      </label>
+                      <input
+                        id="agent-prompt"
+                        value={agentPrompt}
+                        onChange={(event) => setAgentPrompt(event.target.value)}
+                        placeholder="Ask the project"
+                        className="rounded border px-2 py-1 text-sm"
+                      />
+                      <Button type="submit">Run Ask</Button>
+                    </form>
+                    {agentError ? (
+                      <p role="alert" className="mt-2 text-sm text-red-600">
+                        {agentError}
+                      </p>
+                    ) : null}
+                    {agentRun ? (
+                      <p className="mt-2 text-sm">
+                        State {agentRun.state} · Mode {agentRun.mode} · {agentRun.toolCallCount}{" "}
+                        tool calls
+                      </p>
                     ) : null}
                   </div>
 

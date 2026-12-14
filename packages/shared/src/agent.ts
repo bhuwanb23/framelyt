@@ -1,0 +1,85 @@
+import { z } from "zod";
+import { idSchema, timestampSchema } from "./schemas.js";
+
+// Phase 2.6: agent runtime contracts.
+// Steps are caller-supplied and validated here. No model tool-calling is claimed.
+
+export const agentModeSchema = z.enum(["ASK", "PLAN", "AGENT"]);
+export type AgentMode = z.infer<typeof agentModeSchema>;
+
+export const agentRunStateSchema = z.enum([
+  "CREATED",
+  "QUEUED",
+  "RUNNING",
+  "WAITING_FOR_APPROVAL",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
+export type AgentRunState = z.infer<typeof agentRunStateSchema>;
+
+export const toolNameSchema = z.enum([
+  "workspace.read",
+  "project.read",
+  "product_entity.search",
+  "product_entity.read",
+  "artifact.read",
+  "artifact.create_draft",
+  "artifact.update_draft",
+  "knowledge.search",
+]);
+export type ToolName = z.infer<typeof toolNameSchema>;
+
+export const WRITE_TOOLS = ["artifact.create_draft", "artifact.update_draft"] as const;
+export type WriteToolName = (typeof WRITE_TOOLS)[number];
+
+export const agentStepSchema = z.object({
+  tool: toolNameSchema,
+  input: z.record(z.string(), z.unknown()).default({}),
+});
+export type AgentStep = z.infer<typeof agentStepSchema>;
+
+export const createAgentRunSchema = z
+  .object({
+    mode: agentModeSchema,
+    prompt: z.string().trim().min(1).max(8000),
+    model: z.string().trim().min(1).max(120).optional(),
+    steps: z.array(agentStepSchema).min(1).max(10),
+  })
+  .strict();
+export type CreateAgentRunInput = z.infer<typeof createAgentRunSchema>;
+
+export const agentEventDtoSchema = z.object({
+  id: idSchema,
+  runId: idSchema,
+  seq: z.number().int().min(1),
+  type: z.enum(["STATE", "TOOL_CALL", "TOOL_RESULT", "ERROR"]),
+  tool: toolNameSchema.nullable(),
+  status: z.enum(["ok", "error", "skipped"]),
+  message: z.string(),
+  input: z.unknown().optional(),
+  output: z.unknown().optional(),
+  createdAt: timestampSchema,
+});
+export type AgentEventDto = z.infer<typeof agentEventDtoSchema>;
+
+export const agentRunDtoSchema = z.object({
+  id: idSchema,
+  projectId: idSchema,
+  workspaceId: idSchema,
+  mode: agentModeSchema,
+  state: agentRunStateSchema,
+  prompt: z.string(),
+  model: z.string(),
+  toolCallCount: z.number().int().min(0),
+  error: z.string().nullable(),
+  result: z.unknown(),
+  events: z.array(agentEventDtoSchema),
+  createdBy: idSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type AgentRunDto = z.infer<typeof agentRunDtoSchema>;
+
+export const agentRunSummarySchema = agentRunDtoSchema.omit({ events: true });
+export type AgentRunSummaryDto = z.infer<typeof agentRunSummarySchema>;

@@ -1,0 +1,192 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { prisma } from "@onesource/database";
+import { createArtifactSchema, parseJsonSafe, type ToolName } from "@onesource/shared";
+import { AuthorizationService } from "../common/authorization.service.js";
+import { ArtifactsService } from "../artifacts/artifacts.service.js";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
+
+/**
+ * Phase 2.6.3: typed tool registry.
+ * Every tool validates its input with a shared schema before it runs.
+ * ASK and PLAN reject write tools. AGENT writes drafts only.
+ */
+
+export const WRITE_TOOL_NAMES = new Set(["artifact.create_draft", "artifact.update_draft"]);
+
+export interface ToolContext {
+  userId: string;
+  projectId: string;
+  workspaceId: string;
+  mode: "ASK" | "PLAN" | "AGENT";
+}
+
+function asRecord(input: unknown): Record<string, unknown> {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    return input as Record<string, unknown>;
+  }
+  throw new BadRequestException("Tool input must be an object.");
+}
+
+@Injectable()
+export class ToolsService {
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(ArtifactsService) private readonly artifacts: ArtifactsService,
+    @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
+  ) {}
+
+  private assertModeAllows(ctx: ToolContext, tool: ToolName): void {
+    if (WRITE_TOOL_NAMES.has(tool) && ctx.mode !== "AGENT") {
+      throw new ForbiddenException(
+        `Mode ${ctx.mode} is read-only. Tool ${tool} writes and is rejected.`,
+      );
+    }
+  }
+
+  async execute(ctx: ToolContext, tool: ToolName, rawInput: unknown): Promise<unknown> {
+    this.assertModeAllows(ctx, tool);
+    const input = asRecord(rawInput);
+
+    switch (tool) {
+      case "workspace.read": {
+        const role = await this.authz.assertWorkspaceAccess(ctx.userId, ctx.workspaceId);
+        const workspace = await prisma.workspace.findUnique({
+          where: { id: ctx.workspaceId },
+        });
+        if (!workspace) throw new NotFoundException("Workspace not found");
+        return {
+          id: workspace.id,
+          name: workspace.name,
+          role,
+          archivedAt: workspace.archivedAt?.toISOString() ?? null,
+        };
+      }
+      case "project.read": {
+        const { project } = await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);
+        return {
+          id: project.id,
+          name: project.name,
+          description: project.description,
+          status: project.status,
+          workspaceId: project.workspaceId,
+        };
+      }
+      case "product_entity.search": {
+        await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);
+        const type = typeof input.type === "string" ? input.type : undefined;
+        const rows = await prisma.productEntity.findMany({
+          where: {
+            projectId: ctx.projectId,
+            status: { not: "ARCHIVED" },
+            ...(type ? { type } : {}),
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 20,
+        });
+        return rows.map((entity) => ({
+          id: entity.id,
+          type: entity.type,
+          title: entity.title,
+          status: entity.status,
+          version: entity.version,
+        }));
+      }
+      case "product_entity.read": {
+        await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);
+        const entityId = input.entityId;
+        if (typeof entityId !== "string" || !entityId) {
+          throw new BadRequestException("product_entity.read needs entityId.");
+        }
+        const entity = await prisma.productEntity.findUnique({ where: { id: entityId } });
+        if (!entity || entity.projectId !== ctx.projectId) {
+          throw new NotFoundException("Entity not found in this project");
+        }
+        return {
+          id: entity.id,
+          type: entity.type,
+          title: entity.title,
+          status: entity.status,
+          version: entity.version,
+          payload: parseJsonSafe<Record<string, unknown>>(entity.payloadJson, {}),
+        };
+      }
+      case "artifact.read": {
+        await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);
+        const artifactId = input.artifactId;
+        if (typeof artifactId !== "string" || !artifactId) {
+          throw new BadRequestException("artifact.read needs artifactId.");
+        }
+        const artifact = await this.artifacts.getArtifact(ctx.userId, artifactId);
+        if (artifact.projectId !== ctx.projectId) {
+          throw new NotFoundException("Artifact not found in this project");
+        }
+        return artifact;
+      }
+      case "artifact.create_draft": {
+        const parsed = createArtifactSchema.safeParse({
+          type: input.type ?? "DOCUMENT",
+          title: input.title,
+          contentFormat: input.contentFormat ?? "TEXT",
+          content: input.content ?? "",
+        });
+        if (!parsed.success) {
+          throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+        }
+        // Drafts only: status is forced to DRAFT. ACTIVE is never created by a tool.
+        const created = await this.artifacts.createArtifact(ctx.userId, ctx.projectId, {
+          ...parsed.data,
+          status: "DRAFT",
+        });
+        return created;
+      }
+      case "artifact.update_draft": {
+        const artifactId = input.artifactId;
+        const expectedVersion = input.expectedVersion;
+        if (typeof artifactId !== "string" || !artifactId) {
+          throw new BadRequestException("artifact.update_draft needs artifactId.");
+        }
+        if (typeof expectedVersion !== "number" || !Number.isInteger(expectedVersion)) {
+          throw new BadRequestException("artifact.update_draft needs expectedVersion.");
+        }
+        const current = await this.artifacts.getArtifact(ctx.userId, artifactId);
+        if (current.projectId !== ctx.projectId) {
+          throw new NotFoundException("Artifact not found in this project");
+        }
+        if (current.status !== "DRAFT") {
+          throw new BadRequestException(
+            "artifact.update_draft only edits DRAFT artifacts. This artifact is " +
+              current.status +
+              ".",
+          );
+        }
+        const updated = await this.artifacts.updateArtifact(ctx.userId, artifactId, {
+          content: typeof input.content === "string" ? input.content : current.content,
+          expectedVersion,
+        });
+        return updated;
+      }
+      case "knowledge.search": {
+        await this.authz.assertProjectAccess(ctx.userId, ctx.projectId);
+        const query = input.query;
+        if (typeof query !== "string" || !query.trim()) {
+          throw new BadRequestException("knowledge.search needs a query.");
+        }
+        const limit = typeof input.limit === "number" ? Math.min(20, Math.max(1, input.limit)) : 5;
+        const result = await this.knowledge.search(ctx.userId, ctx.projectId, {
+          query,
+          mode: "keyword",
+          limit,
+        });
+        return result.hits;
+      }
+      default:
+        throw new BadRequestException(`Unknown tool: ${tool}`);
+    }
+  }
+}

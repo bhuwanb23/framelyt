@@ -696,6 +696,187 @@ describe("API integration", () => {
     void decision;
   });
 
+  it("Phase 2.6: Ask read-only, Plan no mutation, Agent drafts, invalid tool, cancel, history", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `agent-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Agent Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Agent WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Agent Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const entity = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "PDF export must-have",
+        payload: { statement: "Export reports as PDF", priority: "MUST" },
+      })
+      .expect(201);
+
+    // ASK: read tools work. No write is possible.
+    const askRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "ASK",
+        prompt: "What must we export?",
+        steps: [
+          { tool: "project.read", input: {} },
+          { tool: "product_entity.search", input: { type: "REQUIREMENT" } },
+          { tool: "product_entity.read", input: { entityId: entity.body.id } },
+        ],
+      })
+      .expect(201);
+    expect(askRun.body.state).toBe("COMPLETED");
+    expect(askRun.body.toolCallCount).toBe(3);
+    expect(askRun.body.events.length).toBeGreaterThan(3);
+
+    // ASK cannot write: a write tool ends the run FAILED and creates nothing.
+    const beforeArtifacts = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .expect(200);
+    const askWrite = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "ASK",
+        prompt: "Make a draft",
+        steps: [{ tool: "artifact.create_draft", input: { title: "Nope" } }],
+      })
+      .expect(201);
+    expect(askWrite.body.state).toBe("FAILED");
+    expect(askWrite.body.error).toContain("read-only");
+    const afterAskWrite = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(afterAskWrite.body).toHaveLength(beforeArtifacts.body.length);
+
+    // PLAN: reads work, mutation attempt fails the same way.
+    const planRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "PLAN",
+        prompt: "Plan the export work",
+        steps: [
+          { tool: "knowledge.search", input: { query: "export PDF" } },
+          { tool: "artifact.create_draft", input: { title: "Plan draft" } },
+        ],
+      })
+      .expect(201);
+    expect(planRun.body.state).toBe("FAILED");
+    expect(planRun.body.events.some((e: { type: string }) => e.type === "ERROR")).toBe(true);
+
+    // AGENT: creates a DRAFT artifact, then updates its draft content.
+    const agentRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Draft the export spec",
+        steps: [
+          { tool: "artifact.create_draft", input: { title: "Spec draft", content: "v1 content" } },
+        ],
+      })
+      .expect(201);
+    expect(agentRun.body.state).toBe("COMPLETED");
+    const draftId = (agentRun.body.result.steps[0].output as { id: string }).id;
+    expect(agentRun.body.result.steps[0].output.status).toBe("DRAFT");
+    const draftRead = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${draftId}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(draftRead.body.status).toBe("DRAFT");
+    expect(draftRead.body.content).toBe("v1 content");
+
+    const updateRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Revise the draft",
+        steps: [
+          {
+            tool: "artifact.update_draft",
+            input: { artifactId: draftId, expectedVersion: 1, content: "v2 content" },
+          },
+        ],
+      })
+      .expect(201);
+    expect(updateRun.body.state).toBe("COMPLETED");
+    const revised = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${draftId}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(revised.body.content).toBe("v2 content");
+    expect(revised.body.currentVersion).toBe(2);
+
+    // Invalid tool input is rejected and the run keeps its history.
+    const badRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({
+        mode: "AGENT",
+        prompt: "Bad read",
+        steps: [{ tool: "product_entity.read", input: {} }],
+      })
+      .expect(201);
+    expect(badRun.body.state).toBe("FAILED");
+    expect(badRun.body.events.length).toBeGreaterThan(0);
+    const badEvents = await request(app.getHttpServer())
+      .get(`/api/v1/agent-runs/${badRun.body.id}/events`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(badEvents.body.length).toBe(badRun.body.events.length);
+
+    // Unknown tool names fail at schema validation (400).
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .send({ mode: "AGENT", prompt: "x", steps: [{ tool: "nope.nope", input: {} }] })
+      .expect(400);
+
+    // Cancel: a finished run stays finished. Cancel flag is safe to call twice.
+    const cancelAgain = await request(app.getHttpServer())
+      .post(`/api/v1/agent-runs/${agentRun.body.id}/cancel`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(cancelAgain.body.state).toBe("COMPLETED");
+
+    // Isolation: outsider cannot read runs or create them.
+    await request(app.getHttpServer())
+      .get(`/api/v1/agent-runs/${agentRun.body.id}`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", otherAuth)
+      .send({ mode: "ASK", prompt: "x", steps: [{ tool: "project.read", input: {} }] })
+      .expect(404);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")
