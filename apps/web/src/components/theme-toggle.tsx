@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 export function ThemeToggle(): React.JSX.Element {
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    const saved = window.localStorage.getItem("onesource-theme");
+    const saved = window.localStorage.getItem("framelyt-theme");
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const initial = saved ? saved === "dark" : prefersDark;
     setDark(initial);
@@ -16,7 +16,7 @@ export function ThemeToggle(): React.JSX.Element {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    window.localStorage.setItem("onesource-theme", next ? "dark" : "light");
+    window.localStorage.setItem("framelyt-theme", next ? "dark" : "light");
   };
   return (
     <Button onClick={toggle} aria-label="Toggle theme">

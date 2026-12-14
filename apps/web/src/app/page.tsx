@@ -5,7 +5,7 @@ import { HealthCheck } from "@/components/health-check";
 export default function HomePage(): JSX.Element {
   return (
     <section>
-      <h1 className="text-3xl font-semibold">OneSource PM</h1>
+      <h1 className="text-3xl font-semibold">Framelyt PM</h1>
       <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
         AI-Native Product Development IDE — Stage 1 foundation shell.
       </p>

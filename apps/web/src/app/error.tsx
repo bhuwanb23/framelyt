@@ -1,5 +1,5 @@
+"use client";
 import type { JSX } from "react";
-("use client");
 export default function ErrorPage({ reset }: { error: Error; reset: () => void }): JSX.Element {
   return (
     <section>

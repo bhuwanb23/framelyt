@@ -5,7 +5,7 @@ import "./globals.css";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata: Metadata = {
-  title: "OneSource PM",
+  title: "Framelyt PM",
   description: "AI-Native Product Development IDE",
 };
 
@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: ReactNode }): React
       <body>
         <header className="flex items-center justify-between border-b px-6 py-3">
           <nav className="flex gap-4 text-sm font-medium">
-            <Link href="/">OneSource</Link>
+            <Link href="/">Framelyt</Link>
             <Link href="/workspace">Workspace</Link>
             <Link href="/settings">Settings</Link>
             <Link href="/login">Login</Link>

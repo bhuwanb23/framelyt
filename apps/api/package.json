@@ -18,13 +18,17 @@
     "@nestjs/swagger": "^11.0.0",
     "zod": "^3.24.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.0"
+    "rxjs": "^7.8.0",
+    "@onesource/shared": "workspace:*",
+    "@onesource/database": "workspace:*",
+    "better-auth": "^1.2.0"
   },
   "devDependencies": {
     "typescript": "^5.8.0",
     "@types/node": "^24.0.0",
     "ts-node": "^10.9.2",
     "eslint": "^9.0.0",
-    "typescript-eslint": "^8.0.0"
+    "typescript-eslint": "^8.0.0",
+    "tsx": "^4.19.0"
   }
 }

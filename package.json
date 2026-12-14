@@ -2,7 +2,7 @@
   "name": "onesource",
   "private": true,
   "version": "0.1.0",
-  "description": "OneSource PM \u2014 AI-Native Product Development IDE",
+  "description": "Framelyt PM \u2014 AI-Native Product Development IDE",
   "packageManager": "pnpm@11.9.0",
   "engines": {
     "node": ">=20.0.0",

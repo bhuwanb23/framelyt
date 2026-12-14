@@ -1,5 +1,10 @@
 import { Module } from "@nestjs/common";
+import { AuthController } from "./auth.controller";
+import { AuthGuard } from "./auth.guard";
 
-// Identity foundation arrives in Phase 1.7.
-@Module({})
+@Module({
+  controllers: [AuthController],
+  providers: [AuthGuard],
+  exports: [AuthGuard],
+})
 export class AuthModule {}

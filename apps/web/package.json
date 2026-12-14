@@ -15,7 +15,9 @@
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "@onesource/ui": "workspace:*"
+    "@onesource/ui": "workspace:*",
+    "@onesource/shared": "workspace:*",
+    "better-auth": "^1.2.0"
   },
   "devDependencies": {
     "typescript": "^5.8.0",
