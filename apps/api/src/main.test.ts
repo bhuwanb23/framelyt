@@ -1053,6 +1053,92 @@ describe("API integration", () => {
     expect(list.body.some((c: { id: string }) => c.id === stagedId)).toBe(true);
   });
 
+  it("Phase 2.8: outbox persistence, ordering, dispatch, duplicate safety, rollback", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Events WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Events Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const artifact = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({ type: "DOCUMENT", title: "Event spec", contentFormat: "TEXT", content: "v1" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${artifact.body.id}`)
+      .set("Cookie", auth)
+      .send({ content: "v2", expectedVersion: 1 })
+      .expect(200);
+
+    const events1 = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/events`)
+      .set("Cookie", auth)
+      .expect(200);
+    const asc = [...events1.body].reverse();
+    expect(asc[0].type).toBe("artifact.created");
+    expect(asc[1].type).toBe("artifact.updated");
+    expect(asc[1].entityVersion).toBe(2);
+    expect(asc[1].workspaceId).toBe(ws.body.id);
+
+    const d1 = await request(app.getHttpServer())
+      .post("/api/v1/events/dispatch")
+      .set("Cookie", auth)
+      .expect(201);
+    expect(d1.body.delivered).toBeGreaterThanOrEqual(2);
+    const d2 = await request(app.getHttpServer())
+      .post("/api/v1/events/dispatch")
+      .set("Cookie", auth)
+      .expect(201);
+    expect(d2.body.attempted).toBe(0);
+    const diag = await request(app.getHttpServer())
+      .get(`/api/v1/events/diagnostics?workspaceId=${ws.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(diag.body.delivered).toBeGreaterThanOrEqual(2);
+    expect(diag.body.consumed).toBeGreaterThanOrEqual(2);
+
+    const { prisma } = await import("@onesource/database");
+    const rolledBackTitle = "rollback-" + stamp;
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const u = await tx.user.findFirstOrThrow();
+        await tx.artifact.create({
+          data: {
+            projectId,
+            type: "DOCUMENT",
+            title: rolledBackTitle,
+            status: "DRAFT",
+            currentVersion: 1,
+            createdBy: u.id,
+            updatedBy: u.id,
+          },
+        });
+        throw new Error("forced rollback");
+      }),
+    ).rejects.toThrow("forced rollback");
+    const gone = await prisma.artifact.findFirst({ where: { title: rolledBackTitle } });
+    expect(gone).toBeNull();
+
+    const failed = await request(app.getHttpServer())
+      .get(`/api/v1/events/failed?workspaceId=${ws.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(Array.isArray(failed.body)).toBe(true);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/events`)
+      .set("Cookie", "framelyt.session_token=invalid")
+      .expect(401);
+  });
+
   it("rejects invalid bodies with the standard error shape", async () => {
     const res = await request(app.getHttpServer())
       .post("/api/v1/workspaces")

@@ -36,6 +36,7 @@ model User {
   ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
   agentRuns AgentRun[] @relation("RunCreator")
   proposedChanges StagedChange[] @relation("ChangeProposer")
+  outboxEvents OutboxEvent[]
   decidedChanges StagedChange[] @relation("ChangeDecider")
 
   @@map("users")
@@ -101,6 +102,7 @@ model Workspace {
   memberships Membership[]
   projects    Project[]
   productEntities ProductEntity[]
+  outboxEvents OutboxEvent[]
 
   @@map("workspaces")
 }
@@ -135,6 +137,7 @@ model Project {
   knowledgeChunks KnowledgeChunk[]
   agentRuns AgentRun[]
   stagedChanges StagedChange[]
+  outboxEvents OutboxEvent[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -324,6 +327,45 @@ model StagedChange {
 
   @@index([projectId, state])
   @@map("staged_changes")
+}
+
+// Phase 2.8: transactional outbox. Domain write + event in one transaction.
+model OutboxEvent {
+  id                   String    @id @default(cuid())
+  type                 String
+  workspaceId          String?
+  workspace            Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId            String?
+  project              Project?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorId              String?
+  actor                User?      @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  entityId             String?
+  entityVersion        Int?
+  correlationId        String
+  payloadSchemaVersion Int       @default(1)
+  payloadJson          String    @default("{}")
+  state                String    @default("PENDING") // PENDING | DELIVERING | DELIVERED | FAILED
+  attempts             Int       @default(0)
+  lastError            String?
+  deliveredAt          DateTime?
+  createdAt            DateTime  @default(now())
+
+  consumed ConsumedEvent[]
+
+  @@index([state, createdAt])
+  @@map("outbox_events")
+}
+
+// Phase 2.8: idempotency record. One row per consumer per event.
+model ConsumedEvent {
+  id          String      @id @default(cuid())
+  consumer    String
+  eventId     String
+  event       OutboxEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  processedAt DateTime    @default(now())
+
+  @@unique([consumer, eventId])
+  @@map("consumed_events")
 }
 
 model AuditEvent {

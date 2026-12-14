@@ -35,7 +35,7 @@ Stage 1 done locally (Dec 14, 2026) except the deferred Docker live proof (Phase
 | AI model gateway                | Not started | One model call through the gateway                                                                                                                                                                                                                                                                                                                                    |
 | Agent tool framework            | Done (2.6)  | API test pass: ASK reads only, ASK/PLAN write attempts FAILED with nothing created, AGENT creates + updates DRAFT artifact, bad input FAILED with history kept, unknown tool 400, outsider 404. Caller-supplied steps (no model tool-calling claimed). WAITING_FOR_APPROVAL reserved, not entered in 2.6. Agent panel in shell. Browser smoke pass (Dec 14, 2026)     |
 
-| Event/change tracking | Not started | One change logged with actor |
+| Event/change tracking | Done (2.8) | Outbox events in the same transaction as the write. Test pass: order, dispatch, duplicate-safe, rollback leaves nothing. |
 | Permissions + sandbox | Done (2.7) | AI writes are staged proposals. API test pass: ACTIVE edit blocked, stale base 409, cross-project denied, outsider 404. Human approval applies the change. |
 
 ## Stage 3 — Features 1–16

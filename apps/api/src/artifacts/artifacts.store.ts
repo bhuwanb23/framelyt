@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { prisma } from "@onesource/database";
+import { EventsService } from "../events/events.service.js";
 
 /**
  * Phase 2.3.3: storage boundary.
@@ -65,6 +66,7 @@ export interface RevisionRow {
 
 @Injectable()
 export class DatabaseArtifactStore implements ArtifactStore {
+  constructor(@Inject(EventsService) private readonly events: EventsService) {}
   async createArtifactWithRevision(
     data: Parameters<ArtifactStore["createArtifactWithRevision"]>[0],
   ): Promise<{ artifact: ArtifactRow; revision: RevisionRow }> {
@@ -88,6 +90,19 @@ export class DatabaseArtifactStore implements ArtifactStore {
           content: data.content,
           createdBy: data.createdBy,
         },
+      });
+      const project = await tx.project.findUnique({
+        where: { id: artifact.projectId },
+        select: { workspaceId: true },
+      });
+      await this.events.emit(tx, {
+        type: "artifact.created",
+        workspaceId: project?.workspaceId ?? null,
+        projectId: artifact.projectId,
+        actorId: data.createdBy,
+        entityId: artifact.id,
+        entityVersion: 1,
+        payload: { title: artifact.title, type: artifact.type },
       });
       return { artifact, revision };
     });
@@ -148,6 +163,19 @@ export class DatabaseArtifactStore implements ArtifactStore {
           content: params.content,
           createdBy: params.createdBy,
         },
+      });
+      const project = await tx.project.findUnique({
+        where: { id: artifact.projectId },
+        select: { workspaceId: true },
+      });
+      await this.events.emit(tx, {
+        type: "artifact.updated",
+        workspaceId: project?.workspaceId ?? null,
+        projectId: artifact.projectId,
+        actorId: params.createdBy,
+        entityId: artifact.id,
+        entityVersion: artifact.currentVersion,
+        payload: { version: artifact.currentVersion },
       });
       return { artifact, revision };
     });

@@ -14,6 +14,7 @@ import { ArtifactsModule } from "./artifacts/artifacts.module.js";
 import { KnowledgeModule } from "./knowledge/knowledge.module.js";
 import { ContextModule } from "./context/context.module.js";
 import { AgentModule } from "./agent/agent.module.js";
+import { EventsModule } from "./events/events.module.js";
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { AgentModule } from "./agent/agent.module.js";
     KnowledgeModule,
     ContextModule,
     AgentModule,
+    EventsModule,
   ],
 })
 export class AppModule {}
