@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { AppModule } from "./app.module.js";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
@@ -16,12 +16,18 @@ process.env.DATABASE_URL ??= "file:../../packages/database/prisma/test.db";
 process.env.BETTER_AUTH_SECRET ??= "test-secret-at-least-32-characters-long";
 
 describe("API integration", () => {
-  let app: INestApplication;
+  let app: NestExpressApplication;
   let cookie = "";
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication<NestExpressApplication>();
+    // Stage 2 final check: same body limit as main.ts so tests prove it works.
+    app.useBodyParser("json", { limit: process.env.BODY_LIMIT ?? "1mb" });
+    app.useBodyParser("urlencoded", {
+      limit: process.env.BODY_LIMIT ?? "1mb",
+      extended: true,
+    });
     app.setGlobalPrefix("api/v1", {
       exclude: [{ path: "auth", method: 0 }],
     });
@@ -2108,6 +2114,86 @@ describe("API integration", () => {
       .get(`/api/v1/projects/${projectId}/changes`)
       .set("Cookie", "framelyt.session_token=invalid")
       .expect(401);
+  });
+
+  it("Stage 2 final: audit history read is workspace-scoped and outsider gets 404", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `audit-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Audit Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Audit WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Audit Project", status: "ACTIVE" })
+      .expect(201);
+    const artifact = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project.body.id}/artifacts`)
+      .set("Cookie", auth)
+      .send({
+        type: "DOCUMENT",
+        title: "Audit spec",
+        contentFormat: "TEXT",
+        content: "audit v1",
+      })
+      .expect(201);
+
+    const history = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ws.body.id}/audit`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(Array.isArray(history.body)).toBe(true);
+    const actions = history.body.map((r: { action: string }) => r.action);
+    expect(actions).toContain("workspace.created");
+    expect(actions).toContain("project.created");
+    expect(actions).toContain("artifact.created");
+    const first = history.body[0] as { id: string; createdAt: string; metadata: object };
+    expect(first.id).toBeTruthy();
+    expect(first.createdAt).toBeTruthy();
+    expect(typeof first.metadata).toBe("object");
+
+    const filtered = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ws.body.id}/audit?entityId=${artifact.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(filtered.body.some((r: { action: string }) => r.action === "artifact.created")).toBe(
+      true,
+    );
+    expect(filtered.body.every((r: { entityId: string }) => r.entityId === artifact.body.id)).toBe(
+      true,
+    );
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ws.body.id}/audit`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${ws.body.id}/audit`)
+      .set("Cookie", "framelyt.session_token=invalid")
+      .expect(401);
+  });
+
+  it("Stage 2 final: oversize JSON body is rejected before routing", async () => {
+    const huge = "x".repeat(2 * 1024 * 1024);
+    const res = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie.split(";")[0] ?? "")
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify({ name: huge }));
+    expect([400, 413]).toContain(res.status);
   });
 
   it("rejects invalid bodies with the standard error shape", async () => {

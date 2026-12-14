@@ -11,6 +11,7 @@ Base: `/api/v1`. Interactive docs: Swagger UI at `/api/docs` (started API only).
 
 - `GET/POST /workspaces`, `GET/PATCH /workspaces/:id`, `POST /workspaces/:id/archive`
 - `GET/POST /workspaces/:id/members`, `PATCH/DELETE /workspaces/:id/members/:userId`
+- `GET /workspaces/:workspaceId/audit?entityId=&limit=` (final check; member only, newest first)
 - `GET/POST /workspaces/:workspaceId/projects`, `GET/PATCH /projects/:id`, `POST /projects/:id/archive|restore`
 
 ## Product Brain (2.2)

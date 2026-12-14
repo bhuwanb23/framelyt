@@ -131,8 +131,19 @@ async function writeAudit(
   entityId: string,
   metadata: Record<string, unknown> = {},
 ): Promise<void> {
+  const project = await prisma.project.findUnique({
+    where: { id: entityId },
+    select: { workspaceId: true },
+  });
   await prisma.auditEvent.create({
-    data: { actorId, action, entity: "knowledge", entityId, metadata: JSON.stringify(metadata) },
+    data: {
+      actorId,
+      action,
+      entity: "knowledge",
+      entityId,
+      workspaceId: project?.workspaceId,
+      metadata: JSON.stringify(metadata),
+    },
   });
 }
 

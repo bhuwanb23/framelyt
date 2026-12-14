@@ -68,12 +68,22 @@ async function writeAudit(
   entityId: string,
   metadata: Record<string, unknown> = {},
 ): Promise<void> {
+  // Stage 2 final check: link audit rows to the workspace for the read route.
+  let workspaceId = typeof metadata.workspaceId === "string" ? metadata.workspaceId : undefined;
+  if (!workspaceId && entityId) {
+    const entity = await prisma.productEntity.findUnique({
+      where: { id: entityId },
+      select: { workspaceId: true },
+    });
+    workspaceId = entity?.workspaceId;
+  }
   await prisma.auditEvent.create({
     data: {
       actorId,
       action,
       entity: "product_entity",
       entityId,
+      workspaceId,
       metadata: JSON.stringify(metadata),
     },
   });

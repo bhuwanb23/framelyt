@@ -34,7 +34,14 @@ async function writeAudit(
   entity: string,
   entityId: string,
 ): Promise<void> {
-  await prisma.auditEvent.create({ data: { actorId, action, entity, entityId } });
+  // Stage 2 final check: link audit rows to the workspace for the read route.
+  const projectRow = await prisma.project.findUnique({
+    where: { id: entityId },
+    select: { workspaceId: true },
+  });
+  await prisma.auditEvent.create({
+    data: { actorId, action, entity, entityId, workspaceId: projectRow?.workspaceId },
+  });
 }
 
 /**

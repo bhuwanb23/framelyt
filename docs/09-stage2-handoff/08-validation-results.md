@@ -65,5 +65,6 @@ Re-run: start the API, then `node scripts/perf-baseline.mjs`. Larger graphs, big
 ## Suite results at gate time
 
 - Build, typecheck, lint: see tracker row for 2.12 (values recorded after the final gate run).
-- API tests: 20 passed, including Phase 2.12 StudyLoop.
+- API tests: 22 passed (20 from 2.12 plus 2 final-check tests: audit read, oversize body), including Phase 2.12 StudyLoop.
 - Browser smoke (Playwright, system Chrome): 1 passed.
+- Full line-by-line check of Sections 17/18: `11-final-stage2-check.md`.

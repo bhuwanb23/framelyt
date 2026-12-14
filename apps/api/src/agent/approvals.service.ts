@@ -50,12 +50,24 @@ async function writeAudit(
   approvalId: string,
   metadata: Record<string, unknown> = {},
 ): Promise<void> {
+  // Stage 2 final check: link audit rows to the workspace for the read route.
+  const row = await prisma.approvalRequest.findUnique({
+    where: { id: approvalId },
+    select: { project: { select: { workspaceId: true } } },
+  });
+  const staged = row
+    ? undefined
+    : await prisma.stagedChange.findUnique({
+        where: { id: approvalId },
+        select: { artifact: { select: { project: { select: { workspaceId: true } } } } },
+      });
   await prisma.auditEvent.create({
     data: {
       actorId,
       action,
       entity: "approval_request",
       entityId: approvalId,
+      workspaceId: row?.project.workspaceId ?? staged?.artifact.project.workspaceId,
       metadata: JSON.stringify(metadata),
     },
   });

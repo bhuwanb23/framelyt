@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { RequestMethod } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ConfigService } from "@nestjs/config";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import { parseCorsOrigins } from "@onesource/config";
@@ -16,12 +17,14 @@ import {
 async function bootstrap(): Promise<void> {
   // Phase 1.11: body limit. Nest 11 disables parsers only via config below;
   // we cap JSON size with the built-in Express adapter call after create.
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix("api/v1", { exclude: [{ path: "auth", method: RequestMethod.ALL }] });
 
   const config = app.get(ConfigService);
   const bodyLimit = config.get<string>("BODY_LIMIT") ?? "1mb";
-  void bodyLimit;
+  // Stage 2 final check: the limit is now real. Oversize bodies fail before routing.
+  app.useBodyParser("json", { limit: bodyLimit });
+  app.useBodyParser("urlencoded", { limit: bodyLimit, extended: true });
 
   const origins = parseCorsOrigins(config.get<string>("CORS_ORIGINS") ?? "http://localhost:3000");
   app.enableCors({

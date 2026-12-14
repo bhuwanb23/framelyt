@@ -19,7 +19,7 @@ Read this before Stage 3 claims. Dec 14, 2026.
 ## Product surface
 
 - Web panels are real but minimal. The approvals review panel compiles and calls real APIs. It was not visually checked in Stage 2. Browser E2E covers one smoke flow only (register, workspace, project, shell, sign out).
-- No audit read route. Audit rows are written by services but readable only in the database. The StudyLoop flow verifies history through changes, events, versions, and approval/staged states.
+- Audit read route exists since the final check (`GET /workspaces/:workspaceId/audit`). Audit metadata may include internal ids. There is no admin UI for it yet.
 - Only `artifact.created` and `artifact.updated` events are emitted. Six other event types are defined only.
 - Impact analysis matches artifacts by entity id or title text in current content. That is a text mention, never a proven link. The artifact version diff header title/status shows current values on both sides (content diff is correct).
 
@@ -27,7 +27,7 @@ Read this before Stage 3 claims. Dec 14, 2026.
 
 - Package names still use `@onesource/*`. Product name in code and UI is Framelyt. Renaming packages touches every import; deferred.
 - Older docs packs still say OneSource. Vision v1.0 pack is the locked master text; code names differ. Update docs only when a pack is touched anyway.
-- `BODY_LIMIT` env is read in `apps/api/src/main.ts` but no hard body cap is wired. Do not claim a 1 MB cap.
+- `BODY_LIMIT` env is enforced in `apps/api/src/main.ts` via `useBodyParser` since the final check (default 1mb; oversize = 413).
 - Password-reset mail and email-verification senders are config stubs.
 - Staged changes created before 2.11 have no approval link. Their approve path fails with a clear message to create a new proposal.
 - ApprovalRequest.stagedChangeId is a plain unique field, not a foreign key. Link integrity is enforced in service code.

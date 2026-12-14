@@ -31,6 +31,17 @@ export class ApiExceptionFilter implements ExceptionFilter {
         typeof res === "string"
           ? res
           : ((res as { message?: string }).message ?? exception.message);
+    } else if (
+      exception instanceof Error &&
+      (exception.name === "PayloadTooLargeError" ||
+        (exception as { type?: string }).type === "entity.too.large" ||
+        (exception as { status?: number }).status === 413)
+    ) {
+      // Stage 2 final check: body-parser rejects oversize bodies before
+      // routing. Map that to 413, not 500.
+      status = HttpStatus.PAYLOAD_TOO_LARGE;
+      code = "PAYLOAD_TOO_LARGE";
+      message = "Request body is too large";
     }
 
     const category: ErrorCategory = classifyError(exception);
