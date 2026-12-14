@@ -1,0 +1,38 @@
+# Docs Index — Silicon Valley Buildathon
+
+## Deadline (read first)
+- **Hard deadline: Dec 15, 2026, 11:45 pm EST** (= Dec 16, 04:15 UTC = Dec 16, 09:45 IST). [Times shown by aggregators vary by a few minutes; Devpost EST time is authoritative.]
+- **Our submit target: Dec 15, 5:00 pm IST.** Leave buffer for upload errors.
+- **Feature freeze: Dec 15, 1:00 pm IST.** After this, only bug fixes and video/text.
+- Winners announced: Dec 21, 2026, 9:00 am EST (Devpost dates page).
+
+## Status legend used in every file
+- **Verified** = read on official Devpost page or in a named source with sample/date.
+- **Estimate** = third-party estimate (e.g. project count). Do not quote as fact.
+- **Unknown** = not found. Do not guess. Recheck on Dec 15 morning.
+- **Hypothesis** = our synthesis. Must test with real students before claiming.
+
+## Reading order
+1. `00-hackathon/01-overview.md` — what this event is
+2. `00-hackathon/02-timeline-and-rules.md` — dates, eligibility, submission rules
+3. `00-hackathon/03-prizes-judges-criteria.md` — prizes and how judging works
+4. `00-hackathon/04-organizer.md` — who runs it, what we could/not verify
+5. `00-hackathon/05-participants-and-rivals.md` — counts and the one rival found
+6. `01-empathize/01-student-stats.md` — numbers with sources
+7. `01-empathize/02-personas.md` — who we design for
+8. `01-empathize/03-empathy-maps-and-insights.md` — pains and core insight
+9. `01-empathize/04-interview-guide.md` — 10-minute script and quote log
+10. `01-empathize/05-sources.md` — every URL used
+11. `02-define/01-point-of-view.md` — pick ONE problem framing
+12. `03-ideate/01-concepts-ranked.md` — 3 concepts scored vs criteria
+13. `04-strategy/01-winning-playbook.md` — attack plan for 4 criteria
+14. `04-strategy/02-demo-script.md` — 3-minute video template
+15. `04-strategy/03-devpost-checklist.md` — submit checklist
+16. `04-strategy/04-build-plan.md` — hour plan to deadline
+
+## Honest limits
+- Targeted research only. Not 100–200 full sites read.
+- Devpost project gallery and rival project page returned HTTP 403 when fetched. Rival list is incomplete.
+- No past winners found for *this* event. TreeHacks examples are pattern only, labelled in `03-prizes-judges-criteria.md`.
+- No named judges or sponsors found on the official page as of Dec 14 fetch.
+- Official team-size limit not stated on pages read. One aggregator says 1–5: unverified. Confirm before adding a 5th member; solo is safe.
