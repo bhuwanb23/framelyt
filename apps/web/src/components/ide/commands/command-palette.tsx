@@ -86,6 +86,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
       toggleFullscreen: () => ide.toggleFullscreen(),
       resetLayout: () => ide.resetLayout(),
       resetSession: () => ide.resetSession(),
+      openActivityCenter: () => ide.openBottomPanel("logs"),
       toggleTheme: () => toggleThemeInPage(),
       hasProject: ide.projectId !== "",
       projects: projects.map((project) => ({ id: project.id, name: project.name })),

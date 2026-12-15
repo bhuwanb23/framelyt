@@ -15,6 +15,7 @@ import {
   createAgentRunSchema,
   type AgentEventDto,
   type AgentRunDto,
+  type AgentRunSummaryDto,
   type CreateAgentRunInput,
 } from "@onesource/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
@@ -46,6 +47,15 @@ export class AgentController {
     @Body(new ZodValidationPipe(createAgentRunSchema)) body: CreateAgentRunInput,
   ): Promise<AgentRunDto> {
     return this.agent.createRun(req.user?.id ?? "", id, body);
+  }
+
+  @Get("projects/:id/agent-runs")
+  @ApiOperation({ summary: "List recent runs for one project, newest first (member only)" })
+  listForProject(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<AgentRunSummaryDto[]> {
+    return this.agent.listRunsForProject(req.user?.id ?? "", id);
   }
 
   @Get("agent-runs/:id")

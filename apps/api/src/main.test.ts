@@ -1042,6 +1042,21 @@ describe("API integration", () => {
       .set("Cookie", otherAuth)
       .send({ mode: "ASK", prompt: "x", steps: [{ tool: "project.read", input: {} }] })
       .expect(404);
+
+    // 3.1.10: project run list. Summaries only, newest first, outsider 404.
+    const listed = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(Array.isArray(listed.body)).toBe(true);
+    expect(listed.body.length).toBeGreaterThan(0);
+    expect(listed.body[0].id).toBe(streamedRun.body.id);
+    expect(listed.body[0]).not.toHaveProperty("events");
+    expect(listed.body[0].state).toBe("COMPLETED");
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", otherAuth)
+      .expect(404);
   });
 
   it("Phase 2.7: staged changes, approval, stale base, publishing blocked, isolation", async () => {

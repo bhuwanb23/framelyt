@@ -53,6 +53,7 @@ export type PaletteContext = {
   toggleFullscreen: () => void;
   resetLayout: () => void;
   resetSession: () => void;
+  openActivityCenter: () => void;
   toggleTheme: () => void;
   hasProject: boolean;
   projects: { id: string; name: string }[];
@@ -111,6 +112,14 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       category: "View",
       available: hasProject,
       run: () => ctx.resetSession(),
+    },
+    {
+      id: "view.activity-center",
+      label: "Open activity center",
+      category: "View",
+      shortcut: "Ctrl+J",
+      available: hasProject,
+      run: () => ctx.openActivityCenter(),
     },
     {
       id: "ai.open",

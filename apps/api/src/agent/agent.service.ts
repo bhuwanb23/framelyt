@@ -13,6 +13,7 @@ import {
   type AgentMode,
   type AgentRunDto,
   type AgentRunState,
+  type AgentRunSummaryDto,
   type CreateAgentRunInput,
   type ToolName,
 } from "@onesource/shared";
@@ -118,6 +119,55 @@ export class AgentService {
       createdAt: run.createdAt.toISOString(),
       updatedAt: run.updatedAt.toISOString(),
     };
+  }
+
+  private toSummaryDto(run: {
+    id: string;
+    projectId: string;
+    workspaceId: string;
+    mode: string;
+    state: string;
+    prompt: string;
+    model: string;
+    toolCallCount: number;
+    error: string | null;
+    resultJson: string | null;
+    createdBy: string;
+    createdAt: Date;
+    updatedAt: Date;
+  }): AgentRunSummaryDto {
+    return {
+      id: run.id,
+      projectId: run.projectId,
+      workspaceId: run.workspaceId,
+      mode: run.mode as AgentMode,
+      state: run.state as AgentRunState,
+      prompt: run.prompt,
+      model: run.model,
+      toolCallCount: run.toolCallCount,
+      error: run.error,
+      result: parseJsonSafe<unknown>(run.resultJson, null),
+      createdBy: run.createdBy,
+      createdAt: run.createdAt.toISOString(),
+      updatedAt: run.updatedAt.toISOString(),
+    };
+  }
+
+  /** 3.1.10: newest runs first for the status center. Summaries only. */
+  async listRunsForProject(
+    userId: string,
+    projectId: string,
+    limit?: number,
+  ): Promise<AgentRunSummaryDto[]> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "read agent runs");
+    const take = Math.min(50, Math.max(1, Math.trunc(limit ?? 20) || 20));
+    const rows = await prisma.agentRun.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+      take,
+    });
+    return rows.map((row) => this.toSummaryDto(row));
   }
 
   async listEvents(userId: string, runId: string): Promise<AgentEventDto[]> {
