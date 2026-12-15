@@ -1,14 +1,232 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { BottomTab, ChatMode, IdeSession, IdeTab } from "../types/ide";
 import { LAYOUT_DEFAULTS, LAYOUT_LIMITS } from "../types/ide";
 
 /**
- * 3.1.1 + 3.1.2: IDE session state. UI state only.
+ * 3.1.1 + 3.1.2 + 3.1.8 + 3.1.9: IDE session state. UI state only.
  * Product data (projects, entities, artifacts) lives in the hooks and the API.
- * This context never stores product content.
+ * This context never stores product content. The saved session (3.1.9) holds
+ * ids, titles, and UI flags in browser storage, one key per workspace+project.
+ * Restore never creates product data; bad saved data falls back to defaults.
  */
+
+const SESSION_KEY = (workspaceId: string, projectId: string) =>
+  `framelyt-session-3-1-9:${workspaceId}:${projectId}`;
+const LEGACY_LAYOUT_KEY = (workspaceId: string) => `framelyt-layout-3-1-8:${workspaceId}`;
+
+export const LAST_PROJECT_KEY = (workspaceId: string) => `framelyt-last-project:${workspaceId}`;
+
+const MAX_TABS = 30;
+const CHAT_MODES: ChatMode[] = ["Ask", "Plan", "Agent"];
+const BOTTOM_TABS: BottomTab[] = ["logs", "jobs", "activity", "diagnostics"];
+
+const clampSize = (value: unknown, min: number, max: number, fallback: number): number => {
+  const num = typeof value === "number" ? value : Number.NaN;
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(num)));
+};
+
+const boolOr = (value: unknown, fallback: boolean): boolean =>
+  typeof value === "boolean" ? value : fallback;
+
+const OVERVIEW_TAB = (projectId: string): IdeTab => ({
+  kind: "section",
+  id: "section:Overview",
+  title: "Overview",
+  projectId,
+});
+
+function defaultSession(projectId: string): IdeSession {
+  return {
+    openTabIds: ["section:Overview"],
+    activeTabId: "section:Overview",
+    aiPanelOpen: true,
+    chatMode: "Ask",
+    splitOpen: false,
+    bottomOpen: false,
+    bottomTab: "activity",
+    sidebarOpen: true,
+    sidebarWidth: LAYOUT_DEFAULTS.sidebarWidth,
+    aiPanelWidth: LAYOUT_DEFAULTS.aiPanelWidth,
+    bottomHeight: LAYOUT_DEFAULTS.bottomHeight,
+    splitWidth: LAYOUT_DEFAULTS.splitWidth,
+    fullscreenOpen: false,
+    explorerOpenGroups: {},
+    explorerShowArchived: false,
+  };
+}
+
+type StoredTab = { kind: IdeTab["kind"]; id: string; title: string };
+
+function parseStoredTabs(value: unknown): StoredTab[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: StoredTab[] = [];
+  for (const raw of value) {
+    if (out.length >= MAX_TABS) break;
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const kind = item.kind;
+    const id = item.id;
+    if (kind !== "artifact" && kind !== "entity" && kind !== "section") continue;
+    if (typeof id !== "string" || id.length === 0 || id.length > 300) continue;
+    // Ids keep the kind prefix (artifact:<id>). Sections keep their name.
+    if (kind !== "section" && !id.startsWith(`${kind}:`)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const title =
+      typeof item.title === "string" && item.title.length > 0
+        ? item.title.slice(0, 200)
+        : id.split(":").slice(1).join(":") || id;
+    out.push({ kind, id, title });
+  }
+  return out;
+}
+
+function parseOpenGroups(value: unknown): Record<string, boolean> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, boolean> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof val === "boolean" && key.length <= 80) out[key] = val;
+  }
+  return out;
+}
+
+/**
+ * 3.1.9: load the saved session for one workspace+project.
+ * One read at provider start. Field-by-field fallbacks; a broken record
+ * never blocks the IDE. Sizes fall back to the 3.1.8 layout key when the
+ * 3.1.9 record has none yet.
+ */
+function loadSavedSession(
+  workspaceId: string,
+  projectId: string,
+): { session: IdeSession; tabs: IdeTab[]; pinned: string[] } {
+  const fallbackSession = defaultSession(projectId);
+  const fallback = {
+    session: fallbackSession,
+    tabs: [OVERVIEW_TAB(projectId)],
+    pinned: [] as string[],
+  };
+  if (!projectId || typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY(workspaceId, projectId));
+    if (!raw) {
+      // 3.1.8 continuity: reuse the old layout sizes if present.
+      const legacyRaw = window.localStorage.getItem(LEGACY_LAYOUT_KEY(workspaceId));
+      if (!legacyRaw) return fallback;
+      const legacy = JSON.parse(legacyRaw) as Record<string, unknown>;
+      return {
+        ...fallback,
+        session: {
+          ...fallbackSession,
+          sidebarWidth: clampSize(
+            legacy.sidebarWidth,
+            LAYOUT_LIMITS.sidebarWidth.min,
+            LAYOUT_LIMITS.sidebarWidth.max,
+            fallbackSession.sidebarWidth,
+          ),
+          aiPanelWidth: clampSize(
+            legacy.aiPanelWidth,
+            LAYOUT_LIMITS.aiPanelWidth.min,
+            LAYOUT_LIMITS.aiPanelWidth.max,
+            fallbackSession.aiPanelWidth,
+          ),
+          bottomHeight: clampSize(
+            legacy.bottomHeight,
+            LAYOUT_LIMITS.bottomHeight.min,
+            LAYOUT_LIMITS.bottomHeight.max,
+            fallbackSession.bottomHeight,
+          ),
+          splitWidth: clampSize(
+            legacy.splitWidth,
+            LAYOUT_LIMITS.splitWidth.min,
+            LAYOUT_LIMITS.splitWidth.max,
+            fallbackSession.splitWidth,
+          ),
+        },
+      };
+    }
+    const saved = JSON.parse(raw) as Record<string, unknown>;
+    const stored = parseStoredTabs(saved.tabs);
+    let tabs: IdeTab[] = stored.map((tab) => ({ ...tab, projectId }));
+    if (!tabs.some((tab) => tab.id === "section:Overview")) {
+      tabs = [OVERVIEW_TAB(projectId), ...tabs];
+    }
+    const tabIds = new Set(tabs.map((tab) => tab.id));
+    const activeRaw = saved.activeTabId;
+    const activeTabId =
+      typeof activeRaw === "string" && tabIds.has(activeRaw)
+        ? activeRaw
+        : (tabs[0]?.id ?? "section:Overview");
+    const pinnedRaw = Array.isArray(saved.pinnedTabIds) ? saved.pinnedTabIds : [];
+    const pinned = [
+      ...new Set(pinnedRaw.filter((id): id is string => typeof id === "string" && tabIds.has(id))),
+    ];
+    const chatRaw = saved.chatMode;
+    const bottomRaw = saved.bottomTab;
+    return {
+      session: {
+        ...fallbackSession,
+        openTabIds: tabs.map((tab) => tab.id),
+        activeTabId,
+        aiPanelOpen: boolOr(saved.aiPanelOpen, true),
+        chatMode: CHAT_MODES.includes(chatRaw as ChatMode)
+          ? (chatRaw as ChatMode)
+          : fallbackSession.chatMode,
+        splitOpen: boolOr(saved.splitOpen, false),
+        bottomOpen: boolOr(saved.bottomOpen, false),
+        bottomTab: BOTTOM_TABS.includes(bottomRaw as BottomTab)
+          ? (bottomRaw as BottomTab)
+          : fallbackSession.bottomTab,
+        sidebarOpen: boolOr(saved.sidebarOpen, true),
+        sidebarWidth: clampSize(
+          saved.sidebarWidth,
+          LAYOUT_LIMITS.sidebarWidth.min,
+          LAYOUT_LIMITS.sidebarWidth.max,
+          fallbackSession.sidebarWidth,
+        ),
+        aiPanelWidth: clampSize(
+          saved.aiPanelWidth,
+          LAYOUT_LIMITS.aiPanelWidth.min,
+          LAYOUT_LIMITS.aiPanelWidth.max,
+          fallbackSession.aiPanelWidth,
+        ),
+        bottomHeight: clampSize(
+          saved.bottomHeight,
+          LAYOUT_LIMITS.bottomHeight.min,
+          LAYOUT_LIMITS.bottomHeight.max,
+          fallbackSession.bottomHeight,
+        ),
+        splitWidth: clampSize(
+          saved.splitWidth,
+          LAYOUT_LIMITS.splitWidth.min,
+          LAYOUT_LIMITS.splitWidth.max,
+          fallbackSession.splitWidth,
+        ),
+        // Fullscreen is never restored: a reload always lands in normal mode.
+        fullscreenOpen: false,
+        explorerOpenGroups: parseOpenGroups(saved.explorerOpenGroups),
+        explorerShowArchived: boolOr(saved.explorerShowArchived, false),
+      },
+      tabs,
+      pinned,
+    };
+  } catch {
+    return fallback;
+  }
+}
 export type IdeContextValue = {
   workspaceId: string;
   projectId: string;
@@ -35,6 +253,10 @@ export type IdeContextValue = {
   setSplitWidth: (px: number) => void;
   toggleFullscreen: () => void;
   resetLayout: () => void;
+  // 3.1.9: explorer expansion and session reset.
+  setExplorerGroupOpen: (groupId: string, open: boolean) => void;
+  setExplorerShowArchived: (show: boolean) => void;
+  resetSession: () => void;
   // 3.1.3: bump this to make artifact and entity lists reload.
   dataVersion: number;
   bumpDataVersion: () => void;
@@ -72,94 +294,71 @@ export function IdeProvider({
   projectId: string;
   children: ReactNode;
 }) {
-  const [session, setSession] = useState<IdeSession>({
-    openTabIds: projectId === "" ? ["section:Overview"] : [`section:Overview`],
-    activeTabId: "section:Overview",
-    aiPanelOpen: true,
-    chatMode: "Ask",
-    splitOpen: false,
-    bottomOpen: false,
-    bottomTab: "activity",
-    sidebarOpen: true,
-    sidebarWidth: LAYOUT_DEFAULTS.sidebarWidth,
-    aiPanelWidth: LAYOUT_DEFAULTS.aiPanelWidth,
-    bottomHeight: LAYOUT_DEFAULTS.bottomHeight,
-    splitWidth: LAYOUT_DEFAULTS.splitWidth,
-    fullscreenOpen: false,
-  });
+  // 3.1.9: one load at start. Lazy init reads browser storage once, so the
+  // first render already shows the restored session (no flash of defaults).
+  const [initial] = useState(() => loadSavedSession(workspaceId, projectId));
+  const [session, setSession] = useState<IdeSession>(() => initial.session);
+  const [tabs, setTabs] = useState<IdeTab[]>(() => initial.tabs);
+  const [pinnedTabIds, setPinnedTabIds] = useState<string[]>(() => initial.pinned);
+  const hydrationDone = useRef(false);
 
-  // 3.1.8: restore saved panel sizes for this workspace, then save on change.
-  // Layout only. Tabs and chat mode stay for 3.1.9.
+  // 3.1.9: save the whole UI session on change. Skips the first pass, which
+  // only re-writes what was just loaded (and overwrote nothing). Dirty and
+  // confirm state never persist.
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(`framelyt-layout-3-1-8:${workspaceId}`);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as Record<string, unknown>;
-      const clamp = (value: unknown, min: number, max: number, fallback: number): number => {
-        const num = typeof value === "number" ? value : Number.NaN;
-        if (!Number.isFinite(num)) return fallback;
-        return Math.min(max, Math.max(min, Math.round(num)));
-      };
-      setSession((prev) => ({
-        ...prev,
-        sidebarWidth: clamp(
-          saved.sidebarWidth,
-          LAYOUT_LIMITS.sidebarWidth.min,
-          LAYOUT_LIMITS.sidebarWidth.max,
-          prev.sidebarWidth,
-        ),
-        aiPanelWidth: clamp(
-          saved.aiPanelWidth,
-          LAYOUT_LIMITS.aiPanelWidth.min,
-          LAYOUT_LIMITS.aiPanelWidth.max,
-          prev.aiPanelWidth,
-        ),
-        bottomHeight: clamp(
-          saved.bottomHeight,
-          LAYOUT_LIMITS.bottomHeight.min,
-          LAYOUT_LIMITS.bottomHeight.max,
-          prev.bottomHeight,
-        ),
-        splitWidth: clamp(
-          saved.splitWidth,
-          LAYOUT_LIMITS.splitWidth.min,
-          LAYOUT_LIMITS.splitWidth.max,
-          prev.splitWidth,
-        ),
-      }));
-    } catch {
-      // Bad saved state: keep the defaults.
+    if (typeof window === "undefined") return;
+    if (!hydrationDone.current) {
+      hydrationDone.current = true;
+      return;
     }
-  }, [workspaceId]);
-
-  useEffect(() => {
+    if (!projectId) return;
     try {
       window.localStorage.setItem(
-        `framelyt-layout-3-1-8:${workspaceId}`,
+        SESSION_KEY(workspaceId, projectId),
         JSON.stringify({
+          tabs: tabs.map((tab) => ({ kind: tab.kind, id: tab.id, title: tab.title })),
+          activeTabId: session.activeTabId,
+          pinnedTabIds,
+          sidebarOpen: session.sidebarOpen,
+          aiPanelOpen: session.aiPanelOpen,
+          bottomOpen: session.bottomOpen,
+          bottomTab: session.bottomTab,
+          splitOpen: session.splitOpen,
+          chatMode: session.chatMode,
           sidebarWidth: session.sidebarWidth,
           aiPanelWidth: session.aiPanelWidth,
           bottomHeight: session.bottomHeight,
           splitWidth: session.splitWidth,
+          explorerOpenGroups: session.explorerOpenGroups,
+          explorerShowArchived: session.explorerShowArchived,
         }),
       );
+      // 3.1.9: remember the last opened project for the workspace panels.
+      window.localStorage.setItem(LAST_PROJECT_KEY(workspaceId), projectId);
     } catch {
-      // Storage can be unavailable; layout still works for this page load.
+      // Storage can be unavailable; the IDE still works for this page load.
     }
-  }, [
-    workspaceId,
-    session.sidebarWidth,
-    session.aiPanelWidth,
-    session.bottomHeight,
-    session.splitWidth,
-  ]);
-  const [tabs, setTabs] = useState<IdeTab[]>([
-    { kind: "section", id: "section:Overview", title: "Overview", projectId },
-  ]);
+  }, [workspaceId, projectId, session, tabs, pinnedTabIds]);
+
+  const resetSession = useCallback((): void => {
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(SESSION_KEY(workspaceId, projectId));
+        window.localStorage.removeItem(LEGACY_LAYOUT_KEY(workspaceId));
+      }
+    } catch {
+      // Storage unavailable: in-memory defaults below still apply.
+    }
+    setSession(defaultSession(projectId));
+    setTabs(projectId ? [OVERVIEW_TAB(projectId)] : []);
+    setPinnedTabIds([]);
+    setDirtyTabIds([]);
+    setLastActiveTabId(null);
+  }, [workspaceId, projectId]);
   const [dataVersion, setDataVersion] = useState(0);
-  // 3.1.4: dirty and pinned sets, close confirm, save requests.
+  // 3.1.4: dirty and close-confirm state. Pinned state loads from the saved
+  // session above (3.1.9). Dirty state never persists.
   const [dirtyTabIds, setDirtyTabIds] = useState<string[]>([]);
-  const [pinnedTabIds, setPinnedTabIds] = useState<string[]>([]);
   const [closeConfirmTabId, setCloseConfirmTabId] = useState<string | null>(null);
   const [saveRequests, setSaveRequests] = useState<Record<string, number>>({});
   const [saveAndCloseTabIds, setSaveAndCloseTabIds] = useState<string[]>([]);
@@ -367,6 +566,15 @@ export function IdeProvider({
           splitOpen: false,
           fullscreenOpen: false,
         })),
+      // 3.1.9: explorer expansion lives in the session so it restores.
+      setExplorerGroupOpen: (groupId, open) =>
+        setSession((prev) => ({
+          ...prev,
+          explorerOpenGroups: { ...prev.explorerOpenGroups, [groupId]: open },
+        })),
+      setExplorerShowArchived: (show) =>
+        setSession((prev) => ({ ...prev, explorerShowArchived: show })),
+      resetSession,
       dataVersion,
       bumpDataVersion: () => setDataVersion((value) => value + 1),
     }),

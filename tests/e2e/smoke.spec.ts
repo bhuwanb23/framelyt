@@ -401,6 +401,94 @@ test("layout: resize sidebar, fullscreen hides AI panel, width is remembered", a
   expect(Math.abs(widthAfterReset - 260)).toBeLessThanOrEqual(4);
 });
 
+// 3.1.9: session restore after reload, corrupt data fallback, reset.
+test("session: tabs, panels, explorer restore after reload", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Session User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+  await page.getByLabel(/new workspace name/i).fill("Session Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /session workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Session Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+
+  // Create one artifact and open its tab.
+  await page.getByLabel(/artifact title/i).fill("Session Spec");
+  await page.getByLabel(/artifact content/i).fill("Session body.");
+  await page.getByRole("button", { name: /create artifact/i }).click();
+  const explorer = page.getByLabel(/project explorer/i);
+  await expect(explorer.getByRole("button", { name: /session spec/i }).first()).toBeVisible();
+  await explorer
+    .getByRole("button", { name: /session spec/i })
+    .first()
+    .click();
+  await expect(page.getByRole("tab", { name: /session spec/i })).toBeVisible();
+
+  // Set panels: hide AI panel, open bottom panel, collapse Documents group.
+  await page.getByRole("button", { name: /hide ai panel/i }).click();
+  await expect(page.getByLabel(/ai assistant panel/i)).toHaveCount(0);
+  await page.keyboard.press("Control+j");
+  await expect(page.getByRole("region", { name: /bottom panel/i })).toBeVisible();
+  await explorer
+    .getByRole("button", { name: /documents/i })
+    .first()
+    .click();
+  await expect(explorer.getByRole("button", { name: /documents/i }).first()).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+
+  // Wait for the session save, then reload.
+  await page.waitForTimeout(300);
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible();
+  const explorerAfter = page.getByLabel(/project explorer/i);
+  await expect(page.getByRole("tab", { name: /session spec/i })).toBeVisible();
+  await expect(page.getByLabel(/ai assistant panel/i)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: /bottom panel/i })).toBeVisible();
+  await expect(explorerAfter.getByRole("button", { name: /documents/i }).first()).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+
+  // Reload again: still no duplicate tabs.
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible();
+  await expect(page.getByRole("tab", { name: /session spec/i })).toHaveCount(1);
+
+  // Corrupt the saved session. The IDE opens with defaults, no crash.
+  await page.evaluate(() => {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith("framelyt-session-3-1-9:")) {
+        window.localStorage.setItem(key, "{not json");
+      }
+    }
+  });
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible();
+  await expect(page.getByRole("tab", { name: /overview/i })).toBeVisible();
+
+  // Reset session via the palette clears the custom state.
+  await page.getByRole("tab", { name: /overview/i }).click();
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: /command palette/i });
+  await expect(palette).toBeVisible();
+  await palette.getByLabel(/search commands/i).fill("reset session");
+  await palette.getByRole("option", { name: /reset session/i }).click();
+  await page.waitForTimeout(300);
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible();
+  await expect(page.getByLabel(/ai assistant panel/i).first()).toBeVisible();
+  await expect(page.getByRole("region", { name: /bottom panel/i })).toHaveCount(0);
+});
+
 // 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");

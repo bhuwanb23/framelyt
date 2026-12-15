@@ -68,8 +68,9 @@ export function ProjectExplorer(): JSX.Element {
   } = useBrain(ide.projectId);
   const favorites = useExplorerFavorites(ide.projectId);
   const [query, setQuery] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // 3.1.9: expansion and show-archived come from the saved session.
+  const showArchived = ide.session.explorerShowArchived;
+  const openGroups = ide.session.explorerOpenGroups;
   const [menuId, setMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
@@ -158,8 +159,7 @@ export function ProjectExplorer(): JSX.Element {
 
   const showAll = query.trim() !== "";
 
-  const toggleGroup = (id: string) =>
-    setOpenGroups((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+  const toggleGroup = (id: string) => ide.setExplorerGroupOpen(id, !(openGroups[id] ?? true));
 
   const openItem = (item: ExplorerItem) => {
     ide.openTab({
@@ -406,7 +406,7 @@ export function ProjectExplorer(): JSX.Element {
         <input
           type="checkbox"
           checked={showArchived}
-          onChange={(event) => setShowArchived(event.target.checked)}
+          onChange={(event) => ide.setExplorerShowArchived(event.target.checked)}
         />
         Show archived
       </label>

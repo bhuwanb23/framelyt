@@ -117,11 +117,14 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
       } else if (event.key === "Escape" && (paletteOpen || searchOpen)) {
         setPaletteOpen(false);
         setSearchOpen(false);
+      } else if (event.key === "Escape" && ide.session.fullscreenOpen && !ide.closeConfirmTabId) {
+        // 3.1.9: Esc exits fullscreen editor mode.
+        ide.toggleFullscreen();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [paletteOpen, searchOpen]);
+  }, [paletteOpen, searchOpen, ide]);
 
   // 3.1.4: keyboard shortcuts for tabs and panels.
   useEffect(() => {

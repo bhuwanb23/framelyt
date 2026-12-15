@@ -51,6 +51,9 @@ export type IdeSession = {
   bottomHeight: number;
   splitWidth: number;
   fullscreenOpen: boolean;
+  // 3.1.9: explorer expansion, restored with the session.
+  explorerOpenGroups: Record<string, boolean>;
+  explorerShowArchived: boolean;
 };
 
 // 3.1.8: default and limit values for panel sizes. Starting design values.

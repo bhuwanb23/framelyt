@@ -8,6 +8,7 @@ import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
 import { useProjects } from "@/features/ide/hooks/use-ide-projects";
+import { LAST_PROJECT_KEY } from "@/features/ide/state/ide-context";
 
 /**
  * 3.1.2: IDE shell panels.
@@ -46,6 +47,20 @@ export function WorkspaceShell({
   useEffect(() => {
     if (routeProjectId) setBrainProjectId(routeProjectId);
   }, [routeProjectId]);
+
+  // 3.1.9: on the workspace route, pre-select the last opened IDE project.
+  // Only fills the empty default; an in-page choice is never overwritten.
+  useEffect(() => {
+    if (routeProjectId || brainProjectId || projects.length === 0) return;
+    try {
+      const saved = window.localStorage.getItem(LAST_PROJECT_KEY(workspaceId));
+      if (saved && projects.some((project) => project.id === saved)) {
+        setBrainProjectId(saved);
+      }
+    } catch {
+      // Storage unavailable: keep the empty default.
+    }
+  }, [routeProjectId, brainProjectId, projects, workspaceId]);
 
   const { entities: brainEntities, error: brainError, createEntity } = useBrain(brainProjectId);
   const {

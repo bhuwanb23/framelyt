@@ -52,6 +52,7 @@ export type PaletteContext = {
   openGlobalSearch: () => void;
   toggleFullscreen: () => void;
   resetLayout: () => void;
+  resetSession: () => void;
   toggleTheme: () => void;
   hasProject: boolean;
   projects: { id: string; name: string }[];
@@ -103,6 +104,13 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       category: "View",
       available: always,
       run: () => ctx.resetLayout(),
+    },
+    {
+      id: "view.reset-session",
+      label: "Reset session",
+      category: "View",
+      available: hasProject,
+      run: () => ctx.resetSession(),
     },
     {
       id: "ai.open",
