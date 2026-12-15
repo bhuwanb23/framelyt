@@ -10,7 +10,7 @@ import { usageSchema } from "./ai.js";
 export const chatModeSchema = agentModeSchema;
 export type ChatMode = z.infer<typeof chatModeSchema>;
 
-export const chatMessageRoleSchema = z.enum(["user", "assistant"]);
+export const chatMessageRoleSchema = z.enum(["user", "assistant", "tool"]);
 export type ChatMessageRole = z.infer<typeof chatMessageRoleSchema>;
 
 export const uncertaintyLevelSchema = z.enum(["low", "medium", "high"]);
@@ -20,6 +20,8 @@ export const sendChatRequestSchema = z
   .object({
     mode: chatModeSchema,
     prompt: z.string().trim().min(1).max(8000),
+    // 3.2.2: explicit title when this send creates the conversation.
+    title: z.string().trim().min(1).max(120).optional(),
     conversationId: idSchema.optional(),
     selectedEntityIds: z.array(idSchema).max(20).optional(),
     selectedArtifactId: idSchema.optional(),
@@ -33,6 +35,11 @@ export const chatConversationDtoSchema = z.object({
   projectId: idSchema,
   workspaceId: idSchema,
   title: z.string(),
+  // 3.2.2: last mode used in this conversation. Turns inside keep their own mode.
+  mode: chatModeSchema,
+  archivedAt: timestampSchema.nullable(),
+  parentId: idSchema.nullable(),
+  messageCount: z.number().int().min(0),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
@@ -54,6 +61,10 @@ export const chatMessageDtoSchema = z.object({
   sources: z.array(contextSourceSchema),
   uncertainty: uncertaintyLevelSchema,
   plan: z.array(chatPlanStepSchema).nullable(),
+  // 3.2.2: structured blocks, tool-call refs, execution metadata.
+  blocks: z.array(z.record(z.string(), z.unknown())),
+  toolCalls: z.array(z.record(z.string(), z.unknown())),
+  metadata: z.record(z.string(), z.unknown()).nullable(),
   createdAt: timestampSchema,
 });
 export type ChatMessageDto = z.infer<typeof chatMessageDtoSchema>;
@@ -67,3 +78,30 @@ export const sendChatResponseSchema = z.object({
   usage: usageSchema,
 });
 export type SendChatResponse = z.infer<typeof sendChatResponseSchema>;
+
+// 3.2.2: conversation management contracts.
+
+export const createConversationSchema = z
+  .object({
+    projectId: idSchema,
+    title: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+export type CreateConversationInput = z.infer<typeof createConversationSchema>;
+
+export const updateConversationSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+    archived: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => value.title !== undefined || value.archived !== undefined, {
+    message: "Nothing to update",
+  });
+export type UpdateConversationInput = z.infer<typeof updateConversationSchema>;
+
+export const conversationDetailSchema = z.object({
+  conversation: chatConversationDtoSchema,
+  messages: z.array(chatMessageDtoSchema),
+});
+export type ConversationDetail = z.infer<typeof conversationDetailSchema>;

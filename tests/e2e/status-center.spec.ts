@@ -22,8 +22,11 @@ test("status center: run completes, failed run retries, job and diagnostics show
   await page.getByRole("link", { name: /open ide/i }).click();
   await expect(page.getByLabel(/ide shell/i)).toBeVisible();
 
-  // 1. Start an agent operation from the AI panel, watch it in the logs tab.
+  // 0. 3.2.2: panel opens with the conversation area. Default mode is Ask,
+  // so switch to Agent for the Stage 2 run path this test exercises.
   const panel = page.getByLabel(/ai assistant panel/i).first();
+  await expect(panel.getByRole("button", { name: "New chat", exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: /^agent$/i }).click();
   await panel.getByLabel(/chat input/i).fill("Find supporting research");
   await panel.getByRole("button", { name: /^send$/i }).click();
   await expect(panel.getByText(/Completed\./i)).toBeVisible({ timeout: 20_000 });

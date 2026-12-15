@@ -2688,6 +2688,226 @@ describe("API integration", () => {
     void viewerCookie;
   });
 
+  it("Subphase 3.2.2: conversation CRUD, search, archive, resume, isolation", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`conv-owner-${stamp}@example.com`, "Conv Owner");
+    const viewerEmail = `conv-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Conv Viewer");
+    const outsiderCookie = await register(`conv-outsider-${stamp}@example.com`, "Conv Outsider");
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Conv WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const viewerSignIn = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-in/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ email: viewerEmail, password })
+      .expect(200);
+    const vSet = viewerSignIn.headers["set-cookie"];
+    const viewerAuth = (Array.isArray(vSet) ? (vSet[0] ?? "") : (vSet ?? "")).split(";")[0] ?? "";
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Conv Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    // Create: explicit title, mode ASK, zero messages.
+    const created = await request(app.getHttpServer())
+      .post("/api/v1/conversations")
+      .set("Cookie", ownerCookie)
+      .send({ projectId, title: "Due date chat" })
+      .expect(201);
+    const conversationId = created.body.id as string;
+    expect(created.body.projectId).toBe(projectId);
+    expect(created.body.mode).toBe("ASK");
+    expect(created.body.archivedAt).toBeNull();
+    expect(created.body.parentId).toBeNull();
+    expect(created.body.messageCount).toBe(0);
+
+    // Send via the conversation endpoint: same ASK handler, both turns stored.
+    const sent = await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "What do students forget?" })
+      .expect(201);
+    expect(sent.body.conversation.id).toBe(conversationId);
+    expect(sent.body.conversation.messageCount).toBe(2);
+    expect(sent.body.assistantMessage.blocks[0].type).toBe("text");
+    expect(sent.body.assistantMessage.metadata.provider).toBeTruthy();
+
+    // Resume path: detail carries conversation + messages in order.
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(detail.body.conversation.id).toBe(conversationId);
+    expect(detail.body.messages).toHaveLength(2);
+    expect(detail.body.messages[0].role).toBe("user");
+    expect(detail.body.messages[0].content).toContain("students forget");
+    expect(detail.body.messages[1].role).toBe("assistant");
+
+    // Messages endpoint matches.
+    const messages = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(messages.body).toHaveLength(2);
+
+    // List shows it; search by title and by message text finds it.
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(list.body.some((c: { id: string }) => c.id === conversationId)).toBe(true);
+    const byTitle = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations?q=Due%20date`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(byTitle.body.some((c: { id: string }) => c.id === conversationId)).toBe(true);
+    const byText = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations?q=students%20forget`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(byText.body.some((c: { id: string }) => c.id === conversationId)).toBe(true);
+
+    // Rename works for members; empty patch is 400.
+    const renamed = await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .send({ title: "Due dates renamed" })
+      .expect(200);
+    expect(renamed.body.title).toBe("Due dates renamed");
+    await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(400);
+
+    // Archive: leaves the default list, appears with archived=true, blocks sends.
+    const archived = await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .send({ archived: true })
+      .expect(200);
+    expect(archived.body.archivedAt).toBeTruthy();
+    const activeList = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(activeList.body.some((c: { id: string }) => c.id === conversationId)).toBe(false);
+    const archivedList = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations?archived=true`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(archivedList.body.some((c: { id: string }) => c.id === conversationId)).toBe(true);
+    await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "anyone there?" })
+      .expect(400);
+
+    // Restore: sends work again.
+    const restored = await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .send({ archived: false })
+      .expect(200);
+    expect(restored.body.archivedAt).toBeNull();
+    await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "And the follow-up?" })
+      .expect(201);
+
+    // Foreign conversation id in a send stays 404 (3.2.1 rule, new route).
+    const otherProject = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Conv Other Project", status: "ACTIVE" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${otherProject.body.id}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "wrong thread", conversationId })
+      .expect(404);
+
+    // Viewer reads list + detail, but writes are 403.
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations`)
+      .set("Cookie", viewerAuth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", viewerAuth)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", viewerAuth)
+      .send({ title: "Viewer rename" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set("Cookie", viewerAuth)
+      .send({ mode: "ASK", prompt: "viewer send" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", viewerAuth)
+      .expect(403);
+
+    // Outsider: 404 on list, detail, create. Anonymous: 401.
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post("/api/v1/conversations")
+      .set("Cookie", outsiderCookie)
+      .send({ projectId })
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/conversations`)
+      .expect(401);
+
+    // Delete removes it for good.
+    const deleted = await request(app.getHttpServer())
+      .delete(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(deleted.body.deleted).toBe(true);
+    await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .expect(404);
+  });
+
   it("runs a diagnostic job to completion", async () => {
     const submitted = await request(app.getHttpServer())
       .post("/api/v1/jobs/diagnostic")

@@ -157,11 +157,17 @@ test("3.1.12 StudyLoop end-to-end IDE scenario + security step", async ({ page, 
   });
 
   // Step 7: AI assistant, Ask mode, ask about the active artifact.
+  // 3.2.2: Ask now returns the server chat answer (not run-state text).
   const panel = page.getByLabel(/ai assistant panel/i).first();
   await expect(panel).toBeVisible();
   await panel.getByLabel(/chat input/i).fill("Summarize what students said about due dates");
   await panel.getByRole("button", { name: /^send$/i }).click();
-  await expect(panel.getByText(/Completed\./i).first()).toBeVisible({ timeout: 20_000 });
+  await expect(
+    panel.getByText(/Summarize what students said about due dates/i).first(),
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(panel.getByText(/Thinking/)).toHaveCount(0);
 
   // Step 8: Agent mode operation on the DRAFT spec, monitored in Agent logs.
   await panel.getByRole("button", { name: /^agent$/i }).click();

@@ -1,8 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AgentEventDto, AgentMode, AgentRunDto, AgentStep } from "@onesource/shared";
+import type {
+  AgentEventDto,
+  AgentMode,
+  AgentRunDto,
+  AgentStep,
+  ChatConversationDto,
+  ChatMessageDto,
+  SendChatResponse,
+} from "@onesource/shared";
 import { cancelAgentRun, getAgentRun, startAgentRun, streamAgentEvents } from "@/lib/api/agent";
+import {
+  deleteConversation,
+  getConversation,
+  listConversations,
+  sendChat,
+  updateConversation,
+} from "@/lib/api/chat";
 import type { IdeTab } from "../types/ide";
 
 export type AssistantReference = {
@@ -22,35 +37,66 @@ export type AssistantMessage = {
   createdAt: string;
 };
 
-type StoredAssistantState = {
-  messages: AssistantMessage[];
-  references: AssistantReference[];
-};
-
-const MAX_HISTORY = 40;
+const MAX_MESSAGES = 200;
 const MAX_REFERENCES = 6;
+const KEY_PREFIX = "framelyt-conversation-3-2-2";
+
+/** 3.2.2: the browser keeps only the active conversation id, never message text. */
+function activeKey(workspaceId: string, projectId: string): string {
+  return `${KEY_PREFIX}:${workspaceId}:${projectId}`;
+}
+
+function legacyKey(workspaceId: string, projectId: string): string {
+  return `framelyt-assistant-v1:${workspaceId}:${projectId}`;
+}
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function storageKey(workspaceId: string, projectId: string): string {
-  return `framelyt-assistant-v1:${workspaceId}:${projectId}`;
+function toAssistantMessage(row: ChatMessageDto): AssistantMessage {
+  return {
+    id: row.id,
+    role: row.role === "assistant" ? "assistant" : "user",
+    text: row.content,
+    runId: row.runId ?? undefined,
+    createdAt: row.createdAt,
+  };
 }
 
-function loadStoredState(key: string): StoredAssistantState {
-  if (typeof window === "undefined") return { messages: [], references: [] };
+function loadActiveId(workspaceId: string, projectId: string): string | null {
+  if (typeof window === "undefined") return null;
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(key) ?? "null") as StoredAssistantState;
-    if (!parsed || !Array.isArray(parsed.messages) || !Array.isArray(parsed.references)) {
-      return { messages: [], references: [] };
-    }
-    return {
-      messages: parsed.messages.slice(-MAX_HISTORY),
-      references: parsed.references,
-    };
+    return window.localStorage.getItem(activeKey(workspaceId, projectId));
   } catch {
-    return { messages: [], references: [] };
+    return null;
+  }
+}
+
+function storeActiveId(workspaceId: string, projectId: string, id: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    const key = activeKey(workspaceId, projectId);
+    if (id) window.localStorage.setItem(key, id);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Storage is optional. The server list still finds the latest chat.
+  }
+}
+
+/**
+ * 3.1.5 note: the legacy key held browser-only run text. It is retired in
+ * 3.2.2. Old chats are not moved silently; the panel shows one plain note.
+ */
+function retireLegacyKey(workspaceId: string, projectId: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const key = legacyKey(workspaceId, projectId);
+    const had = window.localStorage.getItem(key) !== null;
+    if (had) window.localStorage.removeItem(key);
+    return had;
+  } catch {
+    return false;
   }
 }
 
@@ -103,14 +149,20 @@ function activeReference(tab: IdeTab | null): AssistantReference | null {
 }
 
 export function useIdeAssistant(workspaceId: string, projectId: string, activeTab: IdeTab | null) {
-  const key = useMemo(() => storageKey(workspaceId, projectId), [workspaceId, projectId]);
+  const key = useMemo(() => activeKey(workspaceId, projectId), [workspaceId, projectId]);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [conversations, setConversations] = useState<ChatConversationDto[]>([]);
+  const [activeConversationId, setActiveConversationIdState] = useState<string | null>(null);
+  const [activeConversationArchived, setActiveConversationArchived] = useState(false);
+  const [conversationQuery, setConversationQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [legacyNote, setLegacyNote] = useState(false);
   const [references, setReferences] = useState<AssistantReference[]>([]);
   const [events, setEvents] = useState<AgentEventDto[]>([]);
   const [activeRun, setActiveRun] = useState<AgentRunDto | null>(null);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
-  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const [loadingConversations, setLoadingConversations] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const runTokenRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
@@ -120,32 +172,100 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     mode: AgentMode;
     refs: AssistantReference[];
   } | null>(null);
+  const activeConversationRef = useRef<string | null>(null);
 
+  const setActiveConversationId = useCallback(
+    (id: string | null): void => {
+      activeConversationRef.current = id;
+      storeActiveId(workspaceId, projectId, id);
+      setActiveConversationIdState(id);
+    },
+    [workspaceId, projectId],
+  );
+
+  const filterConversations = useCallback(
+    (rows: ChatConversationDto[]): ChatConversationDto[] => {
+      const q = conversationQuery.trim().toLowerCase();
+      return q ? rows.filter((row) => row.title.toLowerCase().includes(q)) : rows;
+    },
+    [conversationQuery],
+  );
+
+  const loadList = useCallback(async (): Promise<ChatConversationDto[]> => {
+    const rows = await listConversations(projectId, {
+      archived: showArchived,
+      q: conversationQuery.trim() || undefined,
+      limit: 50,
+    });
+    setConversations(rows);
+    return rows;
+  }, [projectId, showArchived, conversationQuery]);
+
+  const openConversation = useCallback(
+    async (id: string): Promise<void> => {
+      const detail = await getConversation(id);
+      setMessages(detail.messages.map(toAssistantMessage));
+      setActiveConversationArchived(detail.conversation.archivedAt !== null);
+      setActiveConversationId(id);
+    },
+    [setActiveConversationId],
+  );
+
+  // 3.2.2: restore on project open. Server list first, remembered id second.
   useEffect(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     runTokenRef.current = null;
     inFlightRef.current = false;
-    const stored = loadStoredState(key);
-    setMessages(stored.messages);
-    setReferences(stored.references);
+    activeConversationRef.current = null;
+    setMessages([]);
+    setConversations([]);
+    setActiveConversationIdState(null);
+    setActiveConversationArchived(false);
     setEvents([]);
     setActiveRun(null);
     setError("");
     setStarting(false);
-    setHydratedKey(key);
+    if (!projectId) return;
+    let cancelled = false;
+    setLegacyNote(retireLegacyKey(workspaceId, projectId));
+    setLoadingConversations(true);
+    void (async () => {
+      try {
+        const rows = await listConversations(projectId, { limit: 50 });
+        if (cancelled) return;
+        setConversations(rows);
+        const remembered = loadActiveId(workspaceId, projectId);
+        const target =
+          rows.find((row) => row.id === remembered) ?? rows.find((row) => row.id !== null);
+        const first = target ?? rows[0];
+        if (first) {
+          await openConversation(first.id);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Could not load past chats");
+      } finally {
+        if (!cancelled) setLoadingConversations(false);
+      }
+    })();
     return () => {
+      cancelled = true;
       abortRef.current?.abort();
       abortRef.current = null;
       runTokenRef.current = null;
     };
-  }, [key]);
+    // openConversation changes identity only with setActiveConversationId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, projectId, workspaceId]);
 
+  // Keep the server list fresh without a manual refresh button.
   useEffect(() => {
-    if (typeof window === "undefined" || hydratedKey !== key) return;
-    const state: StoredAssistantState = { messages: messages.slice(-MAX_HISTORY), references };
-    window.localStorage.setItem(key, JSON.stringify(state));
-  }, [hydratedKey, key, messages, references]);
+    if (!projectId) return;
+    void loadList().catch(() => undefined);
+    // loadList is stable enough for this panel; query changes reload via search input handler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, showArchived]);
 
   const attachActive = useCallback(() => {
     const reference = activeReference(activeTab);
@@ -176,7 +296,80 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     setReferences((current) => current.filter((item) => item.id !== id || item.kind !== kind));
   }, []);
 
-  const submitInternal = useCallback(
+  const referenceIds = useCallback(
+    (refs: AssistantReference[]): { entityIds: string[]; artifactId?: string } => {
+      const entityIds = refs.filter((r) => r.kind === "entity").map((r) => r.id);
+      const artifact = refs.find((r) => r.kind === "artifact");
+      return artifact ? { entityIds, artifactId: artifact.id } : { entityIds };
+    },
+    [],
+  );
+
+  /** 3.2.2: Ask sends go to the server chat endpoint. Plan/Agent keep the 3.1.5 run path. */
+  const submitAsk = useCallback(
+    async (prompt: string, refsOverride?: AssistantReference[]): Promise<void> => {
+      const text = prompt.trim();
+      if (!text || !projectId || inFlightRef.current || starting) return;
+      const refs = (refsOverride ?? references).slice(-MAX_REFERENCES);
+      const active = activeReference(activeTab);
+      const allRefs = active ? [active, ...refs] : refs;
+      const { entityIds, artifactId } = referenceIds(allRefs);
+      const knownId = activeConversationRef.current;
+      // First send creates the server conversation (title from the prompt).
+      // No empty pre-created row, so New chat stays clean until a message exists.
+      const conversationId = knownId ?? undefined;
+      const selectionText = allRefs
+        .filter((r) => r.kind === "selection" && r.excerpt)
+        .map((r) => r.excerpt)
+        .join("\n");
+      inFlightRef.current = true;
+      setStarting(true);
+      setError("");
+      const optimistic: AssistantMessage = {
+        id: makeId("user"),
+        role: "user",
+        text,
+        createdAt: new Date().toISOString(),
+      };
+      const pending: AssistantMessage = {
+        id: makeId("assistant"),
+        role: "assistant",
+        text: "Thinking…",
+        createdAt: new Date().toISOString(),
+      };
+      setMessages((current) => [...current, optimistic, pending].slice(-MAX_MESSAGES));
+      try {
+        const response: SendChatResponse = await sendChat(projectId, {
+          mode: "ASK",
+          prompt: selectionText ? `${text}\n\nSelected text:\n${selectionText}` : text,
+          conversationId,
+          selectedEntityIds: entityIds,
+          selectedArtifactId: artifactId,
+        });
+        setActiveConversationId(response.conversation.id);
+        setActiveConversationArchived(response.conversation.archivedAt !== null);
+        setMessages((current) =>
+          current
+            .filter((m) => m.id !== optimistic.id && m.id !== pending.id)
+            .concat([
+              toAssistantMessage(response.userMessage),
+              toAssistantMessage(response.assistantMessage),
+            ])
+            .slice(-MAX_MESSAGES),
+        );
+        void loadList().catch(() => undefined);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not send the message");
+        setMessages((current) => current.filter((m) => m.id !== pending.id));
+      } finally {
+        inFlightRef.current = false;
+        setStarting(false);
+      }
+    },
+    [activeTab, loadList, projectId, referenceIds, references, setActiveConversationId, starting],
+  );
+
+  const submitRunInternal = useCallback(
     async (prompt: string, mode: AgentMode, refsOverride?: AssistantReference[]): Promise<void> => {
       const text = prompt.trim();
       if (
@@ -211,7 +404,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
         text: "Starting a permission-checked run…",
         createdAt: new Date().toISOString(),
       };
-      setMessages((current) => [...current, userMessage, assistantMessage].slice(-MAX_HISTORY));
+      setMessages((current) => [...current, userMessage, assistantMessage].slice(-MAX_MESSAGES));
 
       try {
         const run = await startAgentRun(projectId, {
@@ -305,6 +498,17 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     [activeRun, activeTab, projectId, references, starting],
   );
 
+  const submitInternal = useCallback(
+    async (prompt: string, mode: AgentMode, refsOverride?: AssistantReference[]): Promise<void> => {
+      if (mode === "ASK") {
+        lastRequestRef.current = { prompt, mode, refs: refsOverride ?? references };
+        return submitAsk(prompt, refsOverride);
+      }
+      return submitRunInternal(prompt, mode, refsOverride);
+    },
+    [references, submitAsk, submitRunInternal],
+  );
+
   // Retry goes through submitInternal so it keeps the refs from the failed
   // attempt. It does not read stale panel state.
   const submit = useCallback(
@@ -328,6 +532,107 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     }
   }, [activeRun]);
 
+  const newChat = useCallback((): void => {
+    setMessages([]);
+    setActiveConversationArchived(false);
+    setActiveConversationId(null);
+    setError("");
+  }, [setActiveConversationId]);
+
+  const openConversationById = useCallback(
+    async (id: string): Promise<void> => {
+      setError("");
+      try {
+        await openConversation(id);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not open the chat");
+      }
+    },
+    [openConversation],
+  );
+
+  const renameConversation = useCallback(async (id: string, title: string): Promise<void> => {
+    const next = title.trim();
+    if (!next) return;
+    try {
+      const updated = await updateConversation(id, { title: next });
+      setConversations((current) => current.map((row) => (row.id === id ? updated : row)));
+      if (activeConversationRef.current === id) setMessages((m) => m);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rename the chat");
+    }
+  }, []);
+
+  const setArchived = useCallback(
+    async (id: string, archived: boolean): Promise<void> => {
+      try {
+        const updated = await updateConversation(id, { archived });
+        setConversations((current) =>
+          current
+            .map((row) => (row.id === id ? updated : row))
+            .filter((row) => showArchived || row.archivedAt === null),
+        );
+        if (activeConversationRef.current === id) {
+          setActiveConversationArchived(updated.archivedAt !== null);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not update the chat");
+      }
+    },
+    [showArchived],
+  );
+
+  const removeConversation = useCallback(
+    async (id: string): Promise<void> => {
+      try {
+        await deleteConversation(id);
+        setConversations((current) => current.filter((row) => row.id !== id));
+        if (activeConversationRef.current === id) {
+          setMessages([]);
+          setActiveConversationArchived(false);
+          setActiveConversationId(null);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not delete the chat");
+      }
+    },
+    [setActiveConversationId],
+  );
+
+  const searchConversations = useCallback(
+    async (value: string): Promise<void> => {
+      setConversationQuery(value);
+      try {
+        const rows = await listConversations(projectId, {
+          archived: showArchived,
+          q: value.trim() || undefined,
+          limit: 50,
+        });
+        setConversations(rows);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not search chats");
+      }
+    },
+    [projectId, showArchived],
+  );
+
+  const toggleShowArchived = useCallback(
+    async (next: boolean): Promise<void> => {
+      setShowArchived(next);
+      try {
+        const rows = await listConversations(projectId, {
+          archived: next,
+          q: conversationQuery.trim() || undefined,
+          limit: 50,
+        });
+        setConversations(rows);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not load chats");
+      }
+    },
+    [projectId, conversationQuery],
+  );
+
   return {
     messages,
     references,
@@ -341,5 +646,19 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     submit,
     retry,
     cancel,
+    conversations: filterConversations(conversations),
+    activeConversationId,
+    activeConversationArchived,
+    conversationQuery,
+    showArchived,
+    legacyNote,
+    loadingConversations,
+    newChat,
+    openConversation: openConversationById,
+    renameConversation,
+    setArchived,
+    removeConversation,
+    searchConversations,
+    toggleShowArchived,
   };
 }

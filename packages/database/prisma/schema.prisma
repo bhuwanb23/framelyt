@@ -472,6 +472,11 @@ model ChatConversation {
   project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   workspaceId String
   title       String
+  mode        String   @default("ASK") // ASK | PLAN | AGENT (last mode used)
+  archivedAt  DateTime?
+  parentId    String?
+  parent      ChatConversation?  @relation("ChatBranch", fields: [parentId], references: [id], onDelete: SetNull)
+  branches    ChatConversation[] @relation("ChatBranch")
   createdBy   String
   creator     User     @relation("ChatCreator", fields: [createdBy], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
@@ -480,6 +485,7 @@ model ChatConversation {
   messages ChatMessage[]
 
   @@index([projectId, updatedAt])
+  @@index([projectId, archivedAt])
   @@map("chat_conversations")
 }
 
@@ -495,6 +501,9 @@ model ChatMessage {
   planJson       String?
   planStatus     String? // PROPOSED | APPROVED | DISCARDED
   uncertainty    String   @default("high") // low | medium | high
+  blocksJson     String   @default("[]")
+  toolCallsJson  String   @default("[]")
+  metadataJson   String?
   createdAt      DateTime @default(now())
 
   @@index([conversationId, createdAt])

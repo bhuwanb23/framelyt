@@ -8,9 +8,9 @@ import { useIdeAssistant } from "@/features/ide/hooks/use-ide-assistant";
 import { cn } from "@/lib/utils";
 
 /**
- * 3.1.5: right AI assistant. Runs use the Stage 2 permission-checked runtime.
- * The test provider executes fixed caller-supplied steps; it does not generate
- * model tokens or choose tools autonomously.
+ * 3.1.5 + 3.2.2: right AI assistant. Ask sends go to the server chat endpoint
+ * with server history, so a refresh keeps the same chat. Plan and Agent keep
+ * the Stage 2 permission-checked run path until 3.2.5/3.2.6.
  */
 
 export function AssistantPanel(): JSX.Element {
@@ -19,6 +19,9 @@ export function AssistantPanel(): JSX.Element {
   const activeTab = ide.tabs.find((tab) => tab.id === ide.session.activeTabId) ?? null;
   const assistant = useIdeAssistant(ide.workspaceId, ide.projectId, activeTab);
   const [draft, setDraft] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
 
   const sendMessage = (event?: FormEvent): void => {
     event?.preventDefault();
@@ -68,6 +71,154 @@ export function AssistantPanel(): JSX.Element {
         >
           <option value="test-provider">Test provider</option>
         </select>
+      </div>
+
+      <div className="border-b p-2" style={{ borderColor: "var(--border)" }}>
+        <div className="flex items-center gap-2">
+          <Button type="button" onClick={() => assistant.newChat()}>
+            New chat
+          </Button>
+          <label className="flex items-center gap-1 text-xs">
+            <input
+              type="checkbox"
+              checked={assistant.showArchived}
+              onChange={(event) => void assistant.toggleShowArchived(event.target.checked)}
+              aria-label="Show archived chats"
+            />
+            Archived
+          </label>
+        </div>
+        <input
+          value={assistant.conversationQuery}
+          onChange={(event) => void assistant.searchConversations(event.target.value)}
+          placeholder="Search chats"
+          aria-label="Search chats"
+          className="mt-2 w-full rounded border px-2 py-1 text-sm"
+        />
+        {assistant.loadingConversations ? (
+          <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+            Loading chats…
+          </p>
+        ) : assistant.conversations.length === 0 ? (
+          <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+            No chats yet. Send a message to start one.
+          </p>
+        ) : (
+          <ul aria-label="Past chats" className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+            {assistant.conversations.map((conversation) => (
+              <li
+                key={conversation.id}
+                className="flex items-center gap-1 rounded border px-2 py-1 text-xs"
+                style={{ borderColor: "var(--border)" }}
+              >
+                {renamingId === conversation.id ? (
+                  <>
+                    <input
+                      value={renameDraft}
+                      onChange={(event) => setRenameDraft(event.target.value)}
+                      aria-label="New chat title"
+                      className="min-w-0 flex-1 rounded border px-1 py-0.5"
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          void assistant.renameConversation(conversation.id, renameDraft);
+                          setRenamingId(null);
+                        }
+                        if (event.key === "Escape") setRenamingId(null);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Save title for ${conversation.title}`}
+                      onClick={() => {
+                        void assistant.renameConversation(conversation.id, renameDraft);
+                        setRenamingId(null);
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Cancel rename for ${conversation.title}`}
+                      onClick={() => setRenamingId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 truncate text-left"
+                      aria-label={`Open chat ${conversation.title}`}
+                      aria-current={assistant.activeConversationId === conversation.id}
+                      onClick={() => void assistant.openConversation(conversation.id)}
+                    >
+                      {conversation.title}
+                      {conversation.archivedAt ? " (archived)" : ""}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Rename chat ${conversation.title}`}
+                      onClick={() => {
+                        setRenamingId(conversation.id);
+                        setRenameDraft(conversation.title);
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={
+                        conversation.archivedAt
+                          ? `Restore chat ${conversation.title}`
+                          : `Archive chat ${conversation.title}`
+                      }
+                      onClick={() =>
+                        void assistant.setArchived(conversation.id, !conversation.archivedAt)
+                      }
+                    >
+                      {conversation.archivedAt ? "Restore" : "Archive"}
+                    </button>
+                    {confirmDeleteId === conversation.id ? (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Confirm delete chat ${conversation.title}`}
+                          onClick={() => {
+                            void assistant.removeConversation(conversation.id);
+                            setConfirmDeleteId(null);
+                          }}
+                        >
+                          Confirm delete
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Cancel delete chat ${conversation.title}`}
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Delete chat ${conversation.title}`}
+                        onClick={() => setConfirmDeleteId(conversation.id)}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {assistant.legacyNote ? (
+          <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+            Older browser chats were not moved. New chats are saved on the server.
+          </p>
+        ) : null}
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto p-3">
@@ -189,7 +340,9 @@ export function AssistantPanel(): JSX.Element {
           )}
         </div>
         <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
-          Test provider: fixed authorized steps, live tool events, no model-generated tokens.
+          {ide.session.chatMode === "Ask"
+            ? "Answers use your workspace sources and stay saved per chat. Plan and Agent runs in this panel are not saved as chat turns yet (3.2.5/3.2.6)."
+            : "Plan and Agent runs here are not saved as chat turns yet. They arrive in 3.2.5/3.2.6. Ask answers are saved per chat."}
         </p>
       </div>
     </aside>

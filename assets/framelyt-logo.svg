@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#35E6FF"/>
+      <stop offset="1" stop-color="#2E8BFF"/>
+    </linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#B56CFF"/>
+      <stop offset="1" stop-color="#6E38F5"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="18" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="220" fill="#071329"/>
+  <path d="M304 240h390l-70 70H374v404h250l70 70H304z" fill="none" stroke="url(#cyan)" stroke-width="54" stroke-linejoin="bevel" filter="url(#glow)"/>
+  <path d="M409 500 516 393l133 87M409 688l92-92 105 128" fill="none" stroke="url(#violet)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="409" cy="500" r="34" fill="#35E6FF"/>
+  <circle cx="516" cy="393" r="34" fill="#35E6FF"/>
+  <circle cx="649" cy="480" r="34" fill="#A863FF"/>
+  <circle cx="409" cy="688" r="34" fill="#A863FF"/>
+  <circle cx="501" cy="596" r="34" fill="#A863FF"/>
+  <circle cx="606" cy="724" r="34" fill="#7D45F7"/>
+  <path d="M718 462h86M718 544h86" stroke="#35E6FF" stroke-width="24" stroke-linecap="square"/>
+</svg>

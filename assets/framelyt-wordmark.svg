@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 500">
+  <defs>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#35E6FF"/><stop offset="1" stop-color="#2E8BFF"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#B56CFF"/><stop offset="1" stop-color="#6E38F5"/></linearGradient>
+    <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="12" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="1600" height="500" rx="70" fill="#071329"/>
+  <g transform="translate(95 90)">
+    <path d="M0 0h190l-34 34H34v196h122l34 34H0z" fill="none" stroke="url(#cyan)" stroke-width="24" stroke-linejoin="bevel" filter="url(#soft)"/>
+    <path d="m52 112 53-53 65 46M52 206l45-45 51 62" fill="none" stroke="url(#violet)" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="52" cy="112" r="16" fill="#35E6FF"/><circle cx="105" cy="59" r="16" fill="#35E6FF"/><circle cx="170" cy="105" r="16" fill="#A863FF"/>
+    <circle cx="52" cy="206" r="16" fill="#A863FF"/><circle cx="97" cy="161" r="16" fill="#A863FF"/><circle cx="148" cy="223" r="16" fill="#7D45F7"/>
+  </g>
+  <text x="365" y="250" fill="#F5F8FF" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="128" font-weight="700" letter-spacing="-5">Framelyt</text>
+  <text x="1190" y="250" fill="#35E6FF" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="128" font-weight="700" letter-spacing="-5">PM</text>
+  <path d="M370 305h1090" stroke="#1B3357" stroke-width="3"/>
+  <text x="370" y="365" fill="#8DA4C6" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="31" letter-spacing="8">EVIDENCE → CLARITY → EXECUTION</text>
+</svg>
