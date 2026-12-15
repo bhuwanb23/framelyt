@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useIde } from "@/features/ide/state/ide-context";
+import { useDialogFocus } from "@/features/ide/hooks/use-dialog-focus";
 import { useProjects } from "@/features/ide/hooks/use-ide-projects";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
@@ -38,6 +39,9 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // 3.1.11: trap Tab inside the dialog and restore focus on close.
+  useDialogFocus(open, dialogRef);
 
   const ctx: PaletteContext = useMemo(
     () => ({
@@ -163,6 +167,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
@@ -180,13 +185,17 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           onKeyDown={onKeyDown}
           placeholder="Type a command or search…"
           autoComplete="off"
-          className="w-full rounded-t border-b px-4 py-3 text-base outline-none"
+          aria-controls="command-palette-list"
+          aria-activedescendant={visible[activeIndex] ? `command-option-${activeIndex}` : undefined}
+          className="w-full rounded-t border-b px-4 py-3 text-base"
           style={{ borderColor: "var(--border)" }}
         />
         <div
           ref={listRef}
-          className="max-h-80 overflow-y-auto p-1"
+          id="command-palette-list"
           role="listbox"
+          tabIndex={0}
+          className="max-h-80 overflow-y-auto p-1"
           aria-label="Commands"
         >
           {visible.length === 0 ? (
@@ -207,15 +216,16 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
                       {command.category.toUpperCase()}
                     </p>
                   ) : null}
-                  <button
-                    type="button"
+                  <div
+                    key={command.id}
                     role="option"
+                    id={`command-option-${index}`}
                     aria-selected={index === activeIndex}
                     data-index={index}
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => void runCommand(command)}
                     className={cn(
-                      "flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm",
+                      "flex w-full cursor-pointer items-center justify-between rounded px-3 py-2 text-left text-sm",
                       index === activeIndex
                         ? "bg-neutral-200 dark:bg-neutral-800"
                         : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
@@ -227,7 +237,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
                         {command.shortcut}
                       </span>
                     ) : null}
-                  </button>
+                  </div>
                 </div>
               );
             })

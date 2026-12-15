@@ -154,7 +154,7 @@ test("artifact editor edit, save, switch, reopen", async ({ page }) => {
 
   // Save with Ctrl+S. The dirty mark clears.
   await page.keyboard.press("Control+s");
-  await expect(page.getByRole("button", { name: /^editor spec$/i })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^editor spec$/i })).toBeVisible();
 
   // Switch to Overview and back. The saved text stays in the editor.
   await page.getByRole("tab", { name: /overview/i }).click();

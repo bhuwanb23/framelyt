@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type JSX, type ReactNode } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
+import { useDialogFocus } from "@/features/ide/hooks/use-dialog-focus";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { TabBar } from "./tab-bar";
@@ -34,6 +35,9 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
   }, [ide.session.activeTabId]);
 
   const lastTab = ide.tabs.find((tab) => tab.id === ide.lastActiveTabId) ?? null;
+  const confirmRef = useRef<HTMLDivElement>(null);
+  // 3.1.11: trap Tab in the close confirm and return focus when it closes.
+  useDialogFocus(ide.closeConfirmTabId !== null, confirmRef);
 
   const renderTab = (tab: (typeof ide.tabs)[number], keySuffix: string) => {
     if (tab.kind === "artifact") {
@@ -93,8 +97,9 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
   return (
     <section
       aria-label="Editor"
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
-      style={{ minWidth: ide.session.fullscreenOpen ? undefined : LAYOUT_LIMITS.centerMin }}
+      id="ide-editor-region"
+      tabIndex={-1}
+      className="flex min-h-0 min-w-0 flex-1 flex-col outline-none ide-center-min"
     >
       <div className="flex items-stretch">
         <div className="min-w-0 flex-1">
@@ -174,6 +179,7 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
 
       {ide.closeConfirmTabId ? (
         <div
+          ref={confirmRef}
           role="alertdialog"
           aria-label="Unsaved changes"
           aria-describedby="close-confirm-text"
@@ -214,6 +220,7 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
               </button>
               <button
                 type="button"
+                data-autofocus
                 onClick={() => ide.setCloseConfirmTabId(null)}
                 className="rounded border px-3 py-1 text-sm"
                 style={{ borderColor: "var(--border)" }}

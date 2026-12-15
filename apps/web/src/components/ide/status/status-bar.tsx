@@ -79,7 +79,7 @@ export function StatusBar(): JSX.Element {
         type="button"
         className="underline"
         onClick={() => ide.openBottomPanel("diagnostics")}
-        aria-label="Open diagnostics"
+        aria-label={`API: ${apiStatus}${queueText ? `, ${queueText}` : ""}. Open diagnostics`}
       >
         API: {apiStatus}
         {queueText ? ` · ${queueText}` : ""}
@@ -95,7 +95,7 @@ export function StatusBar(): JSX.Element {
         type="button"
         className="underline"
         onClick={() => ide.openBottomPanel("jobs")}
-        aria-label="Open background jobs"
+        aria-label={`Jobs: ${jobCount}. Open background jobs`}
       >
         Jobs: {jobCount}
       </button>

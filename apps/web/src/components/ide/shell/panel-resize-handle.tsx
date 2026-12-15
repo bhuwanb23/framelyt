@@ -79,8 +79,8 @@ export function PanelResizeHandle({
 
   const className =
     (orientation === "vertical"
-      ? "group relative z-10 h-auto w-3 shrink-0 self-stretch cursor-col-resize touch-none select-none focus:outline-none"
-      : "group relative z-10 h-3 w-auto shrink-0 self-stretch cursor-row-resize touch-none select-none focus:outline-none") +
+      ? "group relative z-10 h-auto w-3 shrink-0 self-stretch cursor-col-resize touch-none select-none"
+      : "group relative z-10 h-3 w-auto shrink-0 self-stretch cursor-row-resize touch-none select-none") +
     (extraClassName ? ` ${extraClassName}` : "");
 
   return (

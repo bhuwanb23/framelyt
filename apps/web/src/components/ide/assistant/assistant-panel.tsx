@@ -145,7 +145,10 @@ export function AssistantPanel(): JSX.Element {
           </div>
         ) : null}
         {assistant.error ? (
-          <div className="flex items-center justify-between gap-2 border border-red-300 p-2 text-xs text-red-700">
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 border border-red-300 p-2 text-xs text-red-700"
+          >
             <span>{assistant.error}</span>
             <Button onClick={() => void assistant.retry()}>Retry</Button>
           </div>

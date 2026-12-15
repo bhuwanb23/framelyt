@@ -136,7 +136,7 @@ export function TopBar(): JSX.Element {
         <button
           type="button"
           title="Open global search (Ctrl+Shift+F)"
-          aria-label="Open global search"
+          aria-label="Search. Open global search"
           onClick={() => {
             document.dispatchEvent(
               new KeyboardEvent("keydown", {
@@ -147,14 +147,14 @@ export function TopBar(): JSX.Element {
               }),
             );
           }}
-          className="rounded border px-2 py-1 text-sm"
+          className="hidden rounded border px-2 py-1 text-sm sm:block"
         >
           Search
         </button>
         <button
           type="button"
           title="Open command palette (Ctrl/Cmd+K)"
-          aria-label="Open command palette"
+          aria-label="Commands. Open command palette"
           onClick={() => {
             document.dispatchEvent(
               new KeyboardEvent("keydown", {
@@ -164,14 +164,14 @@ export function TopBar(): JSX.Element {
               }),
             );
           }}
-          className="rounded border px-2 py-1 text-sm"
+          className="hidden rounded border px-2 py-1 text-sm md:block"
         >
           Commands
         </button>
         <button
           type="button"
           onClick={() => ide.openBottomPanel("activity")}
-          className="rounded border px-2 py-1 text-sm"
+          className="hidden rounded border px-2 py-1 text-sm md:block"
           aria-label={`Notifications, ${pending} pending approvals`}
         >
           Notifications{pending > 0 ? ` (${pending})` : ""}
@@ -184,7 +184,7 @@ export function TopBar(): JSX.Element {
           onClick={ide.toggleFullscreen}
           aria-pressed={ide.session.fullscreenOpen}
           title="Toggle fullscreen editor"
-          className="rounded border px-2 py-1 text-sm"
+          className="hidden rounded border px-2 py-1 text-sm sm:block"
         >
           {ide.session.fullscreenOpen ? "Exit fullscreen" : "Fullscreen"}
         </button>
@@ -220,6 +220,20 @@ export function TopBar(): JSX.Element {
               </p>
               <div className="border-t px-2 py-2" style={{ borderColor: "var(--border)" }}>
                 <ThemeToggle />
+              </div>
+              <div className="border-t px-2 py-2" style={{ borderColor: "var(--border)" }}>
+                <p className="text-xs font-semibold">Shortcuts</p>
+                <ul className="mt-1 space-y-0.5 text-xs" style={{ color: "var(--muted)" }}>
+                  <li>Ctrl/Cmd+K — Command palette</li>
+                  <li>Ctrl+Shift+F — Search</li>
+                  <li>Ctrl+S — Save</li>
+                  <li>Ctrl+W — Close tab</li>
+                  <li>Ctrl+Tab — Next tab</li>
+                  <li>Ctrl+B — Toggle sidebar</li>
+                  <li>Ctrl+J — Toggle AI panel</li>
+                  <li>Alt+1…9 — Switch tab</li>
+                  <li>Esc — Close dialog</li>
+                </ul>
               </div>
               <button
                 type="button"

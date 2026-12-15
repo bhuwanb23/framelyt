@@ -213,13 +213,15 @@ export function ProjectExplorer(): JSX.Element {
     index: number,
     list: ExplorerItem[],
   ) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    // 3.1.11: arrows, Home, and End move focus between rows.
+    let next: ExplorerItem | undefined;
+    if (event.key === "ArrowDown") next = list[Math.min(list.length - 1, index + 1)];
+    else if (event.key === "ArrowUp") next = list[Math.max(0, index - 1)];
+    else if (event.key === "Home") next = list[0];
+    else if (event.key === "End") next = list[list.length - 1];
+    if (!next) return;
     event.preventDefault();
-    const next =
-      event.key === "ArrowDown"
-        ? list[Math.min(list.length - 1, index + 1)]
-        : list[Math.max(0, index - 1)];
-    if (next) rowRefs.current.get(next.id)?.focus();
+    rowRefs.current.get(next.id)?.focus();
   };
 
   const renderRow = (item: ExplorerItem, list: ExplorerItem[], index: number, section: string) => {
@@ -424,6 +426,9 @@ export function ProjectExplorer(): JSX.Element {
 
       {loading ? (
         <div className="mt-3 space-y-2" aria-label="Loading explorer">
+          <p className="sr-only" role="status">
+            Loading explorer…
+          </p>
           <div className="h-5 animate-pulse rounded" />
           <div className="h-5 animate-pulse rounded" />
           <div className="h-5 animate-pulse rounded" />
@@ -505,7 +510,7 @@ export function ProjectExplorer(): JSX.Element {
             </p>
             {recent.length === 0 ? (
               <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-                No files in this project yet.
+                No files in this project yet. Create one with the command palette (Ctrl+K).
               </p>
             ) : (
               <ul className="mt-1 space-y-1">

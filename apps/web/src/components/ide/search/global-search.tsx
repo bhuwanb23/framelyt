@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import type { WorkspaceSearchHitDto, WorkspaceSearchKind } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
+import { useDialogFocus } from "@/features/ide/hooks/use-dialog-focus";
 import { searchWorkspace } from "@/lib/api/search";
 import { ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -84,6 +85,9 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
   const [recents, setRecents] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // 3.1.11: trap Tab inside the dialog and restore focus on close.
+  useDialogFocus(open, dialogRef);
   const searchSeq = useRef(0);
 
   const filter = FILTERS.find((item) => item.id === filterId) ?? FILTERS[0]!;
@@ -203,6 +207,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Global search"
@@ -220,7 +225,9 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
           onKeyDown={onKeyDown}
           placeholder="Search projects, artifacts, requirements, decisions, sources…"
           autoComplete="off"
-          className="w-full rounded-t border-b px-4 py-3 text-base outline-none"
+          aria-controls="global-search-results"
+          aria-activedescendant={hits[activeIndex] ? `search-hit-${activeIndex}` : undefined}
+          className="w-full rounded-t border-b px-4 py-3 text-base"
           style={{ borderColor: "var(--border)" }}
         />
 
@@ -250,6 +257,8 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
         <div className="flex min-h-0">
           <div
             ref={listRef}
+            id="global-search-results"
+            tabIndex={0}
             className="max-h-96 w-80 shrink-0 overflow-y-auto p-1"
             role="listbox"
             aria-label="Search results"
@@ -336,16 +345,16 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                     flatIndex += 1;
                     const index = flatIndex;
                     return (
-                      <button
+                      <div
                         key={`${hit.kind}:${hit.id}`}
-                        type="button"
                         role="option"
+                        id={`search-hit-${index}`}
                         aria-selected={index === activeIndex}
                         data-index={index}
                         onMouseEnter={() => setActiveIndex(index)}
                         onClick={() => runHit(hit)}
                         className={cn(
-                          "w-full rounded px-3 py-2 text-left",
+                          "w-full cursor-pointer rounded px-3 py-2 text-left",
                           index === activeIndex
                             ? "bg-neutral-200 dark:bg-neutral-800"
                             : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
@@ -355,7 +364,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                         <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>
                           {hit.projectName ?? "No project"} · v{hit.version} · {hit.status}
                         </span>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>

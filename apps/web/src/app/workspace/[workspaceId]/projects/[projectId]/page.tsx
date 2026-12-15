@@ -115,14 +115,7 @@ export default function ProjectIdePage(): JSX.Element {
     );
   }
   if (gate.kind === "error") {
-    return (
-      <div className="p-6">
-        <h1 className="text-xl font-semibold">Could not open project</h1>
-        <p role="alert" className="mt-2 text-sm text-red-600">
-          {gate.message}
-        </p>
-      </div>
-    );
+    return <GateErrorMessage message={gate.message} />;
   }
 
   return (
@@ -131,5 +124,23 @@ export default function ProjectIdePage(): JSX.Element {
         <WorkspaceShell workspaceId={workspaceId} projectId={projectId} />
       </IdeShell>
     </IdeProvider>
+  );
+}
+
+function GateErrorMessage({ message }: { message: string }): JSX.Element {
+  return (
+    <div className="p-6">
+      <h1 className="text-xl font-semibold">Could not open project</h1>
+      <p role="alert" className="mt-2 text-sm text-red-600">
+        {message}
+      </p>
+      <button
+        type="button"
+        className="mt-3 rounded border px-3 py-1 text-sm"
+        onClick={() => window.location.reload()}
+      >
+        Try again
+      </button>
+    </div>
   );
 }

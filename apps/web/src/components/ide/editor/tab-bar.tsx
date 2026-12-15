@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
  * 3.1.4: tab bar. Real ids, dirty dot, pin toggle, drag reorder,
  * right-click menu (pin, close, close others). Keyboard handled globally
  * in ide-shell (Ctrl+S, Ctrl+W, Ctrl+Tab, Alt+1..9) and here for arrows.
+ * 3.1.11: the tab list holds tab buttons only, so screen readers hear a
+ * clean list. Close and pin buttons sit next to the list. Arrow keys,
+ * Home, and End move focus and open the tab.
  */
 export function TabBar(): JSX.Element {
   const ide = useIde();
@@ -33,51 +36,45 @@ export function TabBar(): JSX.Element {
   }, [menu]);
 
   const onTabKeyDown = (event: React.KeyboardEvent, index: number) => {
-    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      const next =
-        event.key === "ArrowRight"
-          ? Math.min(ide.tabs.length - 1, index + 1)
-          : Math.max(0, index - 1);
-      const tab = ide.tabs[next];
-      if (tab) ide.setActiveTabId(tab.id);
-    }
+    let next = -1;
+    if (event.key === "ArrowRight") next = Math.min(ide.tabs.length - 1, index + 1);
+    else if (event.key === "ArrowLeft") next = Math.max(0, index - 1);
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = ide.tabs.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    const tab = ide.tabs[next];
+    if (!tab) return;
+    ide.setActiveTabId(tab.id);
+    requestAnimationFrame(() => {
+      document.getElementById(`tab-button-${next}`)?.focus();
+    });
   };
 
   return (
     <div
-      role="tablist"
       aria-label="Open tabs. Drag a tab to reorder."
       className="flex items-center gap-1 overflow-x-auto border-b px-2 py-1"
       style={{ borderColor: "var(--border)" }}
     >
-      {ide.tabs.map((tab, index) => {
-        const dirty = ide.dirtyTabIds.includes(tab.id);
-        const pinned = ide.pinnedTabIds.includes(tab.id);
-        return (
-          <span
-            key={tab.id}
-            role="tab"
-            aria-selected={activeId === tab.id}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setMenu({ tabId: tab.id, x: event.clientX, y: event.clientY });
-            }}
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-sm",
-              pinned && "max-w-28",
-              activeId === tab.id
-                ? "bg-neutral-200 font-medium dark:bg-neutral-800"
-                : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
-            )}
-          >
-            {dirty ? (
-              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
-            ) : null}
+      <div role="tablist" aria-label="Open tabs" className="flex items-center gap-1">
+        {ide.tabs.map((tab, index) => {
+          const dirty = ide.dirtyTabIds.includes(tab.id);
+          const pinned = ide.pinnedTabIds.includes(tab.id);
+          return (
             <button
+              key={tab.id}
               type="button"
+              id={`tab-button-${index}`}
+              role="tab"
+              aria-selected={activeId === tab.id}
+              tabIndex={activeId === tab.id ? 0 : -1}
               draggable
               aria-label={dirty ? `${tab.title} (unsaved changes)` : tab.title}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMenu({ tabId: tab.id, x: event.clientX, y: event.clientY });
+              }}
               onDragStart={() => {
                 dragFrom.current = index;
               }}
@@ -88,34 +85,51 @@ export function TabBar(): JSX.Element {
               }}
               onClick={() => ide.setActiveTabId(tab.id)}
               onKeyDown={(event) => onTabKeyDown(event, index)}
-              className={cn("truncate", pinned && "max-w-20")}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-sm",
+                activeId === tab.id
+                  ? "bg-neutral-200 font-medium dark:bg-neutral-800"
+                  : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+              )}
             >
-              {pinned ? "📌 " : ""}
-              {tab.title}
+              {dirty ? (
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+              ) : null}
+              <span aria-hidden="true">{pinned ? "📌 " : ""}</span>
+              <span className={cn("truncate", pinned && "max-w-20")}>{tab.title}</span>
             </button>
-            {pinned ? (
-              <button
-                type="button"
-                aria-label={`Unpin ${tab.title}`}
-                title="Unpin"
-                onClick={() => ide.toggleTabPinned(tab.id)}
-                className="px-1 text-xs"
-              >
-                ×
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-label={`Close ${tab.title}`}
-                onClick={() => ide.closeTab(tab.id)}
-                className="px-1"
-              >
-                ×
-              </button>
-            )}
-          </span>
-        );
-      })}
+          );
+        })}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1" aria-label="Tab actions">
+        {ide.tabs.map((tab) => {
+          const pinned = ide.pinnedTabIds.includes(tab.id);
+          return pinned ? (
+            <button
+              key={`unpin-${tab.id}`}
+              type="button"
+              aria-label={`Unpin ${tab.title}`}
+              title="Unpin"
+              onClick={() => ide.toggleTabPinned(tab.id)}
+              className="shrink-0 rounded px-1 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            >
+              ×
+            </button>
+          ) : (
+            <button
+              key={`close-${tab.id}`}
+              type="button"
+              aria-label={`Close ${tab.title}`}
+              onClick={() => ide.closeTab(tab.id)}
+              className="shrink-0 rounded px-1 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            >
+              ×
+            </button>
+          );
+        })}
+      </div>
+
       <button
         type="button"
         onClick={ide.toggleSplit}

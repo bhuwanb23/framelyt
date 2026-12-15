@@ -192,11 +192,15 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden" aria-label="IDE shell">
+      {/* 3.1.11: first Tab stop for keyboard users. Jumps to the editor. */}
+      <a href="#ide-editor-region" className="skip-link">
+        Skip to editor
+      </a>
       <ShellErrorBoundary label="top bar">
         <TopBar />
       </ShellErrorBoundary>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="min-h-0 flex flex-1">
         {sidebarOpen ? (
           <>
             <div
@@ -223,7 +227,7 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
           <button
             type="button"
             onClick={ide.toggleSidebar}
-            className="shrink-0 rounded border px-2 py-1 text-sm self-start m-2"
+            className="shrink-0 rounded border px-2 py-1 text-sm self-start m-2 max-md:hidden"
           >
             Show sidebar
           </button>

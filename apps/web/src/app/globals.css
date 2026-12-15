@@ -6,7 +6,8 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
-  --muted: #737373;
+  /* 3.1.11: #595959 passes AA (4.5:1) on white for small text. */
+  --muted: #595959;
   --border: #e5e5e5;
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -21,4 +22,44 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+/* 3.1.11: one visible focus ring for keyboard users. Mouse focus stays clean. */
+:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+/* 3.1.11: skip link. Hidden until a keyboard user tabs to it. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  background: var(--foreground);
+  color: var(--background);
+}
+.skip-link:focus {
+  left: 0;
+}
+
+/* 3.1.11: respect the OS reduced-motion setting. Loaders and transitions stop. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 3.1.11: editor center keeps its 480 px minimum only on large screens.
+   Below lg the center is fluid, so a 375 px phone never scrolls sideways. */
+@media (min-width: 1024px) {
+  .ide-center-min {
+    min-width: 480px;
+  }
 }
