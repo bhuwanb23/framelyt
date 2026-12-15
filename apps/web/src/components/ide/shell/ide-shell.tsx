@@ -1,6 +1,6 @@
 "use client";
 
-import type { JSX, ReactNode } from "react";
+import { useEffect, type JSX, type ReactNode } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { TopBar } from "./top-bar";
 import { LeftSidebar } from "./left-sidebar";
@@ -20,6 +20,70 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
   const ide = useIde();
   const sidebarOpen = ide.session.sidebarOpen;
   const aiOpen = ide.session.aiPanelOpen;
+
+  // 3.1.4: keyboard shortcuts for tabs and panels.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const inField =
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      const mod = event.ctrlKey || event.metaKey;
+
+      if (mod && event.key.toLowerCase() === "s") {
+        const active = ide.tabs.find((tab) => tab.id === ide.session.activeTabId);
+        if (active && active.kind === "artifact") {
+          event.preventDefault();
+          ide.requestSave(active.id);
+        }
+        return;
+      }
+      if (event.key === "Escape" && ide.closeConfirmTabId) {
+        ide.setCloseConfirmTabId(null);
+        return;
+      }
+      if (!mod || inField) return;
+
+      const key = event.key.toLowerCase();
+      if (key === "w") {
+        event.preventDefault();
+        if (ide.session.activeTabId) ide.closeTab(ide.session.activeTabId);
+        return;
+      }
+      if (key === "tab") {
+        event.preventDefault();
+        const idx = ide.tabs.findIndex((tab) => tab.id === ide.session.activeTabId);
+        if (idx < 0) return;
+        const next = event.shiftKey
+          ? (idx - 1 + ide.tabs.length) % ide.tabs.length
+          : (idx + 1) % ide.tabs.length;
+        const tab = ide.tabs[next];
+        if (tab) ide.setActiveTabId(tab.id);
+        return;
+      }
+      if (key === "b") {
+        event.preventDefault();
+        ide.toggleSidebar();
+        return;
+      }
+      if (key === "j") {
+        event.preventDefault();
+        ide.toggleBottom();
+        return;
+      }
+      // Alt+number jumps to a tab. Browser reserves Ctrl+number in some cases.
+      if (event.altKey && /^[1-9]$/.test(event.key)) {
+        const n = Number(event.key) - 1;
+        const tab = ide.tabs[n];
+        if (tab) {
+          event.preventDefault();
+          ide.setActiveTabId(tab.id);
+        }
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [ide]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden" aria-label="IDE shell">
