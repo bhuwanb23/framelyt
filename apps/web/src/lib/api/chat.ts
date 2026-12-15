@@ -2,6 +2,7 @@ import type {
   ChatConversationDto,
   ChatMessageDto,
   ConversationDetail,
+  ModelsResponse,
   SendChatRequestInput,
   SendChatResponse,
 } from "@onesource/shared";
@@ -62,12 +63,19 @@ export function deleteConversation(conversationId: string): Promise<{ id: string
   });
 }
 
+/** 3.2.3: real model list for the panel selector. Server still picks the active provider until 3.2.13. */
+export function listModels(): Promise<ModelsResponse> {
+  return apiFetch<ModelsResponse>("/ai/models");
+}
+
 export function sendChat(
   projectId: string,
   input: SendChatRequestInput,
+  signal?: AbortSignal,
 ): Promise<SendChatResponse> {
   return apiFetch<SendChatResponse>(`/projects/${projectId}/chat`, {
     method: "POST",
     body: JSON.stringify(input),
+    signal,
   });
 }

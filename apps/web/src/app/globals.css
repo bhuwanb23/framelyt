@@ -18,6 +18,60 @@
   --muted: #a3a3a3;
   --border: #262626;
 }
+/* 3.2.3: chat code colours. Light values here; dark overrides .dark below. */
+.chat-code-keyword {
+  color: #7c3aed;
+  font-weight: 600;
+}
+.chat-code-string {
+  color: #15803d;
+}
+.chat-code-number {
+  color: #b45309;
+}
+.chat-code-comment {
+  color: #737373;
+  font-style: italic;
+}
+.dark .chat-code-keyword {
+  color: #c4b5fd;
+}
+.dark .chat-code-string {
+  color: #86efac;
+}
+.dark .chat-code-number {
+  color: #fcd34d;
+}
+.dark .chat-code-comment {
+  color: #a3a3a3;
+}
+
+/* 3.2.3: typing dots in the pending bubble. The reduced-motion rule above stops them. */
+.chat-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--muted);
+  animation: chat-dot-pulse 1.2s ease-in-out infinite;
+}
+.chat-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.chat-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes chat-dot-pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

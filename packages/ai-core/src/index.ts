@@ -75,10 +75,20 @@ export interface AiConfig {
 }
 
 function estimateText(messages: ChatMessage[]): string {
-  return messages
-    .map((m) => m.content)
-    .join("\n")
-    .trim();
+  // 3.2.3: echo the user's own words. The user turn carries context blocks
+  // plus a "User request:\n" tail (context.service). Echo only the tail so
+  // tests see their prompt come back (markdown proof included). Direct
+  // generate() calls without the marker echo the whole last user turn.
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  if (!lastUser)
+    return messages
+      .map((m) => m.content)
+      .join("\n")
+      .trim();
+  const marker = "User request:\n";
+  const at = lastUser.content.lastIndexOf(marker);
+  const source = at >= 0 ? lastUser.content.slice(at + marker.length) : lastUser.content;
+  return source.trim();
 }
 
 function countApprox(text: string): number {

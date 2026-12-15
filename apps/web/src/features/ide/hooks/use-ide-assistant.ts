@@ -35,6 +35,11 @@ export type AssistantMessage = {
   state?: AgentRunDto["state"];
   events?: AgentEventDto[];
   createdAt: string;
+  // 3.2.3: stored answer facts shown as chips under the bubble.
+  sources?: ChatMessageDto["sources"];
+  uncertainty?: ChatMessageDto["uncertainty"];
+  provider?: string;
+  model?: string;
 };
 
 const MAX_MESSAGES = 200;
@@ -61,6 +66,10 @@ function toAssistantMessage(row: ChatMessageDto): AssistantMessage {
     text: row.content,
     runId: row.runId ?? undefined,
     createdAt: row.createdAt,
+    sources: row.sources,
+    uncertainty: row.uncertainty,
+    provider: typeof row.metadata?.provider === "string" ? row.metadata.provider : undefined,
+    model: typeof row.metadata?.model === "string" ? row.metadata.model : undefined,
   };
 }
 
@@ -164,6 +173,10 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   const [starting, setStarting] = useState(false);
   const [loadingConversations, setLoadingConversations] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  // 3.2.3: stop path for an in-flight Ask send. The composer reads the
+  // restored text from failedPromptRef after the abort lands.
+  const askAbortRef = useRef<AbortController | null>(null);
+  const failedPromptRef = useRef<string>("");
   const runTokenRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
   const streamedSeqRef = useRef(0);
@@ -325,6 +338,9 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
       inFlightRef.current = true;
       setStarting(true);
       setError("");
+      failedPromptRef.current = "";
+      const askController = new AbortController();
+      askAbortRef.current = askController;
       const optimistic: AssistantMessage = {
         id: makeId("user"),
         role: "user",
@@ -339,13 +355,17 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
       };
       setMessages((current) => [...current, optimistic, pending].slice(-MAX_MESSAGES));
       try {
-        const response: SendChatResponse = await sendChat(projectId, {
-          mode: "ASK",
-          prompt: selectionText ? `${text}\n\nSelected text:\n${selectionText}` : text,
-          conversationId,
-          selectedEntityIds: entityIds,
-          selectedArtifactId: artifactId,
-        });
+        const response: SendChatResponse = await sendChat(
+          projectId,
+          {
+            mode: "ASK",
+            prompt: selectionText ? `${text}\n\nSelected text:\n${selectionText}` : text,
+            conversationId,
+            selectedEntityIds: entityIds,
+            selectedArtifactId: artifactId,
+          },
+          askController.signal,
+        );
         setActiveConversationId(response.conversation.id);
         setActiveConversationArchived(response.conversation.archivedAt !== null);
         setMessages((current) =>
@@ -359,9 +379,19 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
         );
         void loadList().catch(() => undefined);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not send the message");
-        setMessages((current) => current.filter((m) => m.id !== pending.id));
+        if (err instanceof DOMException && err.name === "AbortError") {
+          // 3.2.3 stop: drop both optimistic bubbles, restore the draft text.
+          failedPromptRef.current = text;
+          setError("Generation stopped. Your text is back in the composer.");
+        } else {
+          setError(err instanceof Error ? err.message : "Could not send the message");
+          failedPromptRef.current = text;
+        }
+        setMessages((current) =>
+          current.filter((m) => m.id !== pending.id && m.id !== optimistic.id),
+        );
       } finally {
+        askAbortRef.current = null;
         inFlightRef.current = false;
         setStarting(false);
       }
@@ -522,6 +552,22 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     return submitInternal(request.prompt, request.mode, request.refs);
   }, [submitInternal]);
 
+  // 3.2.3: stop an in-flight Ask send. Plan/Agent stops use cancel() (run path).
+  const stopAsk = useCallback((): boolean => {
+    if (!askAbortRef.current) return false;
+    askAbortRef.current.abort();
+    askAbortRef.current = null;
+    return true;
+  }, []);
+
+  // 3.2.3: resend the last user prompt in Ask mode (current references).
+  // The old answer stays in history; this appends a new turn pair.
+  const regenerate = useCallback(async (): Promise<void> => {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (!lastUser) return;
+    await submitAsk(lastUser.text);
+  }, [messages, submitAsk]);
+
   const cancel = useCallback(async (): Promise<void> => {
     if (!activeRun) return;
     try {
@@ -532,6 +578,22 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     }
   }, [activeRun]);
 
+  // 3.2.3: generic attach used by @ chips and quick context chips.
+  const attachReference = useCallback((reference: AssistantReference): void => {
+    setReferences((current) =>
+      current.some((item) => item.id === reference.id && item.kind === reference.kind)
+        ? current
+        : [...current, reference].slice(-MAX_REFERENCES),
+    );
+  }, []);
+
+  // 3.2.3: failed send text so the composer can restore it after Stop/error.
+  const takeFailedPrompt = useCallback((): string => {
+    const value = failedPromptRef.current;
+    failedPromptRef.current = "";
+    return value;
+  }, []);
+
   const newChat = useCallback((): void => {
     setMessages([]);
     setActiveConversationArchived(false);
@@ -539,6 +601,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     setError("");
   }, [setActiveConversationId]);
 
+  // 3.2.2/3.2.3: open a saved chat with error handling for the panel.
   const openConversationById = useCallback(
     async (id: string): Promise<void> => {
       setError("");
@@ -557,7 +620,6 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     try {
       const updated = await updateConversation(id, { title: next });
       setConversations((current) => current.map((row) => (row.id === id ? updated : row)));
-      if (activeConversationRef.current === id) setMessages((m) => m);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not rename the chat");
     }
@@ -642,10 +704,14 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     error,
     attachActive,
     attachSelection,
+    attachReference,
     removeReference,
     submit,
     retry,
     cancel,
+    stopAsk,
+    regenerate,
+    takeFailedPrompt,
     conversations: filterConversations(conversations),
     activeConversationId,
     activeConversationArchived,

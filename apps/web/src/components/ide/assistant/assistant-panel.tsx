@@ -1,40 +1,72 @@
 "use client";
 
-import { useState, type FormEvent, type JSX } from "react";
+import { useEffect, useState, type JSX } from "react";
+import type { ModelsResponse } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
+import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useIdeAssistant } from "@/features/ide/hooks/use-ide-assistant";
+import { listModels } from "@/lib/api/chat";
+import { ChatComposer } from "./chat-composer";
+import { MessageBubble } from "./message-bubble";
 import { cn } from "@/lib/utils";
 
 /**
- * 3.1.5 + 3.2.2: right AI assistant. Ask sends go to the server chat endpoint
- * with server history, so a refresh keeps the same chat. Plan and Agent keep
- * the Stage 2 permission-checked run path until 3.2.5/3.2.6.
+ * 3.1.5 + 3.2.2 + 3.2.3: right AI assistant. Ask sends go to the server chat
+ * endpoint with server history, so a refresh keeps the same chat. Plan and
+ * Agent keep the Stage 2 permission-checked run path until 3.2.5/3.2.6.
+ * 3.2.3 adds markdown bubbles, source chips, @ and / menus in the composer,
+ * a real model list, Stop, Copy, Edit, and Regenerate.
  */
 
 export function AssistantPanel(): JSX.Element {
   const ide = useIde();
   const { context } = useKnowledge(ide.projectId);
+  const { artifacts } = useArtifacts(ide.projectId);
+  const { entities } = useBrain(ide.projectId);
   const activeTab = ide.tabs.find((tab) => tab.id === ide.session.activeTabId) ?? null;
   const assistant = useIdeAssistant(ide.workspaceId, ide.projectId, activeTab);
   const [draft, setDraft] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [models, setModels] = useState<ModelsResponse | null>(null);
+  const [selectedModel, setSelectedModel] = useState("");
 
-  const sendMessage = (event?: FormEvent): void => {
-    event?.preventDefault();
+  useEffect(() => {
+    let cancelled = false;
+    void listModels()
+      .then((response) => {
+        if (cancelled) return;
+        setModels(response);
+        setSelectedModel(response.models[0]?.id ?? "");
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const sendDraft = (): void => {
     const text = draft.trim();
     if (!text) return;
     setDraft("");
-    void assistant.submit(text, ide.session.chatMode.toUpperCase() as "ASK" | "PLAN" | "AGENT");
+    void assistant
+      .submit(text, ide.session.chatMode.toUpperCase() as "ASK" | "PLAN" | "AGENT")
+      .then(() => {
+        const restored = assistant.takeFailedPrompt();
+        if (restored) setDraft(restored);
+      });
   };
 
   const running =
-    assistant.starting ||
-    (assistant.activeRun !== null &&
-      ["CREATED", "QUEUED", "RUNNING", "WAITING_FOR_APPROVAL"].includes(assistant.activeRun.state));
+    assistant.activeRun !== null &&
+    ["CREATED", "QUEUED", "RUNNING", "WAITING_FOR_APPROVAL"].includes(assistant.activeRun.state);
+
+  const modelOptions = models?.models ?? [];
 
   return (
     <aside
@@ -65,11 +97,21 @@ export function AssistantPanel(): JSX.Element {
           </button>
         ))}
         <select
-          aria-label="Model selector (test provider)"
-          className="ml-auto rounded border px-2 py-1 text-xs"
-          title="Test provider until a real key exists"
+          value={selectedModel}
+          onChange={(event) => setSelectedModel(event.target.value)}
+          aria-label="Model selector"
+          className="ml-auto min-w-0 rounded border px-2 py-1 text-xs"
+          title="The server uses its active provider. Model choice arrives in 3.2.13."
         >
-          <option value="test-provider">Test provider</option>
+          {modelOptions.length === 0 ? (
+            <option value="">Loading models…</option>
+          ) : (
+            modelOptions.map((model) => (
+              <option key={`${model.provider}:${model.id}`} value={model.id}>
+                {model.displayName}
+              </option>
+            ))
+          )}
         </select>
       </div>
 
@@ -87,133 +129,156 @@ export function AssistantPanel(): JSX.Element {
             />
             Archived
           </label>
+          <button
+            type="button"
+            className="ml-auto rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            aria-expanded={historyOpen}
+            aria-label="Past chats"
+            onClick={() => setHistoryOpen((value) => !value)}
+          >
+            Past chats {historyOpen ? "▾" : "▸"}
+          </button>
         </div>
-        <input
-          value={assistant.conversationQuery}
-          onChange={(event) => void assistant.searchConversations(event.target.value)}
-          placeholder="Search chats"
-          aria-label="Search chats"
-          className="mt-2 w-full rounded border px-2 py-1 text-sm"
-        />
-        {assistant.loadingConversations ? (
-          <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
-            Loading chats…
-          </p>
-        ) : assistant.conversations.length === 0 ? (
-          <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
-            No chats yet. Send a message to start one.
-          </p>
-        ) : (
-          <ul aria-label="Past chats" className="mt-2 max-h-40 space-y-1 overflow-y-auto">
-            {assistant.conversations.map((conversation) => (
-              <li
-                key={conversation.id}
-                className="flex items-center gap-1 rounded border px-2 py-1 text-xs"
-                style={{ borderColor: "var(--border)" }}
-              >
-                {renamingId === conversation.id ? (
-                  <>
-                    <input
-                      value={renameDraft}
-                      onChange={(event) => setRenameDraft(event.target.value)}
-                      aria-label="New chat title"
-                      className="min-w-0 flex-1 rounded border px-1 py-0.5"
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          void assistant.renameConversation(conversation.id, renameDraft);
-                          setRenamingId(null);
-                        }
-                        if (event.key === "Escape") setRenamingId(null);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Save title for ${conversation.title}`}
-                      onClick={() => {
-                        void assistant.renameConversation(conversation.id, renameDraft);
-                        setRenamingId(null);
-                      }}
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Cancel rename for ${conversation.title}`}
-                      onClick={() => setRenamingId(null)}
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 truncate text-left"
-                      aria-label={`Open chat ${conversation.title}`}
-                      aria-current={assistant.activeConversationId === conversation.id}
-                      onClick={() => void assistant.openConversation(conversation.id)}
-                    >
-                      {conversation.title}
-                      {conversation.archivedAt ? " (archived)" : ""}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Rename chat ${conversation.title}`}
-                      onClick={() => {
-                        setRenamingId(conversation.id);
-                        setRenameDraft(conversation.title);
-                      }}
-                    >
-                      Rename
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={
-                        conversation.archivedAt
-                          ? `Restore chat ${conversation.title}`
-                          : `Archive chat ${conversation.title}`
-                      }
-                      onClick={() =>
-                        void assistant.setArchived(conversation.id, !conversation.archivedAt)
-                      }
-                    >
-                      {conversation.archivedAt ? "Restore" : "Archive"}
-                    </button>
-                    {confirmDeleteId === conversation.id ? (
-                      <>
+        {historyOpen ? (
+          <>
+            <input
+              value={assistant.conversationQuery}
+              onChange={(event) => void assistant.searchConversations(event.target.value)}
+              placeholder="Search chats"
+              aria-label="Search chats"
+              className="mt-2 w-full rounded border px-2 py-1 text-sm"
+            />
+            {assistant.loadingConversations ? (
+              <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+                Loading chats…
+              </p>
+            ) : assistant.conversations.length === 0 ? (
+              <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+                No chats yet. Send a message to start one.
+              </p>
+            ) : (
+              <ul aria-label="Chat history" className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                {assistant.conversations.map((conversation) => (
+                  <li
+                    key={conversation.id}
+                    className="rounded border px-2 py-1 text-xs"
+                    style={{
+                      borderColor: "var(--border)",
+                      background:
+                        assistant.activeConversationId === conversation.id
+                          ? "var(--border)"
+                          : undefined,
+                    }}
+                  >
+                    {renamingId === conversation.id ? (
+                      <span className="flex items-center gap-1">
+                        <input
+                          value={renameDraft}
+                          onChange={(event) => setRenameDraft(event.target.value)}
+                          aria-label="New chat title"
+                          className="min-w-0 flex-1 rounded border px-1 py-0.5"
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              void assistant.renameConversation(conversation.id, renameDraft);
+                              setRenamingId(null);
+                            }
+                            if (event.key === "Escape") setRenamingId(null);
+                          }}
+                        />
                         <button
                           type="button"
-                          aria-label={`Confirm delete chat ${conversation.title}`}
+                          aria-label={`Save title for ${conversation.title}`}
                           onClick={() => {
-                            void assistant.removeConversation(conversation.id);
-                            setConfirmDeleteId(null);
+                            void assistant.renameConversation(conversation.id, renameDraft);
+                            setRenamingId(null);
                           }}
                         >
-                          Confirm delete
+                          Save
                         </button>
                         <button
                           type="button"
-                          aria-label={`Cancel delete chat ${conversation.title}`}
-                          onClick={() => setConfirmDeleteId(null)}
+                          aria-label={`Cancel rename for ${conversation.title}`}
+                          onClick={() => setRenamingId(null)}
                         >
                           Cancel
                         </button>
-                      </>
+                      </span>
                     ) : (
-                      <button
-                        type="button"
-                        aria-label={`Delete chat ${conversation.title}`}
-                        onClick={() => setConfirmDeleteId(conversation.id)}
-                      >
-                        Delete
-                      </button>
+                      <span className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left"
+                          aria-label={`Open chat ${conversation.title}`}
+                          aria-current={assistant.activeConversationId === conversation.id}
+                          onClick={() => void assistant.openConversation(conversation.id)}
+                        >
+                          <span className="block truncate">{conversation.title}</span>
+                          <span style={{ color: "var(--muted)" }}>
+                            {conversation.messageCount} messages ·{" "}
+                            {new Date(conversation.updatedAt).toLocaleDateString()}
+                            {conversation.archivedAt ? " · archived" : ""}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Rename chat ${conversation.title}`}
+                          onClick={() => {
+                            setRenamingId(conversation.id);
+                            setRenameDraft(conversation.title);
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={
+                            conversation.archivedAt
+                              ? `Restore chat ${conversation.title}`
+                              : `Archive chat ${conversation.title}`
+                          }
+                          onClick={() =>
+                            void assistant.setArchived(conversation.id, !conversation.archivedAt)
+                          }
+                        >
+                          {conversation.archivedAt ? "Restore" : "Archive"}
+                        </button>
+                        {confirmDeleteId === conversation.id ? (
+                          <>
+                            <button
+                              type="button"
+                              aria-label={`Confirm delete chat ${conversation.title}`}
+                              onClick={() => {
+                                void assistant.removeConversation(conversation.id);
+                                setConfirmDeleteId(null);
+                              }}
+                            >
+                              Confirm delete
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Cancel delete chat ${conversation.title}`}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Delete chat ${conversation.title}`}
+                            onClick={() => setConfirmDeleteId(conversation.id)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </span>
                     )}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : null}
         {assistant.legacyNote ? (
           <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
             Older browser chats were not moved. New chats are saved on the server.
@@ -221,35 +286,34 @@ export function AssistantPanel(): JSX.Element {
         ) : null}
       </div>
 
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="flex-1 space-y-2 overflow-y-auto p-3" tabIndex={0} aria-label="Chat messages">
         {assistant.messages.length === 0 ? (
           <p className="text-sm" style={{ color: "var(--muted)" }}>
             Ask about this project, inspect supporting evidence, or plan a safe next step.
           </p>
         ) : (
           assistant.messages.map((message) => (
-            <div
+            <MessageBubble
               key={message.id}
-              className={cn(
-                "rounded border p-2 text-sm",
-                message.role === "user" ? "ml-4" : "mr-2",
-              )}
-              style={{ borderColor: "var(--border)" }}
-            >
-              <p className="font-semibold">{message.role === "user" ? "You" : "Assistant"}</p>
-              <p className="mt-1 whitespace-pre-wrap">{message.text}</p>
-              {message.role === "assistant" && message.events?.length ? (
-                <ul className="mt-2 space-y-1 text-xs" style={{ color: "var(--muted)" }}>
-                  {message.events.slice(-4).map((event) => (
-                    <li key={event.id}>
-                      {event.type === "TOOL_CALL" ? "Running" : event.type}: {event.message}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
+              message={message}
+              onOpenSource={(kind, id, title) =>
+                ide.openTab({ kind, id: `${kind}:${id}`, title, projectId: ide.projectId })
+              }
+              onEdit={(text) => setDraft(text)}
+            />
           ))
         )}
+
+        {assistant.messages.some((m) => m.role === "assistant") && !assistant.starting ? (
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            aria-label="Regenerate response"
+            onClick={() => void assistant.regenerate()}
+          >
+            Regenerate response
+          </button>
+        ) : null}
 
         <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
           <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
@@ -312,19 +376,28 @@ export function AssistantPanel(): JSX.Element {
           <Button onClick={assistant.attachSelection}>Attach selection</Button>
           {running ? <Button onClick={() => void assistant.cancel()}>Cancel run</Button> : null}
         </div>
-        <form className="flex gap-2" onSubmit={sendMessage}>
-          <input
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder={`Message in ${ide.session.chatMode} mode…`}
-            aria-label="Chat input"
-            disabled={running}
-            className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
-          />
-          <Button type="submit" disabled={running || !draft.trim()}>
-            Send
-          </Button>
-        </form>
+        <ChatComposer
+          draft={draft}
+          setDraft={setDraft}
+          mode={ide.session.chatMode}
+          setMode={(mode) => ide.setChatMode(mode)}
+          running={running}
+          starting={assistant.starting}
+          onSend={sendDraft}
+          onStop={() => assistant.stopAsk()}
+          onAttachReference={assistant.attachReference}
+          onAttachSelectionText={(text) =>
+            assistant.attachReference({
+              id: "selection",
+              kind: "selection",
+              title: "Selected text",
+              excerpt: text.slice(0, 2000),
+            })
+          }
+          activeTab={activeTab}
+          artifacts={artifacts}
+          entities={entities}
+        />
         <div className="mt-2 flex flex-wrap gap-1">
           {["Find supporting research", "Summarize this project", "What needs confirmation?"].map(
             (prompt) => (
