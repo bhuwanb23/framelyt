@@ -1,6 +1,6 @@
 # Stage 3.2 — AI Chat: Ask, Plan, Agent (Overview)
 
-Status: **Overview only. No code until user sends the first subphase.**
+Status: **Superseded by `15-ai-chat-3.2-plan.md` (16 subphases, user-locked Dec 15, 2026). This file stays as gap analysis. No code until user sends 3.2.1.**
 Date: Dec 15, 2026. Prerequisite met: Stage 3.1 done (see `docs/10-stage3-1-handoff/03-final-stage31-check.md`).
 
 User decision this turn: 3.1 Definition of Done and handoff text accepted; next feature is 3.2. The user text also fixes scope rules: no Document Studio, no Canvas, no Roadmap editor, no Research automation, no specialized Requirement editor, no Presentation editor, no multi-agent orchestration, no real-time collaboration in this feature. 3.2 must extend the 3.1.5 panel, not build a separate chat app.

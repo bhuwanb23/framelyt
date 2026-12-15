@@ -189,3 +189,4 @@ export * from "./relationships.js";
 export * from "./changes.js";
 export * from "./approvals.js";
 export * from "./audit.js";
+export * from "./ai-chat.js";

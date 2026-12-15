@@ -1,0 +1,14 @@
+import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module.js";
+import { AiModule } from "../ai/ai.module.js";
+import { ContextModule } from "../context/context.module.js";
+import { ChatController } from "./chat.controller.js";
+import { ChatService } from "./chat.service.js";
+
+@Module({
+  imports: [AuthModule, ContextModule, AiModule],
+  controllers: [ChatController],
+  providers: [ChatService],
+  exports: [ChatService],
+})
+export class ChatModule {}

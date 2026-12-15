@@ -42,6 +42,7 @@ model User {
   decidedChanges StagedChange[] @relation("ChangeDecider")
   approvalRequests ApprovalRequest[] @relation("ApprovalRequester")
   decidedApprovals ApprovalRequest[] @relation("ApprovalReviewer")
+  chatConversations ChatConversation[] @relation("ChatCreator")
 
   @@map("users")
 }
@@ -144,6 +145,7 @@ model Project {
   approvalRequests ApprovalRequest[]
   outboxEvents OutboxEvent[]
   changeRecords ChangeRecord[]
+  chatConversations ChatConversation[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -460,4 +462,41 @@ model AuditEvent {
   @@index([createdAt])
   @@index([workspaceId, createdAt])
   @@map("audit_events")
+}
+
+
+// Phase 3.2.1: chat conversations and messages. Server history for the AI panel.
+model ChatConversation {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workspaceId String
+  title       String
+  createdBy   String
+  creator     User     @relation("ChatCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  messages ChatMessage[]
+
+  @@index([projectId, updatedAt])
+  @@map("chat_conversations")
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String // user | assistant
+  mode           String // ASK | PLAN | AGENT
+  content        String
+  runId          String?
+  sourcesJson    String   @default("[]")
+  planJson       String?
+  planStatus     String? // PROPOSED | APPROVED | DISCARDED
+  uncertainty    String   @default("high") // low | medium | high
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("chat_messages")
 }

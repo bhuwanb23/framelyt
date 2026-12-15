@@ -2540,6 +2540,154 @@ describe("API integration", () => {
       .expect(401);
   });
 
+  it("Subphase 3.2.1: chat ASK reaches handler, sources, history, isolation, PLAN/AGENT rejected", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`chat-owner-${stamp}@example.com`, "Chat Owner");
+    const viewerCookie = await register(`chat-viewer-${stamp}@example.com`, "Chat Viewer");
+    const outsiderCookie = await register(`chat-outsider-${stamp}@example.com`, "Chat Outsider");
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Chat WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: `chat-viewer-${stamp}@example.com`, role: "viewer" })
+      .expect(201);
+    const viewerSignIn = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-in/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ email: `chat-viewer-${stamp}@example.com`, password })
+      .expect(200);
+    const vSet = viewerSignIn.headers["set-cookie"];
+    const viewerAuth = (Array.isArray(vSet) ? (vSet[0] ?? "") : (vSet ?? "")).split(";")[0] ?? "";
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Chat Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const reqEntity = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "REQUIREMENT",
+        title: "Remind students about due dates",
+        payload: { statement: "Remind students about due dates every Sunday", priority: "MUST" },
+      })
+      .expect(201);
+
+    // ASK: validated response, non-empty text, requirement in sources.
+    const first = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "What must we do about due dates?" })
+      .expect(201);
+    expect(first.body.conversation.id).toBeTruthy();
+    expect(first.body.conversation.projectId).toBe(projectId);
+    expect(first.body.userMessage.role).toBe("user");
+    expect(first.body.userMessage.content).toContain("due dates");
+    expect(first.body.assistantMessage.role).toBe("assistant");
+    expect(first.body.assistantMessage.mode).toBe("ASK");
+    expect(first.body.assistantMessage.content.length).toBeGreaterThan(0);
+    expect(first.body.assistantMessage.plan).toBeNull();
+    expect(first.body.provider).toBeTruthy();
+    expect(first.body.model).toBeTruthy();
+    expect(first.body.usage.totalTokens).toBeGreaterThanOrEqual(0);
+    expect(
+      first.body.assistantMessage.sources.some(
+        (s: { refId: string | null; title: string }) =>
+          s.refId === reqEntity.body.id || s.title === "Remind students about due dates",
+      ),
+    ).toBe(true);
+
+    // Second ASK continues the same conversation.
+    const second = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "And how often?",
+        conversationId: first.body.conversation.id,
+      })
+      .expect(201);
+    expect(second.body.conversation.id).toBe(first.body.conversation.id);
+    expect(second.body.assistantMessage.content.length).toBeGreaterThan(0);
+
+    // PLAN and AGENT are honest rejections in 3.2.1. No fake plan, no run.
+    const planRes = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "PLAN", prompt: "Plan the reminder work" });
+    expect(planRes.status).toBe(400);
+    expect(JSON.stringify(planRes.body)).toContain("3.2.5");
+    const agentRes = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "AGENT", prompt: "Do it" });
+    expect(agentRes.status).toBe(400);
+    expect(JSON.stringify(agentRes.body)).toContain("3.2.6");
+
+    // Foreign conversation id (other project) is 404, never leaked.
+    const otherProject = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Chat Other Project", status: "ACTIVE" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${otherProject.body.id}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "wrong thread",
+        conversationId: first.body.conversation.id,
+      })
+      .expect(404);
+
+    // Empty-evidence project: uncertainty high reaches the response.
+    const emptyAsk = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${otherProject.body.id}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "What is our enterprise pricing?" })
+      .expect(201);
+    expect(emptyAsk.body.assistantMessage.uncertainty).toBe("high");
+
+    // Viewer send is 403. Outsider is 404. Anonymous is 401.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", viewerAuth)
+      .send({ mode: "ASK", prompt: "hi" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", outsiderCookie)
+      .send({ mode: "ASK", prompt: "hi" })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .send({ mode: "ASK", prompt: "hi" })
+      .expect(401);
+    void viewerCookie;
+  });
+
   it("runs a diagnostic job to completion", async () => {
     const submitted = await request(app.getHttpServer())
       .post("/api/v1/jobs/diagnostic")

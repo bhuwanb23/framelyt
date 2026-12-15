@@ -17,6 +17,7 @@ import { AgentModule } from "./agent/agent.module.js";
 import { EventsModule } from "./events/events.module.js";
 import { RelationshipsModule } from "./relationships/relationships.module.js";
 import { ChangesModule } from "./changes/changes.module.js";
+import { ChatModule } from "./chat/chat.module.js";
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { ChangesModule } from "./changes/changes.module.js";
     EventsModule,
     RelationshipsModule,
     ChangesModule,
+    ChatModule,
   ],
 })
 export class AppModule {}
