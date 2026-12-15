@@ -1,0 +1,236 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useIde } from "@/features/ide/state/ide-context";
+import { useProjects } from "@/features/ide/hooks/use-ide-projects";
+import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useBrain } from "@/features/ide/hooks/use-ide-brain";
+import { buildCommands, filterCommands, type IdeCommand, type PaletteContext } from "./registry";
+import { cn } from "@/lib/utils";
+
+/**
+ * 3.1.6: command palette.
+ * Ctrl/Cmd+K opens it from the shell. Input filters as you type. Arrow keys
+ * move the active row. Enter or click runs the command. Esc, outside click,
+ * or Ctrl/Cmd+K closes it. Commands come from registry.ts and run only
+ * authorized actions through existing hooks and IdeContext.
+ */
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+};
+
+function toggleThemeInPage(): void {
+  const dark = !document.documentElement.classList.contains("dark");
+  document.documentElement.classList.toggle("dark", dark);
+  window.localStorage.setItem("framelyt-theme", dark ? "dark" : "light");
+}
+
+export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
+  const ide = useIde();
+  const router = useRouter();
+  const { projects } = useProjects(ide.workspaceId);
+  const { artifacts, createArtifact } = useArtifacts(ide.projectId);
+  const { entities } = useBrain(ide.projectId);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const ctx: PaletteContext = useMemo(
+    () => ({
+      openTab: (tab) => ide.openTab({ ...tab, projectId: ide.projectId }),
+      setActiveTabId: (id) => ide.setActiveTabId(id),
+      toggleSidebar: () => ide.toggleSidebar(),
+      toggleBottom: () => ide.toggleBottom(),
+      toggleSplit: () => ide.toggleSplit(),
+      toggleAiPanel: () => ide.toggleAiPanel(),
+      setAiPanelOpen: (nextOpen) => {
+        if (ide.session.aiPanelOpen !== nextOpen) ide.toggleAiPanel();
+      },
+      setChatMode: (mode) => ide.setChatMode(mode),
+      session: ide.session,
+      tabs: ide.tabs,
+      workspaceId: ide.workspaceId,
+      projectId: ide.projectId,
+      pushRoute: (path) => router.push(path),
+      createDocument: async () => {
+        const createdId = await createArtifact("Untitled document", "");
+        if (createdId) {
+          ide.openTab({
+            kind: "artifact",
+            id: `artifact:${createdId}`,
+            title: "Untitled document",
+            projectId: ide.projectId,
+          });
+        }
+      },
+      focusChatInput: () => {
+        requestAnimationFrame(() => {
+          const input = document.querySelector<HTMLInputElement>('[aria-label="Chat input"]');
+          input?.focus();
+        });
+      },
+      focusExplorerSearch: () => {
+        requestAnimationFrame(() => {
+          document.getElementById("explorer-search")?.focus();
+        });
+      },
+      toggleTheme: () => toggleThemeInPage(),
+      hasProject: ide.projectId !== "",
+      projects: projects.map((project) => ({ id: project.id, name: project.name })),
+      artifacts: artifacts.map((artifact) => ({
+        id: artifact.id,
+        title: artifact.title,
+        type: artifact.type,
+        status: artifact.status,
+      })),
+      entities: entities.map((entity) => ({
+        id: entity.id,
+        title: entity.title,
+        type: entity.type,
+        status: entity.status,
+      })),
+      recentTabs: ide.tabs
+        .filter((tab) => tab.kind === "artifact" || tab.kind === "entity")
+        .map((tab) => ({ id: tab.id, title: tab.title })),
+    }),
+    [ide, router, projects, artifacts, entities, createArtifact],
+  );
+
+  const allCommands = useMemo(() => buildCommands(ctx), [ctx]);
+  const visible = useMemo(() => filterCommands(allCommands, query), [allCommands, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActiveIndex(0);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`);
+    el?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
+
+  if (!open) return null;
+
+  const runCommand = async (command: IdeCommand): Promise<void> => {
+    onClose();
+    await command.run();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((prev) => Math.min(visible.length - 1, prev + 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((prev) => Math.max(0, prev - 1));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const command = visible[activeIndex];
+      if (command) void runCommand(command);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+    }
+  };
+
+  let lastCategory = "";
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-24"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Command palette"
+        className="w-[36rem] max-w-[92vw] rounded border bg-[var(--background)] shadow-xl"
+        style={{ borderColor: "var(--border)" }}
+      >
+        <label className="sr-only" htmlFor="command-palette-input">
+          Search commands
+        </label>
+        <input
+          id="command-palette-input"
+          ref={inputRef}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder="Type a command or search…"
+          autoComplete="off"
+          className="w-full rounded-t border-b px-4 py-3 text-base outline-none"
+          style={{ borderColor: "var(--border)" }}
+        />
+        <div
+          ref={listRef}
+          className="max-h-80 overflow-y-auto p-1"
+          role="listbox"
+          aria-label="Commands"
+        >
+          {visible.length === 0 ? (
+            <p className="px-3 py-4 text-sm" style={{ color: "var(--muted)" }}>
+              No commands match.
+            </p>
+          ) : (
+            visible.map((command, index) => {
+              const showCategory = command.category !== lastCategory;
+              lastCategory = command.category;
+              return (
+                <div key={command.id}>
+                  {showCategory ? (
+                    <p
+                      className="px-3 pt-2 text-[11px] font-semibold tracking-wide"
+                      style={{ color: "var(--muted)" }}
+                    >
+                      {command.category.toUpperCase()}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    data-index={index}
+                    onMouseEnter={() => setActiveIndex(index)}
+                    onClick={() => void runCommand(command)}
+                    className={cn(
+                      "flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm",
+                      index === activeIndex
+                        ? "bg-neutral-200 dark:bg-neutral-800"
+                        : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                    )}
+                  >
+                    <span>{command.label}</span>
+                    {command.shortcut ? (
+                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                        {command.shortcut}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+        <p
+          className="border-t px-4 py-2 text-xs"
+          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+        >
+          Arrows move. Enter runs. Esc closes. Workspace-wide search arrives in 3.1.7.
+        </p>
+      </div>
+    </div>
+  );
+}

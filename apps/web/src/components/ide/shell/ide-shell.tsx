@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, type JSX, type ReactNode } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { TopBar } from "./top-bar";
 import { LeftSidebar } from "./left-sidebar";
 import { EditorArea } from "../editor/editor-area";
 import { AssistantPanel } from "../assistant/assistant-panel";
+import { CommandPalette } from "../commands/command-palette";
 import { BottomPanel } from "../activity/bottom-panel";
 import { StatusBar } from "../status/status-bar";
 import { ShellErrorBoundary } from "./error-boundary";
@@ -20,6 +21,22 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
   const ide = useIde();
   const sidebarOpen = ide.session.sidebarOpen;
   const aiOpen = ide.session.aiPanelOpen;
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // 3.1.6: Ctrl/Cmd+K toggles the command palette. It works in fields too.
+  // Escape closes it even when focus sits in the editor, not the palette input.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      } else if (event.key === "Escape" && paletteOpen) {
+        setPaletteOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [paletteOpen]);
 
   // 3.1.4: keyboard shortcuts for tabs and panels.
   useEffect(() => {
@@ -131,6 +148,8 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
       <ShellErrorBoundary label="status bar">
         <StatusBar />
       </ShellErrorBoundary>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

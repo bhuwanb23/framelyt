@@ -220,6 +220,58 @@ test("save and close saves then closes the tab", async ({ page }) => {
   await expect(page.getByLabel(/artifact content/i)).toHaveValue("Saved before close.");
 });
 
+// 3.1.6: command palette opens with Ctrl+K, filters, and runs a command.
+test("command palette opens, filters, and jumps to an artifact", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Palette User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+
+  await page.getByLabel(/new workspace name/i).fill("Palette Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /palette workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Palette Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+
+  await page.getByLabel(/artifact title/i).fill("Palette Spec");
+  await page.getByLabel(/artifact content/i).fill("Palette body.");
+  await page.getByRole("button", { name: /create artifact/i }).click();
+  await expect(
+    page
+      .getByLabel(/project explorer/i)
+      .getByRole("button", { name: /palette spec/i })
+      .first(),
+  ).toBeVisible();
+
+  // Ctrl+K opens the palette. Type to filter. Enter opens the artifact tab.
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: /command palette/i });
+  await expect(palette).toBeVisible();
+  await palette.getByLabel(/search commands/i).fill("palette spec");
+  await expect(palette.getByRole("option", { name: /open artifact: palette spec/i })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tab", { name: /palette spec/i })).toBeVisible();
+
+  // Esc closes the palette.
+  await page.keyboard.press("Control+k");
+  await expect(palette).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+
+  // Toggle sidebar through the palette.
+  await page.keyboard.press("Control+k");
+  await palette.getByLabel(/search commands/i).fill("toggle sidebar");
+  await palette.getByRole("option", { name: /toggle sidebar/i }).click();
+  await expect(page.getByLabel(/project explorer/i)).toHaveCount(0);
+});
+
 // 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");

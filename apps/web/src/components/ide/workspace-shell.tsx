@@ -81,7 +81,8 @@ export function WorkspaceShell({
 
   const createArtifact = async (): Promise<void> => {
     if (!artifactTitle.trim()) return;
-    if (await createArtifactHook(artifactTitle, artifactContent)) {
+    const createdId = await createArtifactHook(artifactTitle, artifactContent);
+    if (createdId) {
       setArtifactTitle("");
       setArtifactContent("");
     }

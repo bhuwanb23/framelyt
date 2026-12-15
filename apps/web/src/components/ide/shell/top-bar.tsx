@@ -13,10 +13,10 @@ import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 /**
- * 3.1.2: IDE top navigation.
+ * 3.1.2 + 3.1.6: IDE top navigation.
  * Workspace and project selectors switch routes for real.
- * Search and palette buttons are slots: the palette dialog arrives in 3.1.6
- * and workspace search in 3.1.7. They say so and do nothing else.
+ * The Commands button opens the palette (Ctrl/Cmd+K). Global search is a
+ * slot until 3.1.7. It says so and does nothing else.
  */
 export function TopBar(): JSX.Element {
   const ide = useIde();
@@ -143,9 +143,18 @@ export function TopBar(): JSX.Element {
         </button>
         <button
           type="button"
-          disabled
-          title="Command palette arrives in 3.1.6 (Ctrl/Cmd+K)"
-          className="rounded border px-2 py-1 text-sm opacity-60"
+          title="Open command palette (Ctrl/Cmd+K)"
+          aria-label="Open command palette"
+          onClick={() => {
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "k",
+                ctrlKey: true,
+                bubbles: true,
+              }),
+            );
+          }}
+          className="rounded border px-2 py-1 text-sm"
         >
           Commands
         </button>

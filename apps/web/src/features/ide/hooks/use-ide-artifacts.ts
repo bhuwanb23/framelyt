@@ -35,10 +35,10 @@ export function useArtifacts(projectId: string) {
   }, [load, ide.dataVersion]);
 
   const createArtifact = useCallback(
-    async (title: string, content: string): Promise<boolean> => {
-      if (!projectId || !title.trim()) return false;
+    async (title: string, content: string): Promise<string | null> => {
+      if (!projectId || !title.trim()) return null;
       try {
-        await apiFetch<ArtifactDto>(`/projects/${projectId}/artifacts`, {
+        const created = await apiFetch<ArtifactDto>(`/projects/${projectId}/artifacts`, {
           method: "POST",
           body: JSON.stringify({
             type: "DOCUMENT",
@@ -48,10 +48,10 @@ export function useArtifacts(projectId: string) {
           }),
         });
         ide.bumpDataVersion();
-        return true;
+        return created.id;
       } catch (err) {
         setError(err instanceof Error ? err.message : "Create failed");
-        return false;
+        return null;
       }
     },
     [ide, load, projectId],
