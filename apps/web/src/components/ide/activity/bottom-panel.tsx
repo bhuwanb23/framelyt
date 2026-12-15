@@ -25,7 +25,7 @@ export function BottomPanel(): JSX.Element {
   return (
     <section
       aria-label="Bottom panel"
-      className={cn("border-t", !open && "hidden")}
+      className={cn("flex shrink-0 flex-col border-t", !open && "hidden")}
       style={{ borderColor: "var(--border)" }}
     >
       <div
@@ -61,7 +61,7 @@ export function BottomPanel(): JSX.Element {
         </button>
       </div>
 
-      <div className="max-h-56 overflow-y-auto p-3 text-sm">
+      <div className="overflow-y-auto p-3 text-sm" style={{ height: ide.session.bottomHeight }}>
         {error ? (
           <p role="alert" className="text-red-600">
             {error}

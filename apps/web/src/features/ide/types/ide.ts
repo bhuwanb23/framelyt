@@ -45,7 +45,29 @@ export type IdeSession = {
   bottomOpen: boolean;
   bottomTab: BottomTab;
   sidebarOpen: boolean;
+  // 3.1.8: layout sizes in px and fullscreen editor mode.
+  sidebarWidth: number;
+  aiPanelWidth: number;
+  bottomHeight: number;
+  splitWidth: number;
+  fullscreenOpen: boolean;
 };
+
+// 3.1.8: default and limit values for panel sizes. Starting design values.
+export const LAYOUT_DEFAULTS = {
+  sidebarWidth: 260,
+  aiPanelWidth: 360,
+  bottomHeight: 220,
+  splitWidth: 420,
+} as const;
+
+export const LAYOUT_LIMITS = {
+  sidebarWidth: { min: 200, max: 480 },
+  aiPanelWidth: { min: 280, max: 640 },
+  bottomHeight: { min: 140, max: 480 },
+  splitWidth: { min: 280, max: 720 },
+  centerMin: 480,
+} as const;
 
 export type IdePanelState =
   | { status: "loading"; data: null; error: null }

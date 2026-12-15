@@ -179,6 +179,23 @@ export function TopBar(): JSX.Element {
         <Button onClick={ide.toggleAiPanel} aria-pressed={ide.session.aiPanelOpen}>
           {ide.session.aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
         </Button>
+        <button
+          type="button"
+          onClick={ide.toggleFullscreen}
+          aria-pressed={ide.session.fullscreenOpen}
+          title="Toggle fullscreen editor"
+          className="rounded border px-2 py-1 text-sm"
+        >
+          {ide.session.fullscreenOpen ? "Exit fullscreen" : "Fullscreen"}
+        </button>
+        <button
+          type="button"
+          onClick={ide.resetLayout}
+          title="Reset layout to defaults"
+          className="rounded border px-2 py-1 text-sm"
+        >
+          Reset layout
+        </button>
 
         <div className="relative" ref={menuRef}>
           <button

@@ -50,6 +50,8 @@ export type PaletteContext = {
   focusChatInput: () => void;
   focusExplorerSearch: () => void;
   openGlobalSearch: () => void;
+  toggleFullscreen: () => void;
+  resetLayout: () => void;
   toggleTheme: () => void;
   hasProject: boolean;
   projects: { id: string; name: string }[];
@@ -87,6 +89,20 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       category: "View",
       available: hasProject,
       run: () => ctx.toggleSplit(),
+    },
+    {
+      id: "view.toggle-fullscreen",
+      label: "Toggle fullscreen editor",
+      category: "View",
+      available: hasProject,
+      run: () => ctx.toggleFullscreen(),
+    },
+    {
+      id: "view.reset-layout",
+      label: "Reset layout",
+      category: "View",
+      available: always,
+      run: () => ctx.resetLayout(),
     },
     {
       id: "ai.open",

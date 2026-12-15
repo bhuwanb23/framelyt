@@ -13,6 +13,8 @@ import { GlobalSearchDialog } from "../search/global-search";
 import { BottomPanel } from "../activity/bottom-panel";
 import { StatusBar } from "../status/status-bar";
 import { ShellErrorBoundary } from "./error-boundary";
+import { PanelResizeHandle } from "./panel-resize-handle";
+import { LAYOUT_DEFAULTS, LAYOUT_LIMITS } from "@/features/ide/types/ide";
 
 /**
  * 3.1.2: full application shell frame.
@@ -30,8 +32,8 @@ export type PendingSearchOpen = {
 export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
   const ide = useIde();
   const router = useRouter();
-  const sidebarOpen = ide.session.sidebarOpen;
-  const aiOpen = ide.session.aiPanelOpen;
+  const sidebarOpen = ide.session.sidebarOpen && !ide.session.fullscreenOpen;
+  const aiOpen = ide.session.aiPanelOpen && !ide.session.fullscreenOpen;
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -193,15 +195,28 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
 
       <div className="flex min-h-0 flex-1">
         {sidebarOpen ? (
-          <div
-            className="w-56 shrink-0 overflow-y-auto border-r max-md:hidden"
-            style={{ borderColor: "var(--border)" }}
-          >
-            <ShellErrorBoundary label="sidebar">
-              <LeftSidebar />
-            </ShellErrorBoundary>
-          </div>
-        ) : (
+          <>
+            <div
+              className="shrink-0 overflow-y-auto border-r max-md:hidden"
+              style={{ width: ide.session.sidebarWidth, borderColor: "var(--border)" }}
+            >
+              <ShellErrorBoundary label="sidebar">
+                <LeftSidebar />
+              </ShellErrorBoundary>
+            </div>
+            <PanelResizeHandle
+              label="Resize sidebar"
+              orientation="vertical"
+              direction={1}
+              className="max-md:hidden"
+              min={LAYOUT_LIMITS.sidebarWidth.min}
+              max={LAYOUT_LIMITS.sidebarWidth.max}
+              value={ide.session.sidebarWidth}
+              onResize={(px) => ide.setSidebarWidth(px)}
+              onReset={() => ide.setSidebarWidth(LAYOUT_DEFAULTS.sidebarWidth)}
+            />
+          </>
+        ) : !ide.session.fullscreenOpen ? (
           <button
             type="button"
             onClick={ide.toggleSidebar}
@@ -209,23 +224,48 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
           >
             Show sidebar
           </button>
-        )}
+        ) : null}
 
         <EditorArea>{children}</EditorArea>
 
         {aiOpen ? (
-          <div className="hidden w-80 shrink-0 lg:block">
-            <ShellErrorBoundary label="AI panel">
-              <AssistantPanel />
-            </ShellErrorBoundary>
-          </div>
+          <>
+            <PanelResizeHandle
+              label="Resize AI panel"
+              orientation="vertical"
+              direction={-1}
+              className="hidden lg:block"
+              min={LAYOUT_LIMITS.aiPanelWidth.min}
+              max={LAYOUT_LIMITS.aiPanelWidth.max}
+              value={ide.session.aiPanelWidth}
+              onResize={(px) => ide.setAiPanelWidth(px)}
+              onReset={() => ide.setAiPanelWidth(LAYOUT_DEFAULTS.aiPanelWidth)}
+            />
+            <div className="hidden shrink-0 lg:block" style={{ width: ide.session.aiPanelWidth }}>
+              <ShellErrorBoundary label="AI panel">
+                <AssistantPanel />
+              </ShellErrorBoundary>
+            </div>
+          </>
         ) : null}
       </div>
 
-      {ide.session.bottomOpen ? (
-        <ShellErrorBoundary label="bottom panel">
-          <BottomPanel />
-        </ShellErrorBoundary>
+      {ide.session.bottomOpen && !ide.session.fullscreenOpen ? (
+        <>
+          <PanelResizeHandle
+            label="Resize bottom panel"
+            orientation="horizontal"
+            direction={-1}
+            min={LAYOUT_LIMITS.bottomHeight.min}
+            max={LAYOUT_LIMITS.bottomHeight.max}
+            value={ide.session.bottomHeight}
+            onResize={(px) => ide.setBottomHeight(px)}
+            onReset={() => ide.setBottomHeight(LAYOUT_DEFAULTS.bottomHeight)}
+          />
+          <ShellErrorBoundary label="bottom panel">
+            <BottomPanel />
+          </ShellErrorBoundary>
+        </>
       ) : null}
 
       <ShellErrorBoundary label="status bar">

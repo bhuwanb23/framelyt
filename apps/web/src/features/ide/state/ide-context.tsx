@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BottomTab, ChatMode, IdeSession, IdeTab } from "../types/ide";
+import { LAYOUT_DEFAULTS, LAYOUT_LIMITS } from "../types/ide";
 
 /**
  * 3.1.1 + 3.1.2: IDE session state. UI state only.
@@ -27,6 +28,13 @@ export type IdeContextValue = {
   setBottomTab: (tab: BottomTab) => void;
   openBottomPanel: (tab: BottomTab) => void;
   toggleSidebar: () => void;
+  // 3.1.8: layout sizes and fullscreen.
+  setSidebarWidth: (px: number) => void;
+  setAiPanelWidth: (px: number) => void;
+  setBottomHeight: (px: number) => void;
+  setSplitWidth: (px: number) => void;
+  toggleFullscreen: () => void;
+  resetLayout: () => void;
   // 3.1.3: bump this to make artifact and entity lists reload.
   dataVersion: number;
   bumpDataVersion: () => void;
@@ -73,7 +81,78 @@ export function IdeProvider({
     bottomOpen: false,
     bottomTab: "activity",
     sidebarOpen: true,
+    sidebarWidth: LAYOUT_DEFAULTS.sidebarWidth,
+    aiPanelWidth: LAYOUT_DEFAULTS.aiPanelWidth,
+    bottomHeight: LAYOUT_DEFAULTS.bottomHeight,
+    splitWidth: LAYOUT_DEFAULTS.splitWidth,
+    fullscreenOpen: false,
   });
+
+  // 3.1.8: restore saved panel sizes for this workspace, then save on change.
+  // Layout only. Tabs and chat mode stay for 3.1.9.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(`framelyt-layout-3-1-8:${workspaceId}`);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Record<string, unknown>;
+      const clamp = (value: unknown, min: number, max: number, fallback: number): number => {
+        const num = typeof value === "number" ? value : Number.NaN;
+        if (!Number.isFinite(num)) return fallback;
+        return Math.min(max, Math.max(min, Math.round(num)));
+      };
+      setSession((prev) => ({
+        ...prev,
+        sidebarWidth: clamp(
+          saved.sidebarWidth,
+          LAYOUT_LIMITS.sidebarWidth.min,
+          LAYOUT_LIMITS.sidebarWidth.max,
+          prev.sidebarWidth,
+        ),
+        aiPanelWidth: clamp(
+          saved.aiPanelWidth,
+          LAYOUT_LIMITS.aiPanelWidth.min,
+          LAYOUT_LIMITS.aiPanelWidth.max,
+          prev.aiPanelWidth,
+        ),
+        bottomHeight: clamp(
+          saved.bottomHeight,
+          LAYOUT_LIMITS.bottomHeight.min,
+          LAYOUT_LIMITS.bottomHeight.max,
+          prev.bottomHeight,
+        ),
+        splitWidth: clamp(
+          saved.splitWidth,
+          LAYOUT_LIMITS.splitWidth.min,
+          LAYOUT_LIMITS.splitWidth.max,
+          prev.splitWidth,
+        ),
+      }));
+    } catch {
+      // Bad saved state: keep the defaults.
+    }
+  }, [workspaceId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        `framelyt-layout-3-1-8:${workspaceId}`,
+        JSON.stringify({
+          sidebarWidth: session.sidebarWidth,
+          aiPanelWidth: session.aiPanelWidth,
+          bottomHeight: session.bottomHeight,
+          splitWidth: session.splitWidth,
+        }),
+      );
+    } catch {
+      // Storage can be unavailable; layout still works for this page load.
+    }
+  }, [
+    workspaceId,
+    session.sidebarWidth,
+    session.aiPanelWidth,
+    session.bottomHeight,
+    session.splitWidth,
+  ]);
   const [tabs, setTabs] = useState<IdeTab[]>([
     { kind: "section", id: "section:Overview", title: "Overview", projectId },
   ]);
@@ -240,6 +319,54 @@ export function IdeProvider({
       openBottomPanel: (tab) =>
         setSession((prev) => ({ ...prev, bottomOpen: true, bottomTab: tab })),
       toggleSidebar: () => setSession((prev) => ({ ...prev, sidebarOpen: !prev.sidebarOpen })),
+      // 3.1.8: size setters clamp to the same limits as the saved-value loader.
+      setSidebarWidth: (px) =>
+        setSession((prev) => ({
+          ...prev,
+          sidebarWidth: Math.min(
+            LAYOUT_LIMITS.sidebarWidth.max,
+            Math.max(LAYOUT_LIMITS.sidebarWidth.min, Math.round(px)),
+          ),
+        })),
+      setAiPanelWidth: (px) =>
+        setSession((prev) => ({
+          ...prev,
+          aiPanelWidth: Math.min(
+            LAYOUT_LIMITS.aiPanelWidth.max,
+            Math.max(LAYOUT_LIMITS.aiPanelWidth.min, Math.round(px)),
+          ),
+        })),
+      setBottomHeight: (px) =>
+        setSession((prev) => ({
+          ...prev,
+          bottomHeight: Math.min(
+            LAYOUT_LIMITS.bottomHeight.max,
+            Math.max(LAYOUT_LIMITS.bottomHeight.min, Math.round(px)),
+          ),
+        })),
+      setSplitWidth: (px) =>
+        setSession((prev) => ({
+          ...prev,
+          splitWidth: Math.min(
+            LAYOUT_LIMITS.splitWidth.max,
+            Math.max(LAYOUT_LIMITS.splitWidth.min, Math.round(px)),
+          ),
+        })),
+      toggleFullscreen: () =>
+        setSession((prev) => ({ ...prev, fullscreenOpen: !prev.fullscreenOpen })),
+      resetLayout: () =>
+        setSession((prev) => ({
+          ...prev,
+          sidebarWidth: LAYOUT_DEFAULTS.sidebarWidth,
+          aiPanelWidth: LAYOUT_DEFAULTS.aiPanelWidth,
+          bottomHeight: LAYOUT_DEFAULTS.bottomHeight,
+          splitWidth: LAYOUT_DEFAULTS.splitWidth,
+          sidebarOpen: true,
+          aiPanelOpen: true,
+          bottomOpen: false,
+          splitOpen: false,
+          fullscreenOpen: false,
+        })),
       dataVersion,
       bumpDataVersion: () => setDataVersion((value) => value + 1),
     }),

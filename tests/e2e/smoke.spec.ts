@@ -320,6 +320,87 @@ test("global search finds requirement, shows source, opens it", async ({ page })
   await expect(dialog).toHaveCount(0);
 });
 
+// 3.1.8: layout resize, fullscreen, reset, and saved widths.
+test("layout: resize sidebar, fullscreen hides AI panel, width is remembered", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Layout User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+  await page.getByLabel(/new workspace name/i).fill("Layout Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /layout workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Layout Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+
+  const sidebar = page.getByLabel(/project sidebar/i);
+  await expect(sidebar).toBeVisible();
+  const boxBefore = await sidebar.boundingBox();
+  expect(boxBefore).toBeTruthy();
+  const widthBefore = boxBefore?.width ?? 0;
+
+  // Keyboard resize: focus the handle, press ArrowRight 3 times (+48 px).
+  const handle = page.getByRole("separator", { name: /resize sidebar/i });
+  await handle.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const boxAfter = await sidebar.boundingBox();
+  expect((boxAfter?.width ?? 0) - widthBefore).toBeGreaterThanOrEqual(40);
+
+  // Drag resize: mouse drag on the sidebar handle grows it by 60 px.
+  const sidebarBoxNow = await sidebar.boundingBox();
+  const dragHandle = page.getByRole("separator", { name: /resize sidebar/i });
+  const dragHandleBox = await dragHandle.boundingBox();
+  if (dragHandleBox) {
+    const cx = dragHandleBox.x + dragHandleBox.width / 2;
+    const cy = dragHandleBox.y + dragHandleBox.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 60, cy, { steps: 10 });
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+  }
+  const sidebarBoxDragged = await sidebar.boundingBox();
+  expect((sidebarBoxDragged?.width ?? 0) - (sidebarBoxNow?.width ?? 0)).toBeGreaterThanOrEqual(40);
+
+  // Fullscreen hides the AI panel. Editor text stays.
+  await page
+    .getByLabel(/artifact title/i)
+    .fill("Layout Spec")
+    .catch(() => {});
+  await page
+    .getByRole("button", { name: /^fullscreen$/i })
+    .first()
+    .click();
+  await expect(page.getByLabel(/ai assistant panel/i)).toHaveCount(0);
+  await page
+    .getByRole("button", { name: /exit fullscreen/i })
+    .first()
+    .click();
+  await expect(page.getByLabel(/ai assistant panel/i).first()).toBeVisible();
+
+  // Reload: the wider sidebar is remembered.
+  const widthBeforeReload = (await sidebar.boundingBox())?.width ?? 0;
+  await page.reload();
+  await expect(page.getByLabel(/project sidebar/i)).toBeVisible();
+  const widthAfterReload = (await page.getByLabel(/project sidebar/i).boundingBox())?.width ?? 0;
+  expect(Math.abs(widthAfterReload - widthBeforeReload)).toBeLessThanOrEqual(2);
+
+  // Reset layout restores the default 260 px sidebar.
+  await page
+    .getByRole("button", { name: /^reset layout$/i })
+    .first()
+    .click();
+  const widthAfterReset = (await page.getByLabel(/project sidebar/i).boundingBox())?.width ?? 0;
+  expect(Math.abs(widthAfterReset - 260)).toBeLessThanOrEqual(4);
+});
+
 // 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");

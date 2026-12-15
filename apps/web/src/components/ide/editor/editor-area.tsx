@@ -9,6 +9,8 @@ import { GenericArtifactEditor } from "./generic-artifact-editor";
 import { resolveEditorKind } from "./registry";
 import { EntityPreview } from "../preview/entity-preview";
 import { ShellErrorBoundary } from "../shell/error-boundary";
+import { PanelResizeHandle } from "../shell/panel-resize-handle";
+import { LAYOUT_DEFAULTS, LAYOUT_LIMITS } from "@/features/ide/types/ide";
 
 /**
  * 3.1.4: center editor.
@@ -89,8 +91,25 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
   const confirmTitle = isOthersConfirm ? "Close other tabs?" : (confirmTab?.title ?? "this tab");
 
   return (
-    <section aria-label="Editor" className="flex min-w-0 min-h-0 flex-1 flex-col">
-      <TabBar />
+    <section
+      aria-label="Editor"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      style={{ minWidth: ide.session.fullscreenOpen ? undefined : LAYOUT_LIMITS.centerMin }}
+    >
+      <div className="flex items-stretch">
+        <div className="min-w-0 flex-1">
+          <TabBar />
+        </div>
+        <button
+          type="button"
+          onClick={ide.toggleFullscreen}
+          aria-pressed={ide.session.fullscreenOpen}
+          title="Toggle fullscreen editor"
+          className="shrink-0 self-center rounded border px-2 py-1 text-xs"
+        >
+          {ide.session.fullscreenOpen ? "Exit fullscreen" : "Fullscreen"}
+        </button>
+      </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           {/* Keep every open artifact editor mounted so switching tabs keeps unsaved text. */}
@@ -119,24 +138,37 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           ) : null}
         </div>
         {ide.session.splitOpen ? (
-          <div
-            className="hidden w-96 shrink-0 flex-col border-l lg:flex"
-            style={{ borderColor: "var(--border)" }}
-            aria-label="Split editor pane"
-          >
-            <p className="border-b px-4 py-2 text-sm font-medium">Split editor</p>
-            {splitTab ? (
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <ShellErrorBoundary label="split editor">
-                  {renderTab(splitTab, "-split")}
-                </ShellErrorBoundary>
-              </div>
-            ) : (
-              <p className="p-4 text-sm" style={{ color: "var(--muted)" }}>
-                Switch to another tab and it will show here. Artifact tabs only.
-              </p>
-            )}
-          </div>
+          <>
+            <PanelResizeHandle
+              label="Resize split editor"
+              orientation="vertical"
+              direction={-1}
+              className="hidden lg:block"
+              min={LAYOUT_LIMITS.splitWidth.min}
+              max={LAYOUT_LIMITS.splitWidth.max}
+              value={ide.session.splitWidth}
+              onResize={(px) => ide.setSplitWidth(px)}
+              onReset={() => ide.setSplitWidth(LAYOUT_DEFAULTS.splitWidth)}
+            />
+            <div
+              className="hidden shrink-0 flex-col border-l lg:flex"
+              style={{ width: ide.session.splitWidth, borderColor: "var(--border)" }}
+              aria-label="Split editor pane"
+            >
+              <p className="border-b px-4 py-2 text-sm font-medium">Split editor</p>
+              {splitTab ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <ShellErrorBoundary label="split editor">
+                    {renderTab(splitTab, "-split")}
+                  </ShellErrorBoundary>
+                </div>
+              ) : (
+                <p className="p-4 text-sm" style={{ color: "var(--muted)" }}>
+                  Switch to another tab and it will show here. Artifact tabs only.
+                </p>
+              )}
+            </div>
+          </>
         ) : null}
       </div>
 

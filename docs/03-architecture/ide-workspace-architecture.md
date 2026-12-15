@@ -83,7 +83,7 @@ Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The 
 
 - Specialized rich-text, canvas, roadmap, structured-requirement, task, and slide editors are later features. 3.1 ships the generic editor and registry only.
 - Assistant runs are implemented in 3.1.5 through the permission-checked test runtime.
-- The palette works since 3.1.6 (search-workspace command opens global search since 3.1.7). No resize handles (3.1.8). No saved session (3.1.9).
+- The palette works since 3.1.6 (search-workspace command opens global search since 3.1.7). Panel resize handles with saved sizes and fullscreen editor since 3.1.8. No saved session (3.1.9).
 - No new backend endpoint for listing. Stage 3.1.5 adds only the async agent
   run and authenticated event-stream actions; artifact duplicate, archive,
   and restore-status remain the explorer actions. No new library.

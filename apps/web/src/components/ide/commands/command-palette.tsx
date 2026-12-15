@@ -83,6 +83,8 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           new KeyboardEvent("keydown", { key: "F", ctrlKey: true, shiftKey: true, bubbles: true }),
         );
       },
+      toggleFullscreen: () => ide.toggleFullscreen(),
+      resetLayout: () => ide.resetLayout(),
       toggleTheme: () => toggleThemeInPage(),
       hasProject: ide.projectId !== "",
       projects: projects.map((project) => ({ id: project.id, name: project.name })),
