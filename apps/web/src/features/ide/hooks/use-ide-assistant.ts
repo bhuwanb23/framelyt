@@ -54,12 +54,23 @@ function loadStoredState(key: string): StoredAssistantState {
   }
 }
 
-function stepsFor(prompt: string, references: AssistantReference[]): AgentStep[] {
+function stepsFor(
+  prompt: string,
+  references: AssistantReference[],
+  active: AssistantReference | null,
+): AgentStep[] {
   const steps: AgentStep[] = [
     { tool: "workspace.read", input: {} },
     { tool: "project.read", input: {} },
   ];
-  for (const reference of references) {
+  // 3.1.5: the active artifact or entity is context even when the user did
+  // not attach it by hand. Attached references follow and dedupe by id.
+  const allRefs = active ? [active, ...references] : references;
+  const seen = new Set<string>();
+  for (const reference of allRefs) {
+    const key = `${reference.kind}:${reference.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (reference.kind === "artifact") {
       steps.push({ tool: "artifact.read", input: { artifactId: reference.id } });
     }
@@ -67,7 +78,7 @@ function stepsFor(prompt: string, references: AssistantReference[]): AgentStep[]
       steps.push({ tool: "product_entity.read", input: { entityId: reference.id } });
     }
   }
-  const selectedText = references
+  const selectedText = allRefs
     .filter((reference) => reference.kind === "selection" && reference.excerpt)
     .map((reference) => reference.excerpt)
     .join("\n");
@@ -150,16 +161,14 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     if (typeof window === "undefined") return;
     const excerpt = window.getSelection()?.toString().trim();
     if (!excerpt) return;
+    const selectionRef: AssistantReference = {
+      id: "selection",
+      kind: "selection",
+      title: "Selected text",
+      excerpt: excerpt.slice(0, 2000),
+    };
     setReferences((current) =>
-      [
-        ...current.filter((item) => item.kind !== "selection"),
-        {
-          id: "selection",
-          kind: "selection",
-          title: "Selected text",
-          excerpt: excerpt.slice(0, 2000),
-        },
-      ].slice(-MAX_REFERENCES),
+      [...current.filter((item) => item.kind !== "selection"), selectionRef].slice(-MAX_REFERENCES),
     );
   }, []);
 
@@ -167,8 +176,8 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     setReferences((current) => current.filter((item) => item.id !== id || item.kind !== kind));
   }, []);
 
-  const submit = useCallback(
-    async (prompt: string, mode: AgentMode): Promise<void> => {
+  const submitInternal = useCallback(
+    async (prompt: string, mode: AgentMode, refsOverride?: AssistantReference[]): Promise<void> => {
       const text = prompt.trim();
       if (
         !text ||
@@ -187,7 +196,8 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
       setStarting(true);
       setError("");
       setEvents([]);
-      const requestRefs = references.slice(-MAX_REFERENCES);
+      const requestRefs = (refsOverride ?? references).slice(-MAX_REFERENCES);
+      const requestActive = activeReference(activeTab);
       lastRequestRef.current = { prompt: text, mode, refs: requestRefs };
       const userMessage: AssistantMessage = {
         id: makeId("user"),
@@ -208,7 +218,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
           mode,
           prompt: text,
           model: "test-provider",
-          steps: stepsFor(text, requestRefs),
+          steps: stepsFor(text, requestRefs, requestActive),
         });
         if (runTokenRef.current !== runToken) return;
         setActiveRun(run);
@@ -263,7 +273,9 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
                   events: finished.events,
                   text:
                     finished.state === "COMPLETED"
-                      ? `Completed. ${finished.toolCallCount} authorized tool call(s) ran.`
+                      ? mode === "PLAN"
+                        ? `Plan ready. ${finished.toolCallCount} read-only tool call(s) ran. No changes were made.`
+                        : `Completed. ${finished.toolCallCount} authorized tool call(s) ran.`
                       : (finished.error ?? `Run ${finished.state.toLowerCase()}.`),
                 }
               : message,
@@ -274,6 +286,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
         if (err instanceof DOMException && err.name === "AbortError") return;
         const message = err instanceof Error ? err.message : "Assistant run failed";
         setError(message);
+        setActiveRun(null);
         setMessages((current) =>
           current.map((item) =>
             item.id === assistantMessage.id
@@ -289,14 +302,21 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
         }
       }
     },
-    [activeRun, projectId, references, starting],
+    [activeRun, activeTab, projectId, references, starting],
+  );
+
+  // Retry goes through submitInternal so it keeps the refs from the failed
+  // attempt. It does not read stale panel state.
+  const submit = useCallback(
+    (prompt: string, mode: AgentMode): Promise<void> => submitInternal(prompt, mode),
+    [submitInternal],
   );
 
   const retry = useCallback(() => {
     const request = lastRequestRef.current;
     if (!request) return Promise.resolve();
-    return submit(request.prompt, request.mode);
-  }, [submit]);
+    return submitInternal(request.prompt, request.mode, request.refs);
+  }, [submitInternal]);
 
   const cancel = useCallback(async (): Promise<void> => {
     if (!activeRun) return;

@@ -1,6 +1,8 @@
 # IDE Workspace Architecture (Stage 3.1)
 
-Date: Dec 14, 2026. Status: 3.1.3 explorer done. Editor (3.1.4), assistant runs (3.1.5), palette (3.1.6), search (3.1.7), resize (3.1.8), persistence (3.1.9) follow.
+Date: Dec 15, 2026. Status: 3.1.4 editor and tab system done. 3.1.5 assistant
+runs implemented locally alongside it; palette (3.1.6), search
+(3.1.7), resize (3.1.8), and persistence (3.1.9) follow.
 
 ## Route
 
@@ -39,7 +41,7 @@ apps/web/src/
 
 `IdeShell` is a full-viewport grid: top bar, then left sidebar | center | right panel, then bottom panel, then status bar. The root layout no longer centers pages in a column; non-IDE pages keep a readable width in their own container, and the global header renders only outside the IDE route. Panels that fail show a plain message through `ShellErrorBoundary`. Small screens collapse the sidebar and hide the right panel behind toggles.
 
-Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The split editor is a state flag with an empty pane slot until its subphase. The command palette button and global search slot are visible in 3.1.2 but inert (labeled as arriving in 3.1.6 / 3.1.7); they never pretend to work.
+Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The command palette button and global search slot are visible in 3.1.2 but inert (labeled as arriving in 3.1.6 / 3.1.7); they never pretend to work.
 
 ## Explorer (3.1.3)
 
@@ -51,12 +53,25 @@ Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The 
 - `IdeContext` carries a data refresh signal (`dataVersion` and `bumpDataVersion`). After a create, rename, duplicate, archive, or restore, every artifact and entity list reloads. The explorer, the Overview panels, and the center tabs then show the same data.
 - Drag-and-drop moves are not built. The data model has no folder field, so a drop could not save. The UI footer states this.
 
+## Editor and tabs (3.1.4)
+
+`components/ide/editor/registry.ts` maps every artifact type to an editor kind. In 3.1 all seven types resolve to `generic`; `FUTURE_EDITOR_LABELS` names the rich-text, canvas, roadmap, structured requirement, task, and slide editors for their own feature stages. `GenericArtifactEditor` loads one artifact, edits title and content as plain text, and saves with the loaded version (`PATCH /artifacts/:id` with `expectedVersion`). A 409 shows a conflict notice: Refresh discards unsaved text and loads the current saved version; Keep editing stays. There is no merge. Archived artifacts load read-only.
+
+- Dirty state lives in `IdeContext` (`dirtyTabIds`, `pinnedTabIds`, `saveRequests`, `closeConfirmTabId`, `lastActiveTabId`). The tab bar shows an amber dot and an "(unsaved changes)" name, supports drag reorder, pinned tabs (the x button unpins), a right-click menu, and arrow-key switching.
+- All open artifact editors stay mounted (hidden while inactive), so unsaved text survives tab switching. The split pane shows the previously active tab. Entity tabs render the read-only preview in `components/ide/preview/`.
+- Closing a dirty tab asks first: Save and close, Discard and close, or Cancel. An unsaved-changes guard also fires on browser unload.
+- Keyboard (in `ide-shell`): Ctrl+S saves the active artifact tab (works while typing), Ctrl+W close, Ctrl+Tab / Ctrl+Shift+Tab next/previous, Ctrl+B sidebar, Ctrl+J bottom panel, Alt+1..9 jump, Esc closes the confirm dialog. Other shortcuts do not fire while typing in a field.
+- No backend change: the Stage 2 PATCH with optimistic concurrency already covers save and conflict. Deferred: specialized editors, entity editing, merge, saved session (3.1.9).
+
 ## Dependency boundaries
 
 - Components -> hooks -> lib/api -> `apiFetch` -> NestJS API -> Prisma -> SQLite. Components never touch a database.
 - Artifact content comes only from the Stage 2 artifact API (`/projects/:id/artifacts`, `/artifacts/:id`).
 - Project navigation comes only from the Workspace/Project APIs (`/workspaces/:id/projects`, `/projects/:id`).
-- AI work goes only through the Stage 2 agent runtime (`/projects/:id/agent-runs`, `/projects/:id/context`, `/ai/generate`).
+- AI work goes only through the Stage 2 agent runtime (`/projects/:id/agent-runs`,
+  `/projects/:id/agent-runs/async`, `/agent-runs/:id/stream`, `/projects/:id/context`,
+  `/ai/generate`). The assistant stream contains persisted run/tool events, not
+  model-generated tokens.
 - UI state (tabs, panel open, chat mode) lives in `features/ide/state`. Product data lives in hooks and on the server. The two never mix.
 - Every project-scoped call is authorized on the backend. The frontend hides nothing by trust; it only reacts to 401/403/404.
 
@@ -64,8 +79,11 @@ Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The 
 
 `features/ide/types/ide.ts` re-exports the shared DTOs (`ProjectDto`, `ProductEntityDto`, `ArtifactSummaryDto`, `ApprovalDto`, `AgentRunDto`, `SearchHitDto`, `BuildContextResultDto`, `WorkspaceDto`) and adds `IdeTab`, `IdeSession`, `BottomTab`, `ChatMode`. Component props use these types.
 
-## What 3.1.3 does not do
+## What 3.1.3 and 3.1.4 do not do
 
-- No artifact editing (3.1.4), no real AI runs (3.1.5).
+- Specialized rich-text, canvas, roadmap, structured-requirement, task, and slide editors are later features. 3.1 ships the generic editor and registry only.
+- Assistant runs are implemented in 3.1.5 through the permission-checked test runtime.
 - The palette and workspace search are slots only (3.1.6, 3.1.7). No resize handles (3.1.8). No saved session (3.1.9).
-- No new backend endpoint for listing. The only new backend actions are the artifact duplicate, archive, and restore-status routes. No new library.
+- No new backend endpoint for listing. Stage 3.1.5 adds only the async agent
+  run and authenticated event-stream actions; artifact duplicate, archive,
+  and restore-status remain the explorer actions. No new library.

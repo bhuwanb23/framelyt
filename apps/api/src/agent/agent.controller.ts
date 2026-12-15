@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Inject, Param, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  MessageEvent,
+  Param,
+  Post,
+  Req,
+  Sse,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   createAgentRunSchema,
@@ -16,6 +27,16 @@ import { AgentService } from "./agent.service.js";
 @Controller()
 export class AgentController {
   constructor(@Inject(AgentService) private readonly agent: AgentService) {}
+
+  @Post("projects/:id/agent-runs/async")
+  @ApiOperation({ summary: "Start a validated agent run and return before execution completes" })
+  createAsync(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createAgentRunSchema)) body: CreateAgentRunInput,
+  ): Promise<AgentRunDto> {
+    return this.agent.createAsyncRun(req.user?.id ?? "", id, body);
+  }
 
   @Post("projects/:id/agent-runs")
   @ApiOperation({ summary: "Run validated steps in ASK, PLAN, or AGENT mode (member+)" })
@@ -43,5 +64,14 @@ export class AgentController {
   @ApiOperation({ summary: "Request cancellation of a running or queued run (member+)" })
   cancel(@Req() req: AuthedRequest, @Param("id") id: string): Promise<AgentRunDto> {
     return this.agent.cancelRun(req.user?.id ?? "", id);
+  }
+
+  @Sse("agent-runs/:id/stream")
+  @ApiOperation({ summary: "Stream persisted agent events until the run reaches a terminal state" })
+  stream(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<import("rxjs").Observable<MessageEvent>> {
+    return this.agent.streamEvents(req.user?.id ?? "", id);
   }
 }

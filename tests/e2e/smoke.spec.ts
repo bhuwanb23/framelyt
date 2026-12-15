@@ -114,6 +114,112 @@ test("project explorer create, open, rename, archive", async ({ page }) => {
   ).toBeVisible();
 });
 
+// 3.1.4: edit an artifact, see the dirty mark, save, switch tabs, keep text.
+test("artifact editor edit, save, switch, reopen", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Editor User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+
+  await page.getByLabel(/new workspace name/i).fill("Editor Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /editor workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Editor Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+
+  // Create an artifact from the Overview panel, then open it in the editor.
+  await page.getByLabel(/artifact title/i).fill("Editor Spec");
+  await page.getByLabel(/artifact content/i).fill("First version text.");
+  await page.getByRole("button", { name: /create artifact/i }).click();
+  const explorer = page.getByLabel(/project explorer/i);
+  await expect(explorer.getByRole("button", { name: /editor spec/i }).first()).toBeVisible();
+  await explorer
+    .getByRole("button", { name: /editor spec/i })
+    .first()
+    .click();
+  await expect(page.getByRole("tab", { name: /editor spec/i })).toBeVisible();
+
+  // Edit. The dirty mark appears on the tab.
+  const content = page.getByLabel(/artifact content/i);
+  await expect(content).toHaveValue("First version text.");
+  await content.fill("Edited version text.");
+  await expect(page.getByRole("tab", { name: /editor spec \(unsaved changes\)/i })).toBeVisible();
+
+  // Save with Ctrl+S. The dirty mark clears.
+  await page.keyboard.press("Control+s");
+  await expect(page.getByRole("button", { name: /^editor spec$/i })).toBeVisible();
+
+  // Switch to Overview and back. The saved text stays in the editor.
+  await page.getByRole("tab", { name: /overview/i }).click();
+  await page.getByRole("tab", { name: /editor spec/i }).click();
+  await expect(page.getByLabel(/artifact content/i)).toHaveValue("Edited version text.");
+
+  // Edit again, close the tab, discard. The tab closes.
+  await page.getByLabel(/artifact content/i).fill("Discard me.");
+  await page.getByRole("button", { name: /close editor spec/i }).click();
+  await expect(page.getByRole("alertdialog", { name: /unsaved changes/i })).toBeVisible();
+  await page.getByRole("button", { name: /discard and close/i }).click();
+  await expect(page.getByRole("tab", { name: /editor spec/i })).toHaveCount(0);
+
+  // Reopen. The discarded text is gone. The saved text is back.
+  await explorer
+    .getByRole("button", { name: /editor spec/i })
+    .first()
+    .click();
+  await expect(page.getByLabel(/artifact content/i)).toHaveValue("Edited version text.");
+});
+
+// 3.1.4: save and close saves first, then the tab closes.
+test("save and close saves then closes the tab", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Save Close User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+
+  await page.getByLabel(/new workspace name/i).fill("Save Close Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /save close workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Save Close Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+
+  await page.getByLabel(/artifact title/i).fill("Close Spec");
+  await page.getByLabel(/artifact content/i).fill("Start text.");
+  await page.getByRole("button", { name: /create artifact/i }).click();
+  const explorer = page.getByLabel(/project explorer/i);
+  await expect(explorer.getByRole("button", { name: /close spec/i }).first()).toBeVisible();
+  await explorer
+    .getByRole("button", { name: /close spec/i })
+    .first()
+    .click();
+  await expect(page.getByRole("tab", { name: /close spec/i })).toBeVisible();
+
+  await page.getByLabel(/artifact content/i).fill("Saved before close.");
+  await page.getByRole("button", { name: /close close spec/i }).click();
+  await expect(page.getByRole("alertdialog", { name: /unsaved changes/i })).toBeVisible();
+  await page.getByRole("button", { name: /save and close/i }).click();
+  await expect(page.getByRole("tab", { name: /close spec/i })).toHaveCount(0);
+
+  await explorer
+    .getByRole("button", { name: /close spec/i })
+    .first()
+    .click();
+  await expect(page.getByLabel(/artifact content/i)).toHaveValue("Saved before close.");
+});
+
 // 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");

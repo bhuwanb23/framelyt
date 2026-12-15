@@ -1006,6 +1006,32 @@ describe("API integration", () => {
       .expect(201);
     expect(cancelAgain.body.state).toBe("COMPLETED");
 
+    // 3.1.5: async runs expose persisted tool events through authenticated SSE.
+    const streamedRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs/async`)
+      .set("Cookie", auth)
+      .send({
+        mode: "ASK",
+        prompt: "Stream project status",
+        steps: [{ tool: "project.read", input: {} }],
+      })
+      .expect(201);
+    const stream = await request(app.getHttpServer())
+      .get(`/api/v1/agent-runs/${streamedRun.body.id}/stream`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(stream.headers["content-type"]).toContain("text/event-stream");
+    expect(stream.text).toContain("project.read");
+    const streamedResult = await request(app.getHttpServer())
+      .get(`/api/v1/agent-runs/${streamedRun.body.id}`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(streamedResult.body.state).toBe("COMPLETED");
+    await request(app.getHttpServer())
+      .get(`/api/v1/agent-runs/${streamedRun.body.id}/stream`)
+      .set("Cookie", otherAuth)
+      .expect(404);
+
     // Isolation: outsider cannot read runs or create them.
     await request(app.getHttpServer())
       .get(`/api/v1/agent-runs/${agentRun.body.id}`)
