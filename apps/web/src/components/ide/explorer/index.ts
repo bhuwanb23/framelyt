@@ -1,2 +1,2 @@
-// 3.1.1 placeholder. Filled in its own subphase (see plans/stage-3-feature-development/01).
-export {};
+// 3.1.3: project explorer. Shows references only; stores no content.
+export { ProjectExplorer } from "./project-explorer";

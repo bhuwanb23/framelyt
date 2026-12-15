@@ -1,0 +1,525 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useIde } from "@/features/ide/state/ide-context";
+import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useBrain } from "@/features/ide/hooks/use-ide-brain";
+import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorites";
+import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
+import { cn } from "@/lib/utils";
+
+const ARTIFACT_GROUPS: Record<string, string[]> = {
+  Canvas: ["CANVAS"],
+  Documents: ["DOCUMENT"],
+  Roadmaps: ["ROADMAP"],
+  Presentations: ["PRESENTATION"],
+};
+
+const ENTITY_GROUPS: Record<string, string[]> = {
+  Research: ["SOURCE"],
+  Ideation: ["INSIGHT", "OPPORTUNITY"],
+  Strategy: ["GOAL", "PRODUCT"],
+  Requirements: ["REQUIREMENT"],
+  Tasks: ["TASK"],
+  Decisions: ["DECISION"],
+  Analytics: ["METRIC"],
+  Features: ["FEATURE"],
+};
+
+const GROUP_ORDER = [
+  "Product Overview",
+  "Research",
+  "Ideation",
+  "Canvas",
+  "Documents",
+  "Strategy",
+  "Requirements",
+  "Roadmaps",
+  "Tasks",
+  "Decisions",
+  "Presentations",
+  "Analytics",
+  "Features",
+];
+
+/**
+ * 3.1.3: Project Explorer.
+ * Shows links to real artifacts and Product Brain entities in the active
+ * project. Stores no content. Click opens a center tab. The ⋯ menu renames,
+ * duplicates (artifacts), archives, and toggles favorites. Group headers
+ * expand and collapse. Arrow keys move focus between rows.
+ */
+export function ProjectExplorer(): JSX.Element {
+  const ide = useIde();
+  const {
+    artifacts,
+    error: artifactError,
+    rename: renameArtifact,
+    duplicate,
+    archive: archiveArtifact,
+    restore: restoreArtifact,
+  } = useArtifacts(ide.projectId);
+  const {
+    entities,
+    error: brainError,
+    rename: renameEntity,
+    archive: archiveEntity,
+    restore: restoreEntity,
+  } = useBrain(ide.projectId);
+  const favorites = useExplorerFavorites(ide.projectId);
+  const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [note, setNote] = useState("");
+  const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  useEffect(() => {
+    if (!menuId) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setMenuId(null);
+    };
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest("[data-explorer-row], [data-explorer-menu]")) setMenuId(null);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onClick);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onClick);
+    };
+  }, [menuId]);
+
+  const visible = useMemo(() => {
+    const filter = query.trim().toLowerCase();
+    const keep = (status: string) => showArchived || status !== "ARCHIVED";
+    const items: ExplorerItem[] = [
+      ...artifacts
+        .filter((item) => keep(item.status))
+        .map((item): ExplorerItem => ({
+          kind: "artifact",
+          id: item.id,
+          title: item.title,
+          type: item.type,
+          status: item.status,
+          version: item.currentVersion,
+          updatedAt: item.updatedAt,
+        })),
+      ...entities
+        .filter((item) => keep(item.status))
+        .map((item): ExplorerItem => ({
+          kind: "entity",
+          id: item.id,
+          title: item.title,
+          type: item.type,
+          status: item.status,
+          version: item.version,
+          updatedAt: item.updatedAt,
+          payload: item.payload,
+        })),
+    ];
+    return filter ? items.filter((item) => item.title.toLowerCase().includes(filter)) : items;
+  }, [artifacts, entities, query, showArchived]);
+
+  const groups = useMemo<ExplorerGroup[]>(() => {
+    return GROUP_ORDER.map((label) => {
+      if (label === "Product Overview") return { id: label, label, items: [] };
+      const entityTypes = ENTITY_GROUPS[label] ?? [];
+      const artifactTypes = ARTIFACT_GROUPS[label] ?? [];
+      // Roadmaps holds milestone entities plus ROADMAP artifacts.
+      const roadmapEntities =
+        label === "Roadmaps"
+          ? visible.filter((item) => item.kind === "entity" && item.type === "MILESTONE")
+          : [];
+      const items = [
+        ...roadmapEntities,
+        ...visible.filter(
+          (item) =>
+            (item.kind === "entity" && entityTypes.includes(item.type)) ||
+            (item.kind === "artifact" && artifactTypes.includes(item.type)),
+        ),
+      ];
+      return { id: label, label, items };
+    });
+  }, [visible]);
+
+  const recent = useMemo(
+    () => [...visible].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8),
+    [visible],
+  );
+
+  const favoriteItems = useMemo(
+    () => visible.filter((item) => favorites.has({ kind: item.kind, id: item.id })),
+    [visible, favorites],
+  );
+
+  const showAll = query.trim() !== "";
+
+  const toggleGroup = (id: string) =>
+    setOpenGroups((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
+
+  const openItem = (item: ExplorerItem) => {
+    ide.openTab({
+      kind: item.kind,
+      id: `${item.kind}:${item.id}`,
+      title: item.title,
+      projectId: ide.projectId,
+    });
+  };
+
+  const startRename = (item: ExplorerItem) => {
+    setRenamingId(item.id);
+    setRenameText(item.title);
+    setMenuId(null);
+  };
+
+  const saveRename = async (item: ExplorerItem) => {
+    const title = renameText.trim();
+    setRenamingId(null);
+    if (!title || title === item.title) return;
+    const ok =
+      item.kind === "artifact"
+        ? await renameArtifact(item.id, title, item.version)
+        : await renameEntity(item.id, title, item.version);
+    setNote(ok ? `Renamed to "${title}".` : "Rename failed. The list was reloaded.");
+  };
+
+  const doDuplicate = async (item: ExplorerItem) => {
+    setMenuId(null);
+    if (item.kind !== "artifact") return;
+    const copyId = await duplicate(item.id);
+    setNote(copyId ? "Duplicated as a new draft." : "Duplicate failed.");
+  };
+
+  const doArchive = async (item: ExplorerItem) => {
+    setMenuId(null);
+    const ok =
+      item.kind === "artifact" ? await archiveArtifact(item.id) : await archiveEntity(item.id);
+    setNote(ok ? `Archived "${item.title}".` : "Archive failed.");
+  };
+
+  const doRestore = async (item: ExplorerItem) => {
+    setMenuId(null);
+    const ok =
+      item.kind === "artifact" ? await restoreArtifact(item.id) : await restoreEntity(item.id);
+    setNote(ok ? `Restored "${item.title}".` : "Restore failed.");
+  };
+
+  const onRowKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+    list: ExplorerItem[],
+  ) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const next =
+      event.key === "ArrowDown"
+        ? list[Math.min(list.length - 1, index + 1)]
+        : list[Math.max(0, index - 1)];
+    if (next) rowRefs.current.get(next.id)?.focus();
+  };
+
+  const renderRow = (item: ExplorerItem, list: ExplorerItem[], index: number, section: string) => {
+    const tabId = `${item.kind}:${item.id}`;
+    const active = ide.session.activeTabId === tabId;
+    const isFavorite = favorites.has({ kind: item.kind, id: item.id });
+    const menuKey = `${section}:${item.id}`;
+    const menuOpen = menuId === menuKey;
+    const renaming = renamingId === item.id;
+
+    return (
+      <li key={item.id} className="relative">
+        <div className="flex items-center gap-1" data-explorer-row>
+          {renaming ? (
+            <input
+              aria-label={`Rename ${item.title}`}
+              value={renameText}
+              autoFocus
+              onChange={(event) => setRenameText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void saveRename(item);
+                if (event.key === "Escape") setRenamingId(null);
+              }}
+              className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+            />
+          ) : (
+            <button
+              type="button"
+              ref={(node) => {
+                if (node) rowRefs.current.set(item.id, node);
+                else rowRefs.current.delete(item.id);
+              }}
+              onClick={() => openItem(item)}
+              onKeyDown={(event) => onRowKeyDown(event, index, list)}
+              aria-current={active ? "page" : undefined}
+              title={item.title}
+              className={cn(
+                "min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm",
+                active
+                  ? "bg-neutral-200 font-medium dark:bg-neutral-800"
+                  : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+              )}
+            >
+              {item.title}
+              {item.status !== "ACTIVE" ? (
+                <span className="ml-2 text-xs" style={{ color: "var(--muted)" }}>
+                  {item.status}
+                </span>
+              ) : null}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={
+              isFavorite ? `Remove ${item.title} from favorites` : `Add ${item.title} to favorites`
+            }
+            aria-pressed={isFavorite}
+            onClick={() => favorites.toggle({ kind: item.kind, id: item.id })}
+            className="rounded px-1 py-1 text-sm"
+          >
+            {isFavorite ? "★" : "☆"}
+          </button>
+          <button
+            type="button"
+            aria-label={`Actions for ${item.title}`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(clickEvent) => {
+              clickEvent.stopPropagation();
+              setMenuId(menuOpen ? null : menuKey);
+            }}
+            className="rounded px-1 py-1 text-sm"
+          >
+            ⋯
+          </button>
+        </div>
+
+        {menuOpen ? (
+          <div
+            role="menu"
+            aria-label={`Actions for ${item.title}`}
+            data-explorer-menu
+            className="absolute right-0 z-30 mt-1 w-44 rounded border bg-[var(--background)] p-1 shadow-lg"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              onClick={() => {
+                setMenuId(null);
+                openItem(item);
+              }}
+            >
+              Open
+            </button>
+            {item.status !== "ARCHIVED" ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                onClick={() => startRename(item)}
+              >
+                Rename
+              </button>
+            ) : null}
+            {item.kind === "artifact" && item.status !== "ARCHIVED" ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                onClick={() => void doDuplicate(item)}
+              >
+                Duplicate
+              </button>
+            ) : null}
+            {item.status !== "ARCHIVED" ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                onClick={() => void doArchive(item)}
+              >
+                Archive
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                onClick={() => void doRestore(item)}
+              >
+                Restore
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              onClick={() => {
+                favorites.toggle({ kind: item.kind, id: item.id });
+                setMenuId(null);
+              }}
+            >
+              {isFavorite ? "Remove from favorites" : "Add to favorites"}
+            </button>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
+
+  if (!ide.projectId) {
+    return (
+      <div>
+        <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+          PROJECT EXPLORER
+        </p>
+        <p className="mt-1 text-sm">Choose a project first.</p>
+      </div>
+    );
+  }
+
+  const loading = artifacts.length === 0 && entities.length === 0 && !artifactError && !brainError;
+
+  return (
+    <div aria-label="Project explorer">
+      <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+        PROJECT EXPLORER
+      </p>
+
+      <label className="sr-only" htmlFor="explorer-search">
+        Search in explorer
+      </label>
+      <input
+        id="explorer-search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search in explorer"
+        className="mt-2 w-full rounded border px-2 py-1 text-sm"
+      />
+
+      <label className="mt-2 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={showArchived}
+          onChange={(event) => setShowArchived(event.target.checked)}
+        />
+        Show archived
+      </label>
+
+      {artifactError || brainError ? (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {artifactError || brainError}
+        </p>
+      ) : null}
+      {note ? (
+        <p role="status" className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+          {note}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <div className="mt-3 space-y-2" aria-label="Loading explorer">
+          <div className="h-5 animate-pulse rounded" />
+          <div className="h-5 animate-pulse rounded" />
+          <div className="h-5 animate-pulse rounded" />
+        </div>
+      ) : showAll ? (
+        <nav aria-label="Explorer search results" className="mt-3">
+          <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            SEARCH RESULTS ({visible.length})
+          </p>
+          {visible.length === 0 ? (
+            <p className="mt-1 text-sm">No matches in this project.</p>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {visible.map((item, index) => renderRow(item, visible, index, "search"))}
+            </ul>
+          )}
+        </nav>
+      ) : (
+        <>
+          <div className="mt-3">
+            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              FAVORITES ({favoriteItems.length})
+            </p>
+            {favoriteItems.length === 0 ? (
+              <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                No favorites yet. Use the star on a row. Favorites stay in this browser.
+              </p>
+            ) : (
+              <ul className="mt-1 space-y-1">
+                {favoriteItems.map((item, index) =>
+                  renderRow(item, favoriteItems, index, "favorites"),
+                )}
+              </ul>
+            )}
+          </div>
+
+          {groups.map((group) => {
+            const open = openGroups[group.id] ?? true;
+            return (
+              <div key={group.id} className="mt-3">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={open}
+                  className="flex w-full items-center justify-between rounded px-1 py-1 text-left text-xs font-semibold tracking-wide"
+                  style={{ color: "var(--muted)" }}
+                >
+                  <span>
+                    {open ? "▾" : "▸"} {group.label.toUpperCase()}
+                  </span>
+                  <span>{group.items.length}</span>
+                </button>
+                {open ? (
+                  <div className="ml-3 mt-1">
+                    {group.label === "Product Overview" ? (
+                      <p className="text-sm" style={{ color: "var(--muted)" }}>
+                        Project summary lives in the Overview tab.
+                      </p>
+                    ) : group.items.length === 0 ? (
+                      <p className="text-sm" style={{ color: "var(--muted)" }}>
+                        Nothing here yet.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {group.items.map((item, index) =>
+                          renderRow(item, group.items, index, group.id),
+                        )}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+
+          <div className="mt-3">
+            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              RECENT FILES
+            </p>
+            {recent.length === 0 ? (
+              <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                No files in this project yet.
+              </p>
+            ) : (
+              <ul className="mt-1 space-y-1">
+                {recent.map((item, index) => renderRow(item, recent, index, "recent"))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+
+      <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>
+        Drag-and-drop folders arrive when the data model has a folder field. Groups come from record
+        types today.
+      </p>
+    </div>
+  );
+}

@@ -42,6 +42,78 @@ test("open app, register, open workspace, sign out", async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
 });
 
+// 3.1.3: explorer shows a new artifact, opens it, renames it, archives it.
+test("project explorer create, open, rename, archive", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Explorer User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+
+  await page.getByLabel(/new workspace name/i).fill("Explorer Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /explorer workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Explorer Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+
+  // Create an artifact from the Overview panel.
+  await page.getByLabel(/artifact title/i).fill("Explorer Spec");
+  await page.getByLabel(/artifact content/i).fill("Hello from the explorer test.");
+  await page.getByRole("button", { name: /create artifact/i }).click();
+
+  // The explorer shows it under Documents. The row is a button with the title.
+  const explorer = page.getByLabel(/project explorer/i);
+  await expect(explorer.getByRole("button", { name: /explorer spec/i }).first()).toBeVisible();
+
+  // Open it from the explorer. A tab shows the title.
+  await explorer
+    .getByRole("button", { name: /explorer spec/i })
+    .first()
+    .click();
+  await expect(page.getByRole("tab", { name: /explorer spec/i })).toBeVisible();
+
+  // Rename from the explorer menu.
+  await explorer
+    .getByRole("button", { name: /actions for explorer spec/i })
+    .first()
+    .click();
+  await explorer
+    .getByRole("menuitem", { name: /^rename$/i })
+    .first()
+    .click();
+  await page
+    .getByLabel(/rename explorer spec/i)
+    .first()
+    .fill("Explorer Spec Renamed");
+  await page
+    .getByLabel(/rename explorer spec/i)
+    .first()
+    .press("Enter");
+  await expect(
+    explorer.getByRole("button", { name: /explorer spec renamed/i }).first(),
+  ).toBeVisible();
+
+  // Archive it. It leaves the tree (archived hidden by default).
+  await explorer
+    .getByRole("button", { name: /actions for explorer spec renamed/i })
+    .first()
+    .click();
+  await explorer.getByRole("menuitem", { name: /^archive$/i }).click();
+  await expect(explorer.getByRole("button", { name: /explorer spec renamed/i })).toHaveCount(0);
+
+  // Show archived brings it back with its label.
+  await explorer.getByLabel(/show archived/i).check();
+  await expect(
+    explorer.getByRole("button", { name: /explorer spec renamed.*archived/i }).first(),
+  ).toBeVisible();
+});
+
 // 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");

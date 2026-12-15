@@ -13,7 +13,9 @@ import {
   type ArtifactSummaryDto,
   type ArtifactType,
   type ContentFormat,
+  type ArtifactActionInput,
   type CreateArtifactInput,
+  type DuplicateArtifactInput,
   type RestoreArtifactInput,
   type UpdateArtifactInput,
 } from "@onesource/shared";
@@ -302,5 +304,109 @@ export class ArtifactsService {
       newVersion: appended.artifact.currentVersion,
     });
     return toDto(appended.artifact, appended.revision);
+  }
+
+  /**
+   * 3.1.3: explorer actions.
+   * Duplicate reads the current revision and creates a new DRAFT artifact with
+   * the same type and content. The original record is not touched.
+   * Archive and restore change only the status. No new revision is made.
+   */
+  async duplicateArtifact(
+    userId: string,
+    artifactId: string,
+    input: DuplicateArtifactInput,
+  ): Promise<ArtifactDto> {
+    const row = await this.loadArtifactForWrite(userId, artifactId);
+    if (row.status === "ARCHIVED") {
+      throw new ConflictException("This artifact is archived. Restore it before duplicating.");
+    }
+    const current = await this.store.findCurrentRevision(artifactId, row.currentVersion);
+    if (!current) throw new NotFoundException("Current revision not found");
+    const copyTitle = input.title ?? `${row.title} (copy)`;
+    const { artifact, revision } = await this.store.createArtifactWithRevision({
+      projectId: row.projectId,
+      type: row.type,
+      title: copyTitle,
+      status: "DRAFT",
+      contentFormat: current.contentFormat,
+      content: current.content,
+      createdBy: userId,
+    });
+    await writeAudit(userId, "artifact.duplicated", artifact.id, {
+      sourceId: artifactId,
+      sourceVersion: row.currentVersion,
+    });
+    return toDto(artifact, revision);
+  }
+
+  async archiveArtifact(
+    userId: string,
+    artifactId: string,
+    _input: ArtifactActionInput,
+  ): Promise<ArtifactDto> {
+    const row = await this.loadArtifactForWrite(userId, artifactId);
+    const current = await this.store.findCurrentRevision(artifactId, row.currentVersion);
+    if (!current) throw new NotFoundException("Current revision not found");
+    if (row.status === "ARCHIVED") return toDto(row, current);
+    const updated = await this.store.updateTitleAndStatus({
+      artifactId,
+      expectedVersion: row.currentVersion,
+      status: "ARCHIVED",
+      updatedBy: userId,
+    });
+    if (!updated) {
+      throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
+    }
+    await this.changes.record({
+      subject: "ARTIFACT",
+      subjectId: artifactId,
+      projectId: row.projectId,
+      versionFrom: row.currentVersion,
+      versionTo: updated.currentVersion,
+      fields: diffArtifactFields(
+        { title: row.title, status: row.status, contentFormat: current.contentFormat },
+        { title: updated.title, status: updated.status, contentFormat: current.contentFormat },
+      ),
+      actorId: userId,
+    });
+    await writeAudit(userId, "artifact.archived", artifactId, {});
+    return toDto(updated, current);
+  }
+
+  async restoreArtifactStatus(
+    userId: string,
+    artifactId: string,
+    _input: ArtifactActionInput,
+  ): Promise<ArtifactDto> {
+    const row = await this.loadArtifactForWrite(userId, artifactId);
+    if (row.status !== "ARCHIVED") {
+      throw new BadRequestException("Only archived artifacts can be restored.");
+    }
+    const current = await this.store.findCurrentRevision(artifactId, row.currentVersion);
+    if (!current) throw new NotFoundException("Current revision not found");
+    const updated = await this.store.updateTitleAndStatus({
+      artifactId,
+      expectedVersion: row.currentVersion,
+      status: "ACTIVE",
+      updatedBy: userId,
+    });
+    if (!updated) {
+      throw new ConflictException("Artifact changed since you loaded it. Reload and try again.");
+    }
+    await this.changes.record({
+      subject: "ARTIFACT",
+      subjectId: artifactId,
+      projectId: row.projectId,
+      versionFrom: row.currentVersion,
+      versionTo: updated.currentVersion,
+      fields: diffArtifactFields(
+        { title: row.title, status: row.status, contentFormat: current.contentFormat },
+        { title: updated.title, status: updated.status, contentFormat: current.contentFormat },
+      ),
+      actorId: userId,
+    });
+    await writeAudit(userId, "artifact.restored_status", artifactId, {});
+    return toDto(updated, current);
   }
 }

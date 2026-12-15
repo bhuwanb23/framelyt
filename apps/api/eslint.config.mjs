@@ -4,4 +4,10 @@ export default tseslint.config({
   files: ["src/**/*.ts"],
   languageOptions: { parserOptions: { projectService: true } },
   extends: [tseslint.configs.recommended],
+  rules: {
+    "@typescript-eslint/no-unused-vars": [
+      "error",
+      { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+    ],
+  },
 });

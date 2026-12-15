@@ -27,6 +27,9 @@ export type IdeContextValue = {
   setBottomTab: (tab: BottomTab) => void;
   openBottomPanel: (tab: BottomTab) => void;
   toggleSidebar: () => void;
+  // 3.1.3: bump this to make artifact and entity lists reload.
+  dataVersion: number;
+  bumpDataVersion: () => void;
 };
 
 const IdeContext = createContext<IdeContextValue | null>(null);
@@ -53,6 +56,7 @@ export function IdeProvider({
   const [tabs, setTabs] = useState<IdeTab[]>([
     { kind: "section", id: "section:Overview", title: "Overview", projectId },
   ]);
+  const [dataVersion, setDataVersion] = useState(0);
 
   const value = useMemo<IdeContextValue>(
     () => ({
@@ -102,8 +106,10 @@ export function IdeProvider({
       openBottomPanel: (tab) =>
         setSession((prev) => ({ ...prev, bottomOpen: true, bottomTab: tab })),
       toggleSidebar: () => setSession((prev) => ({ ...prev, sidebarOpen: !prev.sidebarOpen })),
+      dataVersion,
+      bumpDataVersion: () => setDataVersion((value) => value + 1),
     }),
-    [workspaceId, projectId, session, tabs],
+    [workspaceId, projectId, session, tabs, dataVersion],
   );
 
   return <IdeContext.Provider value={value}>{children}</IdeContext.Provider>;

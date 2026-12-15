@@ -12,13 +12,17 @@ import {
 } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
+  artifactActionSchema,
   createArtifactSchema,
+  duplicateArtifactSchema,
   restoreArtifactSchema,
   updateArtifactSchema,
+  type ArtifactActionInput,
   type ArtifactDto,
   type ArtifactRevisionDto,
   type ArtifactSummaryDto,
   type CreateArtifactInput,
+  type DuplicateArtifactInput,
   type RestoreArtifactInput,
   type UpdateArtifactInput,
 } from "@onesource/shared";
@@ -91,5 +95,35 @@ export class ArtifactsController {
     @Body(new ZodValidationPipe(restoreArtifactSchema)) body: RestoreArtifactInput,
   ): Promise<ArtifactDto> {
     return this.artifacts.restoreArtifact(req.user?.id ?? "", id, body);
+  }
+
+  @Post("artifacts/:id/duplicate")
+  @ApiOperation({ summary: "Copy an artifact as a new DRAFT (member+)" })
+  duplicate(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(duplicateArtifactSchema)) body: DuplicateArtifactInput,
+  ): Promise<ArtifactDto> {
+    return this.artifacts.duplicateArtifact(req.user?.id ?? "", id, body);
+  }
+
+  @Post("artifacts/:id/archive")
+  @ApiOperation({ summary: "Archive an artifact (member+; status only)" })
+  archive(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(artifactActionSchema)) body: ArtifactActionInput,
+  ): Promise<ArtifactDto> {
+    return this.artifacts.archiveArtifact(req.user?.id ?? "", id, body);
+  }
+
+  @Post("artifacts/:id/restore-status")
+  @ApiOperation({ summary: "Restore an archived artifact to ACTIVE (member+)" })
+  restoreStatus(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(artifactActionSchema)) body: ArtifactActionInput,
+  ): Promise<ArtifactDto> {
+    return this.artifacts.restoreArtifactStatus(req.user?.id ?? "", id, body);
   }
 }

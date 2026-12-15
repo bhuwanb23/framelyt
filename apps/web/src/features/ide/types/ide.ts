@@ -52,3 +52,32 @@ export type IdePanelState =
   | { status: "ready"; data: unknown; error: null }
   | { status: "error"; data: null; error: string }
   | { status: "idle"; data: null; error: null };
+
+// 3.1.3: one row type for the explorer tree. Holds ids and titles only.
+// The explorer never stores artifact or entity content.
+export type ExplorerItem =
+  | {
+      kind: "artifact";
+      id: string;
+      title: string;
+      type: string;
+      status: string;
+      version: number;
+      updatedAt: string;
+    }
+  | {
+      kind: "entity";
+      id: string;
+      title: string;
+      type: string;
+      status: string;
+      version: number;
+      updatedAt: string;
+      payload: Record<string, unknown>;
+    };
+
+export type ExplorerGroup = {
+  id: string;
+  label: string;
+  items: ExplorerItem[];
+};

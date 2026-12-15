@@ -1,6 +1,6 @@
 # IDE Workspace Architecture (Stage 3.1)
 
-Date: Dec 14, 2026. Status: 3.1.2 shell in place. Explorer content (3.1.3), editor (3.1.4), assistant runs (3.1.5), palette (3.1.6), search (3.1.7), resize (3.1.8), persistence (3.1.9) follow.
+Date: Dec 14, 2026. Status: 3.1.3 explorer done. Editor (3.1.4), assistant runs (3.1.5), palette (3.1.6), search (3.1.7), resize (3.1.8), persistence (3.1.9) follow.
 
 ## Route
 
@@ -41,6 +41,16 @@ apps/web/src/
 
 Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The split editor is a state flag with an empty pane slot until its subphase. The command palette button and global search slot are visible in 3.1.2 but inert (labeled as arriving in 3.1.6 / 3.1.7); they never pretend to work.
 
+## Explorer (3.1.3)
+
+`components/ide/explorer/project-explorer.tsx` reads project artifacts and entities through `useArtifacts` and `useBrain`. Rows hold links only: id, title, status, version, and the entity payload for the read-only preview. No content copies live in the explorer.
+
+- Groups come from record types (see the locked 3.1.3 plan). Headers expand and collapse and show the real count.
+- Search filters by title. Favorites live in browser storage per project. Recent files are the latest eight by update time.
+- The row menu renames, duplicates (artifacts), archives or restores, and toggles a favorite. Archive and restore change status only; they make no new artifact version.
+- `IdeContext` carries a data refresh signal (`dataVersion` and `bumpDataVersion`). After a create, rename, duplicate, archive, or restore, every artifact and entity list reloads. The explorer, the Overview panels, and the center tabs then show the same data.
+- Drag-and-drop moves are not built. The data model has no folder field, so a drop could not save. The UI footer states this.
+
 ## Dependency boundaries
 
 - Components -> hooks -> lib/api -> `apiFetch` -> NestJS API -> Prisma -> SQLite. Components never touch a database.
@@ -54,8 +64,8 @@ Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The 
 
 `features/ide/types/ide.ts` re-exports the shared DTOs (`ProjectDto`, `ProductEntityDto`, `ArtifactSummaryDto`, `ApprovalDto`, `AgentRunDto`, `SearchHitDto`, `BuildContextResultDto`, `WorkspaceDto`) and adds `IdeTab`, `IdeSession`, `BottomTab`, `ChatMode`. Component props use these types.
 
-## What 3.1.2 does not do
+## What 3.1.3 does not do
 
-- No explorer tree content (3.1.3), no artifact editing (3.1.4), no real AI runs (3.1.5).
+- No artifact editing (3.1.4), no real AI runs (3.1.5).
 - The palette and workspace search are slots only (3.1.6, 3.1.7). No resize handles (3.1.8). No saved session (3.1.9).
-- No new backend endpoint. No new library.
+- No new backend endpoint for listing. The only new backend actions are the artifact duplicate, archive, and restore-status routes. No new library.

@@ -3,6 +3,7 @@
 import type { JSX, ReactNode } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { TabBar } from "./tab-bar";
 import { ShellErrorBoundary } from "../shell/error-boundary";
 
@@ -14,7 +15,8 @@ import { ShellErrorBoundary } from "../shell/error-boundary";
  */
 export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
   const ide = useIde();
-  const { artifacts } = useArtifacts(ide.projectId);
+  const { artifacts, error: artifactError } = useArtifacts(ide.projectId);
+  const { entities, error: brainError } = useBrain(ide.projectId);
   const active = ide.tabs.find((tab) => tab.id === ide.session.activeTabId) ?? null;
 
   let body: ReactNode;
@@ -44,16 +46,46 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
       <div className="p-6">
         <h2 className="text-xl font-semibold">{active.title}</h2>
         <p role="alert" className="mt-2 text-sm text-red-600">
-          This artifact is no longer in the project list. Close the tab or reload.
+          {artifactError ||
+            "This artifact is no longer in the project list. Close the tab or reload."}
         </p>
       </div>
     );
   } else if (active.kind === "entity") {
-    body = (
+    const entity = entities.find((item) => `entity:${item.id}` === active.id);
+    body = entity ? (
+      <div className="p-6">
+        <h2 className="text-xl font-semibold">{entity.title}</h2>
+        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+          {entity.type} · Version {entity.version} · {entity.status}
+          {entity.updatedAt ? ` · Updated ${entity.updatedAt.slice(0, 10)}` : ""}
+        </p>
+        <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+          {entity.status === "ARCHIVED"
+            ? "This record is archived. Restore it from the explorer. Full editing arrives with the Product Brain UI."
+            : "Read-only preview. Full editing arrives with the Product Brain UI."}
+        </p>
+        <dl className="mt-4 space-y-2">
+          {Object.entries(entity.payload).map(([key, value]) => (
+            <div key={key} className="flex gap-2 text-sm">
+              <dt className="w-36 shrink-0 font-medium">{key}</dt>
+              <dd className="min-w-0 whitespace-pre-wrap">
+                {Array.isArray(value) ? value.join(", ") : String(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {Object.keys(entity.payload).length === 0 ? (
+          <p className="mt-4 text-sm" style={{ color: "var(--muted)" }}>
+            No detail fields on this record.
+          </p>
+        ) : null}
+      </div>
+    ) : (
       <div className="p-6">
         <h2 className="text-xl font-semibold">{active.title}</h2>
-        <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
-          Entity preview arrives with the explorer in 3.1.3.
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {brainError || "This record is no longer in the project list. Close the tab or reload."}
         </p>
       </div>
     );

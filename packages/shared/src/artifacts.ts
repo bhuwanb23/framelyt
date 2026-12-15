@@ -114,3 +114,15 @@ export const restoreArtifactSchema = z
   })
   .strict();
 export type RestoreArtifactInput = z.infer<typeof restoreArtifactSchema>;
+
+// 3.1.3: explorer actions. Duplicate copies the current revision into a new
+// artifact. Archive and restore only change status; the body stays empty.
+export const duplicateArtifactSchema = z
+  .object({
+    title: shortText.optional(),
+  })
+  .strict();
+export type DuplicateArtifactInput = z.infer<typeof duplicateArtifactSchema>;
+
+export const artifactActionSchema = z.object({}).strict();
+export type ArtifactActionInput = z.infer<typeof artifactActionSchema>;

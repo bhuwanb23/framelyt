@@ -449,6 +449,138 @@ describe("API integration", () => {
     expect(list.body[0].content).toBeUndefined();
   });
 
+  it("Subphase 3.1.3: artifact duplicate, archive, restore, stale rename, isolation", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `explorer-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Explorer Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Explorer WS ${stamp}` })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${ws.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Explorer Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .send({
+        type: "DOCUMENT",
+        title: "Explorer Doc",
+        contentFormat: "TEXT",
+        content: "hello explorer",
+      })
+      .expect(201);
+    const artifactId = created.body.id as string;
+
+    // Duplicate makes a new DRAFT at v1 with the same content. Original stays.
+    const copy = await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/duplicate`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(copy.body.id).not.toBe(artifactId);
+    expect(copy.body.title).toBe("Explorer Doc (copy)");
+    expect(copy.body.status).toBe("DRAFT");
+    expect(copy.body.currentVersion).toBe(1);
+    expect(copy.body.content).toBe("hello explorer");
+    const listAfterCopy = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(listAfterCopy.body).toHaveLength(2);
+
+    // Rename with the right stamp works. Title-only edits keep the version,
+    // so the same stamp still works for a second rename (2.3 rule).
+    const renamed = await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${artifactId}`)
+      .set("Cookie", auth)
+      .send({ title: "Explorer Doc Renamed", expectedVersion: 1 })
+      .expect(200);
+    expect(renamed.body.title).toBe("Explorer Doc Renamed");
+    expect(renamed.body.currentVersion).toBe(1);
+    const renamedAgain = await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${artifactId}`)
+      .set("Cookie", auth)
+      .send({ title: "Explorer Doc Final", expectedVersion: 1 })
+      .expect(200);
+    expect(renamedAgain.body.title).toBe("Explorer Doc Final");
+    // A stale stamp on a content edit is 409.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${artifactId}`)
+      .set("Cookie", auth)
+      .send({ content: "stale", expectedVersion: 9 })
+      .expect(409);
+
+    // Archive changes status only. Version and revisions stay the same.
+    const beforeVersions = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${artifactId}/versions`)
+      .set("Cookie", auth)
+      .expect(200);
+    const archived = await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/archive`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(archived.body.status).toBe("ARCHIVED");
+    expect(archived.body.currentVersion).toBe(1);
+    expect(archived.body.content).toBe("hello explorer");
+    const afterVersions = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${artifactId}/versions`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(afterVersions.body).toHaveLength(beforeVersions.body.length);
+
+    // Archived blocks edit and duplicate. Restore returns to ACTIVE.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/artifacts/${artifactId}`)
+      .set("Cookie", auth)
+      .send({ content: "nope", expectedVersion: archived.body.currentVersion })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/duplicate`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(409);
+    const restored = await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/restore-status`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    expect(restored.body.status).toBe("ACTIVE");
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/restore-status`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(400);
+
+    // Outsider gets 404 on duplicate, archive, and read.
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/duplicate`)
+      .set("Cookie", otherAuth)
+      .send({})
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/archive`)
+      .set("Cookie", otherAuth)
+      .send({})
+      .expect(404);
+  });
+
   it("Phase 2.4: ingest text, artifact, entity; search with source; duplicates; isolation; deleted excluded", async () => {
     const auth = cookie.split(";")[0] ?? "";
     const stamp = Date.now();
