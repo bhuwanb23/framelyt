@@ -14,6 +14,9 @@ import {
   type SearchHitDto,
   type SearchRequestInput,
   type SearchResultDto,
+  type WorkspaceSearchHitDto,
+  type WorkspaceSearchRequestInput,
+  type WorkspaceSearchResultDto,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 
@@ -123,6 +126,25 @@ function scoreText(query: string, text: string): number {
   }
   if (terms.length > 1 && haystack.includes(query.toLowerCase())) score += 5;
   return score;
+}
+
+function makeSnippet(text: string, query: string, max = 240): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const terms = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const lower = clean.toLowerCase();
+  let at = -1;
+  for (const term of terms) {
+    const found = lower.indexOf(term);
+    if (found >= 0 && (at < 0 || found < at)) at = found;
+  }
+  if (at < 0) return clean.slice(0, max);
+  const start = Math.max(0, at - 60);
+  const end = Math.min(clean.length, start + max);
+  return `${start > 0 ? "…" : ""}${clean.slice(start, end).trim()}${end < clean.length ? "…" : ""}`;
 }
 
 async function writeAudit(
@@ -385,5 +407,201 @@ export class KnowledgeService {
       mode: input.mode,
       hits: hits.slice(0, input.limit),
     };
+  }
+
+  /**
+   * 3.1.7: workspace-wide keyword search for the IDE.
+   * Searches live projects, artifacts, and entities plus ingested knowledge
+   * chunks. Authorization runs first; outsiders get 404 and learn nothing.
+   * A live hit is dropped when a knowledge hit for the same record exists.
+   */
+  async searchWorkspace(
+    userId: string,
+    workspaceId: string,
+    input: WorkspaceSearchRequestInput,
+  ): Promise<WorkspaceSearchResultDto> {
+    await this.authz.assertWorkspaceAccess(userId, workspaceId);
+    if (input.mode !== "keyword") {
+      throw new BadRequestException(
+        "Semantic and hybrid search need an embedding provider. Use keyword mode.",
+      );
+    }
+    const projects = await prisma.project.findMany({
+      where: {
+        workspaceId,
+        status: { not: "ARCHIVED" },
+        ...(input.projectId ? { id: input.projectId } : {}),
+      },
+      select: { id: true, name: true, description: true, status: true },
+    });
+    if (input.projectId && projects.length === 0) {
+      throw new NotFoundException("Project not found in this workspace");
+    }
+    const projectIds = projects.map((project) => project.id);
+    const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+    const hits: WorkspaceSearchHitDto[] = [];
+    const wants = (kind: WorkspaceSearchHitDto["kind"]): boolean =>
+      !input.kind || input.kind === kind;
+
+    if (wants("project")) {
+      for (const project of projects) {
+        const score = scoreText(input.query, `${project.name}\n${project.description ?? ""}`);
+        if (score <= 0) continue;
+        hits.push({
+          kind: "project",
+          id: project.id,
+          projectId: project.id,
+          projectName: project.name,
+          title: project.name,
+          score,
+          snippet: makeSnippet(project.description ?? project.name, input.query),
+          status: project.status,
+          version: 0,
+          entityType: null,
+          sourceKind: null,
+          sourceId: null,
+          sourcePreview: null,
+        });
+      }
+    }
+
+    if (projectIds.length > 0 && wants("artifact")) {
+      const artifacts = await prisma.artifact.findMany({
+        where: { projectId: { in: projectIds }, status: { not: "ARCHIVED" } },
+        select: { id: true, projectId: true, title: true, status: true, currentVersion: true },
+      });
+      for (const artifact of artifacts) {
+        const revision = await prisma.artifactRevision.findUnique({
+          where: {
+            artifactId_version: { artifactId: artifact.id, version: artifact.currentVersion },
+          },
+          select: { content: true },
+        });
+        const score =
+          scoreText(input.query, artifact.title) * 3 +
+          scoreText(input.query, revision?.content ?? "");
+        if (score <= 0) continue;
+        hits.push({
+          kind: "artifact",
+          id: artifact.id,
+          projectId: artifact.projectId,
+          projectName: projectNames.get(artifact.projectId) ?? null,
+          title: artifact.title,
+          score,
+          snippet: makeSnippet(revision?.content ?? artifact.title, input.query),
+          status: artifact.status,
+          version: artifact.currentVersion,
+          entityType: null,
+          sourceKind: "ARTIFACT",
+          sourceId: artifact.id,
+          sourcePreview: null,
+        });
+      }
+    }
+
+    if (projectIds.length > 0 && wants("entity")) {
+      const entities = await prisma.productEntity.findMany({
+        where: {
+          projectId: { in: projectIds },
+          status: { not: "ARCHIVED" },
+          ...(input.entityType ? { type: input.entityType } : {}),
+        },
+        select: {
+          id: true,
+          projectId: true,
+          title: true,
+          status: true,
+          version: true,
+          type: true,
+          payloadJson: true,
+        },
+      });
+      for (const entity of entities) {
+        const flat = flattenEntityText(entity.title, entity.payloadJson);
+        const score = scoreText(input.query, entity.title) * 3 + scoreText(input.query, flat);
+        if (score <= 0) continue;
+        const refs = await prisma.sourceReference.findMany({
+          where: { entityId: entity.id },
+          orderBy: { createdAt: "asc" },
+          take: 1,
+          select: { excerpt: true, sourceLocation: true },
+        });
+        const ref = refs[0];
+        hits.push({
+          kind: "entity",
+          id: entity.id,
+          projectId: entity.projectId,
+          projectName: projectNames.get(entity.projectId) ?? null,
+          title: entity.title,
+          score,
+          snippet: makeSnippet(flat, input.query),
+          status: entity.status,
+          version: entity.version,
+          entityType: entity.type,
+          sourceKind: "ENTITY",
+          sourceId: entity.id,
+          sourcePreview: ref ? (ref.excerpt ?? ref.sourceLocation).slice(0, 400) : null,
+        });
+      }
+    }
+
+    if (projectIds.length > 0 && wants("knowledge")) {
+      const rows = await prisma.knowledgeChunk.findMany({
+        where: { projectId: { in: projectIds } },
+        take: 5000,
+      });
+      const currents = new Map<string, number>();
+      for (const row of rows) {
+        const key = `${row.projectId}|${row.sourceKind}|${row.sourceId ?? ""}`;
+        currents.set(key, Math.max(currents.get(key) ?? row.sourceVersion, row.sourceVersion));
+      }
+      const covered = new Set(
+        hits
+          .filter((hit) => hit.kind === "artifact" || hit.kind === "entity")
+          .map((hit) => `${hit.projectId}|${hit.kind.toUpperCase()}|${hit.id}`),
+      );
+      for (const row of rows) {
+        const key = `${row.projectId}|${row.sourceKind}|${row.sourceId ?? ""}`;
+        if (row.sourceVersion !== currents.get(key)) continue;
+        if (row.sourceKind === "ARTIFACT" && row.sourceId) {
+          const artifact = await prisma.artifact.findUnique({
+            where: { id: row.sourceId },
+            select: { status: true, projectId: true },
+          });
+          if (!artifact || artifact.status === "ARCHIVED" || artifact.projectId !== row.projectId)
+            continue;
+        }
+        if (row.sourceKind === "ENTITY" && row.sourceId) {
+          const entity = await prisma.productEntity.findUnique({
+            where: { id: row.sourceId },
+            select: { status: true, projectId: true, type: true },
+          });
+          if (!entity || entity.status === "ARCHIVED" || entity.projectId !== row.projectId)
+            continue;
+          if (input.entityType && entity.type !== input.entityType) continue;
+        }
+        const score = scoreText(input.query, row.text);
+        if (score <= 0) continue;
+        if (covered.has(key)) continue;
+        hits.push({
+          kind: "knowledge",
+          id: row.id,
+          projectId: row.projectId,
+          projectName: projectNames.get(row.projectId) ?? null,
+          title: row.sourceTitle || "Knowledge note",
+          score,
+          snippet: makeSnippet(row.text, input.query),
+          status: "ACTIVE",
+          version: row.sourceVersion,
+          entityType: null,
+          sourceKind: row.sourceKind as WorkspaceSearchHitDto["sourceKind"],
+          sourceId: row.sourceId,
+          sourcePreview: null,
+        });
+      }
+    }
+
+    hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+    return { workspaceId, mode: input.mode, hits: hits.slice(0, input.limit) };
   }
 }

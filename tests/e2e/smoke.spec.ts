@@ -272,6 +272,54 @@ test("command palette opens, filters, and jumps to an artifact", async ({ page }
   await expect(page.getByLabel(/project explorer/i)).toHaveCount(0);
 });
 
+// 3.1.7: global search finds requirement and source preview, opens it.
+test("global search finds requirement, shows source, opens it", async ({ page }) => {
+  const email = `e2e-${Date.now()}@example.com`;
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Search User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+  await page.getByLabel(/new workspace name/i).fill("Search Workspace");
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: /search workspace/i }).click();
+  await page.getByLabel(/new project name/i).fill("Search Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page).toHaveURL(/\/projects\//);
+  // Make a requirement entity through the Product Brain panel in Overview.
+  await page.getByLabel(/entity type/i).selectOption("REQUIREMENT");
+  await page.getByLabel(/entity title/i).fill("Require calendar sync");
+  await page.getByLabel(/entity detail/i).fill("Users need report calendar sync");
+  await page.getByRole("button", { name: /add to product brain/i }).click();
+  await expect(page.getByText(/require calendar sync/i).first()).toBeVisible({ timeout: 10000 });
+  // Ctrl+Shift+F opens global search.
+  await page.keyboard.press("Control+Shift+f");
+  const dialog = page.getByRole("dialog", { name: /global search/i });
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByLabel(/search/i)
+    .first()
+    .fill("calendar sync");
+  await expect(dialog.getByText(/require calendar sync/i).first()).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(dialog.getByText(/requirements/i).first()).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: /require calendar sync/i })).toBeVisible({
+    timeout: 10000,
+  });
+  // Reopen: recent search shows.
+  await page.keyboard.press("Control+Shift+f");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/calendar sync/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
 // 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");

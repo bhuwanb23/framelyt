@@ -1,2 +1,2 @@
-// 3.1.1 placeholder. Filled in its own subphase (see plans/stage-3-feature-development/01).
-export {};
+// 3.1.7: global search dialog for the IDE.
+export { GlobalSearchDialog } from "./global-search";

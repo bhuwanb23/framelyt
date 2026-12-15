@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import type { WorkspaceSearchHitDto } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { TopBar } from "./top-bar";
 import { LeftSidebar } from "./left-sidebar";
 import { EditorArea } from "../editor/editor-area";
 import { AssistantPanel } from "../assistant/assistant-panel";
 import { CommandPalette } from "../commands/command-palette";
+import { GlobalSearchDialog } from "../search/global-search";
 import { BottomPanel } from "../activity/bottom-panel";
 import { StatusBar } from "../status/status-bar";
 import { ShellErrorBoundary } from "./error-boundary";
@@ -17,26 +20,106 @@ import { ShellErrorBoundary } from "./error-boundary";
  * Desktop-first. Small screens collapse the sidebar and hide the right panel
  * behind toggles. Panels keep their own scroll; the page never scrolls.
  */
+export type PendingSearchOpen = {
+  kind: "artifact" | "entity";
+  id: string;
+  title: string;
+  projectId: string;
+};
+
 export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
   const ide = useIde();
+  const router = useRouter();
   const sidebarOpen = ide.session.sidebarOpen;
   const aiOpen = ide.session.aiPanelOpen;
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // 3.1.7: a hit in another project navigates there. The target tab waits in
+  // session storage and opens when that project IDE loads (ide-context).
+  useEffect(() => {
+    if (!ide.projectId) return;
+    try {
+      const raw = window.sessionStorage.getItem("framelyt-pending-search-open");
+      if (!raw) return;
+      const pending = JSON.parse(raw) as PendingSearchOpen;
+      if (pending.projectId !== ide.projectId) return;
+      window.sessionStorage.removeItem("framelyt-pending-search-open");
+      ide.openTab({
+        kind: pending.kind,
+        id: `${pending.kind}:${pending.id}`,
+        title: pending.title,
+        projectId: pending.projectId,
+      });
+    } catch {
+      // Stale or broken saved state: ignore it and open normally.
+    }
+    // Run once on mount / project change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ide.projectId]);
+
+  const openSearchHit = (hit: WorkspaceSearchHitDto): void => {
+    if (hit.kind === "project" && hit.projectId) {
+      router.push(`/workspace/${ide.workspaceId}/projects/${hit.projectId}`);
+      return;
+    }
+    if (hit.kind === "knowledge" && hit.sourceKind === "TEXT") return;
+    if (!hit.projectId) return;
+    const targetKind =
+      hit.kind === "entity" || (hit.kind === "knowledge" && hit.sourceKind === "ENTITY")
+        ? "entity"
+        : "artifact";
+    const targetId = targetKind === "entity" ? (hit.sourceId ?? hit.id) : hit.id;
+    if (hit.projectId === ide.projectId) {
+      ide.openTab({
+        kind: targetKind,
+        id: `${targetKind}:${targetId}`,
+        title: hit.title,
+        projectId: hit.projectId,
+      });
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(
+        "framelyt-pending-search-open",
+        JSON.stringify({
+          kind: targetKind,
+          id: targetId,
+          title: hit.title,
+          projectId: hit.projectId,
+        } satisfies PendingSearchOpen),
+      );
+    } catch {
+      // Storage can be unavailable; navigation still lands on the project.
+    }
+    router.push(`/workspace/${ide.workspaceId}/projects/${hit.projectId}`);
+  };
 
   // 3.1.6: Ctrl/Cmd+K toggles the command palette. It works in fields too.
-  // Escape closes it even when focus sits in the editor, not the palette input.
+  // 3.1.7: Ctrl+Shift+F toggles global search.
+  // Escape closes either dialog even when focus sits in the editor.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setSearchOpen((open) => !open);
+        setPaletteOpen(false);
+      } else if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "k"
+      ) {
         event.preventDefault();
         setPaletteOpen((open) => !open);
-      } else if (event.key === "Escape" && paletteOpen) {
+        setSearchOpen(false);
+      } else if (event.key === "Escape" && (paletteOpen || searchOpen)) {
         setPaletteOpen(false);
+        setSearchOpen(false);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [paletteOpen]);
+  }, [paletteOpen, searchOpen]);
 
   // 3.1.4: keyboard shortcuts for tabs and panels.
   useEffect(() => {
@@ -150,6 +233,12 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
       </ShellErrorBoundary>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+
+      <GlobalSearchDialog
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onOpenHit={openSearchHit}
+      />
     </div>
   );
 }

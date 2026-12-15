@@ -49,6 +49,7 @@ export type PaletteContext = {
   createDocument: () => Promise<void>;
   focusChatInput: () => void;
   focusExplorerSearch: () => void;
+  openGlobalSearch: () => void;
   toggleTheme: () => void;
   hasProject: boolean;
   projects: { id: string; name: string }[];
@@ -142,11 +143,12 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       run: () => ctx.toggleTheme(),
     },
     {
-      id: "search.focus-explorer",
+      id: "search.workspace",
       label: "Search workspace",
       category: "Search",
+      shortcut: "Ctrl+Shift+F",
       available: hasProject,
-      run: () => ctx.focusExplorerSearch(),
+      run: () => ctx.openGlobalSearch(),
     },
     {
       id: "doc.create",

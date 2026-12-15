@@ -41,7 +41,7 @@ apps/web/src/
 
 `IdeShell` is a full-viewport grid: top bar, then left sidebar | center | right panel, then bottom panel, then status bar. The root layout no longer centers pages in a column; non-IDE pages keep a readable width in their own container, and the global header renders only outside the IDE route. Panels that fail show a plain message through `ShellErrorBoundary`. Small screens collapse the sidebar and hide the right panel behind toggles.
 
-Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The command palette button works since 3.1.6 (Ctrl/Cmd+K, registry in `components/ide/commands/registry.ts`); the global search slot stays inert until 3.1.7.
+Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The command palette button works since 3.1.6 (Ctrl/Cmd+K, registry in `components/ide/commands/registry.ts`); global search works since 3.1.7 (Ctrl+Shift+F, TopBar Search button, or the palette Search workspace command; backend POST /workspaces/:id/search, keyword only, outsider 404).
 
 ## Explorer (3.1.3)
 
@@ -83,7 +83,7 @@ Center tabs use real ids: `section:<name>`, `artifact:<id>`, `entity:<id>`. The 
 
 - Specialized rich-text, canvas, roadmap, structured-requirement, task, and slide editors are later features. 3.1 ships the generic editor and registry only.
 - Assistant runs are implemented in 3.1.5 through the permission-checked test runtime.
-- The palette works since 3.1.6 (search-workspace command focuses the explorer field until 3.1.7). No resize handles (3.1.8). No saved session (3.1.9).
+- The palette works since 3.1.6 (search-workspace command opens global search since 3.1.7). No resize handles (3.1.8). No saved session (3.1.9).
 - No new backend endpoint for listing. Stage 3.1.5 adds only the async agent
   run and authenticated event-stream actions; artifact duplicate, archive,
   and restore-status remain the explorer actions. No new library.

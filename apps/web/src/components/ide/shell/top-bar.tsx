@@ -13,10 +13,10 @@ import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 /**
- * 3.1.2 + 3.1.6: IDE top navigation.
+ * 3.1.2 + 3.1.6 + 3.1.7: IDE top navigation.
  * Workspace and project selectors switch routes for real.
- * The Commands button opens the palette (Ctrl/Cmd+K). Global search is a
- * slot until 3.1.7. It says so and does nothing else.
+ * The Commands button opens the palette (Ctrl/Cmd+K). Search opens the
+ * global search dialog (Ctrl+Shift+F).
  */
 export function TopBar(): JSX.Element {
   const ide = useIde();
@@ -135,9 +135,19 @@ export function TopBar(): JSX.Element {
       <div className="ml-auto flex items-center gap-2">
         <button
           type="button"
-          disabled
-          title="Global search arrives in 3.1.7"
-          className="rounded border px-2 py-1 text-sm opacity-60"
+          title="Open global search (Ctrl+Shift+F)"
+          aria-label="Open global search"
+          onClick={() => {
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "F",
+                ctrlKey: true,
+                shiftKey: true,
+                bubbles: true,
+              }),
+            );
+          }}
+          className="rounded border px-2 py-1 text-sm"
         >
           Search
         </button>

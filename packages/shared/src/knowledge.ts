@@ -83,3 +83,62 @@ export const searchResultSchema = z.object({
   hits: z.array(searchHitSchema),
 });
 export type SearchResultDto = z.infer<typeof searchResultSchema>;
+
+// 3.1.7: workspace-scoped global search for the IDE.
+// One call returns projects, artifacts, Product Brain entities, and knowledge
+// chunks across every project in the workspace. Keyword only until an
+// embedding provider exists. Archived records never appear.
+export const workspaceSearchKindSchema = z.enum(["project", "artifact", "entity", "knowledge"]);
+export type WorkspaceSearchKind = z.infer<typeof workspaceSearchKindSchema>;
+
+export const workspaceSearchRequestSchema = z
+  .object({
+    query: z.string().trim().min(1).max(1000),
+    mode: retrievalModeSchema.default("keyword"),
+    limit: z.number().int().min(1).max(50).default(20),
+    kind: workspaceSearchKindSchema.optional(),
+    entityType: z
+      .enum([
+        "PRODUCT",
+        "SOURCE",
+        "INSIGHT",
+        "OPPORTUNITY",
+        "GOAL",
+        "REQUIREMENT",
+        "FEATURE",
+        "DECISION",
+        "TASK",
+        "MILESTONE",
+        "METRIC",
+        "ASSUMPTION",
+        "RISK",
+      ])
+      .optional(),
+    projectId: idSchema.optional(),
+  })
+  .strict();
+export type WorkspaceSearchRequestInput = z.infer<typeof workspaceSearchRequestSchema>;
+
+export const workspaceSearchHitSchema = z.object({
+  kind: workspaceSearchKindSchema,
+  id: idSchema,
+  projectId: idSchema.nullable(),
+  projectName: z.string().nullable(),
+  title: z.string(),
+  score: z.number(),
+  snippet: z.string().max(400),
+  status: z.string().min(1),
+  version: z.number().int().min(0),
+  entityType: z.string().nullable(),
+  sourceKind: knowledgeSourceKindSchema.nullable(),
+  sourceId: idSchema.nullable(),
+  sourcePreview: z.string().max(400).nullable(),
+});
+export type WorkspaceSearchHitDto = z.infer<typeof workspaceSearchHitSchema>;
+
+export const workspaceSearchResultSchema = z.object({
+  workspaceId: idSchema,
+  mode: retrievalModeSchema,
+  hits: z.array(workspaceSearchHitSchema),
+});
+export type WorkspaceSearchResultDto = z.infer<typeof workspaceSearchResultSchema>;

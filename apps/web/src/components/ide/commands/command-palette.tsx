@@ -78,6 +78,11 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           document.getElementById("explorer-search")?.focus();
         });
       },
+      openGlobalSearch: () => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "F", ctrlKey: true, shiftKey: true, bubbles: true }),
+        );
+      },
       toggleTheme: () => toggleThemeInPage(),
       hasProject: ide.projectId !== "",
       projects: projects.map((project) => ({ id: project.id, name: project.name })),
@@ -228,7 +233,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           className="border-t px-4 py-2 text-xs"
           style={{ borderColor: "var(--border)", color: "var(--muted)" }}
         >
-          Arrows move. Enter runs. Esc closes. Workspace-wide search arrives in 3.1.7.
+          Arrows move. Enter runs. Esc closes. Search workspace runs global search (Ctrl+Shift+F).
         </p>
       </div>
     </div>

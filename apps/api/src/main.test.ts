@@ -2374,6 +2374,157 @@ describe("API integration", () => {
     expect(res.body.text).toContain("Fake reply");
   });
 
+  it("Subphase 3.1.7: workspace search finds requirement, source, and artifact across projects", async () => {
+    const auth = cookie.split(";")[0] ?? "";
+    const stamp = Date.now();
+    const otherEmail = `research-other-${stamp}@example.com`;
+    const otherSignup = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "GSearch Other", email: otherEmail, password: "TestPass123!" })
+      .expect(200);
+    const otherSet = otherSignup.headers["set-cookie"];
+    const otherAuth = ((Array.isArray(otherSet) ? (otherSet[0] ?? "") : (otherSet ?? "")).split(
+      ";",
+    )[0] ?? "") as string;
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Search WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projectA = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Search Project A", status: "ACTIVE" })
+      .expect(201);
+    const projectAId = projectA.body.id as string;
+    const projectB = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Search Project B", status: "ACTIVE" })
+      .expect(201);
+    const projectBId = projectB.body.id as string;
+    const source = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectAId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "SOURCE",
+        title: "Interview notes",
+        payload: { kind: "INTERVIEW", origin: "research" },
+      })
+      .expect(201);
+    const req = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectAId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "Require calendar sync",
+        payload: { statement: "Users need report calendar sync", priority: "MUST" },
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${req.body.id}/sources`)
+      .set("Cookie", auth)
+      .send({
+        sourceId: source.body.id,
+        sourceLocation: "digest",
+        excerpt: "Calendar sync complaint in research digest",
+        verificationStatus: "SUPPORTED",
+      })
+      .expect(201);
+    const artifactB = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectBId}/artifacts`)
+      .set("Cookie", auth)
+      .send({
+        type: "DOCUMENT",
+        title: "Calendar spec",
+        contentFormat: "TEXT",
+        content: "Users need report calendar sync",
+      })
+      .expect(201);
+    // Hidden after archive: must not appear.
+    const hidden = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectAId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "Calendar hidden",
+        payload: { statement: "Calendar sync secret", priority: "SHOULD" },
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/entities/${hidden.body.id}/archive`)
+      .set("Cookie", auth)
+      .send({})
+      .expect(201);
+    const found = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "calendar sync", mode: "keyword", limit: 20 })
+      .expect(201);
+    expect(found.body.workspaceId).toBe(workspaceId);
+    expect(found.body.mode).toBe("keyword");
+    expect(
+      found.body.hits.some(
+        (h: { id: string; kind: string }) => h.id === req.body.id && h.kind === "entity",
+      ),
+    ).toBe(true);
+    expect(
+      found.body.hits.some(
+        (h: { id: string; kind: string; projectId: string | null }) =>
+          h.id === artifactB.body.id && h.kind === "artifact" && h.projectId === projectBId,
+      ),
+    ).toBe(true);
+    const reqHit = found.body.hits.find((h: { id: string }) => h.id === req.body.id) as
+      | {
+          sourcePreview?: string | null;
+        }
+      | undefined;
+    expect(reqHit?.sourcePreview).toContain("Calendar sync complaint");
+    expect(found.body.hits.some((h: { id: string }) => h.id === hidden.body.id)).toBe(false);
+    // Kind filter narrows to artifacts only.
+    const arts = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "calendar sync", mode: "keyword", kind: "artifact" })
+      .expect(201);
+    expect(arts.body.hits.length).toBe(1);
+    expect(arts.body.hits[0].kind).toBe("artifact");
+    // Cross-workspace project filter is 404.
+    const otherWs = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Search Other WS ${stamp}` })
+      .expect(201);
+    const foreignProject = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${otherWs.body.id}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Foreign Project", status: "ACTIVE" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "calendar sync", mode: "keyword", projectId: foreignProject.body.id })
+      .expect(404);
+    // Semantic mode 400.
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/search`)
+      .set("Cookie", auth)
+      .send({ query: "calendar sync", mode: "semantic" })
+      .expect(400);
+    // Outsider 404, anonymous 401.
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/search`)
+      .set("Cookie", otherAuth)
+      .send({ query: "calendar sync", mode: "keyword" })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/search`)
+      .send({ query: "calendar sync", mode: "keyword" })
+      .expect(401);
+  });
+
   it("runs a diagnostic job to completion", async () => {
     const submitted = await request(app.getHttpServer())
       .post("/api/v1/jobs/diagnostic")
