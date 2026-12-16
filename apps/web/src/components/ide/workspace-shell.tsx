@@ -155,7 +155,7 @@ export function WorkspaceShell({
         </p>
       ) : null}
       {projectsLoading ? (
-        <div className="mt-3 space-y-2" aria-label="Loading projects">
+        <div className="mt-3 space-y-2" role="status" aria-label="Loading projects">
           <div className="h-16 animate-pulse rounded border" />
           <div className="h-16 animate-pulse rounded border" />
         </div>

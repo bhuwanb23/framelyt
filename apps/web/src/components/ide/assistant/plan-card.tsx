@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type JSX } from "react";
 import type { ChatPlan, ChatPlanStep, ChatPlanStatus } from "@onesource/shared";
+import { RunResult, type RunView } from "./run-result";
+
 import { cn } from "@/lib/utils";
 
 /**
@@ -32,6 +34,8 @@ function blankStep(id: string): ChatPlanStep {
 }
 
 export function PlanCard({
+  run,
+  onReviewApproval,
   messageId,
   plan,
   status,
@@ -42,11 +46,13 @@ export function PlanCard({
 }: {
   messageId: string;
   plan: ChatPlan;
+  run: RunView | null;
   status: ChatPlanStatus | null;
   onUpdatePlan: (messageId: string, plan: ChatPlan) => void;
   onApprovePlan: (messageId: string) => void;
   onDiscardPlan: (messageId: string) => void;
   onRunPlan: (messageId: string) => void;
+  onReviewApproval?: () => void;
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ChatPlan>(plan);
@@ -460,6 +466,7 @@ export function PlanCard({
             ) : null}
           </div>
 
+          {run ? <RunResult run={run} onReviewApproval={onReviewApproval} /> : null}
           {state === "APPROVED" ? (
             <p className="text-xs" style={{ color: "var(--muted)" }}>
               Plan approved. Run with Agent uses the existing permission-checked runtime. Draft

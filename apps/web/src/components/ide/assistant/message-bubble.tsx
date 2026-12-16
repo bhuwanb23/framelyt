@@ -39,6 +39,7 @@ export function MessageBubble({
   onApprovePlan,
   onDiscardPlan,
   onRunPlan,
+  onReviewApproval,
 }: {
   message: AssistantMessage;
   onOpenSource: (kind: "artifact" | "entity", id: string, title: string) => void;
@@ -47,6 +48,7 @@ export function MessageBubble({
   onApprovePlan?: (messageId: string) => void;
   onDiscardPlan?: (messageId: string) => void;
   onRunPlan?: (messageId: string) => void;
+  onReviewApproval?: () => void;
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
@@ -93,6 +95,19 @@ export function MessageBubble({
           onApprovePlan={(id) => onApprovePlan?.(id)}
           onDiscardPlan={(id) => onDiscardPlan?.(id)}
           onRunPlan={(id) => onRunPlan?.(id)}
+          onReviewApproval={onReviewApproval}
+          run={
+            message.runId && message.runState
+              ? {
+                  id: message.runId,
+                  state: message.runState,
+                  toolCallCount: message.toolCallCount ?? 0,
+                  events: message.events ?? [],
+                  stagedApprovalId: message.stagedApprovalId,
+                  stagedDraftId: message.stagedDraftId,
+                }
+              : null
+          }
         />
       ) : (
         <div className="mt-1">

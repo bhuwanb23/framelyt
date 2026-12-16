@@ -704,7 +704,11 @@ export class ChatService {
     return toMessageDto(updated);
   }
 
-  /** Convert an approved plan into an Agent run through the existing runtime. */
+  /**
+   * 3.2.6: convert an approved plan into an Agent run through the existing
+   * runtime. The plan stays APPROVED. A second run needs a new plan edit or
+   * a fresh plan, so one approval cannot fork into hidden runs.
+   */
   async executePlan(userId: string, messageId: string): Promise<AgentRunDto> {
     const { message, conversation, plan } = await this.loadPlanMessage(userId, messageId);
     if (message.planStatus !== "APPROVED") {
@@ -721,11 +725,60 @@ export class ChatService {
       model: typeof metadata.model === "string" ? metadata.model : "approved-plan",
       steps,
     });
+    // 3.2.6: save the run result on the message so a reload shows the same
+    // run bubble. The staged approval id lets the bubble link to human review.
+    const resultSteps = ((run.result as { steps?: { output?: unknown }[] } | null)?.steps ??
+      []) as {
+      output?: unknown;
+    }[];
+    const staged = resultSteps.find((step) => {
+      const output = step.output as { stagedChange?: { approvalRequired?: boolean } } | null;
+      return Boolean(output?.stagedChange?.approvalRequired);
+    });
+    const stagedApprovalId = staged
+      ? ((staged.output as { stagedChange: { id: string } }).stagedChange?.id ?? undefined)
+      : undefined;
+    const createdDraft = resultSteps.find((step) => {
+      const output = step.output as { id?: unknown; status?: unknown } | null;
+      return Boolean(output && typeof output.id === "string" && output.status === "DRAFT");
+    });
+    const stagedDraftId = createdDraft
+      ? ((createdDraft.output as { id: string }).id ?? undefined)
+      : undefined;
     await prisma.chatMessage.update({
       where: { id: message.id },
       data: {
         runId: run.id,
-        metadataJson: JSON.stringify({ ...metadata, executedRunId: run.id }),
+        metadataJson: JSON.stringify({
+          ...metadata,
+          executedRunId: run.id,
+          executedRunState: run.state,
+          toolCallCount: run.toolCallCount,
+          ...(stagedApprovalId ? { stagedApprovalId } : {}),
+          ...(stagedDraftId ? { stagedDraftId } : {}),
+        }),
+      },
+    });
+    // 3.2.6: keep the plan-to-run link in the audit log. A rerun adds a new
+    // row; old rows stay as history.
+    await prisma.auditEvent.create({
+      data: {
+        actorId: userId,
+        action: "chat.agent.run_started",
+        entity: "chat_message",
+        entityId: message.id,
+        workspaceId: conversation.workspaceId,
+        metadata: JSON.stringify({
+          conversationId: conversation.id,
+          projectId: conversation.projectId,
+          runId: run.id,
+          planStepCount: plan.steps.length,
+          writeSteps: plan.steps.filter((step) =>
+            step.requiredTools.some(
+              (tool) => tool === "artifact.create_draft" || tool === "artifact.update_draft",
+            ),
+          ).length,
+        }),
       },
     });
     return run;

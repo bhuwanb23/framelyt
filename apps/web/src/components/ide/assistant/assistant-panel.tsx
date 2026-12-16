@@ -7,6 +7,7 @@ import { useIde } from "@/features/ide/state/ide-context";
 import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
+import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
 import { useIdeAssistant } from "@/features/ide/hooks/use-ide-assistant";
 import { listModels } from "@/lib/api/chat";
 import { ChatComposer } from "./chat-composer";
@@ -28,6 +29,7 @@ export function AssistantPanel(): JSX.Element {
   const { entities } = useBrain(ide.projectId);
   const activeTab = ide.tabs.find((tab) => tab.id === ide.session.activeTabId) ?? null;
   const assistant = useIdeAssistant(ide.workspaceId, ide.projectId, activeTab);
+  const { load: reloadApprovals } = useApprovals(ide.projectId);
   const [draft, setDraft] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -304,6 +306,10 @@ export function AssistantPanel(): JSX.Element {
               onApprovePlan={(messageId) => void assistant.approvePlan(messageId)}
               onDiscardPlan={(messageId) => void assistant.discardPlan(messageId)}
               onRunPlan={(messageId) => void assistant.runPlan(messageId)}
+              onReviewApproval={() => {
+                ide.setActiveTabId("section:Overview");
+                void reloadApprovals();
+              }}
             />
           ))
         )}
@@ -354,7 +360,6 @@ export function AssistantPanel(): JSX.Element {
             </p>
           )}
         </div>
-
         {assistant.events.length > 0 ? (
           <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
             <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
@@ -418,8 +423,8 @@ export function AssistantPanel(): JSX.Element {
         </div>
         <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
           {ide.session.chatMode === "Ask"
-            ? "Answers use your workspace sources and stay saved per chat. Agent runs in this panel are not saved as chat turns yet (3.2.6)."
-            : "Plan drafts are saved per chat. Agent runs here are not saved as chat turns yet. They arrive in 3.2.6."}
+            ? "Answers use your workspace sources and stay saved per chat. Agent runs in this panel are saved as chat turns with their run id."
+            : "Plan drafts are saved per chat. Run with Agent saves the run as a chat turn. Draft changes stay staged for human approval."}
         </p>
       </div>
     </aside>

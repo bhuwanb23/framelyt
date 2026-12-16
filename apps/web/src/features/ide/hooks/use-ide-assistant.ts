@@ -36,18 +36,21 @@ export type AssistantMessage = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  // 3.2.5/3.2.6: plan metadata and the run attached to a plan bubble.
+  plan?: ChatMessageDto["plan"];
+  planStatus?: ChatMessageDto["planStatus"];
   runId?: string;
-  state?: AgentRunDto["state"];
-  events?: AgentEventDto[];
-  createdAt: string;
+  runState?: AgentRunDto["state"];
+  toolCallCount?: number;
+  stagedApprovalId?: string;
+  stagedDraftId?: string;
   // 3.2.3: stored answer facts shown as chips under the bubble.
   sources?: ChatMessageDto["sources"];
   uncertainty?: ChatMessageDto["uncertainty"];
   provider?: string;
   model?: string;
-  // 3.2.5: structured plan on Plan Mode answers.
-  plan?: ChatMessageDto["plan"];
-  planStatus?: ChatMessageDto["planStatus"];
+  events?: AgentEventDto[];
+  createdAt: string;
 };
 
 const MAX_MESSAGES = 200;
@@ -80,6 +83,17 @@ function toAssistantMessage(row: ChatMessageDto): AssistantMessage {
     model: typeof row.metadata?.model === "string" ? row.metadata.model : undefined,
     plan: row.plan ?? undefined,
     planStatus: row.planStatus ?? undefined,
+    runState: row.runId
+      ? (row.metadata?.executedRunState as AgentRunDto["state"] | undefined)
+      : undefined,
+    toolCallCount:
+      typeof row.metadata?.toolCallCount === "number" ? row.metadata.toolCallCount : undefined,
+    stagedApprovalId:
+      typeof row.metadata?.stagedApprovalId === "string"
+        ? row.metadata.stagedApprovalId
+        : undefined,
+    stagedDraftId:
+      typeof row.metadata?.stagedDraftId === "string" ? row.metadata.stagedDraftId : undefined,
   };
 }
 
@@ -484,10 +498,10 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
                   ? {
                       ...message,
                       runId: run.id,
-                      state:
+                      runState:
                         event.type === "STATE"
                           ? (event.message as AgentRunDto["state"])
-                          : message.state,
+                          : message.runState,
                       events: [...(message.events ?? []), event],
                       text: event.message,
                     }
@@ -629,26 +643,46 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   const runPlan = useCallback(async (messageId: string): Promise<void> => {
     try {
       const run = await executePlanApi(messageId);
+      // 3.2.6: the plan bubble gets the run result. A new bubble is not added,
+      // so the history stays one approved plan -> one result.
+      const steps = ((run.result as { steps?: { output?: unknown }[] } | null)?.steps ?? []) as {
+        output?: unknown;
+      }[];
+      const staged = steps.find((step) => {
+        const output = step.output as { stagedChange?: { approvalRequired?: boolean } } | null;
+        return Boolean(output?.stagedChange?.approvalRequired);
+      });
+      const stagedApprovalId = staged
+        ? ((staged.output as { stagedChange: { id: string } }).stagedChange?.id ?? undefined)
+        : undefined;
+      const createdDraft = steps.find((step) => {
+        const output = step.output as { id?: unknown; status?: unknown } | null;
+        return Boolean(output && typeof output.id === "string" && output.status === "DRAFT");
+      });
+      const stagedDraftId = createdDraft
+        ? ((createdDraft.output as { id: string }).id ?? undefined)
+        : undefined;
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId
+            ? {
+                ...message,
+                runId: run.id,
+                runState: run.state,
+                toolCallCount: run.toolCallCount,
+                stagedApprovalId,
+                stagedDraftId,
+                events: run.events,
+                text:
+                  run.state === "COMPLETED"
+                    ? `Agent run completed. ${run.toolCallCount} authorized tool call(s) ran. Draft changes stay staged for human approval.`
+                    : (run.error ?? `Agent run ${run.state.toLowerCase()}.`),
+              }
+            : message,
+        ),
+      );
       setActiveRun(run);
       setEvents(run.events);
-      const summary =
-        run.state === "COMPLETED"
-          ? `Agent run completed. ${run.toolCallCount} authorized tool call(s) ran. New drafts stay staged for human approval.`
-          : (run.error ?? `Agent run ${run.state.toLowerCase()}.`);
-      setMessages((current) =>
-        [
-          ...current,
-          {
-            id: makeId("assistant"),
-            role: "assistant" as const,
-            text: summary,
-            runId: run.id,
-            state: run.state,
-            events: run.events,
-            createdAt: new Date().toISOString(),
-          },
-        ].slice(-MAX_MESSAGES),
-      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not run the plan");
     }
