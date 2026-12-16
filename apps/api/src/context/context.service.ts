@@ -47,6 +47,67 @@ function scanInjection(text: string): string[] {
   return flags;
 }
 
+// 3.2.4: source-aware matching for Ask. A kept source only counts as proof
+// when it shares a real word with the question. Short words and common
+// question words do not count, so an unrelated record cannot look relevant.
+const STOP_WORDS = new Set([
+  "what",
+  "when",
+  "where",
+  "which",
+  "have",
+  "does",
+  "did",
+  "will",
+  "would",
+  "should",
+  "could",
+  "about",
+  "this",
+  "that",
+  "with",
+  "from",
+  "your",
+  "ours",
+  "they",
+  "them",
+  "then",
+  "than",
+  "into",
+  "over",
+  "under",
+  "more",
+  "most",
+  "much",
+  "many",
+  "need",
+  "needs",
+  "want",
+  "know",
+  "tell",
+  "show",
+  "give",
+  "doesn",
+  "isn",
+]);
+
+function questionTerms(prompt: string): Set<string> {
+  const terms = new Set<string>();
+  for (const raw of prompt.toLowerCase().split(/[^a-z0-9]+/)) {
+    if (raw.length >= 4 && !STOP_WORDS.has(raw)) terms.add(raw);
+  }
+  return terms;
+}
+
+function blockMatchesQuestion(body: string, terms: Set<string>): boolean {
+  if (terms.size === 0) return false;
+  const lower = body.toLowerCase();
+  for (const term of terms) {
+    if (lower.includes(term)) return true;
+  }
+  return false;
+}
+
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const LONG_DIGITS_RE = /\b\d{9,16}\b/g;
 
@@ -322,12 +383,36 @@ export class ContextService {
 
     const evidenceHitCount = hits.length;
     const decisionCount = sources.filter((source) => source.kind === "DECISION").length;
-    const entityBacked = sources.some(
-      (source) =>
-        source.kind === "SELECTED_ENTITY" || source.kind === "DECISION" || source.kind === "ENTITY",
-    );
-    const uncertaintyLevel: "low" | "medium" | "high" =
-      evidenceHitCount === 0 && !entityBacked ? "high" : entityBacked ? "low" : "medium";
+    // 3.2.4: only matched sources count as proof. Selected blocks match by
+    // definition (the user chose them). The auto-picked newest artifact must
+    // match the question too. Project facts and history never count, so a
+    // missing claim reads as high uncertainty.
+    const terms = questionTerms(input.prompt);
+    const matchedKinds = new Set<ContextSourceKind>();
+    const isChosen = (kind: ContextSourceKind): boolean =>
+      kind === "SELECTED_ENTITY" || kind === "SELECTED_ARTIFACT";
+    kept.forEach((item) => {
+      if (isChosen(item.block.kind) || blockMatchesQuestion(item.text, terms)) {
+        matchedKinds.add(item.block.kind);
+      }
+    });
+    const matchedSourceCount = kept.filter((item) =>
+      isChosen(item.block.kind) ? true : blockMatchesQuestion(item.text, terms),
+    ).length;
+    const entityBacked =
+      matchedKinds.has("SELECTED_ENTITY") ||
+      matchedKinds.has("DECISION") ||
+      matchedKinds.has("ENTITY");
+    const evidenceBacked =
+      matchedKinds.has("EVIDENCE") ||
+      matchedKinds.has("SELECTED_ARTIFACT") ||
+      matchedKinds.has("CURRENT_ARTIFACT");
+    const uncertaintyLevel: "low" | "medium" | "high" = entityBacked
+      ? "low"
+      : evidenceBacked
+        ? "medium"
+        : "high";
+    const promptInjectionFlags = scanInjection(input.prompt);
 
     const tokensUsed = kept.reduce((sum, item) => sum + item.tokens, 0) + estTokens(input.prompt);
 
@@ -340,6 +425,9 @@ export class ContextService {
       uncertaintyLevel === "high"
         ? "No matching project evidence was found for this request. Say what is missing."
         : "Cite the source title when you use a fact from below.",
+      uncertaintyLevel === "high"
+        ? "If the question asks about a fact, say plainly that it is not in your sources. Do not guess."
+        : "Use only facts from the sources below.",
     ];
 
     const evidenceBlocks = kept.filter((item) => item.block.kind === "EVIDENCE");
@@ -374,6 +462,7 @@ export class ContextService {
       historyCount: sources.filter((source) => source.kind === "HISTORY").length,
       hasEvidence: evidenceHitCount > 0 || entityBacked,
       uncertaintyLevel,
+      matchedSourceCount,
       droppedRefs,
       injectionFlags: [...injectionFlags],
       maskedSensitiveCount,
@@ -385,6 +474,8 @@ export class ContextService {
       tokensUsed,
       evidenceHitCount,
       uncertaintyLevel,
+      matchedSourceCount,
+      promptInjectionFlags,
     });
 
     return {

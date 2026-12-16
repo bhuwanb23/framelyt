@@ -52,6 +52,9 @@ export const contextDiagnosticsSchema = z.object({
   historyCount: z.number().int().min(0),
   hasEvidence: z.boolean(),
   uncertaintyLevel: z.enum(["low", "medium", "high"]),
+  // 3.2.4: kept sources that truly matched the question. Zero means the
+  // answer has no project proof and must read as high uncertainty.
+  matchedSourceCount: z.number().int().min(0).optional(),
   droppedRefs: z.array(z.string()),
   injectionFlags: z.array(z.string()),
   maskedSensitiveCount: z.number().int().min(0),

@@ -21,6 +21,18 @@ import { StagedChangesService } from "./staged-changes.service.js";
 
 export const WRITE_TOOL_NAMES = new Set(["artifact.create_draft", "artifact.update_draft"]);
 
+// 3.2.4: the Ask read-only allowlist. Ask executes no tools today; this list
+// is the single stated contract for what Ask may ever read. Write tools are
+// never in it, and ToolsService rejects them outside AGENT mode.
+export const ASK_READ_TOOLS = [
+  "workspace.read",
+  "project.read",
+  "product_entity.search",
+  "product_entity.read",
+  "artifact.read",
+  "knowledge.search",
+] as const;
+
 export const TOOL_PERMISSIONS: Record<string, string[]> = {
   "workspace.read": ["READ"],
   "project.read": ["READ"],

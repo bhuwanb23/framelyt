@@ -2908,6 +2908,162 @@ describe("API integration", () => {
       .expect(404);
   });
 
+  it("Subphase 3.2.4: Ask is grounded, read-only, and honest when evidence is missing", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`ask-owner-${stamp}@example.com`, "Ask Owner");
+    const outsiderCookie = await register(`ask-outsider-${stamp}@example.com`, "Ask Outsider");
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Ask WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "StudyLoop", status: "ACTIVE", description: "Reminders for students" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    // StudyLoop fact set: a decision with a reason, a requirement, and a spec.
+    const decision = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DECISION",
+        title: "Remove offline support",
+        payload: {
+          question: "Do we ship offline mode in the first release?",
+          choice: "Remove offline support from the first release",
+          rationale:
+            "Mobile devices keep the latest timetable cached, so offline mode adds sync risk with no user gain.",
+          decisionStatus: "ACCEPTED",
+        },
+      })
+      .expect(201);
+    const requirement = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "REQUIREMENT",
+        title: "Remind students about due dates",
+        payload: { statement: "Remind students about due dates every Sunday", priority: "MUST" },
+      })
+      .expect(201);
+    const spec = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DOCUMENT",
+        title: "StudyLoop spec",
+        contentFormat: "TEXT",
+        content:
+          "StudyLoop spec v1. Remind students about due dates. No offline mode in release one.",
+        status: "DRAFT",
+      })
+      .expect(201);
+
+    // Ingest the decision so keyword evidence search can find its reason.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/knowledge/ingest`)
+      .set("Cookie", ownerCookie)
+      .send({ sourceKind: "ENTITY", sourceId: decision.body.id })
+      .expect(201);
+
+    const artifactsBefore = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const artifactCountBefore = Array.isArray(artifactsBefore.body)
+      ? artifactsBefore.body.length
+      : (artifactsBefore.body.artifacts?.length ?? 0);
+
+    // Grounded: why the decision was made. The decision must be cited.
+    const grounded = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "ASK", prompt: "Why did we remove offline support?" })
+      .expect(201);
+    expect(grounded.body.assistantMessage.mode).toBe("ASK");
+    expect(grounded.body.assistantMessage.uncertainty).not.toBe("high");
+    expect(grounded.body.assistantMessage.content.length).toBeGreaterThan(0);
+    expect(
+      grounded.body.assistantMessage.sources.some(
+        (s: { refId: string | null; title: string }) =>
+          s.refId === decision.body.id || s.title === "Remove offline support",
+      ),
+    ).toBe(true);
+    expect(grounded.body.assistantMessage.sources.length).toBeGreaterThan(0);
+
+    // Explain a requirement: its source is cited too.
+    const explained = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "Explain the due dates reminder requirement",
+        conversationId: grounded.body.conversation.id,
+      })
+      .expect(201);
+    expect(explained.body.assistantMessage.uncertainty).not.toBe("high");
+    expect(
+      explained.body.assistantMessage.sources.some(
+        (s: { refId: string | null; title: string }) =>
+          s.refId === requirement.body.id || s.title === "Remind students about due dates",
+      ),
+    ).toBe(true);
+
+    // Missing claim: no source matches, so uncertainty is high. The server
+    // stores the model text as-is; it adds no fake citation.
+    const missing = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "What is our enterprise pricing for universities?",
+        conversationId: grounded.body.conversation.id,
+      })
+      .expect(201);
+    expect(missing.body.assistantMessage.uncertainty).toBe("high");
+
+    // Read-only proof: Ask over three sends changed no artifact rows.
+    const artifactsAfter = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const artifactCountAfter = Array.isArray(artifactsAfter.body)
+      ? artifactsAfter.body.length
+      : (artifactsAfter.body.artifacts?.length ?? 0);
+    expect(artifactCountAfter).toBe(artifactCountBefore);
+    const specAfter = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${spec.body.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(specAfter.body.currentVersion).toBe(1);
+
+    // Isolation still holds.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", outsiderCookie)
+      .send({ mode: "ASK", prompt: "Why did we remove offline support?" })
+      .expect(404);
+  });
+
   it("runs a diagnostic job to completion", async () => {
     const submitted = await request(app.getHttpServer())
       .post("/api/v1/jobs/diagnostic")

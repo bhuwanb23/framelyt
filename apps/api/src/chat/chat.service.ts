@@ -21,8 +21,10 @@ import { ContextService } from "../context/context.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
 
 /**
- * Phase 3.2.1: unified chat architecture.
+ * Phase 3.2.1: unified chat architecture. Phase 3.2.4: Ask hardened.
  * One endpoint, three modes. ASK is built here: context (2.5) -> model -> text + sources.
+ * ASK executes no tools (read-only allowlist in tools.service.ts). It cannot
+ * create or edit project records.
  * PLAN arrives in 3.2.5 and AGENT in 3.2.6. Both are rejected plainly until then.
  * No second agent engine: AGENT will reuse the Stage 2 AgentService unchanged.
  */
@@ -243,6 +245,8 @@ export class ChatService {
             mode: "ASK",
             conversationId: conversation.id,
             uncertainty,
+            matchedSourceCount: built.diagnostics.matchedSourceCount ?? 0,
+            readOnly: true,
             provider: generated.provider,
             model: generated.model,
           }),

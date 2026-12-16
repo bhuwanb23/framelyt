@@ -126,6 +126,12 @@ export function MessageBubble({
         </p>
       ) : null}
 
+      {!isUser && !isPending ? (
+        <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
+          Read-only. Ask cannot change project files.
+        </p>
+      ) : null}
+
       <div className="mt-2 flex gap-1">
         {!isUser && !isPending ? (
           <button
