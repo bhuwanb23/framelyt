@@ -141,7 +141,66 @@ export class TestAiProvider implements AiProvider {
 
   async generateStructured<T>(input: GenerateInput): Promise<StructuredResult<T>> {
     const source = estimateText(input.messages);
-    const rawText = JSON.stringify({ echo: source.slice(0, 500), ok: true });
+    // 3.2.5: deterministic fake plan for Plan Mode tests. Same input gives
+    // the same plan. Real providers must return real JSON (no fake plan).
+    let payload: Record<string, unknown> = { echo: source.slice(0, 500), ok: true };
+    if (source.includes("PLAN_JSON_REQUEST")) {
+      const prompt = source.replace("PLAN_JSON_REQUEST", "").trim().slice(0, 300);
+      const short = prompt.slice(0, 80);
+      payload = {
+        ok: true,
+        summary: `Plan for: ${short}`,
+        assumptions: [
+          "Only workspace sources and Product Brain facts are used.",
+          "The plan is a proposal until a person approves it.",
+        ],
+        risks: [
+          "Sources may not cover every part of the request.",
+          "Effort estimates are rough until the team confirms scope.",
+        ],
+        steps: [
+          {
+            id: "step-1",
+            objective: `Collect matching project facts for: ${short}`,
+            dependencies: [],
+            requiredTools: ["knowledge.search"],
+            expectedOutput: "A short list of matching passages with source titles.",
+            risks: ["Keyword search can miss related wording."],
+            completionCondition: "At least one matching source is listed, or the gap is stated.",
+            effort: { estimate: "5 minutes", uncertainty: "low" },
+            toolInput: { query: prompt.slice(0, 200), limit: 5 },
+          },
+          {
+            id: "step-2",
+            objective: "Review requirements that shape this request",
+            dependencies: ["step-1"],
+            requiredTools: ["product_entity.search"],
+            expectedOutput: "A list of live requirements with titles and status.",
+            risks: ["No requirements may exist yet."],
+            completionCondition: "Requirement list is reviewed or the empty state is stated.",
+            effort: { estimate: "5 minutes", uncertainty: "low" },
+            toolInput: { type: "REQUIREMENT" },
+          },
+          {
+            id: "step-3",
+            objective: "Create a draft outcome document for human review",
+            dependencies: ["step-1", "step-2"],
+            requiredTools: ["artifact.create_draft"],
+            expectedOutput: "A DRAFT document with the plan outcome. It stays staged for approval.",
+            risks: ["A draft can be wrong until a person reviews it."],
+            completionCondition: "Draft document exists with status DRAFT.",
+            effort: { estimate: "10 minutes", uncertainty: "medium" },
+            toolInput: {
+              type: "DOCUMENT",
+              title: `Plan outcome: ${prompt.slice(0, 60)}`,
+              contentFormat: "TEXT",
+              content: `Draft outcome for: ${prompt}`,
+            },
+          },
+        ],
+      };
+    }
+    const rawText = JSON.stringify(payload);
     const tokens = countApprox(source + rawText);
     return {
       data: JSON.parse(rawText) as T,

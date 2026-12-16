@@ -16,6 +16,8 @@ import {
   createConversationSchema,
   sendChatRequestSchema,
   updateConversationSchema,
+  updatePlanRequestSchema,
+  type AgentRunDto,
   type ChatConversationDto,
   type ChatMessageDto,
   type ConversationDetail,
@@ -23,6 +25,7 @@ import {
   type SendChatRequestInput,
   type SendChatResponse,
   type UpdateConversationInput,
+  type UpdatePlanRequestInput,
 } from "@onesource/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
@@ -102,6 +105,35 @@ export class ChatController {
     @Body(new ZodValidationPipe(sendChatRequestSchema)) body: SendChatRequestInput,
   ): Promise<SendChatResponse> {
     return this.chat.sendToConversation(req.user?.id ?? "", id, body);
+  }
+
+  // 3.2.5: Plan Mode actions. Edit, approve, or discard a stored plan.
+  @Patch("messages/:id/plan")
+  @ApiOperation({ summary: "Edit a stored plan. Sets status back to PROPOSED (member+) " })
+  updatePlan(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(updatePlanRequestSchema)) body: UpdatePlanRequestInput,
+  ): Promise<ChatMessageDto> {
+    return this.chat.updatePlan(req.user?.id ?? "", id, body);
+  }
+
+  @Post("messages/:id/plan/approve")
+  @ApiOperation({ summary: "Approve a stored plan (member+) " })
+  approvePlan(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ChatMessageDto> {
+    return this.chat.approvePlan(req.user?.id ?? "", id);
+  }
+
+  @Post("messages/:id/plan/discard")
+  @ApiOperation({ summary: "Discard a stored plan. Nothing runs (member+) " })
+  discardPlan(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ChatMessageDto> {
+    return this.chat.discardPlan(req.user?.id ?? "", id);
+  }
+
+  @Post("messages/:id/plan/execute")
+  @ApiOperation({ summary: "Convert an approved plan into an Agent run (member+) " })
+  executePlan(@Req() req: AuthedRequest, @Param("id") id: string): Promise<AgentRunDto> {
+    return this.chat.executePlan(req.user?.id ?? "", id);
   }
 
   @Patch("conversations/:id")

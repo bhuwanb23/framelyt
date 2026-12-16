@@ -5,7 +5,11 @@ import {
   parseJsonSafe,
   sendChatResponseSchema,
   conversationDetailSchema,
+  chatPlanSchema,
+  toolNameSchema,
   type ChatConversationDto,
+  type ChatPlan,
+  type ChatPlanStatus,
   type ConversationDetail,
   type CreateConversationInput,
   type ChatMessageDto,
@@ -15,10 +19,14 @@ import {
   type SendChatResponse,
   type UncertaintyLevel,
   type UpdateConversationInput,
+  type UpdatePlanRequestInput,
+  type AgentStep,
+  type AgentRunDto,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ContextService } from "../context/context.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
+import { AgentService } from "../agent/agent.service.js";
 
 /**
  * Phase 3.2.1: unified chat architecture. Phase 3.2.4: Ask hardened.
@@ -30,6 +38,23 @@ import { AiGatewayService } from "../ai/ai.service.js";
  */
 
 const HISTORY_LIMIT = 40;
+
+// 3.2.5: Plan Mode prompt. The model returns JSON only. The server checks
+// every field, tool name, dependency, and cycle before it stores the plan.
+const PLAN_SYSTEM_PROMPT = [
+  "You draft a read-only product plan in Framelyt.",
+  "Return one JSON object only. No markdown fences, no extra text.",
+  "Shape: { summary, assumptions: string[], risks: string[], steps: Step[] }.",
+  "Each Step: { id, objective, dependencies: string[], requiredTools: string[], expectedOutput, risks: string[], completionCondition, effort: { estimate, uncertainty }, toolInput?: object }.",
+  "Use 2 to 6 steps with ids step-1, step-2, and so on.",
+  "dependencies lists earlier step ids that must finish first. Never depend on a later step or on itself.",
+  "requiredTools may use only: workspace.read, project.read, product_entity.search, product_entity.read, artifact.read, knowledge.search, artifact.create_draft, artifact.update_draft.",
+  "Write tools (artifact.create_draft, artifact.update_draft) are proposals only. They run later, and only after a person approves the plan.",
+  "toolInput holds the arguments for the first tool in requiredTools when the plan runs: knowledge.search needs query; product_entity.search accepts type; artifact.create_draft needs type, title, content.",
+  "effort.estimate is plain text such as '10 minutes' or '1 hour'. effort.uncertainty is low, medium, or high.",
+  "Use only the project facts and sources in the prompt. If a fact is missing, state it as an assumption or a risk. Internal workspace sources only. No web research.",
+  "Nothing runs now. This plan is a proposal for a person to edit, approve, or discard.",
+].join("\n");
 
 function uncertaintyOf(value: string): UncertaintyLevel {
   if (value === "low" || value === "medium" || value === "high") return value;
@@ -45,6 +70,7 @@ type ChatMessageRow = {
   runId: string | null;
   sourcesJson: string;
   planJson: string | null;
+  planStatus: string | null;
   uncertainty: string;
   blocksJson: string;
   toolCallsJson: string;
@@ -55,6 +81,10 @@ type ChatMessageRow = {
 function toMessageDto(row: ChatMessageRow): ChatMessageDto {
   const sources = parseJsonSafe<ContextSourceDto[]>(row.sourcesJson, []);
   const plan = row.planJson ? parseJsonSafe<ChatMessageDto["plan"]>(row.planJson, null) : null;
+  const planStatus: ChatPlanStatus | null =
+    row.planStatus === "PROPOSED" || row.planStatus === "APPROVED" || row.planStatus === "DISCARDED"
+      ? row.planStatus
+      : null;
   const blocks = parseJsonSafe<Record<string, unknown>[]>(row.blocksJson, []);
   const toolCalls = parseJsonSafe<Record<string, unknown>[]>(row.toolCallsJson, []);
   const metadata = row.metadataJson
@@ -70,6 +100,7 @@ function toMessageDto(row: ChatMessageRow): ChatMessageDto {
     sources: Array.isArray(sources) ? sources : [],
     uncertainty: uncertaintyOf(row.uncertainty),
     plan: plan ?? null,
+    planStatus,
     blocks: Array.isArray(blocks) ? blocks : [],
     toolCalls: Array.isArray(toolCalls) ? toolCalls : [],
     metadata: metadata ?? null,
@@ -113,6 +144,7 @@ const MESSAGE_SELECT = {
   runId: true,
   sourcesJson: true,
   planJson: true,
+  planStatus: true,
   uncertainty: true,
   blocksJson: true,
   toolCallsJson: true,
@@ -126,7 +158,94 @@ export class ChatService {
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ContextService) private readonly context: ContextService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+    @Inject(AgentService) private readonly agents: AgentService,
   ) {}
+
+  // 3.2.5: plan validation before storage. Plain messages for people.
+  private validatePlan(plan: ChatPlan): void {
+    if (plan.steps.length > 10) {
+      throw new BadRequestException("A plan can have at most 10 steps.");
+    }
+    const ids = new Set<string>();
+    for (const step of plan.steps) {
+      if (ids.has(step.id)) {
+        throw new BadRequestException(`Plan has a duplicate step id: ${step.id}`);
+      }
+      ids.add(step.id);
+    }
+    for (const step of plan.steps) {
+      for (const dep of step.dependencies) {
+        if (dep === step.id) {
+          throw new BadRequestException(`Step ${step.id} cannot depend on itself.`);
+        }
+        if (!ids.has(dep)) {
+          throw new BadRequestException(`Step ${step.id} depends on unknown step ${dep}.`);
+        }
+      }
+      for (const tool of step.requiredTools) {
+        if (!toolNameSchema.safeParse(tool).success) {
+          throw new BadRequestException(`Step ${step.id} names an unknown tool: ${tool}`);
+        }
+      }
+    }
+    // Cycle check: dependencies must point backwards in a valid order.
+    const state = new Map<string, 0 | 1 | 2>();
+    const visit = (id: string): void => {
+      const current = state.get(id) ?? 0;
+      if (current === 1) {
+        throw new BadRequestException("Plan steps have a dependency cycle.");
+      }
+      if (current === 2) return;
+      state.set(id, 1);
+      const step = plan.steps.find((item) => item.id === id);
+      for (const dep of step?.dependencies ?? []) visit(dep);
+      state.set(id, 2);
+    };
+    for (const step of plan.steps) visit(step.id);
+  }
+
+  private planStepsForAgent(plan: ChatPlan) {
+    const steps: { tool: string; input: Record<string, unknown> }[] = [];
+    for (const step of plan.steps) {
+      const tool = step.requiredTools[0];
+      if (!tool) continue;
+      const input = step.toolInput ?? {};
+      if (tool === "knowledge.search" && typeof input.query !== "string") {
+        throw new BadRequestException(
+          `Step ${step.id} needs toolInput.query to run knowledge.search.`,
+        );
+      }
+      if (tool === "product_entity.read" && typeof input.entityId !== "string") {
+        throw new BadRequestException(
+          `Step ${step.id} needs toolInput.entityId to run product_entity.read.`,
+        );
+      }
+      if (tool === "artifact.read" && typeof input.artifactId !== "string") {
+        throw new BadRequestException(
+          `Step ${step.id} needs toolInput.artifactId to run artifact.read.`,
+        );
+      }
+      if (tool === "artifact.create_draft" && typeof input.title !== "string") {
+        throw new BadRequestException(
+          `Step ${step.id} needs toolInput.title to run artifact.create_draft.`,
+        );
+      }
+      if (tool === "artifact.update_draft") {
+        if (typeof input.artifactId !== "string" || typeof input.expectedVersion !== "number") {
+          throw new BadRequestException(
+            `Step ${step.id} needs toolInput.artifactId and toolInput.expectedVersion.`,
+          );
+        }
+      }
+      steps.push({ tool, input });
+    }
+    if (steps.length === 0) {
+      throw new BadRequestException(
+        "This plan has no executable tool steps. Add a step with a required tool.",
+      );
+    }
+    return steps as AgentStep[];
+  }
 
   async send(
     userId: string,
@@ -137,12 +256,11 @@ export class ChatService {
     const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
     this.authz.assertRole(role, "member", "send chat messages");
 
-    // Mode routing. Only ASK exists in 3.2.1; refuse the rest plainly.
-    if (input.mode === "PLAN") {
-      throw new BadRequestException("Plan mode arrives in subphase 3.2.5. Use ASK for now.");
-    }
+    // Mode routing. 3.2.5: ASK and PLAN are ready. AGENT arrives in 3.2.6.
     if (input.mode === "AGENT") {
-      throw new BadRequestException("Agent mode arrives in subphase 3.2.6. Use ASK for now.");
+      throw new BadRequestException(
+        "Agent mode arrives in subphase 3.2.6. Use ASK or PLAN for now.",
+      );
     }
 
     // Resolve conversation. A foreign id must look like nothing exists (404).
@@ -192,47 +310,80 @@ export class ChatService {
     });
     const uncertainty = built.diagnostics.uncertaintyLevel;
 
-    // Model Gateway, reused as-is. Test provider when no key is set.
-    const generated = await this.ai.generate({
-      messages: [
-        { role: "system", content: built.systemPrompt },
-        { role: "user", content: built.userPrompt },
-      ],
-    });
+    // 3.2.5: ASK uses generate; PLAN uses structured JSON plan output.
+    let provider = "";
+    let model = "";
+    let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    let assistantText = "";
+    let plan: ChatPlan | null = null;
+    if (input.mode === "PLAN") {
+      const structured = await this.ai.generateStructured({
+        messages: [
+          { role: "system", content: PLAN_SYSTEM_PROMPT },
+          { role: "user", content: `${built.userPrompt}\n\nPLAN_JSON_REQUEST` },
+        ],
+      });
+      const candidate = structured.data ?? parseJsonSafe<unknown>(structured.rawText, null);
+      const parsed = chatPlanSchema.safeParse(candidate);
+      if (!parsed.success) {
+        throw new BadRequestException("The model did not return a valid plan. Try again.");
+      }
+      this.validatePlan(parsed.data);
+      plan = parsed.data;
+      provider = structured.provider;
+      model = structured.model;
+      usage = structured.usage;
+      assistantText = plan.summary?.trim() || `Plan with ${plan.steps.length} steps.`;
+    } else {
+      const generated = await this.ai.generate({
+        messages: [
+          { role: "system", content: built.systemPrompt },
+          { role: "user", content: built.userPrompt },
+        ],
+      });
+      provider = generated.provider;
+      model = generated.model;
+      usage = generated.usage;
+      assistantText = generated.text;
+    }
 
     // Persist both turns in one transaction. Sources and uncertainty ride on the assistant row.
+    // 3.2.5: PLAN never executes tools. Only the chat rows and audit change.
     const result = await prisma.$transaction(async (tx) => {
       const userRow = await tx.chatMessage.create({
         data: {
           conversationId: conversation.id,
           role: "user",
-          mode: "ASK",
+          mode: input.mode,
           content: input.prompt,
           sourcesJson: "[]",
           uncertainty,
           blocksJson: JSON.stringify([{ type: "text", text: input.prompt }]),
-          metadataJson: JSON.stringify({ provider: generated.provider, model: generated.model }),
+          metadataJson: JSON.stringify({ provider, model }),
         },
       });
       const assistantRow = await tx.chatMessage.create({
         data: {
           conversationId: conversation.id,
           role: "assistant",
-          mode: "ASK",
-          content: generated.text,
+          mode: input.mode,
+          content: assistantText,
           sourcesJson: JSON.stringify(built.sources),
           uncertainty,
-          blocksJson: JSON.stringify([{ type: "text", text: generated.text }]),
+          planJson: plan ? JSON.stringify(plan) : null,
+          planStatus: plan ? "PROPOSED" : null,
+          blocksJson: JSON.stringify([{ type: "text", text: assistantText }]),
           metadataJson: JSON.stringify({
-            provider: generated.provider,
-            model: generated.model,
+            provider,
+            model,
             uncertainty,
+            ...(plan ? { planStepCount: plan.steps.length } : {}),
           }),
         },
       });
       const updated = await tx.chatConversation.update({
         where: { id: conversation.id },
-        data: { updatedAt: new Date(), mode: "ASK" },
+        data: { updatedAt: new Date(), mode: input.mode },
       });
       await tx.auditEvent.create({
         data: {
@@ -242,13 +393,14 @@ export class ChatService {
           entityId: project.id,
           workspaceId: project.workspaceId,
           metadata: JSON.stringify({
-            mode: "ASK",
+            mode: input.mode,
             conversationId: conversation.id,
             uncertainty,
             matchedSourceCount: built.diagnostics.matchedSourceCount ?? 0,
-            readOnly: true,
-            provider: generated.provider,
-            model: generated.model,
+            readOnly: input.mode === "ASK",
+            ...(plan ? { planStatus: "PROPOSED", planStepCount: plan.steps.length } : {}),
+            provider,
+            model,
           }),
         },
       });
@@ -260,9 +412,9 @@ export class ChatService {
       conversation: toConversationDto(result.updated, total),
       userMessage: toMessageDto(result.userRow),
       assistantMessage: toMessageDto(result.assistantRow),
-      provider: generated.provider,
-      model: generated.model,
-      usage: generated.usage,
+      provider,
+      model,
+      usage,
     };
     // Validated response: the acceptance gate for 3.2.1.
     return sendChatResponseSchema.parse(response);
@@ -453,5 +605,129 @@ export class ChatService {
       throw new BadRequestException("This conversation is archived. Restore it before sending.");
     }
     return this.send(userId, conversation.projectId, { ...input, conversationId: conversation.id });
+  }
+
+  // ---- 3.2.5 Plan Mode: edit, approve, discard, convert to Agent ----
+
+  private async loadPlanMessage(userId: string, messageId: string) {
+    const message = await prisma.chatMessage.findUnique({ where: { id: messageId } });
+    if (!message) throw new NotFoundException("Message not found");
+    const conversation = await prisma.chatConversation.findUnique({
+      where: { id: message.conversationId },
+    });
+    if (!conversation) throw new NotFoundException("Message not found");
+    const { role } = await this.authz.assertProjectAccess(userId, conversation.projectId);
+    this.authz.assertRole(role, "member", "edit or approve plans");
+    if (!message.planJson) {
+      throw new BadRequestException("This message has no plan.");
+    }
+    const plan = parseJsonSafe<ChatPlan | null>(message.planJson, null);
+    if (!plan) throw new BadRequestException("This message has no plan.");
+    return { message, conversation, plan };
+  }
+
+  async updatePlan(
+    userId: string,
+    messageId: string,
+    input: UpdatePlanRequestInput,
+  ): Promise<ChatMessageDto> {
+    const { message, conversation } = await this.loadPlanMessage(userId, messageId);
+    const parsed = chatPlanSchema.parse(input.plan);
+    this.validatePlan(parsed);
+    // Editing an approved plan sends it back to PROPOSED for a fresh approval.
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.chatMessage.update({
+        where: { id: message.id },
+        data: { planJson: JSON.stringify(parsed), planStatus: "PROPOSED" },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: userId,
+          action: "chat.plan.edited",
+          entity: "chat_message",
+          entityId: message.id,
+          workspaceId: conversation.workspaceId,
+          metadata: JSON.stringify({ planStepCount: parsed.steps.length }),
+        },
+      });
+      return row;
+    });
+    return toMessageDto(updated);
+  }
+
+  async approvePlan(userId: string, messageId: string): Promise<ChatMessageDto> {
+    const { message, conversation, plan } = await this.loadPlanMessage(userId, messageId);
+    if (message.planStatus === "DISCARDED") {
+      throw new BadRequestException("This plan was discarded. Edit it to propose it again.");
+    }
+    this.validatePlan(plan);
+    if (message.planStatus === "APPROVED") return toMessageDto(message);
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.chatMessage.update({
+        where: { id: message.id },
+        data: { planStatus: "APPROVED" },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: userId,
+          action: "chat.plan.approved",
+          entity: "chat_message",
+          entityId: message.id,
+          workspaceId: conversation.workspaceId,
+          metadata: JSON.stringify({ planStepCount: plan.steps.length }),
+        },
+      });
+      return row;
+    });
+    return toMessageDto(updated);
+  }
+
+  async discardPlan(userId: string, messageId: string): Promise<ChatMessageDto> {
+    const { message, conversation, plan } = await this.loadPlanMessage(userId, messageId);
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.chatMessage.update({
+        where: { id: message.id },
+        data: { planStatus: "DISCARDED" },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: userId,
+          action: "chat.plan.discarded",
+          entity: "chat_message",
+          entityId: message.id,
+          workspaceId: conversation.workspaceId,
+          metadata: JSON.stringify({ planStepCount: plan.steps.length }),
+        },
+      });
+      return row;
+    });
+    return toMessageDto(updated);
+  }
+
+  /** Convert an approved plan into an Agent run through the existing runtime. */
+  async executePlan(userId: string, messageId: string): Promise<AgentRunDto> {
+    const { message, conversation, plan } = await this.loadPlanMessage(userId, messageId);
+    if (message.planStatus !== "APPROVED") {
+      throw new BadRequestException("Approve the plan before running it.");
+    }
+    this.validatePlan(plan);
+    const steps = this.planStepsForAgent(plan);
+    const metadata = message.metadataJson
+      ? parseJsonSafe<Record<string, unknown>>(message.metadataJson, {})
+      : {};
+    const run = await this.agents.createRun(userId, conversation.projectId, {
+      mode: "AGENT",
+      prompt: plan.summary?.trim() || message.content,
+      model: typeof metadata.model === "string" ? metadata.model : "approved-plan",
+      steps,
+    });
+    await prisma.chatMessage.update({
+      where: { id: message.id },
+      data: {
+        runId: run.id,
+        metadataJson: JSON.stringify({ ...metadata, executedRunId: run.id }),
+      },
+    });
+    return run;
   }
 }

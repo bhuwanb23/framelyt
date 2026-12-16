@@ -2632,13 +2632,15 @@ describe("API integration", () => {
     expect(second.body.conversation.id).toBe(first.body.conversation.id);
     expect(second.body.assistantMessage.content.length).toBeGreaterThan(0);
 
-    // PLAN and AGENT are honest rejections in 3.2.1. No fake plan, no run.
+    // PLAN is live in 3.2.5: it stores a proposed plan and runs nothing.
+    // AGENT is still an honest rejection until 3.2.6. No fake plan, no run.
     const planRes = await request(app.getHttpServer())
       .post(`/api/v1/projects/${projectId}/chat`)
       .set("Cookie", ownerCookie)
       .send({ mode: "PLAN", prompt: "Plan the reminder work" });
-    expect(planRes.status).toBe(400);
-    expect(JSON.stringify(planRes.body)).toContain("3.2.5");
+    expect(planRes.status).toBe(201);
+    expect(planRes.body.assistantMessage.planStatus).toBe("PROPOSED");
+    expect(planRes.body.assistantMessage.plan).not.toBeNull();
     const agentRes = await request(app.getHttpServer())
       .post(`/api/v1/projects/${projectId}/chat`)
       .set("Cookie", ownerCookie)
@@ -3062,6 +3064,210 @@ describe("API integration", () => {
       .set("Cookie", outsiderCookie)
       .send({ mode: "ASK", prompt: "Why did we remove offline support?" })
       .expect(404);
+  });
+
+  it("Subphase 3.2.5: Plan Mode produces an editable plan without changing approved state", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`plan-owner-${stamp}@example.com`, "Plan Owner");
+    const viewerEmail = `plan-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Plan Viewer");
+    const outsiderCookie = await register(`plan-outsider-${stamp}@example.com`, "Plan Outsider");
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Plan WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const viewerSignIn = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-in/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ email: viewerEmail, password })
+      .expect(200);
+    const vSet = viewerSignIn.headers["set-cookie"];
+    const viewerAuth = (Array.isArray(vSet) ? (vSet[0] ?? "") : (vSet ?? "")).split(";")[0] ?? "";
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "StudyLoop", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const spec = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DOCUMENT",
+        title: "Launch spec",
+        contentFormat: "TEXT",
+        content: "Approved launch spec v1. Do not change without review.",
+        status: "DRAFT",
+      })
+      .expect(201);
+
+    // PLAN send: structured plan stored, nothing executed.
+    const planned = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "PLAN", prompt: "Build a product launch strategy" })
+      .expect(201);
+    expect(planned.body.assistantMessage.mode).toBe("PLAN");
+    expect(planned.body.assistantMessage.planStatus).toBe("PROPOSED");
+    const planMessageId = planned.body.assistantMessage.id as string;
+    const plan = planned.body.assistantMessage.plan;
+    expect(Array.isArray(plan.steps)).toBe(true);
+    expect(plan.steps.length).toBeGreaterThanOrEqual(2);
+    for (const step of plan.steps) {
+      expect(step.id).toBeTruthy();
+      expect(step.objective).toBeTruthy();
+      expect(Array.isArray(step.dependencies)).toBe(true);
+      expect(Array.isArray(step.requiredTools)).toBe(true);
+      expect(step.expectedOutput).toBeTruthy();
+      expect(Array.isArray(step.risks)).toBe(true);
+      expect(step.completionCondition).toBeTruthy();
+      expect(step.effort.estimate).toBeTruthy();
+      expect(["low", "medium", "high"]).toContain(step.effort.uncertainty);
+    }
+    expect(Array.isArray(plan.assumptions)).toBe(true);
+    expect(Array.isArray(plan.risks)).toBe(true);
+
+    // Nothing changed in project state and no agent run was created.
+    const specAfterPlan = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${spec.body.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(specAfterPlan.body.currentVersion).toBe(1);
+    const runsAfterPlan = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(runsAfterPlan.body).toHaveLength(0);
+
+    // Edit: modify a step, reorder, remove. Saved as PROPOSED.
+    const editedPlan = {
+      ...plan,
+      steps: plan.steps.map((step: { id: string; objective: string }, index: number) =>
+        index === 0 ? { ...step, objective: "Edited first objective" } : step,
+      ),
+    };
+    const edited = await request(app.getHttpServer())
+      .patch(`/api/v1/messages/${planMessageId}/plan`)
+      .set("Cookie", ownerCookie)
+      .send({ plan: editedPlan })
+      .expect(200);
+    expect(edited.body.planStatus).toBe("PROPOSED");
+    expect(edited.body.plan.steps[0].objective).toBe("Edited first objective");
+
+    // Invalid plans are rejected: unknown tool, unknown dependency, cycle.
+    const withTool = {
+      ...editedPlan,
+      steps: editedPlan.steps.map((s: Record<string, unknown>, i: number) =>
+        i === 0 ? { ...s, requiredTools: ["made.up.tool"] } : s,
+      ),
+    };
+    await request(app.getHttpServer())
+      .patch(`/api/v1/messages/${planMessageId}/plan`)
+      .set("Cookie", ownerCookie)
+      .send({ plan: withTool })
+      .expect(400);
+    const withBadDep = {
+      ...editedPlan,
+      steps: editedPlan.steps.map((s: Record<string, unknown>, i: number) =>
+        i === 0 ? { ...s, dependencies: ["step-99"] } : s,
+      ),
+    };
+    await request(app.getHttpServer())
+      .patch(`/api/v1/messages/${planMessageId}/plan`)
+      .set("Cookie", ownerCookie)
+      .send({ plan: withBadDep })
+      .expect(400);
+    const withCycle = {
+      ...editedPlan,
+      steps: editedPlan.steps.map((s: Record<string, unknown>, i: number) =>
+        i === 0 ? { ...s, dependencies: [editedPlan.steps[1].id] } : s,
+      ),
+    };
+    await request(app.getHttpServer())
+      .patch(`/api/v1/messages/${planMessageId}/plan`)
+      .set("Cookie", ownerCookie)
+      .send({ plan: withCycle })
+      .expect(400);
+
+    // Execute before approval is refused. Viewer and outsider are blocked too.
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/execute`)
+      .set("Cookie", ownerCookie)
+      .expect(400);
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/approve`)
+      .set("Cookie", viewerAuth)
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/approve`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+
+    // Approve then run with Agent. Draft creation is allowed; spec stays v1.
+    const approved = await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/approve`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    expect(approved.body.planStatus).toBe("APPROVED");
+    const executed = await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/execute`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    expect(executed.body.mode).toBe("AGENT");
+    expect(executed.body.state).toBe("COMPLETED");
+    expect(executed.body.toolCallCount).toBeGreaterThan(0);
+    const specAfterRun = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${spec.body.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(specAfterRun.body.currentVersion).toBe(1);
+
+    // Discard: nothing runs from a discarded plan.
+    const fresh = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "PLAN", prompt: "Plan the reminder work" })
+      .expect(201);
+    const discardId = fresh.body.assistantMessage.id as string;
+    const discarded = await request(app.getHttpServer())
+      .post(`/api/v1/messages/${discardId}/plan/discard`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    expect(discarded.body.planStatus).toBe("DISCARDED");
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${discardId}/plan/execute`)
+      .set("Cookie", ownerCookie)
+      .expect(400);
+
+    // PLAN is member+ only.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", viewerAuth)
+      .send({ mode: "PLAN", prompt: "Plan something" })
+      .expect(403);
   });
 
   it("runs a diagnostic job to completion", async () => {

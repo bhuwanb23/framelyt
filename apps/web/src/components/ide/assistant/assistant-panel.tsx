@@ -300,6 +300,10 @@ export function AssistantPanel(): JSX.Element {
                 ide.openTab({ kind, id: `${kind}:${id}`, title, projectId: ide.projectId })
               }
               onEdit={(text) => setDraft(text)}
+              onUpdatePlan={(messageId, plan) => void assistant.updatePlan(messageId, plan)}
+              onApprovePlan={(messageId) => void assistant.approvePlan(messageId)}
+              onDiscardPlan={(messageId) => void assistant.discardPlan(messageId)}
+              onRunPlan={(messageId) => void assistant.runPlan(messageId)}
             />
           ))
         )}
@@ -414,8 +418,8 @@ export function AssistantPanel(): JSX.Element {
         </div>
         <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
           {ide.session.chatMode === "Ask"
-            ? "Answers use your workspace sources and stay saved per chat. Plan and Agent runs in this panel are not saved as chat turns yet (3.2.5/3.2.6)."
-            : "Plan and Agent runs here are not saved as chat turns yet. They arrive in 3.2.5/3.2.6. Ask answers are saved per chat."}
+            ? "Answers use your workspace sources and stay saved per chat. Agent runs in this panel are not saved as chat turns yet (3.2.6)."
+            : "Plan drafts are saved per chat. Agent runs here are not saved as chat turns yet. They arrive in 3.2.6."}
         </p>
       </div>
     </aside>

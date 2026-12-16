@@ -8,15 +8,20 @@ import type {
   AgentStep,
   ChatConversationDto,
   ChatMessageDto,
+  ChatPlan,
   SendChatResponse,
 } from "@onesource/shared";
 import { cancelAgentRun, getAgentRun, startAgentRun, streamAgentEvents } from "@/lib/api/agent";
 import {
+  approvePlan as approvePlanApi,
   deleteConversation,
+  discardPlan as discardPlanApi,
+  executePlan as executePlanApi,
   getConversation,
   listConversations,
   sendChat,
   updateConversation,
+  updatePlan as updatePlanApi,
 } from "@/lib/api/chat";
 import type { IdeTab } from "../types/ide";
 
@@ -40,6 +45,9 @@ export type AssistantMessage = {
   uncertainty?: ChatMessageDto["uncertainty"];
   provider?: string;
   model?: string;
+  // 3.2.5: structured plan on Plan Mode answers.
+  plan?: ChatMessageDto["plan"];
+  planStatus?: ChatMessageDto["planStatus"];
 };
 
 const MAX_MESSAGES = 200;
@@ -70,6 +78,8 @@ function toAssistantMessage(row: ChatMessageDto): AssistantMessage {
     uncertainty: row.uncertainty,
     provider: typeof row.metadata?.provider === "string" ? row.metadata.provider : undefined,
     model: typeof row.metadata?.model === "string" ? row.metadata.model : undefined,
+    plan: row.plan ?? undefined,
+    planStatus: row.planStatus ?? undefined,
   };
 }
 
@@ -320,7 +330,11 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
 
   /** 3.2.2: Ask sends go to the server chat endpoint. Plan/Agent keep the 3.1.5 run path. */
   const submitAsk = useCallback(
-    async (prompt: string, refsOverride?: AssistantReference[]): Promise<void> => {
+    async (
+      prompt: string,
+      refsOverride?: AssistantReference[],
+      mode: "ASK" | "PLAN" = "ASK",
+    ): Promise<void> => {
       const text = prompt.trim();
       if (!text || !projectId || inFlightRef.current || starting) return;
       const refs = (refsOverride ?? references).slice(-MAX_REFERENCES);
@@ -358,7 +372,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
         const response: SendChatResponse = await sendChat(
           projectId,
           {
-            mode: "ASK",
+            mode,
             prompt: selectionText ? `${text}\n\nSelected text:\n${selectionText}` : text,
             conversationId,
             selectedEntityIds: entityIds,
@@ -530,9 +544,11 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
 
   const submitInternal = useCallback(
     async (prompt: string, mode: AgentMode, refsOverride?: AssistantReference[]): Promise<void> => {
-      if (mode === "ASK") {
+      // 3.2.5: ASK and PLAN go to the server chat handler. Agent keeps the
+      // Stage 2 run path in the panel until 3.2.6.
+      if (mode === "ASK" || mode === "PLAN") {
         lastRequestRef.current = { prompt, mode, refs: refsOverride ?? references };
-        return submitAsk(prompt, refsOverride);
+        return submitAsk(prompt, refsOverride, mode);
       }
       return submitRunInternal(prompt, mode, refsOverride);
     },
@@ -565,8 +581,78 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   const regenerate = useCallback(async (): Promise<void> => {
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (!lastUser) return;
-    await submitAsk(lastUser.text);
+    const mode = lastRequestRef.current?.mode === "PLAN" ? "PLAN" : "ASK";
+    await submitAsk(lastUser.text, undefined, mode);
   }, [messages, submitAsk]);
+
+  // ---- 3.2.5 Plan Mode actions ----
+  const replaceMessage = useCallback((row: ChatMessageDto): void => {
+    setMessages((current) => current.map((m) => (m.id === row.id ? toAssistantMessage(row) : m)));
+  }, []);
+
+  const updatePlan = useCallback(
+    async (messageId: string, plan: ChatPlan): Promise<void> => {
+      try {
+        const row = await updatePlanApi(messageId, plan);
+        replaceMessage(row);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save the plan");
+      }
+    },
+    [replaceMessage],
+  );
+
+  const approvePlan = useCallback(
+    async (messageId: string): Promise<void> => {
+      try {
+        const row = await approvePlanApi(messageId);
+        replaceMessage(row);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not approve the plan");
+      }
+    },
+    [replaceMessage],
+  );
+
+  const discardPlan = useCallback(
+    async (messageId: string): Promise<void> => {
+      try {
+        const row = await discardPlanApi(messageId);
+        replaceMessage(row);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not discard the plan");
+      }
+    },
+    [replaceMessage],
+  );
+
+  const runPlan = useCallback(async (messageId: string): Promise<void> => {
+    try {
+      const run = await executePlanApi(messageId);
+      setActiveRun(run);
+      setEvents(run.events);
+      const summary =
+        run.state === "COMPLETED"
+          ? `Agent run completed. ${run.toolCallCount} authorized tool call(s) ran. New drafts stay staged for human approval.`
+          : (run.error ?? `Agent run ${run.state.toLowerCase()}.`);
+      setMessages((current) =>
+        [
+          ...current,
+          {
+            id: makeId("assistant"),
+            role: "assistant" as const,
+            text: summary,
+            runId: run.id,
+            state: run.state,
+            events: run.events,
+            createdAt: new Date().toISOString(),
+          },
+        ].slice(-MAX_MESSAGES),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not run the plan");
+    }
+  }, []);
 
   const cancel = useCallback(async (): Promise<void> => {
     if (!activeRun) return;
@@ -712,6 +798,10 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     stopAsk,
     regenerate,
     takeFailedPrompt,
+    updatePlan,
+    approvePlan,
+    discardPlan,
+    runPlan,
     conversations: filterConversations(conversations),
     activeConversationId,
     activeConversationArchived,

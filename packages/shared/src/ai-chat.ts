@@ -45,11 +45,42 @@ export const chatConversationDtoSchema = z.object({
 });
 export type ChatConversationDto = z.infer<typeof chatConversationDtoSchema>;
 
+// 3.2.5: Plan Mode structure. Each step is a small contract: what to do,
+// what it depends on, which tools it needs, what it outputs, its risks,
+// how we know it is done, and an effort estimate with uncertainty.
+export const planEffortSchema = z.object({
+  estimate: z.string().trim().min(1).max(80),
+  uncertainty: uncertaintyLevelSchema,
+});
+export type PlanEffort = z.infer<typeof planEffortSchema>;
+
 export const chatPlanStepSchema = z.object({
-  tool: z.string(),
-  input: z.record(z.string(), z.unknown()).default({}),
+  id: z.string().trim().min(1).max(40),
+  objective: z.string().trim().min(1).max(400),
+  dependencies: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  requiredTools: z.array(z.string().trim().min(1).max(60)).max(8).default([]),
+  expectedOutput: z.string().trim().min(1).max(500),
+  risks: z.array(z.string().trim().min(1).max(300)).max(8).default([]),
+  completionCondition: z.string().trim().min(1).max(500),
+  effort: planEffortSchema,
+  // Arguments for the primary tool when the approved plan is sent to Agent.
+  toolInput: z.record(z.string(), z.unknown()).optional(),
 });
 export type ChatPlanStep = z.infer<typeof chatPlanStepSchema>;
+
+export const chatPlanSchema = z.object({
+  summary: z.string().trim().max(1000).optional(),
+  assumptions: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+  risks: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+  steps: z.array(chatPlanStepSchema).min(1).max(10),
+});
+export type ChatPlan = z.infer<typeof chatPlanSchema>;
+
+export const chatPlanStatusSchema = z.enum(["PROPOSED", "APPROVED", "DISCARDED"]);
+export type ChatPlanStatus = z.infer<typeof chatPlanStatusSchema>;
+
+export const updatePlanRequestSchema = z.object({ plan: chatPlanSchema }).strict();
+export type UpdatePlanRequestInput = z.infer<typeof updatePlanRequestSchema>;
 
 export const chatMessageDtoSchema = z.object({
   id: idSchema,
@@ -60,7 +91,9 @@ export const chatMessageDtoSchema = z.object({
   runId: idSchema.nullable(),
   sources: z.array(contextSourceSchema),
   uncertainty: uncertaintyLevelSchema,
-  plan: z.array(chatPlanStepSchema).nullable(),
+  plan: chatPlanSchema.nullable(),
+  // 3.2.5: PROPOSED until a person approves or discards the plan.
+  planStatus: chatPlanStatusSchema.nullable().optional(),
   // 3.2.2: structured blocks, tool-call refs, execution metadata.
   blocks: z.array(z.record(z.string(), z.unknown())),
   toolCalls: z.array(z.record(z.string(), z.unknown())),

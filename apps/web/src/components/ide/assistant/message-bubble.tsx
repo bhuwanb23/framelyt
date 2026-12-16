@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type JSX } from "react";
-import type { ContextSourceDto } from "@onesource/shared";
+import type { ChatPlan, ContextSourceDto } from "@onesource/shared";
 import type { AssistantMessage } from "@/features/ide/hooks/use-ide-assistant";
 import { ChatMarkdown } from "./chat-markdown";
+import { PlanCard } from "./plan-card";
 import { cn } from "@/lib/utils";
 
 /**
@@ -34,10 +35,18 @@ export function MessageBubble({
   message,
   onOpenSource,
   onEdit,
+  onUpdatePlan,
+  onApprovePlan,
+  onDiscardPlan,
+  onRunPlan,
 }: {
   message: AssistantMessage;
   onOpenSource: (kind: "artifact" | "entity", id: string, title: string) => void;
   onEdit?: (text: string) => void;
+  onUpdatePlan?: (messageId: string, plan: ChatPlan) => void;
+  onApprovePlan?: (messageId: string) => void;
+  onDiscardPlan?: (messageId: string) => void;
+  onRunPlan?: (messageId: string) => void;
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
@@ -75,6 +84,16 @@ export function MessageBubble({
         </p>
       ) : isUser ? (
         <p className="mt-1 whitespace-pre-wrap text-sm">{message.text}</p>
+      ) : message.plan ? (
+        <PlanCard
+          messageId={message.id}
+          plan={message.plan}
+          status={message.planStatus ?? "PROPOSED"}
+          onUpdatePlan={(id, plan) => onUpdatePlan?.(id, plan)}
+          onApprovePlan={(id) => onApprovePlan?.(id)}
+          onDiscardPlan={(id) => onDiscardPlan?.(id)}
+          onRunPlan={(id) => onRunPlan?.(id)}
+        />
       ) : (
         <div className="mt-1">
           <ChatMarkdown text={message.text} />

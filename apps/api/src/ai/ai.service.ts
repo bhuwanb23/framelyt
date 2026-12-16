@@ -7,7 +7,7 @@ import {
   type ModelRegistry,
 } from "@onesource/ai-core";
 import { getLogger, withSpan } from "@onesource/observability";
-import type { GenerateRequest, GenerateResponse, ModelsResponse } from "@onesource/shared";
+import type { GenerateRequest, GenerateResponse, ModelsResponse, Usage } from "@onesource/shared";
 
 @Injectable()
 export class AiGatewayService {
@@ -87,6 +87,50 @@ export class AiGatewayService {
           usage: result.usage,
           latencyMs: result.latencyMs,
           finishReason: result.finishReason,
+        };
+      } catch (error) {
+        if (error instanceof AiProviderError) {
+          throw new BadRequestException(error.message);
+        }
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * 3.2.5: structured model output for Plan Mode. The provider returns parsed
+   * JSON. Errors map to plain 400 messages; no prompt text is logged.
+   */
+  async generateStructured(input: GenerateRequest): Promise<{
+    provider: string;
+    model: string;
+    data: unknown;
+    rawText: string;
+    usage: Usage;
+  }> {
+    return withSpan("ai.generateStructured", async () => {
+      const provider = input.provider !== undefined ? this.registry.get(input.provider) : undefined;
+      const target = provider ?? this.active;
+      if (input.provider !== undefined && provider === undefined) {
+        throw new BadRequestException(`Unknown AI provider: ${input.provider}`);
+      }
+      try {
+        const result = await target.generateStructured(input);
+        getLogger("framelyt-api").info(
+          {
+            provider: result.provider,
+            model: result.model,
+            promptTokens: result.usage.promptTokens,
+            completionTokens: result.usage.completionTokens,
+          },
+          "ai.generateStructured completed",
+        );
+        return {
+          provider: result.provider,
+          model: result.model,
+          data: result.data,
+          rawText: result.rawText,
+          usage: result.usage,
         };
       } catch (error) {
         if (error instanceof AiProviderError) {

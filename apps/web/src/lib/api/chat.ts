@@ -1,6 +1,8 @@
 import type {
+  AgentRunDto,
   ChatConversationDto,
   ChatMessageDto,
+  ChatPlan,
   ConversationDetail,
   ModelsResponse,
   SendChatRequestInput,
@@ -78,4 +80,24 @@ export function sendChat(
     body: JSON.stringify(input),
     signal,
   });
+}
+
+// 3.2.5: Plan Mode actions. Edit resets an approved plan to PROPOSED.
+export function updatePlan(messageId: string, plan: ChatPlan): Promise<ChatMessageDto> {
+  return apiFetch<ChatMessageDto>(`/messages/${messageId}/plan`, {
+    method: "PATCH",
+    body: JSON.stringify({ plan }),
+  });
+}
+
+export function approvePlan(messageId: string): Promise<ChatMessageDto> {
+  return apiFetch<ChatMessageDto>(`/messages/${messageId}/plan/approve`, { method: "POST" });
+}
+
+export function discardPlan(messageId: string): Promise<ChatMessageDto> {
+  return apiFetch<ChatMessageDto>(`/messages/${messageId}/plan/discard`, { method: "POST" });
+}
+
+export function executePlan(messageId: string): Promise<AgentRunDto> {
+  return apiFetch<AgentRunDto>(`/messages/${messageId}/plan/execute`, { method: "POST" });
 }
