@@ -505,10 +505,11 @@ model ChatMessage {
   toolCallsJson  String   @default("[]")
   metadataJson   String?
   // 3.2.9: client-supplied idempotency key for the send that created this
-  // row (stored on the user turn). Null for legacy rows.
-  idempotencyKey String?  @unique
+  // row (stored on the user turn), unique per conversation. Null for legacy.
+  idempotencyKey String?
   createdAt      DateTime @default(now())
 
+  @@unique([conversationId, idempotencyKey])
   @@index([conversationId, createdAt])
   @@map("chat_messages")
 }

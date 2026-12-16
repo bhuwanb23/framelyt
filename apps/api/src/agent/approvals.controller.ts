@@ -5,6 +5,7 @@ import {
   createApprovalSchema,
   decisionNoteSchema,
   type ApprovalDto,
+  type ApprovalHistoryEventDto,
   type ApproveApprovalInput,
   type CreateApprovalInput,
   type DecisionNoteInput,
@@ -40,6 +41,12 @@ export class ApprovalsController {
   @ApiOperation({ summary: "Get one approval request with before/after preview (member only)" })
   get(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ApprovalDto> {
     return this.approvals.getApproval(req.user?.id ?? "", id);
+  }
+
+  @Get("approvals/:id/history")
+  @ApiOperation({ summary: "Audit-trail timeline for one approval request (member only)" })
+  history(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ApprovalHistoryEventDto[]> {
+    return this.approvals.approvalHistory(req.user?.id ?? "", id);
   }
 
   @Post("approvals/:id/submit")

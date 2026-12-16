@@ -10,6 +10,7 @@ import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
 import { useIdeAssistant } from "@/features/ide/hooks/use-ide-assistant";
 import { listModels } from "@/lib/api/chat";
+import { approveApproval, rejectApproval, submitApproval } from "@/lib/api/approvals";
 import { ChatComposer } from "./chat-composer";
 import { MessageBubble } from "./message-bubble";
 import { cn } from "@/lib/utils";
@@ -29,7 +30,11 @@ export function AssistantPanel(): JSX.Element {
   const { entities } = useBrain(ide.projectId);
   const activeTab = ide.tabs.find((tab) => tab.id === ide.session.activeTabId) ?? null;
   const assistant = useIdeAssistant(ide.workspaceId, ide.projectId, activeTab);
-  const { load: reloadApprovals } = useApprovals(ide.projectId);
+  const { approvals, load: reloadApprovals } = useApprovals(ide.projectId);
+  // 3.2.11: bulk review selection (per-item results, never atomic pretending).
+  const [selectedApprovals, setSelectedApprovals] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkResult, setBulkResult] = useState("");
   const [draft, setDraft] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -69,6 +74,41 @@ export function AssistantPanel(): JSX.Element {
     ["CREATED", "QUEUED", "RUNNING", "WAITING_FOR_APPROVAL"].includes(assistant.activeRun.state);
 
   const modelOptions = models?.models ?? [];
+
+  // 3.2.11: sequential bulk approve/reject with per-item outcomes.
+  const pendingApprovals = approvals.filter((a) =>
+    ["DRAFT", "SUBMITTED", "UNDER_REVIEW", "APPROVED"].includes(a.state),
+  );
+  const runBulk = async (kind: "approve" | "reject"): Promise<void> => {
+    if (bulkBusy || selectedApprovals.length === 0) return;
+    setBulkBusy(true);
+    setBulkResult("");
+    let ok = 0;
+    const failures: string[] = [];
+    for (const id of selectedApprovals) {
+      const item = approvals.find((a) => a.id === id);
+      if (!item) continue;
+      try {
+        if (kind === "approve") {
+          if (item.state === "DRAFT") await submitApproval(id);
+          await approveApproval(id, item.baseVersion);
+        } else {
+          if (item.state === "DRAFT") await submitApproval(id);
+          await rejectApproval(id);
+        }
+        ok += 1;
+      } catch (err) {
+        failures.push(`${item.targetTitle}: ${err instanceof Error ? err.message : "failed"}`);
+      }
+    }
+    setBulkResult(
+      `${kind === "approve" ? "Approved" : "Rejected"} ${ok} of ${selectedApprovals.length} selected.` +
+        (failures.length > 0 ? ` Failed: ${failures.join("; ")}` : ""),
+    );
+    setSelectedApprovals([]);
+    setBulkBusy(false);
+    await reloadApprovals();
+  };
 
   return (
     <aside
@@ -310,6 +350,8 @@ export function AssistantPanel(): JSX.Element {
                 ide.setActiveTabId("section:Overview");
                 void reloadApprovals();
               }}
+              projectId={ide.projectId}
+              onApprovalChanged={() => void reloadApprovals()}
             />
           ))
         )}
@@ -438,6 +480,55 @@ export function AssistantPanel(): JSX.Element {
             )}
           </div>
         </div>
+        {/* 3.2.11: pending approvals with bulk review. */}
+        {pendingApprovals.length > 0 ? (
+          <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
+            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              PENDING APPROVALS ({pendingApprovals.length})
+            </p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {pendingApprovals.map((approval) => (
+                <li key={approval.id} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select approval for ${approval.targetTitle}`}
+                    checked={selectedApprovals.includes(approval.id)}
+                    onChange={(e) =>
+                      setSelectedApprovals((current) =>
+                        e.target.checked
+                          ? [...current, approval.id]
+                          : current.filter((id) => id !== approval.id),
+                      )
+                    }
+                  />
+                  <span>
+                    {approval.targetTitle} · {approval.state.replace(/_/g, " ")} · v
+                    {approval.baseVersion}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-2 flex flex-wrap gap-1">
+              <Button
+                disabled={bulkBusy || selectedApprovals.length === 0}
+                onClick={() => void runBulk("approve")}
+              >
+                Approve selected
+              </Button>
+              <Button
+                disabled={bulkBusy || selectedApprovals.length === 0}
+                onClick={() => void runBulk("reject")}
+              >
+                Reject selected
+              </Button>
+            </div>
+            {bulkResult ? (
+              <p role="status" className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                {bulkResult}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {assistant.events.length > 0 ? (
           <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
             <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>

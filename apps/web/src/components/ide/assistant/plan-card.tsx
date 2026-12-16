@@ -43,6 +43,9 @@ export function PlanCard({
   onApprovePlan,
   onDiscardPlan,
   onRunPlan,
+  projectId,
+  onOpenArtifact,
+  onApprovalChanged,
 }: {
   messageId: string;
   plan: ChatPlan;
@@ -53,6 +56,9 @@ export function PlanCard({
   onDiscardPlan: (messageId: string) => void;
   onRunPlan: (messageId: string) => void;
   onReviewApproval?: () => void;
+  projectId?: string;
+  onOpenArtifact?: (artifactId: string, title: string) => void;
+  onApprovalChanged?: () => void;
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<ChatPlan>(plan);
@@ -466,7 +472,15 @@ export function PlanCard({
             ) : null}
           </div>
 
-          {run ? <RunResult run={run} onReviewApproval={onReviewApproval} /> : null}
+          {run ? (
+            <RunResult
+              run={run}
+              onReviewApproval={onReviewApproval}
+              projectId={projectId}
+              onOpenArtifact={onOpenArtifact}
+              onApprovalChanged={onApprovalChanged}
+            />
+          ) : null}
           {state === "APPROVED" ? (
             <p className="text-xs" style={{ color: "var(--muted)" }}>
               Plan approved. Run with Agent uses the existing permission-checked runtime. Draft

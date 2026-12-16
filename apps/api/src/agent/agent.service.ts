@@ -480,6 +480,7 @@ export class AgentService {
               projectId: project.id,
               workspaceId: project.workspaceId,
               mode: input.mode,
+              runId: run.id,
             },
             step.tool,
             step.input,

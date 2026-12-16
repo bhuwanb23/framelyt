@@ -3,6 +3,7 @@ import { AuthModule } from "../auth/auth.module.js";
 import { ArtifactsModule } from "../artifacts/artifacts.module.js";
 import { KnowledgeModule } from "../knowledge/knowledge.module.js";
 import { RelationshipsModule } from "../relationships/relationships.module.js";
+import { ProductBrainModule } from "../product-brain/product-brain.module.js";
 import { AgentController } from "./agent.controller.js";
 import { AgentService } from "./agent.service.js";
 import { ToolsService } from "./tools.service.js";
@@ -13,7 +14,7 @@ import { ApprovalsService } from "./approvals.service.js";
 import { WebResearchService } from "./web-research.service.js";
 
 @Module({
-  imports: [AuthModule, ArtifactsModule, KnowledgeModule, RelationshipsModule],
+  imports: [AuthModule, ArtifactsModule, KnowledgeModule, RelationshipsModule, ProductBrainModule],
   controllers: [AgentController, StagedChangesController, ApprovalsController],
   providers: [
     AgentService,

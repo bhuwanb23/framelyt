@@ -3013,6 +3013,450 @@ describe("API integration", () => {
     }
   });
 
+  it("Subphase 3.2.9: streaming start, SSE replay after seq, idempotent restart, cancel terminal, run bridge", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`stream-owner-${stamp}@example.com`, "Stream Owner");
+    const outsiderCookie = await register(
+      `stream-outsider-${stamp}@example.com`,
+      "Stream Outsider",
+    );
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Stream WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Stream Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DECISION",
+        title: "Remove offline support",
+        payload: {
+          question: "Do we ship offline mode in the first release?",
+          choice: "Remove offline support from the first release",
+          rationale: "Cached timetables make offline sync risk unnecessary.",
+          decisionStatus: "ACCEPTED",
+        },
+      })
+      .expect(201);
+
+    function parseSse(body: string): Array<{ seq: number; type: string }> {
+      const out: Array<{ seq: number; type: string }> = [];
+      for (const frame of body.split(/\r?\n\r?\n/)) {
+        const dataLine = frame
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find((l) => l.startsWith("data:"));
+        if (dataLine)
+          out.push(JSON.parse(dataLine.slice(5).trim()) as { seq: number; type: string });
+      }
+      return out;
+    }
+
+    // Start a streaming turn: placeholder pair returns immediately.
+    const started = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat/stream`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "Why did we remove offline support?",
+        idempotencyKey: "stream-key-0001",
+      })
+      .expect(201);
+    const assistantId = started.body.assistantMessage.id as string;
+    const conversationId = started.body.conversation.id as string;
+    expect(started.body.userMessage.role).toBe("user");
+
+    // Follow the SSE stream: started, deltas, completed in ascending seq.
+    const sse = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/chat/messages/${assistantId}/stream`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const events = parseSse(String(sse.text));
+    expect(events[0]?.type).toBe("message.started");
+    expect(events.some((e) => e.type === "message.delta")).toBe(true);
+    expect(events[events.length - 1]?.type).toBe("message.completed");
+    const seqs = events.map((e) => e.seq);
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+
+    // Replay after a seq: nothing at or before it, stream still terminates.
+    const replay = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/chat/messages/${assistantId}/stream?after=2`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const replayEvents = parseSse(String(replay.text));
+    expect(replayEvents.length).toBeGreaterThan(0);
+    expect(replayEvents.every((e) => e.seq > 2)).toBe(true);
+    expect(replayEvents[replayEvents.length - 1]?.type).toBe("message.completed");
+
+    // Idempotent restart: same key returns the same pair, no duplicate turn.
+    const restarted = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat/stream`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "Why did we remove offline support?",
+        idempotencyKey: "stream-key-0001",
+      })
+      .expect(201);
+    expect(restarted.body.assistantMessage.id).toBe(assistantId);
+    expect(restarted.body.conversation.id).toBe(conversationId);
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(detail.body.messages).toHaveLength(2);
+    expect(detail.body.messages[1].content.length).toBeGreaterThan(0);
+    expect(detail.body.messages[1].metadata.streaming).toBeUndefined();
+
+    // Buffered send honors the same idempotency contract.
+    const bufferedBody = {
+      mode: "ASK" as const,
+      prompt: "Summarize the offline decision",
+      idempotencyKey: "buffered-key-1",
+    };
+    const b1 = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send(bufferedBody)
+      .expect(201);
+    const b2 = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send(bufferedBody)
+      .expect(201);
+    expect(b2.body.assistantMessage.id).toBe(b1.body.assistantMessage.id);
+    const bDetail = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${b1.body.conversation.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(bDetail.body.messages).toHaveLength(2);
+
+    // Cancel on a terminal message is an honest no-op; outsiders see 404.
+    const cancelDone = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat/messages/${assistantId}/cancel`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    expect(cancelDone.body.cancelled).toBe(false);
+    expect(cancelDone.body.state).toBe("completed");
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/chat/messages/${assistantId}/stream`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/chat/messages/${assistantId}/stream`)
+      .expect(401);
+
+    // Run bridge: an executed plan's message stream replays tool + run events.
+    const planRes = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({ mode: "PLAN", prompt: "Plan the study reminder work" })
+      .expect(201);
+    const planMessageId = planRes.body.assistantMessage.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/approve`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/execute`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    const runSse = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/chat/messages/${planMessageId}/stream`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(String(runSse.text)).toContain('"type":"tool.started"');
+    expect(String(runSse.text)).toContain('"type":"run.completed"');
+  });
+
+  it("Subphase 3.2.10: agent workspace operations create drafts with provenance and evidence links", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`wsops-owner-${stamp}@example.com`, "WsOps Owner");
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `WsOps WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+
+    async function makeProject(name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${workspaceId}/projects`)
+        .set("Cookie", ownerCookie)
+        .send({ name, status: "ACTIVE" })
+        .expect(201);
+      return res.body.id as string;
+    }
+    const projectA = await makeProject("WsOps Project A");
+    const projectB = await makeProject("WsOps Project B");
+
+    async function makeEntity(
+      projectId: string,
+      type: string,
+      title: string,
+      payload: Record<string, unknown>,
+      status?: string,
+    ): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/entities`)
+        .set("Cookie", ownerCookie)
+        .send({ type, title, payload, ...(status ? { status } : {}) })
+        .expect(201);
+      return res.body.id as string;
+    }
+
+    const sourceA = await makeEntity(projectA, "SOURCE", "Student interviews", {
+      kind: "INTERVIEW",
+      origin: "5 interviews, Dec 2026",
+    });
+    const sourceB = await makeEntity(projectB, "SOURCE", "Foreign interviews", {
+      kind: "INTERVIEW",
+    });
+    const reqEntity = await makeEntity(projectA, "REQUIREMENT", "Remind students about due dates", {
+      statement: "Remind students about due dates every Sunday",
+      priority: "MUST",
+    });
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/knowledge/ingest`)
+      .set("Cookie", ownerCookie)
+      .send({ sourceKind: "ENTITY", sourceId: reqEntity })
+      .expect(201);
+    const activeEntity = await makeEntity(
+      projectA,
+      "REQUIREMENT",
+      "Approved requirement",
+      { statement: "Students can see upcoming due dates in one list", priority: "MUST" },
+      "ACTIVE",
+    );
+
+    async function run(projectId: string, mode: string, steps: unknown[]) {
+      return request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/agent-runs`)
+        .set("Cookie", ownerCookie)
+        .send({ mode, prompt: "3.2.10 workspace operations", steps })
+        .expect(201);
+    }
+
+    // Acceptance scenario: retrieve research, propose a requirement with
+    // linked evidence, create an opportunity draft with a source ref.
+    const mainRun = await run(projectA, "AGENT", [
+      { tool: "knowledge.search", input: { query: "due dates", limit: 3 } },
+      {
+        tool: "requirement.propose",
+        input: {
+          title: "Daily study reminder",
+          statement: "Remind students about due dates every Sunday evening",
+          priority: "MUST",
+          sourceRefs: [
+            {
+              sourceId: sourceA,
+              sourceLocation: "Interview 3, minute 12",
+              excerpt: "Students said Sunday reminders would help them plan.",
+              verificationStatus: "SUPPORTED",
+            },
+          ],
+        },
+      },
+      {
+        tool: "product_entity.create_draft",
+        input: {
+          type: "OPPORTUNITY",
+          title: "Deadline risk radar",
+          payload: {
+            problem: "Students miss deadlines because due dates live in many places.",
+            upside: "One radar could cut missed deadlines measurably.",
+          },
+          sourceRefs: [
+            {
+              sourceLocation: "Synthesis",
+              excerpt: "Three of five interviews mention missed deadlines.",
+            },
+          ],
+        },
+      },
+    ]);
+    expect(mainRun.body.state).toBe("COMPLETED");
+    const reqOut = mainRun.body.result.steps[1].output;
+    expect(reqOut.entity.type).toBe("REQUIREMENT");
+    expect(reqOut.entity.status).toBe("DRAFT");
+    expect(reqOut.entity.projectId).toBe(projectA);
+    expect(reqOut.sourceReferences).toHaveLength(1);
+    expect(reqOut.sourceReferences[0].sourceId).toBe(sourceA);
+    expect(reqOut.provenance.runId).toBe(mainRun.body.id);
+    const oppOut = mainRun.body.result.steps[2].output;
+    expect(oppOut.entity.type).toBe("OPPORTUNITY");
+    expect(oppOut.entity.status).toBe("DRAFT");
+    expect(oppOut.sourceReferences).toHaveLength(1);
+
+    // The drafts are real project state, visible through the normal APIs.
+    const entities = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectA}/entities?type=REQUIREMENT`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const list = Array.isArray(entities.body) ? entities.body : entities.body.entities;
+    expect(
+      list.some(
+        (e: { id: string; status: string }) => e.id === reqOut.entity.id && e.status === "DRAFT",
+      ),
+    ).toBe(true);
+
+    // evidence.link attaches to the DRAFT requirement, refuses ACTIVE ones.
+    const linkRun = await run(projectA, "AGENT", [
+      {
+        tool: "evidence.link",
+        input: {
+          entityId: reqOut.entity.id,
+          sourceId: sourceA,
+          sourceLocation: "Interview 5, minute 4",
+          excerpt: "Another student asked for Sunday evening reminders.",
+          verificationStatus: "SUPPORTED",
+        },
+      },
+    ]);
+    expect(linkRun.body.state).toBe("COMPLETED");
+    expect(linkRun.body.result.steps[0].output.sourceReference.sourceId).toBe(sourceA);
+
+    const linkActive = await run(projectA, "AGENT", [
+      {
+        tool: "evidence.link",
+        input: { entityId: activeEntity, sourceLocation: "Nowhere", excerpt: "x" },
+      },
+    ]);
+    expect(linkActive.body.state).toBe("FAILED");
+    expect(linkActive.body.error).toContain("DRAFT");
+
+    // Research summary + task candidates + structured plan all land as drafts.
+    const opsRun = await run(projectA, "AGENT", [
+      {
+        tool: "research_summary.create_draft",
+        input: {
+          title: "Interview findings summary",
+          content: "Students lose track of due dates across courses.",
+          sourceRefs: [
+            {
+              title: "Student interviews",
+              url: "https://example.com/findings",
+              excerpt: "Five interviews, Dec 2026.",
+            },
+          ],
+        },
+      },
+      {
+        tool: "task_candidates.propose",
+        input: {
+          tasks: [
+            {
+              title: "Prototype Sunday reminder",
+              description: "Click-through prototype for the reminder.",
+            },
+            {
+              title: "Interview 5 more students",
+              description: "Validate reminder timing preference.",
+            },
+          ],
+        },
+      },
+      {
+        tool: "plan.create_draft",
+        input: {
+          title: "Reminder MVP plan",
+          summary: "Ship the smallest reminder loop.",
+          steps: [
+            {
+              id: "step-1",
+              objective: "Prototype the reminder",
+              dependencies: [],
+              expectedOutput: "Clickable prototype",
+            },
+            {
+              id: "step-2",
+              objective: "Test with students",
+              dependencies: ["step-1"],
+              expectedOutput: "Test notes",
+            },
+          ],
+        },
+      },
+    ]);
+    expect(opsRun.body.state).toBe("COMPLETED");
+    const summaryArt = opsRun.body.result.steps[0].output.artifact;
+    expect(summaryArt.status).toBe("DRAFT");
+    expect(summaryArt.content).toContain("https://example.com/findings");
+    expect(opsRun.body.result.steps[0].output.sourceCount).toBe(1);
+    const tasksOut = opsRun.body.result.steps[1].output;
+    expect(tasksOut.count).toBe(2);
+    expect(tasksOut.created.every((t: { status: string }) => t.status === "DRAFT")).toBe(true);
+    const planArt = opsRun.body.result.steps[2].output.artifact;
+    expect(planArt.status).toBe("DRAFT");
+    expect(planArt.content).toContain("step-1");
+    expect(planArt.content).toContain("Depends on: step-1");
+
+    // Guards: invalid payload, foreign evidence source, ASK-mode writes.
+    const badPayload = await run(projectA, "AGENT", [
+      {
+        tool: "product_entity.create_draft",
+        input: { type: "REQUIREMENT", title: "Broken", payload: {} },
+      },
+    ]);
+    expect(badPayload.body.state).toBe("FAILED");
+
+    const foreignEvidence = await run(projectA, "AGENT", [
+      {
+        tool: "requirement.propose",
+        input: {
+          statement: "A requirement backed by foreign evidence",
+          sourceRefs: [{ sourceId: sourceB, sourceLocation: "Elsewhere", excerpt: "nope" }],
+        },
+      },
+    ]);
+    expect(foreignEvidence.body.state).toBe("FAILED");
+    expect(foreignEvidence.body.error).toContain("not found in this project");
+
+    const askWrite = await run(projectA, "ASK", [
+      {
+        tool: "requirement.propose",
+        input: { statement: "Ask mode must not write" },
+      },
+    ]);
+    expect(askWrite.body.state).toBe("FAILED");
+    expect(askWrite.body.error).toContain("read-only");
+  });
+
   it("Subphase 3.2.2: conversation CRUD, search, archive, resume, isolation", async () => {
     const stamp = Date.now();
     const password = "TestPass123!";

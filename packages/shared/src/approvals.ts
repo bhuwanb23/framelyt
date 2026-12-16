@@ -70,3 +70,13 @@ export type DecisionNoteInput = z.infer<typeof decisionNoteSchema>;
 
 export const emptyDecisionSchema = z.object({}).strict();
 export type EmptyDecisionInput = z.infer<typeof emptyDecisionSchema>;
+
+// 3.2.11: one audit-trail entry for an approval request's history timeline.
+export const approvalHistoryEventSchema = z.object({
+  id: idSchema,
+  action: z.string(),
+  actorId: idSchema.nullable(),
+  at: timestampSchema,
+  metadata: z.record(z.string(), z.unknown()).nullable(),
+});
+export type ApprovalHistoryEventDto = z.infer<typeof approvalHistoryEventSchema>;

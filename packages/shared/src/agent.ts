@@ -37,6 +37,13 @@ export const toolNameSchema = z.enum([
   "workflow.submit_review",
   "web.search",
   "web.fetch_page",
+  // 3.2.10: service-backed workspace operations. All create DRAFT state.
+  "product_entity.create_draft",
+  "requirement.propose",
+  "evidence.link",
+  "research_summary.create_draft",
+  "task_candidates.propose",
+  "plan.create_draft",
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
 
@@ -45,6 +52,12 @@ export const WRITE_TOOLS = [
   "artifact.update_draft",
   "change.propose",
   "workflow.submit_review",
+  "product_entity.create_draft",
+  "requirement.propose",
+  "evidence.link",
+  "research_summary.create_draft",
+  "task_candidates.propose",
+  "plan.create_draft",
 ] as const;
 export type WriteToolName = (typeof WRITE_TOOLS)[number];
 

@@ -3,6 +3,7 @@
 import type { JSX } from "react";
 import type { AgentEventDto, AgentRunDto } from "@onesource/shared";
 import { cn } from "@/lib/utils";
+import { ApprovalCard } from "./approval-card";
 
 /** The fields a run bubble needs. A run from the hook or from message metadata fits. */
 export type RunView = {
@@ -43,9 +44,15 @@ function isStagedChange(output: unknown): boolean {
 export function RunResult({
   run,
   onReviewApproval,
+  projectId,
+  onOpenArtifact,
+  onApprovalChanged,
 }: {
   run: RunView | null;
   onReviewApproval?: () => void;
+  projectId?: string;
+  onOpenArtifact?: (artifactId: string, title: string) => void;
+  onApprovalChanged?: () => void;
 }): JSX.Element | null {
   if (!run) return null;
   const outputs = ((run.result as { steps?: { output?: unknown }[] } | null)?.steps ?? []) as {
@@ -112,6 +119,15 @@ export function RunResult({
           ))}
         </ul>
       </details>
+
+      {stagedId ? (
+        <ApprovalCard
+          approvalId={stagedId}
+          projectId={projectId}
+          onOpenArtifact={onOpenArtifact}
+          onChanged={onApprovalChanged}
+        />
+      ) : null}
 
       {stagedId || createdDraftId ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">

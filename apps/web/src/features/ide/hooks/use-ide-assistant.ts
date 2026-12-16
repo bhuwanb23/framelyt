@@ -313,7 +313,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
       setActiveConversationArchived(detail.conversation.archivedAt !== null);
       setActiveConversationId(id);
     },
-    [setActiveConversationId],
+    [setActiveConversationId, projectId],
   );
 
   // 3.2.2: restore on project open. Server list first, remembered id second.
@@ -531,8 +531,10 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
             .slice(-MAX_MESSAGES),
         );
 
-        let completed: SendChatResponse | null = null;
-        let failure: { error?: string; state?: string } | null = null;
+        const completedRef: { current: SendChatResponse | null } = { current: null };
+        const failureRef: { current: { error?: string; state?: string } | null } = {
+          current: null,
+        };
         await streamChatEvents(projectId, assistantId, {
           signal: askController.signal,
           onEvent: (event) => {
@@ -553,15 +555,15 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
                 current.map((m) => (m.id === assistantId ? { ...m, liveStatus: event.state } : m)),
               );
             } else if (event.type === "message.completed") {
-              completed = event.response ?? null;
+              completedRef.current = event.response ?? null;
             } else if (event.type === "message.failed") {
-              failure = { error: event.error, state: event.state };
+              failureRef.current = { error: event.error, state: event.state };
             }
           },
         });
 
-        if (completed) {
-          const response: SendChatResponse = completed;
+        if (completedRef.current) {
+          const response: SendChatResponse = completedRef.current;
           if (response.context) setContextPreview(response.context);
           setMessages((current) =>
             current
@@ -579,12 +581,12 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
           if (detail) {
             setMessages(detail.messages.map(toAssistantMessage));
           }
-          if (failure?.state === "cancelled") {
+          if (failureRef.current?.state === "cancelled") {
             failedPromptRef.current = text;
             setError("Generation stopped. Partial text is saved in this chat.");
-          } else if (failure?.error) {
+          } else if (failureRef.current?.error) {
             failedPromptRef.current = text;
-            setError(failure.error);
+            setError(failureRef.current.error);
           }
         }
         void loadList().catch(() => undefined);

@@ -60,7 +60,7 @@ const PLAN_SYSTEM_PROMPT = [
   "Each Step: { id, objective, dependencies: string[], requiredTools: string[], expectedOutput, risks: string[], completionCondition, effort: { estimate, uncertainty }, toolInput?: object }.",
   "Use 2 to 6 steps with ids step-1, step-2, and so on.",
   "dependencies lists earlier step ids that must finish first. Never depend on a later step or on itself.",
-  "requiredTools may use only: workspace.read, project.read, product_entity.search, product_entity.read, artifact.read, knowledge.search, relationship.read, artifact.create_draft, artifact.update_draft, change.propose, workflow.submit_review.",
+  "requiredTools may use only: workspace.read, project.read, product_entity.search, product_entity.read, artifact.read, knowledge.search, relationship.read, artifact.create_draft, artifact.update_draft, change.propose, workflow.submit_review, product_entity.create_draft, requirement.propose, evidence.link, research_summary.create_draft, task_candidates.propose, plan.create_draft.",
   "Write tools (artifact.create_draft, artifact.update_draft) are proposals only. They run later, and only after a person approves the plan.",
   "toolInput holds the arguments for the first tool in requiredTools when the plan runs: knowledge.search needs query; product_entity.search accepts type; artifact.create_draft needs type, title, content.",
   "effort.estimate is plain text such as '10 minutes' or '1 hour'. effort.uncertainty is low, medium, or high.",
@@ -338,10 +338,10 @@ export class ChatService {
   ): Promise<SendChatResponse | null> {
     if (!key) return null;
     const userRow = await prisma.chatMessage.findFirst({
-      where: { idempotencyKey: key, role: "user" },
+      where: { idempotencyKey: key, role: "user", conversation: { projectId } },
       include: { conversation: true },
     });
-    if (!userRow || userRow.conversation.projectId !== projectId) return null;
+    if (!userRow) return null;
     const assistantRow = await prisma.chatMessage.findFirst({
       where: {
         conversationId: userRow.conversationId,
@@ -654,6 +654,7 @@ export class ChatService {
     const controller = new AbortController();
     let userRow: Awaited<ReturnType<typeof prisma.chatMessage.create>>;
     let assistantRow: Awaited<ReturnType<typeof prisma.chatMessage.create>>;
+    let updatedConversation: Awaited<ReturnType<typeof prisma.chatConversation.update>>;
     try {
       const created = await prisma.$transaction(async (tx) => {
         const u = await tx.chatMessage.create({
@@ -703,7 +704,7 @@ export class ChatService {
       });
       userRow = created.u;
       assistantRow = created.a;
-      var updatedConversation = created.updated;
+      updatedConversation = created.updated;
     } catch (error) {
       if ((error as { code?: unknown }).code === "P2002" && input.idempotencyKey) {
         const raced = await this.findIdempotentTurn(project.id, input.idempotencyKey);

@@ -6,10 +6,18 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { prisma } from "@onesource/database";
-import { createArtifactSchema, parseJsonSafe, type ToolName } from "@onesource/shared";
+import {
+  createArtifactSchema,
+  createEntitySchema,
+  createSourceReferenceSchema,
+  parseJsonSafe,
+  type CreateSourceReferenceInput,
+  type ToolName,
+} from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ArtifactsService } from "../artifacts/artifacts.service.js";
 import { KnowledgeService } from "../knowledge/knowledge.service.js";
+import { ProductBrainService } from "../product-brain/product-brain.service.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
 import { ApprovalsService } from "./approvals.service.js";
 import { StagedChangesService } from "./staged-changes.service.js";
@@ -27,6 +35,12 @@ export const WRITE_TOOL_NAMES = new Set([
   "artifact.update_draft",
   "change.propose",
   "workflow.submit_review",
+  "product_entity.create_draft",
+  "requirement.propose",
+  "evidence.link",
+  "research_summary.create_draft",
+  "task_candidates.propose",
+  "plan.create_draft",
 ]);
 
 // 3.2.8: read-only external fetches. They never write and never execute in
@@ -63,6 +77,14 @@ export const TOOL_PERMISSIONS: Record<string, string[]> = {
   "workflow.submit_review": ["PROPOSE_CHANGE"],
   "web.search": ["READ"],
   "web.fetch_page": ["READ"],
+  // 3.2.10: every workspace operation creates DRAFT state only, through
+  // ProductBrainService / ArtifactsService. No direct table writes.
+  "product_entity.create_draft": ["CREATE_DRAFT"],
+  "requirement.propose": ["CREATE_DRAFT"],
+  "evidence.link": ["EDIT_DRAFT"],
+  "research_summary.create_draft": ["CREATE_DRAFT"],
+  "task_candidates.propose": ["CREATE_DRAFT"],
+  "plan.create_draft": ["CREATE_DRAFT"],
 };
 
 /**
@@ -210,6 +232,86 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     parameters: obj({ url: { type: "string" } }, ["url"]),
     write: false,
   },
+  {
+    name: "product_entity.create_draft",
+    description:
+      "Create a DRAFT Product Brain entity of any type, optionally with source references.",
+    parameters: obj(
+      {
+        type: { type: "string" },
+        title: { type: "string" },
+        payload: { type: "object" },
+        sourceRefs: { type: "array", items: { type: "object" } },
+      },
+      ["type", "title", "payload"],
+    ),
+    write: true,
+  },
+  {
+    name: "requirement.propose",
+    description:
+      "Propose a DRAFT requirement entity from a statement, optionally with evidence source references.",
+    parameters: obj(
+      {
+        title: { type: "string" },
+        statement: { type: "string" },
+        priority: { type: "string", enum: ["MUST", "SHOULD", "COULD", "WONT"] },
+        sourceRefs: { type: "array", items: { type: "object" } },
+      },
+      ["statement"],
+    ),
+    write: true,
+  },
+  {
+    name: "evidence.link",
+    description: "Link evidence (a source reference) to a DRAFT entity.",
+    parameters: obj(
+      {
+        entityId: { type: "string" },
+        sourceId: { type: "string" },
+        sourceLocation: { type: "string" },
+        excerpt: { type: "string" },
+        verificationStatus: {
+          type: "string",
+          enum: ["SUPPORTED", "UNVERIFIED", "CONTRADICTED", "STALE"],
+        },
+      },
+      ["entityId", "sourceLocation"],
+    ),
+    write: true,
+  },
+  {
+    name: "research_summary.create_draft",
+    description: "Create a DRAFT research summary document with cited sources.",
+    parameters: obj(
+      {
+        title: { type: "string" },
+        content: { type: "string" },
+        sourceRefs: { type: "array", items: { type: "object" } },
+      },
+      ["title", "content"],
+    ),
+    write: true,
+  },
+  {
+    name: "task_candidates.propose",
+    description: "Propose up to 10 DRAFT task entities.",
+    parameters: obj({ tasks: { type: "array", items: { type: "object" } } }, ["tasks"]),
+    write: true,
+  },
+  {
+    name: "plan.create_draft",
+    description: "Create a structured plan as a DRAFT document.",
+    parameters: obj(
+      {
+        title: { type: "string" },
+        summary: { type: "string" },
+        steps: { type: "array", items: { type: "object" } },
+      },
+      ["title", "steps"],
+    ),
+    write: true,
+  },
 ];
 
 export const AGENT_FORBIDDEN_PERMISSIONS = new Set([
@@ -223,6 +325,8 @@ export interface ToolContext {
   projectId: string;
   workspaceId: string;
   mode: "ASK" | "PLAN" | "AGENT";
+  // 3.2.10: provenance for created drafts (which run made this).
+  runId?: string;
 }
 
 function asRecord(input: unknown): Record<string, unknown> {
@@ -242,6 +346,7 @@ export class ToolsService {
     @Inject(RelationshipsService) private readonly relationships: RelationshipsService,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(WebResearchService) private readonly web: WebResearchService,
+    @Inject(ProductBrainService) private readonly brain: ProductBrainService,
   ) {}
 
   private assertModeAllows(ctx: ToolContext, tool: ToolName): void {
@@ -272,6 +377,53 @@ export class ToolsService {
     if (required.length === 0) {
       throw new ForbiddenException(`Tool ${tool} has no permission mapping. Access denied.`);
     }
+  }
+
+  // 3.2.10: provenance recorded on every agent-created draft.
+  private provenance(ctx: ToolContext, tool: ToolName) {
+    return { runId: ctx.runId ?? null, projectId: ctx.projectId, tool, actorId: ctx.userId };
+  }
+
+  private parseSourceRefs(raw: unknown): CreateSourceReferenceInput[] {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw) || raw.length > 10) {
+      throw new BadRequestException("sourceRefs must be an array of at most 10 references.");
+    }
+    return raw.map((item, index) => {
+      const parsed = createSourceReferenceSchema.safeParse(item);
+      if (!parsed.success) {
+        throw new BadRequestException(
+          `sourceRefs[${index}]: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
+        );
+      }
+      return parsed.data;
+    });
+  }
+
+  /**
+   * 3.2.10: create a DRAFT entity through ProductBrainService (strict
+   * per-type payload validation happens there) and attach evidence refs.
+   * Status from tool input is always ignored: agents create drafts only.
+   */
+  private async createDraftEntity(
+    ctx: ToolContext,
+    tool: ToolName,
+    type: unknown,
+    title: unknown,
+    payload: unknown,
+    sourceRefsRaw: unknown,
+  ): Promise<Record<string, unknown>> {
+    const refs = this.parseSourceRefs(sourceRefsRaw);
+    const parsed = createEntitySchema.safeParse({ type, title, payload, status: "DRAFT" });
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+    }
+    const entity = await this.brain.createEntity(ctx.userId, ctx.projectId, parsed.data);
+    const sourceReferences = [];
+    for (const ref of refs) {
+      sourceReferences.push(await this.brain.attachSource(ctx.userId, entity.id, ref));
+    }
+    return { entity, sourceReferences, provenance: this.provenance(ctx, tool) };
   }
 
   async execute(ctx: ToolContext, tool: ToolName, rawInput: unknown): Promise<unknown> {
@@ -508,6 +660,209 @@ export class ToolsService {
           throw new BadRequestException("web.fetch_page needs a url.");
         }
         return await this.web.fetchPage(ctx.userId, url.trim());
+      }
+      case "product_entity.create_draft": {
+        return await this.createDraftEntity(
+          ctx,
+          tool,
+          input.type,
+          input.title,
+          input.payload,
+          input.sourceRefs,
+        );
+      }
+      case "requirement.propose": {
+        const statement = typeof input.statement === "string" ? input.statement : "";
+        if (!statement.trim()) {
+          throw new BadRequestException("requirement.propose needs a statement.");
+        }
+        const title =
+          typeof input.title === "string" && input.title.trim()
+            ? input.title
+            : statement.trim().slice(0, 120);
+        return await this.createDraftEntity(
+          ctx,
+          tool,
+          "REQUIREMENT",
+          title,
+          {
+            statement,
+            ...(typeof input.priority === "string" ? { priority: input.priority } : {}),
+          },
+          input.sourceRefs,
+        );
+      }
+      case "evidence.link": {
+        const entityId = input.entityId;
+        if (typeof entityId !== "string" || !entityId) {
+          throw new BadRequestException("evidence.link needs entityId.");
+        }
+        const entity = await this.brain.getEntity(ctx.userId, entityId);
+        if (entity.projectId !== ctx.projectId) {
+          throw new NotFoundException("Entity not found in this project");
+        }
+        if (entity.status !== "DRAFT") {
+          throw new ForbiddenException(
+            "evidence.link only attaches to DRAFT entities. Approved entities change through proposals.",
+          );
+        }
+        const parsed = createSourceReferenceSchema.safeParse({
+          ...(typeof input.sourceId === "string" ? { sourceId: input.sourceId } : {}),
+          sourceLocation: input.sourceLocation,
+          ...(typeof input.excerpt === "string" ? { excerpt: input.excerpt } : {}),
+          ...(typeof input.verificationStatus === "string"
+            ? { verificationStatus: input.verificationStatus }
+            : {}),
+          ...(typeof input.retrievedAt === "string" ? { retrievedAt: input.retrievedAt } : {}),
+        });
+        if (!parsed.success) {
+          throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+        }
+        const sourceReference = await this.brain.attachSource(ctx.userId, entityId, parsed.data);
+        return { entityId, sourceReference, provenance: this.provenance(ctx, tool) };
+      }
+      case "research_summary.create_draft": {
+        const title = typeof input.title === "string" ? input.title : "";
+        const content =
+          typeof input.content === "string"
+            ? input.content
+            : typeof input.summary === "string"
+              ? input.summary
+              : "";
+        if (!title.trim() || !content.trim()) {
+          throw new BadRequestException("research_summary.create_draft needs title and content.");
+        }
+        const citations: string[] = [];
+        if (input.sourceRefs !== undefined && input.sourceRefs !== null) {
+          if (!Array.isArray(input.sourceRefs) || input.sourceRefs.length > 20) {
+            throw new BadRequestException("sourceRefs must be an array of at most 20 citations.");
+          }
+          for (const [i, raw] of input.sourceRefs.entries()) {
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+              throw new BadRequestException(`sourceRefs[${i}] must be an object.`);
+            }
+            const ref = raw as Record<string, unknown>;
+            const refTitle = typeof ref.title === "string" ? ref.title : "";
+            const refUrl = typeof ref.url === "string" ? ref.url : "";
+            const refExcerpt = typeof ref.excerpt === "string" ? ref.excerpt : "";
+            if (!refTitle.trim() && !refUrl.trim()) {
+              throw new BadRequestException(`sourceRefs[${i}] needs a title or url.`);
+            }
+            citations.push(
+              `- ${refTitle.trim() || refUrl.trim()}${refUrl.trim() ? ` (${refUrl.trim()})` : ""}` +
+                `${refExcerpt.trim() ? ` — ${refExcerpt.trim()}` : ""}`,
+            );
+          }
+        }
+        const fullContent =
+          citations.length > 0
+            ? `${content.trim()}\n\nSources:\n${citations.join("\n")}`
+            : content.trim();
+        const parsed = createArtifactSchema.safeParse({
+          type: "DOCUMENT",
+          title,
+          contentFormat: "TEXT",
+          content: fullContent,
+        });
+        if (!parsed.success) {
+          throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+        }
+        const artifact = await this.artifacts.createArtifact(ctx.userId, ctx.projectId, {
+          ...parsed.data,
+          status: "DRAFT",
+        });
+        return {
+          artifact,
+          sourceCount: citations.length,
+          provenance: this.provenance(ctx, tool),
+        };
+      }
+      case "task_candidates.propose": {
+        if (!Array.isArray(input.tasks) || input.tasks.length < 1 || input.tasks.length > 10) {
+          throw new BadRequestException("task_candidates.propose needs 1 to 10 tasks.");
+        }
+        // Validate every candidate before creating any, so a bad item does
+        // not leave a half-created batch behind.
+        const validated = input.tasks.map((raw, i) => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            throw new BadRequestException(`tasks[${i}] must be an object.`);
+          }
+          const t = raw as Record<string, unknown>;
+          const title = typeof t.title === "string" ? t.title.trim() : "";
+          const description = typeof t.description === "string" ? t.description.trim() : "";
+          if (!title || !description) {
+            throw new BadRequestException(`tasks[${i}] needs a title and a description.`);
+          }
+          return { title, description };
+        });
+        const created = [];
+        for (const task of validated) {
+          created.push(
+            await this.brain.createEntity(ctx.userId, ctx.projectId, {
+              type: "TASK",
+              title: task.title,
+              status: "DRAFT",
+              payload: { description: task.description },
+            }),
+          );
+        }
+        return { created, count: created.length, provenance: this.provenance(ctx, tool) };
+      }
+      case "plan.create_draft": {
+        const title = typeof input.title === "string" ? input.title.trim() : "";
+        if (!title) {
+          throw new BadRequestException("plan.create_draft needs a title.");
+        }
+        if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > 10) {
+          throw new BadRequestException("plan.create_draft needs 1 to 10 steps.");
+        }
+        const lines: string[] = [`# ${title}`, ""];
+        if (typeof input.summary === "string" && input.summary.trim()) {
+          lines.push(input.summary.trim(), "");
+        }
+        input.steps.forEach((raw, i) => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            throw new BadRequestException(`steps[${i}] must be an object.`);
+          }
+          const s = raw as Record<string, unknown>;
+          const stepId = typeof s.id === "string" && s.id.trim() ? s.id.trim() : `step-${i + 1}`;
+          const objective = typeof s.objective === "string" ? s.objective.trim() : "";
+          if (!objective) {
+            throw new BadRequestException(`steps[${i}] needs an objective.`);
+          }
+          lines.push(`## ${stepId}. ${objective}`);
+          if (Array.isArray(s.dependencies) && s.dependencies.length > 0) {
+            lines.push(`- Depends on: ${s.dependencies.map(String).join(", ")}`);
+          }
+          if (typeof s.expectedOutput === "string" && s.expectedOutput.trim()) {
+            lines.push(`- Expected output: ${s.expectedOutput.trim()}`);
+          }
+          if (typeof s.completionCondition === "string" && s.completionCondition.trim()) {
+            lines.push(`- Done when: ${s.completionCondition.trim()}`);
+          }
+          if (Array.isArray(s.risks) && s.risks.length > 0) {
+            lines.push(`- Risks: ${s.risks.map(String).join("; ")}`);
+          }
+          lines.push("");
+        });
+        const parsed = createArtifactSchema.safeParse({
+          type: "DOCUMENT",
+          title,
+          contentFormat: "TEXT",
+          content: lines.join("\n").trim(),
+        });
+        if (!parsed.success) {
+          throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+        }
+        const artifact = await this.artifacts.createArtifact(ctx.userId, ctx.projectId, {
+          ...parsed.data,
+          status: "DRAFT",
+        });
+        return {
+          artifact,
+          stepCount: input.steps.length,
+          provenance: this.provenance(ctx, tool),
+        };
       }
       default:
         throw new BadRequestException(`Unknown tool: ${tool}`);

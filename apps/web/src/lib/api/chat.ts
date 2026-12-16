@@ -155,11 +155,12 @@ export async function streamChatEvents(
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
-    let cut = buffer.indexOf("\n\n");
-    while (cut >= 0) {
-      handleFrame(buffer.slice(0, cut));
-      buffer = buffer.slice(cut + 2);
-      cut = buffer.indexOf("\n\n");
+    // SSE frames end with a blank line (CRLF or LF depending on the server).
+    let match = buffer.match(/\r\n\r\n|\n\n/);
+    while (match) {
+      handleFrame(buffer.slice(0, match.index));
+      buffer = buffer.slice((match.index ?? 0) + match[0].length);
+      match = buffer.match(/\r\n\r\n|\n\n/);
     }
   }
   if (buffer.trim()) handleFrame(buffer);

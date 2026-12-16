@@ -10,6 +10,7 @@ import { prisma } from "@onesource/database";
 import {
   parseJsonSafe,
   type ApprovalDto,
+  type ApprovalHistoryEventDto,
   type ApproveApprovalInput,
   type CreateApprovalInput,
   type DecisionNoteInput,
@@ -250,6 +251,25 @@ export class ApprovalsService {
       approvalId: created.id,
     });
     return this.toDto(created);
+  }
+
+  /**
+   * 3.2.11: audit-trail timeline for one request (approval.* events on the
+   * approval id plus change.staged on the linked staged change).
+   */
+  async approvalHistory(userId: string, approvalId: string): Promise<ApprovalHistoryEventDto[]> {
+    const row = await this.loadApproval(userId, approvalId);
+    const rows = await prisma.auditEvent.findMany({
+      where: { OR: [{ entityId: row.id }, { entityId: row.stagedChangeId }] },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      action: r.action,
+      actorId: r.actorId,
+      at: r.createdAt.toISOString(),
+      metadata: parseJsonSafe<Record<string, unknown> | null>(r.metadata, null),
+    }));
   }
 
   async listForProject(userId: string, projectId: string): Promise<ApprovalDto[]> {
