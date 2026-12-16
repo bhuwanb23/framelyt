@@ -1,9 +1,13 @@
 import type {
   AgentRunDto,
+  ChatContextSummaryDto,
+  ChatStreamCancelDto,
+  ChatStreamEventDto,
   ChatConversationDto,
   ChatMessageDto,
   ChatPlan,
   ConversationDetail,
+  InspectContextRequestInput,
   ModelsResponse,
   SendChatRequestInput,
   SendChatResponse,
@@ -79,6 +83,96 @@ export function sendChat(
     method: "POST",
     body: JSON.stringify(input),
     signal,
+  });
+}
+
+/**
+ * 3.2.9: start a streaming turn. Returns the placeholder pair immediately;
+ * generation continues server-side and is followed with streamChatEvents.
+ */
+export function startChatStream(
+  projectId: string,
+  input: SendChatRequestInput,
+  signal?: AbortSignal,
+): Promise<SendChatResponse> {
+  return apiFetch<SendChatResponse>(`/projects/${projectId}/chat/stream`, {
+    method: "POST",
+    body: JSON.stringify(input),
+    signal,
+  });
+}
+
+/** 3.2.9: cancel an in-flight generation. Partial text is kept server-side. */
+export function cancelChatStream(
+  projectId: string,
+  messageId: string,
+): Promise<ChatStreamCancelDto> {
+  return apiFetch<ChatStreamCancelDto>(`/projects/${projectId}/chat/messages/${messageId}/cancel`, {
+    method: "POST",
+  });
+}
+
+/**
+ * 3.2.9: follow one assistant message stream over SSE. Replays persisted
+ * events after `after` and resolves when the stream completes. Reconnect
+ * by calling again with the last seen seq — the server dedupes by seq.
+ */
+export async function streamChatEvents(
+  projectId: string,
+  messageId: string,
+  options: {
+    after?: number;
+    signal?: AbortSignal;
+    onEvent: (event: ChatStreamEventDto) => void;
+  },
+): Promise<void> {
+  const query = options.after !== undefined ? `?after=${options.after}` : "";
+  const apiBase = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+  const res = await fetch(
+    `${apiBase}/projects/${projectId}/chat/messages/${messageId}/stream${query}`,
+    { headers: { Accept: "text/event-stream" }, credentials: "include", signal: options.signal },
+  );
+  if (!res.ok || !res.body) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Stream failed (${res.status}).`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const handleFrame = (frame: string): void => {
+    const dataLines = frame
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim());
+    if (dataLines.length === 0) return;
+    try {
+      options.onEvent(JSON.parse(dataLines.join("\n")) as ChatStreamEventDto);
+    } catch {
+      // A malformed frame is skipped; the next poll/replay resyncs by seq.
+    }
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut = buffer.indexOf("\n\n");
+    while (cut >= 0) {
+      handleFrame(buffer.slice(0, cut));
+      buffer = buffer.slice(cut + 2);
+      cut = buffer.indexOf("\n\n");
+    }
+  }
+  if (buffer.trim()) handleFrame(buffer);
+}
+
+/** 3.2.7: pre-send context inspection. No model call, nothing persisted. */
+export function previewContext(
+  projectId: string,
+  input: InspectContextRequestInput,
+): Promise<ChatContextSummaryDto> {
+  return apiFetch<ChatContextSummaryDto>(`/projects/${projectId}/chat/context-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 

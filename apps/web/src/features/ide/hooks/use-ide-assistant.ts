@@ -6,6 +6,7 @@ import type {
   AgentMode,
   AgentRunDto,
   AgentStep,
+  ChatContextSummaryDto,
   ChatConversationDto,
   ChatMessageDto,
   ChatPlan,
@@ -19,7 +20,10 @@ import {
   executePlan as executePlanApi,
   getConversation,
   listConversations,
-  sendChat,
+  cancelChatStream,
+  previewContext as previewContextApi,
+  startChatStream,
+  streamChatEvents,
   updateConversation,
   updatePlan as updatePlanApi,
 } from "@/lib/api/chat";
@@ -46,6 +50,11 @@ export type AssistantMessage = {
   stagedDraftId?: string;
   // 3.2.3: stored answer facts shown as chips under the bubble.
   sources?: ChatMessageDto["sources"];
+  // 3.2.7: context snapshot used for this answer (from stored metadata).
+  context?: ChatContextSummaryDto;
+  // 3.2.9: true while server generation for this bubble is in flight.
+  streaming?: boolean;
+  liveStatus?: string;
   uncertainty?: ChatMessageDto["uncertainty"];
   provider?: string;
   model?: string;
@@ -70,6 +79,18 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** 3.2.7: read the stored context snapshot without trusting its exact shape. */
+function contextFromMetadata(
+  metadata: ChatMessageDto["metadata"],
+): ChatContextSummaryDto | undefined {
+  const raw = metadata?.context;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const candidate = raw as Partial<ChatContextSummaryDto>;
+  if (!Array.isArray(candidate.sources) || typeof candidate.projectId !== "string")
+    return undefined;
+  return candidate as ChatContextSummaryDto;
+}
+
 function toAssistantMessage(row: ChatMessageDto): AssistantMessage {
   return {
     id: row.id,
@@ -78,6 +99,8 @@ function toAssistantMessage(row: ChatMessageDto): AssistantMessage {
     runId: row.runId ?? undefined,
     createdAt: row.createdAt,
     sources: row.sources,
+    streaming: row.metadata?.streaming === true,
+    context: contextFromMetadata(row.metadata),
     uncertainty: row.uncertainty,
     provider: typeof row.metadata?.provider === "string" ? row.metadata.provider : undefined,
     model: typeof row.metadata?.model === "string" ? row.metadata.model : undefined,
@@ -191,6 +214,9 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   const [showArchived, setShowArchived] = useState(false);
   const [legacyNote, setLegacyNote] = useState(false);
   const [references, setReferences] = useState<AssistantReference[]>([]);
+  // 3.2.7: latest context snapshot (preview or last send) for the inspector.
+  const [contextPreview, setContextPreview] = useState<ChatContextSummaryDto | null>(null);
+  const contextSeqRef = useRef(0);
   const [events, setEvents] = useState<AgentEventDto[]>([]);
   const [activeRun, setActiveRun] = useState<AgentRunDto | null>(null);
   const [error, setError] = useState("");
@@ -201,6 +227,9 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   // restored text from failedPromptRef after the abort lands.
   const askAbortRef = useRef<AbortController | null>(null);
   const failedPromptRef = useRef<string>("");
+  // 3.2.9: assistant message currently generating (for cancel + resume).
+  const streamingMessageIdRef = useRef<string | null>(null);
+  const resumingRef = useRef<Set<string>>(new Set());
   const runTokenRef = useRef<string | null>(null);
   const inFlightRef = useRef(false);
   const streamedSeqRef = useRef(0);
@@ -241,7 +270,46 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   const openConversation = useCallback(
     async (id: string): Promise<void> => {
       const detail = await getConversation(id);
-      setMessages(detail.messages.map(toAssistantMessage));
+      const mapped = detail.messages.map(toAssistantMessage);
+      setMessages(mapped);
+      // 3.2.7: restore the inspector from the newest stored snapshot.
+      const lastContext = [...mapped].reverse().find((m) => m.context)?.context;
+      setContextPreview(lastContext ?? null);
+      // 3.2.9: a bubble still generating when the panel closed resumes from
+      // persisted events (no duplicates: replay reapplies full-buffer text).
+      const inflight = [...mapped].reverse().find((m) => m.role === "assistant" && m.streaming);
+      if (inflight && projectId && !resumingRef.current.has(inflight.id)) {
+        resumingRef.current.add(inflight.id);
+        const assistantId = inflight.id;
+        const conversationId = id;
+        void (async () => {
+          try {
+            await streamChatEvents(projectId, assistantId, {
+              onEvent: (event) => {
+                if (event.type === "message.delta") {
+                  setMessages((current) =>
+                    current.map((m) =>
+                      m.id === assistantId
+                        ? {
+                            ...m,
+                            text: event.text ?? m.text + (event.delta ?? ""),
+                            streaming: true,
+                          }
+                        : m,
+                    ),
+                  );
+                }
+              },
+            });
+            const fresh = await getConversation(conversationId).catch(() => null);
+            if (fresh) setMessages(fresh.messages.map(toAssistantMessage));
+          } catch {
+            // Advisory resume: stored partial text remains visible.
+          } finally {
+            resumingRef.current.delete(assistantId);
+          }
+        })();
+      }
       setActiveConversationArchived(detail.conversation.archivedAt !== null);
       setActiveConversationId(id);
     },
@@ -257,6 +325,11 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     activeConversationRef.current = null;
     setMessages([]);
     setConversations([]);
+    // 3.2.7: references and the inspector snapshot belong to one project.
+    // Clearing them here is the client half of the no-leakage rule; the
+    // server independently drops foreign references.
+    setReferences([]);
+    setContextPreview(null);
     setActiveConversationIdState(null);
     setActiveConversationArchived(false);
     setEvents([]);
@@ -333,6 +406,45 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     setReferences((current) => current.filter((item) => item.id !== id || item.kind !== kind));
   }, []);
 
+  /**
+   * 3.2.7: ask the server what context a send would use right now. Same
+   * engine as a real send, no model call. Sequence-guarded so a slow reply
+   * for an old project/reference set cannot overwrite the current one.
+   */
+  const refreshContextPreview = useCallback(
+    async (promptOverride?: string): Promise<void> => {
+      if (!projectId) return;
+      const seq = ++contextSeqRef.current;
+      const active = activeReference(activeTab);
+      const allRefs = active ? [active, ...references] : references;
+      const entityIds = allRefs.filter((r) => r.kind === "entity").map((r) => r.id);
+      const artifactId = allRefs.find((r) => r.kind === "artifact")?.id;
+      const selectedText =
+        allRefs
+          .filter((r) => r.kind === "selection" && r.excerpt)
+          .map((r) => r.excerpt)
+          .join("\n") || undefined;
+      try {
+        const summary = await previewContextApi(projectId, {
+          prompt: promptOverride?.trim() || "Context preview",
+          selectedEntityIds: entityIds.length > 0 ? entityIds : undefined,
+          selectedArtifactId: artifactId,
+          selectedText,
+        });
+        if (seq === contextSeqRef.current) setContextPreview(summary);
+      } catch {
+        // The inspector is advisory. A failed preview keeps the last snapshot.
+      }
+    },
+    [projectId, activeTab, references],
+  );
+
+  // Refresh the inspector when the reference set or active document changes.
+  useEffect(() => {
+    if (!projectId) return;
+    void refreshContextPreview();
+  }, [refreshContextPreview, projectId]);
+
   const referenceIds = useCallback(
     (refs: AssistantReference[]): { entityIds: string[]; artifactId?: string } => {
       const entityIds = refs.filter((r) => r.kind === "entity").map((r) => r.id);
@@ -383,42 +495,122 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
       };
       setMessages((current) => [...current, optimistic, pending].slice(-MAX_MESSAGES));
       try {
-        const response: SendChatResponse = await sendChat(
+        // 3.2.9: start the turn, then follow persisted SSE events. The
+        // idempotency key makes a retried start return the same pair.
+        const idempotencyKey =
+          typeof globalThis.crypto?.randomUUID === "function"
+            ? globalThis.crypto.randomUUID()
+            : makeId("idem");
+        const started: SendChatResponse = await startChatStream(
           projectId,
           {
             mode,
-            prompt: selectionText ? `${text}\n\nSelected text:\n${selectionText}` : text,
+            // 3.2.7: the prompt stays the user's words. Selected text rides
+            // as structured context, and the response carries the snapshot.
+            prompt: text,
             conversationId,
             selectedEntityIds: entityIds,
             selectedArtifactId: artifactId,
+            selectedText: selectionText || undefined,
+            idempotencyKey,
           },
           askController.signal,
         );
-        setActiveConversationId(response.conversation.id);
-        setActiveConversationArchived(response.conversation.archivedAt !== null);
+        if (started.context) setContextPreview(started.context);
+        setActiveConversationId(started.conversation.id);
+        setActiveConversationArchived(started.conversation.archivedAt !== null);
+        const assistantId = started.assistantMessage.id;
+        streamingMessageIdRef.current = assistantId;
         setMessages((current) =>
           current
             .filter((m) => m.id !== optimistic.id && m.id !== pending.id)
             .concat([
-              toAssistantMessage(response.userMessage),
-              toAssistantMessage(response.assistantMessage),
+              toAssistantMessage(started.userMessage),
+              { ...toAssistantMessage(started.assistantMessage), text: "", streaming: true },
             ])
             .slice(-MAX_MESSAGES),
         );
+
+        let completed: SendChatResponse | null = null;
+        let failure: { error?: string; state?: string } | null = null;
+        await streamChatEvents(projectId, assistantId, {
+          signal: askController.signal,
+          onEvent: (event) => {
+            if (event.type === "message.delta") {
+              setMessages((current) =>
+                current.map((m) =>
+                  m.id === assistantId
+                    ? {
+                        ...m,
+                        text: event.text ?? m.text + (event.delta ?? ""),
+                        liveStatus: undefined,
+                      }
+                    : m,
+                ),
+              );
+            } else if (event.type === "agent.status" && event.state) {
+              setMessages((current) =>
+                current.map((m) => (m.id === assistantId ? { ...m, liveStatus: event.state } : m)),
+              );
+            } else if (event.type === "message.completed") {
+              completed = event.response ?? null;
+            } else if (event.type === "message.failed") {
+              failure = { error: event.error, state: event.state };
+            }
+          },
+        });
+
+        if (completed) {
+          const response: SendChatResponse = completed;
+          if (response.context) setContextPreview(response.context);
+          setMessages((current) =>
+            current
+              .filter((m) => m.id !== assistantId && m.id !== response.userMessage.id)
+              .concat([
+                toAssistantMessage(response.userMessage),
+                toAssistantMessage(response.assistantMessage),
+              ])
+              .slice(-MAX_MESSAGES),
+          );
+        } else {
+          // Failed or cancelled: show exactly what the server persisted
+          // (partial text included) instead of guessing locally.
+          const detail = await getConversation(started.conversation.id).catch(() => null);
+          if (detail) {
+            setMessages(detail.messages.map(toAssistantMessage));
+          }
+          if (failure?.state === "cancelled") {
+            failedPromptRef.current = text;
+            setError("Generation stopped. Partial text is saved in this chat.");
+          } else if (failure?.error) {
+            failedPromptRef.current = text;
+            setError(failure.error);
+          }
+        }
         void loadList().catch(() => undefined);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
-          // 3.2.3 stop: drop both optimistic bubbles, restore the draft text.
+          // 3.2.3 stop: the server keeps partial text; restore draft text.
           failedPromptRef.current = text;
           setError("Generation stopped. Your text is back in the composer.");
+          const activeId = activeConversationRef.current;
+          if (activeId) {
+            const detail = await getConversation(activeId).catch(() => null);
+            if (detail) setMessages(detail.messages.map(toAssistantMessage));
+          } else {
+            setMessages((current) =>
+              current.filter((m) => m.id !== pending.id && m.id !== optimistic.id),
+            );
+          }
         } else {
           setError(err instanceof Error ? err.message : "Could not send the message");
           failedPromptRef.current = text;
+          setMessages((current) =>
+            current.filter((m) => m.id !== pending.id && m.id !== optimistic.id),
+          );
         }
-        setMessages((current) =>
-          current.filter((m) => m.id !== pending.id && m.id !== optimistic.id),
-        );
       } finally {
+        streamingMessageIdRef.current = null;
         askAbortRef.current = null;
         inFlightRef.current = false;
         setStarting(false);
@@ -585,10 +777,16 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   // 3.2.3: stop an in-flight Ask send. Plan/Agent stops use cancel() (run path).
   const stopAsk = useCallback((): boolean => {
     if (!askAbortRef.current) return false;
+    // 3.2.9: tell the server to stop generating (partial text is kept),
+    // then drop the local SSE connection.
+    const streamingId = streamingMessageIdRef.current;
+    if (streamingId && projectId) {
+      void cancelChatStream(projectId, streamingId).catch(() => undefined);
+    }
     askAbortRef.current.abort();
     askAbortRef.current = null;
     return true;
-  }, []);
+  }, [projectId]);
 
   // 3.2.3: resend the last user prompt in Ask mode (current references).
   // The old answer stays in history; this appends a new turn pair.
@@ -818,6 +1016,8 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   return {
     messages,
     references,
+    contextPreview,
+    refreshContextPreview,
     events,
     activeRun,
     starting,

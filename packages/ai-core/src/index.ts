@@ -280,7 +280,10 @@ export class OpenAiCompatibleProvider implements AiProvider {
     }
   }
 
-  private async postChat(input: GenerateInput): Promise<OpenAiChatResponse> {
+  private async postChat(
+    input: GenerateInput,
+    tools?: Array<{ name: string; description?: string; parameters?: unknown }>,
+  ): Promise<OpenAiChatResponse> {
     const model = this.modelId(input.model);
     const runOnce = async (attempt: number, signal: AbortSignal): Promise<OpenAiChatResponse> => {
       void attempt;
@@ -288,6 +291,20 @@ export class OpenAiCompatibleProvider implements AiProvider {
         model,
         messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
         ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+        // 3.2.8: function-tool definitions in the OpenAI wire shape.
+        ...(tools && tools.length > 0
+          ? {
+              tools: tools.map((tool) => ({
+                type: "function",
+                function: {
+                  name: tool.name,
+                  ...(tool.description ? { description: tool.description } : {}),
+                  parameters: tool.parameters ?? { type: "object", properties: {} },
+                },
+              })),
+              tool_choice: "auto",
+            }
+          : {}),
       };
       const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
@@ -374,9 +391,64 @@ export class OpenAiCompatibleProvider implements AiProvider {
     input: GenerateInput,
     tools: unknown[],
   ): Promise<{ text: string; toolCalls: ToolCallShape[]; usage: Usage; model: string }> {
-    void tools;
-    const result = await this.generate(input);
-    return { text: result.text, toolCalls: [], usage: result.usage, model: result.model };
+    // 3.2.8: real provider tool-calling. Definitions arrive as
+    // { name, description?, parameters? } and are sent in OpenAI shape.
+    // Returned calls carry parsed JSON arguments; malformed arguments are a
+    // provider error, never a silent empty object.
+    const definitions = (Array.isArray(tools) ? tools : []).filter(
+      (tool): tool is { name: string; description?: string; parameters?: unknown } =>
+        typeof tool === "object" &&
+        tool !== null &&
+        typeof (tool as { name?: unknown }).name === "string",
+    );
+    const data = await this.postChat(input, definitions);
+    const choice = data.choices?.[0];
+    const usage: Usage = {
+      promptTokens: data.usage?.prompt_tokens ?? 0,
+      completionTokens: data.usage?.completion_tokens ?? 0,
+      totalTokens: data.usage?.total_tokens ?? 0,
+    };
+    const rawCalls = Array.isArray(choice?.message?.tool_calls)
+      ? (choice.message.tool_calls as Array<{
+          id?: unknown;
+          function?: { name?: unknown; arguments?: unknown };
+        }>)
+      : [];
+    const toolCalls: ToolCallShape[] = rawCalls.map((call, index) => {
+      const name = typeof call.function?.name === "string" ? call.function.name : "";
+      if (!name) {
+        throw new AiProviderError(
+          "AI_PROVIDER_ERROR",
+          "Provider returned a tool call with no name.",
+        );
+      }
+      let args: Record<string, unknown> = {};
+      const rawArgs = call.function?.arguments;
+      if (typeof rawArgs === "string" && rawArgs.trim().length > 0) {
+        try {
+          const parsed = JSON.parse(rawArgs) as unknown;
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            args = parsed as Record<string, unknown>;
+          }
+        } catch {
+          throw new AiProviderError(
+            "AI_PROVIDER_ERROR",
+            `Provider returned malformed arguments for tool ${name}.`,
+          );
+        }
+      }
+      return {
+        id: typeof call.id === "string" && call.id ? call.id : `call-${index + 1}`,
+        name,
+        arguments: args,
+      };
+    });
+    return {
+      text: choice?.message?.content ?? "",
+      toolCalls,
+      usage,
+      model: data.model ?? this.modelId(input.model),
+    };
   }
 }
 

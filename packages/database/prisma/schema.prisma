@@ -504,8 +504,31 @@ model ChatMessage {
   blocksJson     String   @default("[]")
   toolCallsJson  String   @default("[]")
   metadataJson   String?
+  // 3.2.9: client-supplied idempotency key for the send that created this
+  // row (stored on the user turn). Null for legacy rows.
+  idempotencyKey String?  @unique
   createdAt      DateTime @default(now())
 
   @@index([conversationId, createdAt])
   @@map("chat_messages")
+}
+
+// 3.2.9: persisted chat stream events. One stream per assistant message
+// (streamKey = assistant message id); seq is monotonic within the stream so
+// clients can replay after any sequence and reconnect safely.
+model ChatStreamEvent {
+  id             String   @id @default(cuid())
+  streamKey      String
+  projectId      String
+  conversationId String
+  messageId      String?
+  runId          String?
+  seq            Int
+  type           String
+  payloadJson    String   @default("{}")
+  createdAt      DateTime @default(now())
+
+  @@unique([streamKey, seq])
+  @@index([streamKey, createdAt])
+  @@map("chat_stream_events")
 }

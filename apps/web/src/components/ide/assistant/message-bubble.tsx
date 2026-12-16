@@ -52,7 +52,8 @@ export function MessageBubble({
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
   const isUser = message.role === "user";
-  const isPending = message.text === "Thinking…";
+  const isPending =
+    message.text === "Thinking…" || (message.streaming === true && message.text === "");
 
   const copy = async (): Promise<void> => {
     try {
@@ -82,7 +83,9 @@ export function MessageBubble({
           <span className="chat-dot" />
           <span className="chat-dot" />
           <span className="chat-dot" />
-          <span className="ml-1">Thinking…</span>
+          <span className="ml-1">
+            {message.liveStatus ? `${message.liveStatus}…` : "Thinking…"}
+          </span>
         </p>
       ) : isUser ? (
         <p className="mt-1 whitespace-pre-wrap text-sm">{message.text}</p>

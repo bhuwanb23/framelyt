@@ -2690,6 +2690,329 @@ describe("API integration", () => {
     void viewerCookie;
   });
 
+  it("Subphase 3.2.7: context preview, selected text block, dropped foreign refs, snapshot stored", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`ctx-owner-${stamp}@example.com`, "Ctx Owner");
+    const viewerEmail = `ctx-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Ctx Viewer");
+    const outsiderCookie = await register(`ctx-outsider-${stamp}@example.com`, "Ctx Outsider");
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Ctx WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const viewerSignIn = await request(app.getHttpServer())
+      .post("/api/v1/auth/sign-in/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ email: viewerEmail, password })
+      .expect(200);
+    const vSet = viewerSignIn.headers["set-cookie"];
+    const viewerAuth = (Array.isArray(vSet) ? (vSet[0] ?? "") : (vSet ?? "")).split(";")[0] ?? "";
+
+    async function makeProject(name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${workspaceId}/projects`)
+        .set("Cookie", ownerCookie)
+        .send({ name, status: "ACTIVE" })
+        .expect(201);
+      return res.body.id as string;
+    }
+    const projectA = await makeProject("Ctx Project A");
+    const projectB = await makeProject("Ctx Project B");
+
+    async function makeEntity(projectId: string, title: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/entities`)
+        .set("Cookie", ownerCookie)
+        .send({ type: "REQUIREMENT", title, payload: { statement: title, priority: "MUST" } })
+        .expect(201);
+      return res.body.id as string;
+    }
+    const entityA = await makeEntity(projectA, "Remind students about due dates");
+    const entityB = await makeEntity(projectB, "Launchcode secret roadmap");
+
+    // Preview: same-project refs + selected text are kept; the foreign ref is
+    // reported as dropped and never appears as a source.
+    const preview = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/chat/context-preview`)
+      .set("Cookie", ownerCookie)
+      .send({
+        prompt: "What must we do about due dates?",
+        selectedEntityIds: [entityA, entityB],
+        selectedText: "Students forget Sunday reminders.",
+        tokenBudget: 2000,
+      })
+      .expect(201);
+    expect(preview.body.projectId).toBe(projectA);
+    expect(preview.body.builtAt).toBeTruthy();
+    expect(preview.body.tokensUsed).toBeLessThanOrEqual(preview.body.tokenBudget);
+    expect(preview.body.droppedRefs).toContain(entityB);
+    const previewRefIds = preview.body.sources.map((s: { refId: string | null }) => s.refId);
+    expect(previewRefIds).toContain(entityA);
+    expect(previewRefIds).not.toContain(entityB);
+    expect(JSON.stringify(preview.body.sources)).not.toContain("Launchcode secret roadmap");
+    expect(preview.body.sources.some((s: { kind: string }) => s.kind === "SELECTED_TEXT")).toBe(
+      true,
+    );
+    expect(
+      preview.body.sources.some(
+        (s: { excerpt?: string }) => typeof s.excerpt === "string" && s.excerpt.length > 0,
+      ),
+    ).toBe(true);
+
+    // Preview is a read: viewers may inspect, outsiders 404, anonymous 401.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/chat/context-preview`)
+      .set("Cookie", viewerAuth)
+      .send({ prompt: "preview please" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/chat/context-preview`)
+      .set("Cookie", outsiderCookie)
+      .send({ prompt: "preview please" })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/chat/context-preview`)
+      .send({ prompt: "preview please" })
+      .expect(401);
+
+    // A real send keeps the prompt clean, carries the snapshot, and still
+    // drops the foreign reference server-side.
+    const sent = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "What must we do about due dates?",
+        selectedEntityIds: [entityB],
+        selectedText: "Students forget Sunday reminders.",
+      })
+      .expect(201);
+    expect(sent.body.userMessage.content).toBe("What must we do about due dates?");
+    expect(sent.body.context.projectId).toBe(projectA);
+    expect(sent.body.context.droppedRefs).toContain(entityB);
+    expect(JSON.stringify(sent.body)).not.toContain("Launchcode secret roadmap");
+    expect(
+      sent.body.assistantMessage.sources.some((s: { kind: string }) => s.kind === "SELECTED_TEXT"),
+    ).toBe(true);
+
+    // The snapshot survives a reload through stored message metadata.
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${sent.body.conversation.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const assistantRow = detail.body.messages.find((m: { role: string }) => m.role === "assistant");
+    expect(assistantRow.metadata.context.projectId).toBe(projectA);
+    expect(assistantRow.metadata.context.droppedRefs).toContain(entityB);
+  });
+
+  it("Subphase 3.2.8: registry tools relationship/change/submit_review/web guards execute with audit-safe semantics", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const savedSearchUrl = process.env.WEB_SEARCH_API_URL;
+    delete process.env.WEB_SEARCH_API_URL;
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    try {
+      const ownerCookie = await register(`tools-owner-${stamp}@example.com`, "Tools Owner");
+      const ws = await request(app.getHttpServer())
+        .post("/api/v1/workspaces")
+        .set("Cookie", ownerCookie)
+        .send({ name: `Tools WS ${stamp}` })
+        .expect(201);
+      const workspaceId = ws.body.id as string;
+
+      async function makeProject(name: string): Promise<string> {
+        const res = await request(app.getHttpServer())
+          .post(`/api/v1/workspaces/${workspaceId}/projects`)
+          .set("Cookie", ownerCookie)
+          .send({ name, status: "ACTIVE" })
+          .expect(201);
+        return res.body.id as string;
+      }
+      const projectA = await makeProject("Tools Project A");
+      const projectB = await makeProject("Tools Project B");
+
+      async function makeEntity(projectId: string, title: string, type = "REQUIREMENT") {
+        const payload =
+          type === "INSIGHT"
+            ? { evidenceSummary: `${title} — reported consistently across student interviews.` }
+            : { statement: title, priority: "MUST" };
+        const res = await request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/entities`)
+          .set("Cookie", ownerCookie)
+          .send({ type, title, payload })
+          .expect(201);
+        return res.body.id as string;
+      }
+      const e1 = await makeEntity(projectA, "Daily reminder requirement");
+      const e2 = await makeEntity(projectA, "Student interview insight", "INSIGHT");
+      const eB = await makeEntity(projectB, "Other project entity");
+      await request(app.getHttpServer())
+        .post(`/api/v1/entities/${e1}/relationships`)
+        .set("Cookie", ownerCookie)
+        .send({ targetId: e2, type: "DERIVED_FROM" })
+        .expect(201);
+
+      async function makeArtifact(projectId: string, title: string) {
+        const res = await request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/artifacts`)
+          .set("Cookie", ownerCookie)
+          .send({
+            type: "DOCUMENT",
+            title,
+            status: "ACTIVE",
+            contentFormat: "TEXT",
+            content: "locked v1",
+          })
+          .expect(201);
+        return res.body.id as string;
+      }
+      const artA = await makeArtifact(projectA, "Locked spec A");
+      const artB = await makeArtifact(projectB, "Locked spec B");
+
+      async function run(projectId: string, mode: string, steps: unknown[]) {
+        return request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/agent-runs`)
+          .set("Cookie", ownerCookie)
+          .send({ mode, prompt: "3.2.8 tool check", steps })
+          .expect(201);
+      }
+
+      // relationship.read returns same-project graph edges.
+      const relRun = await run(projectA, "AGENT", [
+        { tool: "relationship.read", input: { entityId: e1 } },
+      ]);
+      expect(relRun.body.state).toBe("COMPLETED");
+      const relOut = relRun.body.result.steps[0].output;
+      expect(relOut.outgoing).toHaveLength(1);
+      expect(relOut.outgoing[0].type).toBe("DERIVED_FROM");
+
+      // relationship.read refuses another project's entity inside this run.
+      const relForeign = await run(projectA, "AGENT", [
+        { tool: "relationship.read", input: { entityId: eB } },
+      ]);
+      expect(relForeign.body.state).toBe("FAILED");
+      expect(relForeign.body.error).toContain("not found in this project");
+
+      // change.propose stages against an ACTIVE artifact and applies nothing.
+      const proposeRun = await run(projectA, "AGENT", [
+        {
+          tool: "change.propose",
+          input: { artifactId: artA, expectedVersion: 1, content: "locked v2 proposed" },
+        },
+      ]);
+      expect(proposeRun.body.state).toBe("COMPLETED");
+      const proposeOut = proposeRun.body.result.steps[0].output;
+      expect(proposeOut.applied).toBe(false);
+      expect(proposeOut.approvalState).toBe("DRAFT");
+      expect(proposeOut.stagedChange.id).toBeTruthy();
+      const artAfter = await request(app.getHttpServer())
+        .get(`/api/v1/artifacts/${artA}`)
+        .set("Cookie", ownerCookie)
+        .expect(200);
+      expect(artAfter.body.currentVersion).toBe(1);
+      expect(artAfter.body.content).toContain("locked v1");
+      const approvalsA = await request(app.getHttpServer())
+        .get(`/api/v1/projects/${projectA}/approvals`)
+        .set("Cookie", ownerCookie)
+        .expect(200);
+      expect(
+        approvalsA.body.some(
+          (a: { id: string; state: string }) =>
+            a.id === proposeOut.approvalId && a.state === "DRAFT",
+        ),
+      ).toBe(true);
+
+      // ASK cannot run a write tool.
+      const askWrite = await run(projectA, "ASK", [
+        {
+          tool: "change.propose",
+          input: { artifactId: artA, expectedVersion: 1, content: "nope" },
+        },
+      ]);
+      expect(askWrite.body.state).toBe("FAILED");
+
+      // workflow.submit_review moves the staged approval to SUBMITTED.
+      const submitRun = await run(projectA, "AGENT", [
+        { tool: "workflow.submit_review", input: { approvalId: proposeOut.approvalId } },
+      ]);
+      expect(submitRun.body.state).toBe("COMPLETED");
+      expect(submitRun.body.result.steps[0].output.submitted).toBe(true);
+      expect(submitRun.body.result.steps[0].output.approval.state).toBe("SUBMITTED");
+
+      // workflow.submit_review refuses another project's approval.
+      const approvalB = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectB}/approvals`)
+        .set("Cookie", ownerCookie)
+        .send({ artifactId: artB, baseVersion: 1, proposedContent: "b v2" })
+        .expect(201);
+      const submitForeign = await run(projectA, "AGENT", [
+        { tool: "workflow.submit_review", input: { approvalId: approvalB.body.id } },
+      ]);
+      expect(submitForeign.body.state).toBe("FAILED");
+      expect(submitForeign.body.error).toContain("not found in this project");
+      const approvalBAfter = await request(app.getHttpServer())
+        .get(`/api/v1/approvals/${approvalB.body.id}`)
+        .set("Cookie", ownerCookie)
+        .expect(200);
+      expect(approvalBAfter.body.state).toBe("DRAFT");
+
+      // Web tools: unconfigured search and unsafe URLs fail as tool errors,
+      // never as silent success.
+      const searchRun = await run(projectA, "AGENT", [
+        { tool: "web.search", input: { query: "study habits" } },
+      ]);
+      expect(searchRun.body.state).toBe("FAILED");
+      expect(searchRun.body.error).toContain("not configured");
+
+      const httpRun = await run(projectA, "AGENT", [
+        { tool: "web.fetch_page", input: { url: "http://example.com/x" } },
+      ]);
+      expect(httpRun.body.state).toBe("FAILED");
+      expect(httpRun.body.error).toContain("https");
+
+      const privateRun = await run(projectA, "AGENT", [
+        { tool: "web.fetch_page", input: { url: "https://127.0.0.1/admin" } },
+      ]);
+      expect(privateRun.body.state).toBe("FAILED");
+      expect(privateRun.body.error).toContain("private");
+    } finally {
+      if (savedSearchUrl === undefined) delete process.env.WEB_SEARCH_API_URL;
+      else process.env.WEB_SEARCH_API_URL = savedSearchUrl;
+    }
+  });
+
   it("Subphase 3.2.2: conversation CRUD, search, archive, resume, isolation", async () => {
     const stamp = Date.now();
     const password = "TestPass123!";

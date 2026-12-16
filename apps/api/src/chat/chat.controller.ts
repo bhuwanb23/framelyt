@@ -4,24 +4,31 @@ import {
   Delete,
   Get,
   Inject,
+  MessageEvent,
   Param,
   Patch,
   Post,
   Query,
   Req,
+  Sse,
   UseGuards,
 } from "@nestjs/common";
+import type { Observable } from "rxjs";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   createConversationSchema,
+  inspectContextRequestSchema,
   sendChatRequestSchema,
   updateConversationSchema,
   updatePlanRequestSchema,
   type AgentRunDto,
+  type ChatContextSummaryDto,
   type ChatConversationDto,
+  type ChatStreamCancelDto,
   type ChatMessageDto,
   type ConversationDetail,
   type CreateConversationInput,
+  type InspectContextRequestInput,
   type SendChatRequestInput,
   type SendChatResponse,
   type UpdateConversationInput,
@@ -52,6 +59,54 @@ export class ChatController {
     @Body(new ZodValidationPipe(sendChatRequestSchema)) body: SendChatRequestInput,
   ): Promise<SendChatResponse> {
     return this.chat.send(req.user?.id ?? "", id, body);
+  }
+
+  // 3.2.9: start a streaming turn. Returns the placeholder pair immediately;
+  // generation continues in the background and is followed over SSE below.
+  @Post("projects/:id/chat/stream")
+  @ApiOperation({ summary: "Start a streaming chat turn (member+) " })
+  startStream(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(sendChatRequestSchema)) body: SendChatRequestInput,
+  ): Promise<SendChatResponse> {
+    return this.chat.startStream(req.user?.id ?? "", id, body);
+  }
+
+  // 3.2.9: replay + follow persisted stream events. ?after=<seq> resumes.
+  @Sse("projects/:id/chat/messages/:messageId/stream")
+  @ApiOperation({ summary: "Stream persisted chat events for one assistant message " })
+  streamEvents(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("messageId") messageId: string,
+    @Query("after") after?: string,
+  ): Promise<Observable<MessageEvent>> {
+    const seq =
+      after !== undefined && Number.isFinite(Number(after)) ? Math.floor(Number(after)) : 0;
+    return this.chat.streamEvents(req.user?.id ?? "", id, messageId, Math.max(0, seq));
+  }
+
+  // 3.2.9: cancel an in-flight generation (partial text is kept).
+  @Post("projects/:id/chat/messages/:messageId/cancel")
+  @ApiOperation({ summary: "Cancel a streaming chat turn (member+) " })
+  cancelStream(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("messageId") messageId: string,
+  ): Promise<ChatStreamCancelDto> {
+    return this.chat.cancelStream(req.user?.id ?? "", id, messageId);
+  }
+
+  // 3.2.7: pre-send context inspection. No model call, nothing persisted.
+  @Post("projects/:id/chat/context-preview")
+  @ApiOperation({ summary: "Preview the context a send would use (project members) " })
+  previewContext(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(inspectContextRequestSchema)) body: InspectContextRequestInput,
+  ): Promise<ChatContextSummaryDto> {
+    return this.chat.previewContext(req.user?.id ?? "", id, body);
   }
 
   @Post("conversations")

@@ -15,6 +15,8 @@ export const buildContextRequestSchema = z
     prompt: z.string().trim().min(1).max(8000),
     selectedEntityIds: z.array(idSchema).max(20).optional(),
     selectedArtifactId: idSchema.optional(),
+    // 3.2.7: user-selected text as a first-class context block, never prompt glue.
+    selectedText: z.string().trim().min(1).max(8000).optional(),
     history: z.array(contextHistoryMessageSchema).max(50).optional(),
     tokenBudget: z.number().int().min(500).max(16000).optional(),
   })
@@ -30,6 +32,7 @@ export const contextSourceKindSchema = z.enum([
   "ENTITY",
   "EVIDENCE",
   "HISTORY",
+  "SELECTED_TEXT",
 ]);
 export type ContextSourceKind = z.infer<typeof contextSourceKindSchema>;
 
@@ -39,6 +42,8 @@ export const contextSourceSchema = z.object({
   title: z.string(),
   version: z.number().int().min(0),
   tokens: z.number().int().min(0),
+  // 3.2.7: short preview of the kept text so the UI can show what was sent.
+  excerpt: z.string().max(300).optional(),
 });
 export type ContextSourceDto = z.infer<typeof contextSourceSchema>;
 
@@ -59,6 +64,9 @@ export const contextDiagnosticsSchema = z.object({
   injectionFlags: z.array(z.string()),
   maskedSensitiveCount: z.number().int().min(0),
   truncatedBlockCount: z.number().int().min(0),
+  // 3.2.7: when this snapshot was built and how many blocks did not fit.
+  builtAt: z.string().optional(),
+  droppedBlockCount: z.number().int().min(0).optional(),
 });
 export type ContextDiagnosticsDto = z.infer<typeof contextDiagnosticsSchema>;
 

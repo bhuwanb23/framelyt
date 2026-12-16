@@ -29,7 +29,7 @@ export default defineConfig({
           cwd: ".",
           url: "http://localhost:4000/api/v1/health/live",
           reuseExistingServer: true,
-          timeout: 120_000,
+          timeout: 300_000,
           env: {
             DATABASE_URL: "file:./dev.db",
             BETTER_AUTH_SECRET: process.env.E2E_BETTER_AUTH_SECRET ?? "e2e-test-value",
@@ -40,7 +40,7 @@ export default defineConfig({
           cwd: ".",
           url: "http://localhost:3000",
           reuseExistingServer: true,
-          timeout: 120_000,
+          timeout: 300_000,
           env: { NEXT_PUBLIC_API_URL: "http://localhost:4000/api/v1" },
         },
       ],

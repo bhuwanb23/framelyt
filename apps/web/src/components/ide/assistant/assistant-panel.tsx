@@ -343,22 +343,100 @@ export function AssistantPanel(): JSX.Element {
               </button>
             ))}
           </div>
-          {context ? (
-            <ul className="mt-2 space-y-1 text-sm">
-              {context.sources.map((source, index) => (
-                <li key={index}>
-                  {source.kind} · {source.title} · v{source.version} · {source.tokens} tokens
-                </li>
-              ))}
-              {context.sources.length === 0 ? (
-                <li style={{ color: "var(--muted)" }}>No sources in the last context build.</li>
-              ) : null}
-            </ul>
-          ) : (
-            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-              No context built yet. Build context in the Overview panel.
-            </p>
-          )}
+          {/* 3.2.7: context inspector — what a send would use right now. */}
+          <div className="mt-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+                CONTEXT INSPECTOR
+              </p>
+              <button
+                type="button"
+                className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                onClick={() => void assistant.refreshContextPreview()}
+              >
+                Refresh context
+              </button>
+            </div>
+            {assistant.contextPreview ? (
+              <div className="mt-1">
+                <p className="text-xs" style={{ color: "var(--muted)" }}>
+                  {assistant.contextPreview.tokensUsed} / {assistant.contextPreview.tokenBudget}{" "}
+                  tokens ({assistant.contextPreview.tokenEstimateMethod}) · built{" "}
+                  {new Date(assistant.contextPreview.builtAt).toLocaleTimeString()}
+                </p>
+                <div
+                  className="mt-1 h-1.5 rounded"
+                  style={{ background: "var(--border)" }}
+                  role="progressbar"
+                  aria-label="Context token usage"
+                  aria-valuemin={0}
+                  aria-valuemax={assistant.contextPreview.tokenBudget}
+                  aria-valuenow={Math.min(
+                    assistant.contextPreview.tokensUsed,
+                    assistant.contextPreview.tokenBudget,
+                  )}
+                >
+                  <div
+                    className="h-1.5 rounded"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (assistant.contextPreview.tokensUsed /
+                          Math.max(1, assistant.contextPreview.tokenBudget)) *
+                          100,
+                      )}%`,
+                      background: "var(--accent, #2563eb)",
+                    }}
+                  />
+                </div>
+                {assistant.contextPreview.droppedRefs.length > 0 ? (
+                  <p role="alert" className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                    {assistant.contextPreview.droppedRefs.length} attached reference(s) were not in
+                    this project and were left out.
+                  </p>
+                ) : null}
+                {assistant.contextPreview.truncatedBlockCount > 0 ? (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    {assistant.contextPreview.truncatedBlockCount} source(s) shortened to fit the
+                    token budget.
+                  </p>
+                ) : null}
+                <ul className="mt-2 space-y-2 text-sm">
+                  {assistant.contextPreview.sources.map((source, index) => (
+                    <li key={index}>
+                      <span>
+                        {source.kind} · {source.title} · v{source.version} · {source.tokens} tokens
+                      </span>
+                      {source.excerpt ? (
+                        <span
+                          className="block text-xs"
+                          style={{ color: "var(--muted)" }}
+                          title={source.excerpt}
+                        >
+                          {source.excerpt}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                  {assistant.contextPreview.sources.length === 0 ? (
+                    <li style={{ color: "var(--muted)" }}>No sources in this context build.</li>
+                  ) : null}
+                </ul>
+              </div>
+            ) : context ? (
+              <ul className="mt-2 space-y-1 text-sm">
+                {context.sources.map((source, index) => (
+                  <li key={index}>
+                    {source.kind} · {source.title} · v{source.version} · {source.tokens} tokens
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                No context built yet. Attach a reference or send a message.
+              </p>
+            )}
+          </div>
         </div>
         {assistant.events.length > 0 ? (
           <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>

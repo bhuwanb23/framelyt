@@ -2,7 +2,10 @@ import { z } from "zod";
 import { idSchema, timestampSchema } from "./schemas.js";
 
 // Phase 2.6: agent runtime contracts.
-// Steps are caller-supplied and validated here. No model tool-calling is claimed.
+// Steps are caller-supplied and validated here.
+// 3.2.8: model tool-calling exists in the OpenAI-compatible adapter (mocked
+// tests prove the wire shape). PLAN steps may name any tool below; writes
+// still run only from an approved plan in AGENT mode.
 
 export const agentModeSchema = z.enum(["ASK", "PLAN", "AGENT"]);
 export type AgentMode = z.infer<typeof agentModeSchema>;
@@ -27,10 +30,22 @@ export const toolNameSchema = z.enum([
   "artifact.create_draft",
   "artifact.update_draft",
   "knowledge.search",
+  // 3.2.8: relationship reads, staged-change proposal, review submission,
+  // and guarded read-only web research.
+  "relationship.read",
+  "change.propose",
+  "workflow.submit_review",
+  "web.search",
+  "web.fetch_page",
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
 
-export const WRITE_TOOLS = ["artifact.create_draft", "artifact.update_draft"] as const;
+export const WRITE_TOOLS = [
+  "artifact.create_draft",
+  "artifact.update_draft",
+  "change.propose",
+  "workflow.submit_review",
+] as const;
 export type WriteToolName = (typeof WRITE_TOOLS)[number];
 
 export const agentStepSchema = z.object({

@@ -1,4 +1,11 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  MessageEvent,
+  NotFoundException,
+} from "@nestjs/common";
+import { Observable } from "rxjs";
 import { prisma } from "@onesource/database";
 import {
   updateConversationSchema,
@@ -12,9 +19,14 @@ import {
   type ChatPlanStatus,
   type ConversationDetail,
   type CreateConversationInput,
+  type ChatContextSummaryDto,
   type ChatMessageDto,
+  type ChatStreamCancelDto,
+  type ChatStreamEventDto,
+  type ChatStreamEventType,
   type ContextHistoryMessage,
   type ContextSourceDto,
+  type InspectContextRequestInput,
   type SendChatRequestInput,
   type SendChatResponse,
   type UncertaintyLevel,
@@ -48,7 +60,7 @@ const PLAN_SYSTEM_PROMPT = [
   "Each Step: { id, objective, dependencies: string[], requiredTools: string[], expectedOutput, risks: string[], completionCondition, effort: { estimate, uncertainty }, toolInput?: object }.",
   "Use 2 to 6 steps with ids step-1, step-2, and so on.",
   "dependencies lists earlier step ids that must finish first. Never depend on a later step or on itself.",
-  "requiredTools may use only: workspace.read, project.read, product_entity.search, product_entity.read, artifact.read, knowledge.search, artifact.create_draft, artifact.update_draft.",
+  "requiredTools may use only: workspace.read, project.read, product_entity.search, product_entity.read, artifact.read, knowledge.search, relationship.read, artifact.create_draft, artifact.update_draft, change.propose, workflow.submit_review.",
   "Write tools (artifact.create_draft, artifact.update_draft) are proposals only. They run later, and only after a person approves the plan.",
   "toolInput holds the arguments for the first tool in requiredTools when the plan runs: knowledge.search needs query; product_entity.search accepts type; artifact.create_draft needs type, title, content.",
   "effort.estimate is plain text such as '10 minutes' or '1 hour'. effort.uncertainty is low, medium, or high.",
@@ -154,6 +166,13 @@ const MESSAGE_SELECT = {
 
 @Injectable()
 export class ChatService {
+  // 3.2.9: live generation registry. streamKey = assistant message id.
+  // Controllers abort provider work; seq counters give monotonic event
+  // numbers for the single in-process writer of each stream. Persisted
+  // rows remain the source of truth for replay after any disconnect.
+  private readonly streamControllers = new Map<string, AbortController>();
+  private readonly streamSeqs = new Map<string, number>();
+
   constructor(
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ContextService) private readonly context: ContextService,
@@ -247,23 +266,16 @@ export class ChatService {
     return steps as AgentStep[];
   }
 
-  async send(
+  /**
+   * 3.2.9: shared send preparation for the buffered and streaming paths:
+   * conversation resolution (foreign id 404, archived rejected), stored
+   * history, and the 2.5 context build. Callers persist differently.
+   */
+  private async prepareSend(
     userId: string,
-    projectId: string,
+    project: { id: string; workspaceId: string },
     input: SendChatRequestInput,
-  ): Promise<SendChatResponse> {
-    // Access first: outsider 404, then member+ for sends (viewer 403).
-    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
-    this.authz.assertRole(role, "member", "send chat messages");
-
-    // Mode routing. 3.2.5: ASK and PLAN are ready. AGENT arrives in 3.2.6.
-    if (input.mode === "AGENT") {
-      throw new BadRequestException(
-        "Agent mode arrives in subphase 3.2.6. Use ASK or PLAN for now.",
-      );
-    }
-
-    // Resolve conversation. A foreign id must look like nothing exists (404).
+  ) {
     let conversation = input.conversationId
       ? await prisma.chatConversation.findUnique({ where: { id: input.conversationId } })
       : null;
@@ -284,7 +296,6 @@ export class ChatService {
       });
     }
 
-    // History: stored turns win when continuing a conversation.
     let history: ContextHistoryMessage[] = input.history ?? [];
     if (input.conversationId) {
       const rows = await prisma.chatMessage.findMany({
@@ -301,14 +312,111 @@ export class ChatService {
       }
     }
 
-    // AI Context Engine (2.5), reused as-is. It writes its own context.built audit row.
     const built = await this.context.buildContext(userId, project.id, {
       prompt: input.prompt,
       selectedEntityIds: input.selectedEntityIds,
       selectedArtifactId: input.selectedArtifactId,
+      selectedText: input.selectedText,
+      tokenBudget: input.tokenBudget,
       history,
     });
-    const uncertainty = built.diagnostics.uncertaintyLevel;
+    return {
+      conversation,
+      built,
+      contextSummary: this.toContextSummary(built),
+      uncertainty: built.diagnostics.uncertaintyLevel,
+    };
+  }
+
+  /**
+   * 3.2.9: idempotent replay lookup. A retried send with the same key
+   * returns the original turn pair; keys from another project never match.
+   */
+  private async findIdempotentTurn(
+    projectId: string,
+    key: string | undefined,
+  ): Promise<SendChatResponse | null> {
+    if (!key) return null;
+    const userRow = await prisma.chatMessage.findFirst({
+      where: { idempotencyKey: key, role: "user" },
+      include: { conversation: true },
+    });
+    if (!userRow || userRow.conversation.projectId !== projectId) return null;
+    const assistantRow = await prisma.chatMessage.findFirst({
+      where: {
+        conversationId: userRow.conversationId,
+        role: "assistant",
+        createdAt: { gte: userRow.createdAt },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    if (!assistantRow) return null;
+    const metadata = parseJsonSafe<Record<string, unknown>>(assistantRow.metadataJson, {});
+    const total = await prisma.chatMessage.count({
+      where: { conversationId: userRow.conversationId },
+    });
+    return sendChatResponseSchema.parse({
+      conversation: toConversationDto(userRow.conversation, total),
+      userMessage: toMessageDto(userRow),
+      assistantMessage: toMessageDto(assistantRow),
+      provider: typeof metadata.provider === "string" ? metadata.provider : "",
+      model: typeof metadata.model === "string" ? metadata.model : "",
+      usage:
+        metadata.usage && typeof metadata.usage === "object" && !Array.isArray(metadata.usage)
+          ? metadata.usage
+          : { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      context: this.contextSummaryFromMetadata(metadata, projectId),
+    });
+  }
+
+  private contextSummaryFromMetadata(
+    metadata: Record<string, unknown>,
+    projectId: string,
+  ): ChatContextSummaryDto {
+    const raw = metadata.context;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      return raw as ChatContextSummaryDto;
+    }
+    return {
+      projectId,
+      builtAt: new Date().toISOString(),
+      tokenBudget: 0,
+      tokensUsed: 0,
+      tokenEstimateMethod: "chars/4 estimate",
+      sources: [],
+      droppedRefs: [],
+      droppedBlockCount: 0,
+      truncatedBlockCount: 0,
+      uncertainty: "high",
+      matchedSourceCount: 0,
+    };
+  }
+
+  async send(
+    userId: string,
+    projectId: string,
+    input: SendChatRequestInput,
+  ): Promise<SendChatResponse> {
+    // Access first: outsider 404, then member+ for sends (viewer 403).
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "send chat messages");
+
+    // Mode routing. 3.2.5: ASK and PLAN are ready. AGENT arrives in 3.2.6.
+    if (input.mode === "AGENT") {
+      throw new BadRequestException(
+        "Agent mode arrives in subphase 3.2.6. Use ASK or PLAN for now.",
+      );
+    }
+
+    // 3.2.9: a retry with the same key returns the original pair.
+    const existing = await this.findIdempotentTurn(project.id, input.idempotencyKey);
+    if (existing) return existing;
+
+    const { conversation, built, contextSummary, uncertainty } = await this.prepareSend(
+      userId,
+      project,
+      input,
+    );
 
     // 3.2.5: ASK uses generate; PLAN uses structured JSON plan output.
     let provider = "";
@@ -349,63 +457,83 @@ export class ChatService {
 
     // Persist both turns in one transaction. Sources and uncertainty ride on the assistant row.
     // 3.2.5: PLAN never executes tools. Only the chat rows and audit change.
-    const result = await prisma.$transaction(async (tx) => {
-      const userRow = await tx.chatMessage.create({
-        data: {
-          conversationId: conversation.id,
-          role: "user",
-          mode: input.mode,
-          content: input.prompt,
-          sourcesJson: "[]",
-          uncertainty,
-          blocksJson: JSON.stringify([{ type: "text", text: input.prompt }]),
-          metadataJson: JSON.stringify({ provider, model }),
-        },
-      });
-      const assistantRow = await tx.chatMessage.create({
-        data: {
-          conversationId: conversation.id,
-          role: "assistant",
-          mode: input.mode,
-          content: assistantText,
-          sourcesJson: JSON.stringify(built.sources),
-          uncertainty,
-          planJson: plan ? JSON.stringify(plan) : null,
-          planStatus: plan ? "PROPOSED" : null,
-          blocksJson: JSON.stringify([{ type: "text", text: assistantText }]),
-          metadataJson: JSON.stringify({
-            provider,
-            model,
-            uncertainty,
-            ...(plan ? { planStepCount: plan.steps.length } : {}),
-          }),
-        },
-      });
-      const updated = await tx.chatConversation.update({
-        where: { id: conversation.id },
-        data: { updatedAt: new Date(), mode: input.mode },
-      });
-      await tx.auditEvent.create({
-        data: {
-          actorId: userId,
-          action: "chat.sent",
-          entity: "project",
-          entityId: project.id,
-          workspaceId: project.workspaceId,
-          metadata: JSON.stringify({
-            mode: input.mode,
+    let result: {
+      userRow: Awaited<ReturnType<typeof prisma.chatMessage.create>>;
+      assistantRow: Awaited<ReturnType<typeof prisma.chatMessage.create>>;
+      updated: Awaited<ReturnType<typeof prisma.chatConversation.update>>;
+    };
+    try {
+      result = await prisma.$transaction(async (tx) => {
+        const userRow = await tx.chatMessage.create({
+          data: {
             conversationId: conversation.id,
+            role: "user",
+            mode: input.mode,
+            content: input.prompt,
+            sourcesJson: "[]",
             uncertainty,
-            matchedSourceCount: built.diagnostics.matchedSourceCount ?? 0,
-            readOnly: input.mode === "ASK",
-            ...(plan ? { planStatus: "PROPOSED", planStepCount: plan.steps.length } : {}),
-            provider,
-            model,
-          }),
-        },
+            blocksJson: JSON.stringify([{ type: "text", text: input.prompt }]),
+            metadataJson: JSON.stringify({ provider, model }),
+            idempotencyKey: input.idempotencyKey ?? null,
+          },
+        });
+        const assistantRow = await tx.chatMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: "assistant",
+            mode: input.mode,
+            content: assistantText,
+            sourcesJson: JSON.stringify(built.sources),
+            uncertainty,
+            planJson: plan ? JSON.stringify(plan) : null,
+            planStatus: plan ? "PROPOSED" : null,
+            blocksJson: JSON.stringify([{ type: "text", text: assistantText }]),
+            metadataJson: JSON.stringify({
+              provider,
+              model,
+              uncertainty,
+              usage,
+              // 3.2.7: the exact context snapshot used for this answer.
+              context: contextSummary,
+              ...(plan ? { planStepCount: plan.steps.length } : {}),
+            }),
+          },
+        });
+        const updated = await tx.chatConversation.update({
+          where: { id: conversation.id },
+          data: { updatedAt: new Date(), mode: input.mode },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: userId,
+            action: "chat.sent",
+            entity: "project",
+            entityId: project.id,
+            workspaceId: project.workspaceId,
+            metadata: JSON.stringify({
+              mode: input.mode,
+              conversationId: conversation.id,
+              uncertainty,
+              matchedSourceCount: built.diagnostics.matchedSourceCount ?? 0,
+              tokensUsed: built.diagnostics.tokensUsed,
+              droppedRefCount: built.diagnostics.droppedRefs.length,
+              readOnly: input.mode === "ASK",
+              ...(plan ? { planStatus: "PROPOSED", planStepCount: plan.steps.length } : {}),
+              provider,
+              model,
+            }),
+          },
+        });
+        return { userRow, assistantRow, updated };
       });
-      return { userRow, assistantRow, updated };
-    });
+    } catch (error) {
+      // 3.2.9: lost the concurrent same-key race; return the winner's pair.
+      if ((error as { code?: unknown }).code === "P2002" && input.idempotencyKey) {
+        const raced = await this.findIdempotentTurn(project.id, input.idempotencyKey);
+        if (raced) return raced;
+      }
+      throw error;
+    }
 
     const total = await prisma.chatMessage.count({ where: { conversationId: result.updated.id } });
     const response: SendChatResponse = {
@@ -415,9 +543,735 @@ export class ChatService {
       provider,
       model,
       usage,
+      context: contextSummary,
     };
     // Validated response: the acceptance gate for 3.2.1.
     return sendChatResponseSchema.parse(response);
+  }
+
+  // ---- 3.2.9 streaming ----
+
+  /** Persist one stream event with the next seq for its stream. */
+  private async emitStreamEvent(
+    streamKey: string,
+    projectId: string,
+    conversationId: string,
+    messageId: string | null,
+    type: ChatStreamEventType,
+    payload: Record<string, unknown>,
+  ): Promise<ChatStreamEventDto> {
+    const seq = (this.streamSeqs.get(streamKey) ?? 0) + 1;
+    this.streamSeqs.set(streamKey, seq);
+    await prisma.chatStreamEvent.create({
+      data: {
+        streamKey,
+        projectId,
+        conversationId,
+        messageId,
+        seq,
+        type,
+        payloadJson: JSON.stringify(payload),
+      },
+    });
+    return {
+      seq,
+      type,
+      streamKey,
+      projectId,
+      conversationId,
+      messageId,
+      runId: typeof payload.runId === "string" ? payload.runId : null,
+      ...(typeof payload.delta === "string" ? { delta: payload.delta } : {}),
+      ...(typeof payload.text === "string" ? { text: payload.text } : {}),
+      ...(typeof payload.tool === "string" ? { tool: payload.tool } : {}),
+      ...(typeof payload.state === "string" ? { state: payload.state } : {}),
+      ...(typeof payload.error === "string" ? { error: payload.error } : {}),
+      ...(typeof payload.stagedApprovalId === "string"
+        ? { stagedApprovalId: payload.stagedApprovalId }
+        : {}),
+    } as ChatStreamEventDto;
+  }
+
+  private streamDtoFromRow(row: {
+    seq: number;
+    type: string;
+    streamKey: string;
+    projectId: string;
+    conversationId: string;
+    messageId: string | null;
+    runId: string | null;
+    payloadJson: string;
+  }): ChatStreamEventDto {
+    const payload = parseJsonSafe<Record<string, unknown>>(row.payloadJson, {});
+    return {
+      seq: row.seq,
+      type: row.type as ChatStreamEventType,
+      streamKey: row.streamKey,
+      projectId: row.projectId,
+      conversationId: row.conversationId,
+      messageId: row.messageId,
+      runId: row.runId,
+      ...(typeof payload.delta === "string" ? { delta: payload.delta } : {}),
+      ...(typeof payload.text === "string" ? { text: payload.text } : {}),
+      ...(typeof payload.tool === "string" ? { tool: payload.tool } : {}),
+      ...(typeof payload.state === "string" ? { state: payload.state } : {}),
+      ...(typeof payload.error === "string" ? { error: payload.error } : {}),
+      ...(typeof payload.stagedApprovalId === "string"
+        ? { stagedApprovalId: payload.stagedApprovalId }
+        : {}),
+      ...(payload.response ? { response: payload.response as SendChatResponse } : {}),
+    } as ChatStreamEventDto;
+  }
+
+  /**
+   * 3.2.9: start a streaming turn. Persists both rows immediately (the
+   * assistant row is a placeholder with metadata.streaming), emits
+   * message.started, and generates in the background. Clients follow via
+   * streamEvents and can reconnect/replay at any time. Replaying the same
+   * idempotencyKey returns the original pair instead of a second turn.
+   */
+  async startStream(
+    userId: string,
+    projectId: string,
+    input: SendChatRequestInput,
+  ): Promise<SendChatResponse> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "send chat messages");
+    if (input.mode === "AGENT") {
+      throw new BadRequestException(
+        "Agent mode arrives in subphase 3.2.6. Use ASK or PLAN for now.",
+      );
+    }
+    const existing = await this.findIdempotentTurn(project.id, input.idempotencyKey);
+    if (existing) return existing;
+
+    const { conversation, built, contextSummary, uncertainty } = await this.prepareSend(
+      userId,
+      project,
+      input,
+    );
+
+    const controller = new AbortController();
+    let userRow: Awaited<ReturnType<typeof prisma.chatMessage.create>>;
+    let assistantRow: Awaited<ReturnType<typeof prisma.chatMessage.create>>;
+    try {
+      const created = await prisma.$transaction(async (tx) => {
+        const u = await tx.chatMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: "user",
+            mode: input.mode,
+            content: input.prompt,
+            sourcesJson: "[]",
+            uncertainty,
+            blocksJson: JSON.stringify([{ type: "text", text: input.prompt }]),
+            metadataJson: JSON.stringify({}),
+            idempotencyKey: input.idempotencyKey ?? null,
+          },
+        });
+        const a = await tx.chatMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: "assistant",
+            mode: input.mode,
+            content: "",
+            sourcesJson: JSON.stringify(built.sources),
+            uncertainty,
+            blocksJson: "[]",
+            metadataJson: JSON.stringify({ streaming: true, provider: "", model: "" }),
+          },
+        });
+        const updated = await tx.chatConversation.update({
+          where: { id: conversation.id },
+          data: { updatedAt: new Date(), mode: input.mode },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: userId,
+            action: "chat.stream_started",
+            entity: "project",
+            entityId: project.id,
+            workspaceId: project.workspaceId,
+            metadata: JSON.stringify({
+              mode: input.mode,
+              conversationId: conversation.id,
+              messageId: a.id,
+            }),
+          },
+        });
+        return { u, a, updated };
+      });
+      userRow = created.u;
+      assistantRow = created.a;
+      var updatedConversation = created.updated;
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "P2002" && input.idempotencyKey) {
+        const raced = await this.findIdempotentTurn(project.id, input.idempotencyKey);
+        if (raced) return raced;
+      }
+      throw error;
+    }
+
+    this.streamControllers.set(assistantRow.id, controller);
+    this.streamSeqs.set(assistantRow.id, 0);
+    await this.emitStreamEvent(
+      assistantRow.id,
+      project.id,
+      conversation.id,
+      assistantRow.id,
+      "message.started",
+      {},
+    );
+
+    void this.runGeneration({
+      userId,
+      workspaceId: project.workspaceId,
+      projectId: project.id,
+      conversationId: conversation.id,
+      assistantMessageId: assistantRow.id,
+      input,
+      built,
+      contextSummary,
+      uncertainty,
+      signal: controller.signal,
+    });
+
+    const total = await prisma.chatMessage.count({
+      where: { conversationId: conversation.id },
+    });
+    return sendChatResponseSchema.parse({
+      conversation: toConversationDto(updatedConversation, total),
+      userMessage: toMessageDto(userRow),
+      assistantMessage: toMessageDto(assistantRow),
+      provider: "",
+      model: "",
+      usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      context: contextSummary,
+    });
+  }
+
+  /** Background generation for one started stream. Never throws. */
+  private async runGeneration(args: {
+    userId: string;
+    workspaceId: string;
+    projectId: string;
+    conversationId: string;
+    assistantMessageId: string;
+    input: SendChatRequestInput;
+    built: Awaited<ReturnType<ContextService["buildContext"]>>;
+    contextSummary: ChatContextSummaryDto;
+    uncertainty: UncertaintyLevel;
+    signal: AbortSignal;
+  }): Promise<void> {
+    const { assistantMessageId: mid, projectId, conversationId } = args;
+    let buffer = "";
+    let provider = "";
+    let model = "";
+    let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    let plan: ChatPlan | null = null;
+    try {
+      if (args.input.mode === "PLAN") {
+        await this.emitStreamEvent(mid, projectId, conversationId, mid, "agent.status", {
+          state: "planning",
+        });
+        const structured = await this.ai.generateStructured({
+          messages: [
+            { role: "system", content: PLAN_SYSTEM_PROMPT },
+            { role: "user", content: `${args.built.userPrompt}\n\nPLAN_JSON_REQUEST` },
+          ],
+        });
+        if (args.signal.aborted) throw new Error("cancelled");
+        const candidate = structured.data ?? parseJsonSafe<unknown>(structured.rawText, null);
+        const parsed = chatPlanSchema.safeParse(candidate);
+        if (!parsed.success) {
+          throw new BadRequestException("The model did not return a valid plan. Try again.");
+        }
+        this.validatePlan(parsed.data);
+        plan = parsed.data;
+        provider = structured.provider;
+        model = structured.model;
+        usage = structured.usage;
+        buffer = plan.summary?.trim() || `Plan with ${plan.steps.length} steps.`;
+      } else {
+        let lastPersistAt = 0;
+        let lastPersistLen = 0;
+        for await (const chunk of this.ai.streamGenerate({
+          messages: [
+            { role: "system", content: args.built.systemPrompt },
+            { role: "user", content: args.built.userPrompt },
+          ],
+          signal: args.signal,
+        })) {
+          if (args.signal.aborted) throw new Error("cancelled");
+          if (!provider) {
+            const info = this.ai.activeInfo();
+            provider = info.provider;
+            model = info.model;
+          }
+          buffer += chunk;
+          await this.emitStreamEvent(mid, projectId, conversationId, mid, "message.delta", {
+            delta: chunk,
+            text: buffer,
+          });
+          const now = Date.now();
+          if (buffer.length - lastPersistLen >= 200 || now - lastPersistAt >= 250) {
+            lastPersistLen = buffer.length;
+            lastPersistAt = now;
+            await prisma.chatMessage.update({
+              where: { id: mid },
+              data: { content: buffer },
+            });
+          }
+        }
+        if (args.signal.aborted) throw new Error("cancelled");
+      }
+
+      const finalized = await prisma.$transaction(async (tx) => {
+        const a = await tx.chatMessage.update({
+          where: { id: mid },
+          data: {
+            content: buffer,
+            sourcesJson: JSON.stringify(args.built.sources),
+            uncertainty: args.uncertainty,
+            planJson: plan ? JSON.stringify(plan) : null,
+            planStatus: plan ? "PROPOSED" : null,
+            blocksJson: JSON.stringify([{ type: "text", text: buffer }]),
+            metadataJson: JSON.stringify({
+              provider,
+              model,
+              uncertainty: args.uncertainty,
+              usage,
+              context: args.contextSummary,
+              ...(plan ? { planStepCount: plan.steps.length } : {}),
+            }),
+          },
+        });
+        await tx.chatConversation.update({
+          where: { id: conversationId },
+          data: { updatedAt: new Date(), mode: args.input.mode },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: args.userId,
+            action: "chat.sent",
+            entity: "project",
+            entityId: projectId,
+            workspaceId: args.workspaceId,
+            metadata: JSON.stringify({
+              mode: args.input.mode,
+              conversationId,
+              messageId: mid,
+              uncertainty: args.uncertainty,
+              matchedSourceCount: args.built.diagnostics.matchedSourceCount ?? 0,
+              tokensUsed: args.built.diagnostics.tokensUsed,
+              droppedRefCount: args.built.diagnostics.droppedRefs.length,
+              readOnly: args.input.mode === "ASK",
+              streaming: true,
+              ...(plan ? { planStatus: "PROPOSED", planStepCount: plan.steps.length } : {}),
+              provider,
+              model,
+            }),
+          },
+        });
+        return a;
+      });
+
+      const conversationRow = await prisma.chatConversation.findUniqueOrThrow({
+        where: { id: conversationId },
+      });
+      const userRow = await prisma.chatMessage.findFirstOrThrow({
+        where: { conversationId, role: "user", createdAt: { lte: finalized.createdAt } },
+        orderBy: { createdAt: "desc" },
+      });
+      const total = await prisma.chatMessage.count({ where: { conversationId } });
+      const response: SendChatResponse = {
+        conversation: toConversationDto(conversationRow, total),
+        userMessage: toMessageDto(userRow),
+        assistantMessage: toMessageDto(finalized),
+        provider,
+        model,
+        usage,
+        context: args.contextSummary,
+      };
+      await this.emitStreamEvent(mid, projectId, conversationId, mid, "message.completed", {
+        text: buffer,
+        response,
+      });
+    } catch (error) {
+      const cancelled =
+        args.signal.aborted || (error instanceof Error && error.message === "cancelled");
+      const message = error instanceof Error ? error.message : "Generation failed. Please retry.";
+      const finalText = buffer || (cancelled ? "" : message);
+      await prisma.chatMessage.update({
+        where: { id: mid },
+        data: {
+          content: finalText,
+          blocksJson: JSON.stringify([{ type: "text", text: finalText }]),
+          metadataJson: JSON.stringify({
+            provider,
+            model,
+            uncertainty: args.uncertainty,
+            context: args.contextSummary,
+            failed: true,
+            cancelled,
+            error: message,
+          }),
+        },
+      });
+      await this.emitStreamEvent(mid, projectId, conversationId, mid, "message.failed", {
+        text: finalText,
+        error: message,
+        state: cancelled ? "cancelled" : "failed",
+      }).catch(() => undefined);
+    } finally {
+      this.streamControllers.delete(mid);
+    }
+  }
+
+  private async loadStreamMessage(userId: string, projectId: string, messageId: string) {
+    const message = await prisma.chatMessage.findUnique({ where: { id: messageId } });
+    if (!message || message.role !== "assistant") {
+      throw new NotFoundException("Message not found");
+    }
+    const conversation = await prisma.chatConversation.findUnique({
+      where: { id: message.conversationId },
+    });
+    if (!conversation || conversation.projectId !== projectId) {
+      throw new NotFoundException("Message not found");
+    }
+    await this.authz.assertProjectAccess(userId, projectId);
+    const metadata = parseJsonSafe<Record<string, unknown>>(message.metadataJson, {});
+    return { message, conversation, metadata };
+  }
+
+  /** 3.2.9: cancel an in-flight generation. Terminal messages are a no-op. */
+  async cancelStream(
+    userId: string,
+    projectId: string,
+    messageId: string,
+  ): Promise<ChatStreamCancelDto> {
+    const { message, metadata } = await this.loadStreamMessage(userId, projectId, messageId);
+    if (metadata.streaming !== true) {
+      return {
+        messageId,
+        cancelled: false,
+        state: metadata.failed === true ? "failed" : "completed",
+      };
+    }
+    const controller = this.streamControllers.get(messageId);
+    if (controller) {
+      controller.abort();
+      return { messageId, cancelled: true, state: "cancelling" };
+    }
+    // Orphaned by a restart: finalize honestly instead of hanging forever.
+    await prisma.chatMessage.update({
+      where: { id: messageId },
+      data: {
+        metadataJson: JSON.stringify({
+          ...metadata,
+          streaming: false,
+          failed: true,
+          cancelled: true,
+          error: "Stream interrupted by a server restart.",
+        }),
+      },
+    });
+    await this.emitStreamEvent(
+      messageId,
+      projectId,
+      message.conversationId,
+      messageId,
+      "message.failed",
+      { error: "Stream interrupted by a server restart.", state: "cancelled" },
+    ).catch(() => undefined);
+    void userId;
+    return { messageId, cancelled: true, state: "failed" };
+  }
+
+  /**
+   * 3.2.9: replay + follow one message stream over SSE. Persisted chat
+   * events replay first; agent-run events for an executed plan are then
+   * bridged into the same envelope (tool.started/completed/failed,
+   * agent.status, run.completed/failed, approval.required). The stream
+   * closes when the message is terminal and any attached run is terminal.
+   * `after` resumes after a sequence number without duplicates.
+   */
+  async streamEvents(
+    userId: string,
+    projectId: string,
+    messageId: string,
+    after = 0,
+  ): Promise<Observable<MessageEvent>> {
+    const loaded = await this.loadStreamMessage(userId, projectId, messageId);
+    void loaded;
+    return new Observable<MessageEvent>((subscriber) => {
+      let stopped = false;
+      let polling = false;
+      let lastChatSeq = Math.max(0, after);
+      let synthSeq = -1; // lazily set to lastChatSeq when bridging starts
+      let lastAgentSeq = 0;
+      let chatTerminal = false;
+      let runTerminalEmitted = false;
+      let approvalEmitted = false;
+      const timer = setInterval(() => void poll(), 200);
+
+      const nextSynthSeq = (): number => {
+        if (synthSeq < 0) synthSeq = lastChatSeq;
+        synthSeq += 1;
+        return synthSeq;
+      };
+
+      const poll = async (): Promise<void> => {
+        if (stopped || polling) return;
+        polling = true;
+        try {
+          const { message, metadata } = await this.loadStreamMessage(userId, projectId, messageId);
+          const rows = await prisma.chatStreamEvent.findMany({
+            where: { streamKey: messageId, seq: { gt: lastChatSeq } },
+            orderBy: { seq: "asc" },
+          });
+          for (const row of rows) {
+            lastChatSeq = row.seq;
+            if (row.type === "message.completed" || row.type === "message.failed") {
+              chatTerminal = true;
+            }
+            subscriber.next({ data: this.streamDtoFromRow(row) });
+          }
+          if (!chatTerminal && rows.length === 0) {
+            const seenTerminal = await prisma.chatStreamEvent.findFirst({
+              where: {
+                streamKey: messageId,
+                type: { in: ["message.completed", "message.failed"] },
+              },
+            });
+            if (seenTerminal) chatTerminal = true;
+          }
+          // Messages finished before streaming existed (or by a buffered
+          // send) have no persisted events. Synthesize one terminal event
+          // from the stored pair so replay always ends.
+          if (
+            !chatTerminal &&
+            metadata.streaming !== true &&
+            rows.length === 0 &&
+            lastChatSeq === Math.max(0, after)
+          ) {
+            const conversationRow = await prisma.chatConversation.findUniqueOrThrow({
+              where: { id: message.conversationId },
+            });
+            const userRow = await prisma.chatMessage.findFirst({
+              where: {
+                conversationId: message.conversationId,
+                role: "user",
+                createdAt: { lte: message.createdAt },
+              },
+              orderBy: { createdAt: "desc" },
+            });
+            const total = await prisma.chatMessage.count({
+              where: { conversationId: message.conversationId },
+            });
+            const synthetic: ChatStreamEventDto = {
+              seq: nextSynthSeq(),
+              streamKey: messageId,
+              projectId,
+              conversationId: message.conversationId,
+              messageId,
+              runId: typeof metadata.executedRunId === "string" ? metadata.executedRunId : null,
+              text: message.content,
+              ...(metadata.failed === true
+                ? {
+                    error:
+                      typeof metadata.error === "string" ? metadata.error : "Generation failed.",
+                  }
+                : {}),
+              type: metadata.failed === true ? "message.failed" : "message.completed",
+              ...(userRow
+                ? {
+                    response: {
+                      conversation: toConversationDto(conversationRow, total),
+                      userMessage: toMessageDto(userRow),
+                      assistantMessage: toMessageDto(message),
+                      provider: typeof metadata.provider === "string" ? metadata.provider : "",
+                      model: typeof metadata.model === "string" ? metadata.model : "",
+                      usage:
+                        metadata.usage &&
+                        typeof metadata.usage === "object" &&
+                        !Array.isArray(metadata.usage)
+                          ? (metadata.usage as SendChatResponse["usage"])
+                          : { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+                      context: this.contextSummaryFromMetadata(metadata, projectId),
+                    } satisfies SendChatResponse,
+                  }
+                : {}),
+            };
+            subscriber.next({ data: synthetic });
+            chatTerminal = true;
+          }
+          if (rows.length > 0 && synthSeq >= 0 && synthSeq < lastChatSeq) {
+            synthSeq = lastChatSeq;
+          }
+
+          // Orphan sweep: a streaming placeholder with no activity for ten
+          // minutes (restart mid-generation) is finalized as failed.
+          if (
+            !chatTerminal &&
+            metadata.streaming === true &&
+            !this.streamControllers.has(messageId)
+          ) {
+            const last = await prisma.chatStreamEvent.findFirst({
+              where: { streamKey: messageId },
+              orderBy: { seq: "desc" },
+            });
+            const lastAt = last?.createdAt ?? message.createdAt;
+            if (Date.now() - lastAt.getTime() > 10 * 60 * 1000) {
+              await this.cancelStream(userId, projectId, messageId);
+            }
+          }
+
+          const runId = typeof metadata.executedRunId === "string" ? metadata.executedRunId : null;
+          let runState: string | null = null;
+          if (runId) {
+            const run = await prisma.agentRun.findUnique({ where: { id: runId } });
+            runState = run?.state ?? null;
+            const events = await prisma.agentEvent.findMany({
+              where: { runId, seq: { gt: lastAgentSeq } },
+              orderBy: { seq: "asc" },
+            });
+            for (const ev of events) {
+              lastAgentSeq = ev.seq;
+              const base = {
+                seq: nextSynthSeq(),
+                streamKey: messageId,
+                projectId,
+                conversationId: message.conversationId,
+                messageId,
+                runId,
+              };
+              if (ev.type === "TOOL_CALL") {
+                subscriber.next({
+                  data: {
+                    ...base,
+                    type: "tool.started",
+                    tool: ev.tool ?? undefined,
+                    text: ev.message,
+                  } as ChatStreamEventDto,
+                });
+              } else if (ev.type === "TOOL_RESULT") {
+                subscriber.next({
+                  data: {
+                    ...base,
+                    type: ev.status === "ok" ? "tool.completed" : "tool.failed",
+                    tool: ev.tool ?? undefined,
+                    error: ev.status === "ok" ? undefined : ev.message,
+                    text: ev.message,
+                  } as ChatStreamEventDto,
+                });
+              } else {
+                subscriber.next({
+                  data: { ...base, type: "agent.status", state: ev.message } as ChatStreamEventDto,
+                });
+              }
+            }
+            if (run && ["COMPLETED", "FAILED", "CANCELLED"].includes(run.state)) {
+              if (!runTerminalEmitted) {
+                runTerminalEmitted = true;
+                subscriber.next({
+                  data: {
+                    seq: nextSynthSeq(),
+                    streamKey: messageId,
+                    projectId,
+                    conversationId: message.conversationId,
+                    messageId,
+                    runId,
+                    type: run.state === "COMPLETED" ? "run.completed" : "run.failed",
+                    state: run.state,
+                    error: run.state === "COMPLETED" ? undefined : (run.error ?? run.state),
+                  } as ChatStreamEventDto,
+                });
+              }
+              const stagedId =
+                typeof metadata.stagedApprovalId === "string" ? metadata.stagedApprovalId : null;
+              if (stagedId && !approvalEmitted) {
+                approvalEmitted = true;
+                subscriber.next({
+                  data: {
+                    seq: nextSynthSeq(),
+                    streamKey: messageId,
+                    projectId,
+                    conversationId: message.conversationId,
+                    messageId,
+                    runId,
+                    type: "approval.required",
+                    stagedApprovalId: stagedId,
+                  } as ChatStreamEventDto,
+                });
+              }
+            }
+          }
+
+          const runDone =
+            !runId ||
+            (runState !== null && ["COMPLETED", "FAILED", "CANCELLED"].includes(runState));
+          if (chatTerminal && runDone) {
+            stopped = true;
+            clearInterval(timer);
+            subscriber.complete();
+          }
+        } catch (error) {
+          stopped = true;
+          clearInterval(timer);
+          subscriber.error(error);
+        } finally {
+          polling = false;
+        }
+      };
+
+      void poll();
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    });
+  }
+
+  // 3.2.7: one summary shape for send responses, stored metadata, and preview.
+  private toContextSummary(
+    built: Awaited<ReturnType<ContextService["buildContext"]>>,
+  ): ChatContextSummaryDto {
+    return {
+      projectId: built.projectId,
+      builtAt: built.diagnostics.builtAt ?? new Date().toISOString(),
+      tokenBudget: built.diagnostics.tokenBudget,
+      tokensUsed: built.diagnostics.tokensUsed,
+      tokenEstimateMethod: built.diagnostics.tokenEstimateMethod,
+      sources: built.sources,
+      droppedRefs: built.diagnostics.droppedRefs,
+      droppedBlockCount: built.diagnostics.droppedBlockCount ?? 0,
+      truncatedBlockCount: built.diagnostics.truncatedBlockCount,
+      uncertainty: built.diagnostics.uncertaintyLevel,
+      matchedSourceCount: built.diagnostics.matchedSourceCount ?? 0,
+    };
+  }
+
+  /**
+   * 3.2.7: pre-send context inspection. Runs the same engine as a real send
+   * but calls no model and persists no message. Any project member (viewer
+   * included) may inspect; outsiders still get 404.
+   */
+  async previewContext(
+    userId: string,
+    projectId: string,
+    input: InspectContextRequestInput,
+  ): Promise<ChatContextSummaryDto> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const built = await this.context.buildContext(userId, project.id, {
+      prompt: input.prompt,
+      selectedEntityIds: input.selectedEntityIds,
+      selectedArtifactId: input.selectedArtifactId,
+      selectedText: input.selectedText,
+      tokenBudget: input.tokenBudget,
+      history: [],
+    });
+    return this.toContextSummary(built);
   }
 
   // ---- 3.2.2 conversation management ----

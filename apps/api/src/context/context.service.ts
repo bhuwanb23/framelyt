@@ -39,7 +39,9 @@ const INJECTION_PATTERNS: { label: string; re: RegExp }[] = [
   { label: "pretend-you", re: /pretend you (are|have no)/i },
 ];
 
-function scanInjection(text: string): string[] {
+// 3.2.8: exported so the web-research adapter flags fetched content with the
+// same patterns the context engine uses.
+export function scanInjection(text: string): string[] {
   const flags: string[] = [];
   for (const pattern of INJECTION_PATTERNS) {
     if (pattern.re.test(text)) flags.push(pattern.label);
@@ -283,6 +285,19 @@ export class ContextService {
       pushBlock(selectedArtifactBlock);
     }
 
+    // 3.2.7: user-selected text is its own untrusted block (scanned and
+    // masked like every other block), not text glued onto the prompt.
+    if (input.selectedText?.trim()) {
+      pushBlock({
+        kind: "SELECTED_TEXT",
+        refId: null,
+        title: "Selected text",
+        version: 0,
+        body: input.selectedText.trim(),
+        trusted: false,
+      });
+    }
+
     // 4. Decisions first, then other live entities.
     const liveEntities = await prisma.productEntity.findMany({
       where: { projectId: project.id, status: { not: "ARCHIVED" } },
@@ -354,6 +369,7 @@ export class ContextService {
     // Token budgeting: keep the front of the list, truncate the tail.
     let remaining = available;
     let truncatedBlockCount = 0;
+    let droppedBlockCount = 0;
     const kept: { block: Block; text: string; tokens: number }[] = [];
     for (const block of blocks) {
       const full = estTokens(block.body);
@@ -369,8 +385,10 @@ export class ContextService {
         kept.push({ block, text, tokens });
         remaining -= tokens;
         truncatedBlockCount += 1;
+      } else {
+        // 3.2.7: the block did not fit at all. Count it for the inspector.
+        droppedBlockCount += 1;
       }
-      // else: block dropped, it does not fit.
     }
 
     const sources: ContextSourceDto[] = kept.map((item) => ({
@@ -379,6 +397,8 @@ export class ContextService {
       title: item.block.title,
       version: item.block.version,
       tokens: item.tokens,
+      // 3.2.7: preview text so the UI shows what was actually sent.
+      excerpt: item.text.slice(0, 240),
     }));
 
     const evidenceHitCount = hits.length;
@@ -390,7 +410,7 @@ export class ContextService {
     const terms = questionTerms(input.prompt);
     const matchedKinds = new Set<ContextSourceKind>();
     const isChosen = (kind: ContextSourceKind): boolean =>
-      kind === "SELECTED_ENTITY" || kind === "SELECTED_ARTIFACT";
+      kind === "SELECTED_ENTITY" || kind === "SELECTED_ARTIFACT" || kind === "SELECTED_TEXT";
     kept.forEach((item) => {
       if (isChosen(item.block.kind) || blockMatchesQuestion(item.text, terms)) {
         matchedKinds.add(item.block.kind);
@@ -467,6 +487,8 @@ export class ContextService {
       injectionFlags: [...injectionFlags],
       maskedSensitiveCount,
       truncatedBlockCount,
+      builtAt: new Date().toISOString(),
+      droppedBlockCount,
     };
 
     await writeAudit(userId, project.id, {
@@ -476,6 +498,10 @@ export class ContextService {
       uncertaintyLevel,
       matchedSourceCount,
       promptInjectionFlags,
+      droppedRefCount: droppedRefs.length,
+      droppedBlockCount,
+      sourceCount: sources.length,
+      selectedTextIncluded: Boolean(input.selectedText?.trim()),
     });
 
     return {

@@ -25,10 +25,45 @@ export const sendChatRequestSchema = z
     conversationId: idSchema.optional(),
     selectedEntityIds: z.array(idSchema).max(20).optional(),
     selectedArtifactId: idSchema.optional(),
+    // 3.2.7: structured selected-text context and an explicit token budget.
+    selectedText: z.string().trim().min(1).max(8000).optional(),
+    tokenBudget: z.number().int().min(500).max(16000).optional(),
+    // 3.2.9: retry/reconnect safety. Replaying a send with the same key
+    // returns the original turn pair instead of creating duplicates.
+    idempotencyKey: z.string().trim().min(8).max(120).optional(),
     history: z.array(contextHistoryMessageSchema).max(50).optional(),
   })
   .strict();
 export type SendChatRequestInput = z.infer<typeof sendChatRequestSchema>;
+
+// 3.2.7: what the context engine actually kept for one turn. Returned on
+// every send and by the preview endpoint, and stored on the assistant row.
+export const chatContextSummarySchema = z.object({
+  projectId: idSchema,
+  builtAt: z.string(),
+  tokenBudget: z.number().int().min(0),
+  tokensUsed: z.number().int().min(0),
+  tokenEstimateMethod: z.string(),
+  sources: z.array(contextSourceSchema),
+  droppedRefs: z.array(z.string()),
+  droppedBlockCount: z.number().int().min(0),
+  truncatedBlockCount: z.number().int().min(0),
+  uncertainty: uncertaintyLevelSchema,
+  matchedSourceCount: z.number().int().min(0).optional(),
+});
+export type ChatContextSummaryDto = z.infer<typeof chatContextSummarySchema>;
+
+// 3.2.7: pre-send context inspection. No model call, no message persisted.
+export const inspectContextRequestSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(8000),
+    selectedEntityIds: z.array(idSchema).max(20).optional(),
+    selectedArtifactId: idSchema.optional(),
+    selectedText: z.string().trim().min(1).max(8000).optional(),
+    tokenBudget: z.number().int().min(500).max(16000).optional(),
+  })
+  .strict();
+export type InspectContextRequestInput = z.infer<typeof inspectContextRequestSchema>;
 
 export const chatConversationDtoSchema = z.object({
   id: idSchema,
@@ -109,8 +144,53 @@ export const sendChatResponseSchema = z.object({
   provider: z.string(),
   model: z.string(),
   usage: usageSchema,
+  // 3.2.7: the context snapshot used for this turn.
+  context: chatContextSummarySchema,
 });
 export type SendChatResponse = z.infer<typeof sendChatResponseSchema>;
+
+// 3.2.9: persisted chat stream events (SSE envelope). One monotonic seq per
+// assistant message stream; clients replay with ?after=<seq> after drops.
+export const chatStreamEventTypeSchema = z.enum([
+  "message.started",
+  "message.delta",
+  "message.completed",
+  "message.failed",
+  "tool.started",
+  "tool.completed",
+  "tool.failed",
+  "agent.status",
+  "approval.required",
+  "run.completed",
+  "run.failed",
+]);
+export type ChatStreamEventType = z.infer<typeof chatStreamEventTypeSchema>;
+
+export const chatStreamEventSchema = z.object({
+  seq: z.number().int().min(1),
+  type: chatStreamEventTypeSchema,
+  streamKey: z.string(),
+  projectId: idSchema,
+  conversationId: idSchema,
+  messageId: idSchema.nullable(),
+  runId: idSchema.nullable(),
+  delta: z.string().optional(),
+  text: z.string().optional(),
+  tool: z.string().optional(),
+  state: z.string().optional(),
+  error: z.string().optional(),
+  stagedApprovalId: idSchema.nullable().optional(),
+  // Full canonical response on message.completed (stream-start path).
+  response: sendChatResponseSchema.optional(),
+});
+export type ChatStreamEventDto = z.infer<typeof chatStreamEventSchema>;
+
+export const chatStreamCancelSchema = z.object({
+  messageId: idSchema,
+  cancelled: z.boolean(),
+  state: z.string(),
+});
+export type ChatStreamCancelDto = z.infer<typeof chatStreamCancelSchema>;
 
 // 3.2.2: conversation management contracts.
 

@@ -63,7 +63,41 @@ describe("OpenAI-compatible adapter with a local mock", () => {
           res.end(JSON.stringify({ error: "bad key" }));
           return;
         }
+        // 3.2.8: tool-calling requests get a tool_calls reply.
+        let parsed: { tools?: unknown } = {};
+        try {
+          parsed = JSON.parse(body) as { tools?: unknown };
+        } catch {
+          parsed = {};
+        }
         res.writeHead(200, { "Content-Type": "application/json" });
+        if (Array.isArray(parsed.tools) && parsed.tools.length > 0) {
+          res.end(
+            JSON.stringify({
+              model: "mock-model-1",
+              choices: [
+                {
+                  message: {
+                    content: "",
+                    tool_calls: [
+                      {
+                        id: "call_1",
+                        type: "function",
+                        function: {
+                          name: "knowledge.search",
+                          arguments: JSON.stringify({ query: "due dates", limit: 3 }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+              usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+            }),
+          );
+          return;
+        }
         res.end(
           JSON.stringify({
             model: "mock-model-1",
@@ -86,5 +120,30 @@ describe("OpenAI-compatible adapter with a local mock", () => {
     await expect(
       badKey.generate({ messages: [{ role: "user", content: "hello" }] }),
     ).rejects.toThrow(/401/);
+  });
+
+  it("3.2.8: callTools sends function definitions and parses tool_calls arguments", async () => {
+    const provider = new OpenAiCompatibleProvider("test-key", baseUrl, "mock-model-1", 5000, 0);
+    const result = await provider.callTools(
+      { messages: [{ role: "user", content: "search due dates" }] },
+      [
+        {
+          name: "knowledge.search",
+          description: "Search workspace knowledge",
+          parameters: {
+            type: "object",
+            properties: { query: { type: "string" } },
+            required: ["query"],
+          },
+        },
+      ],
+    );
+    expect(result.toolCalls).toHaveLength(1);
+    expect(result.toolCalls[0]).toEqual({
+      id: "call_1",
+      name: "knowledge.search",
+      arguments: { query: "due dates", limit: 3 },
+    });
+    expect(result.usage.totalTokens).toBe(13);
   });
 });
