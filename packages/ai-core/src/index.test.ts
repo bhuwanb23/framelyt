@@ -147,3 +147,91 @@ describe("OpenAI-compatible adapter with a local mock", () => {
     expect(result.usage.totalTokens).toBe(13);
   });
 });
+
+/**
+ * 3.2.14: bounded retries (never on deterministic 4xx), provider timeout,
+ * and malformed-response mapping — all against local mock servers.
+ */
+describe("3.2.14 provider reliability", () => {
+  async function withMockServer(
+    handler: http.RequestListener,
+    run: (baseUrl: string) => Promise<void>,
+  ): Promise<void> {
+    const server = http.createServer(handler);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      await run(`http://127.0.0.1:${port}/v1`);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+
+  it("does not retry deterministic 4xx errors, but retries 5xx up to the bound", async () => {
+    let hits401 = 0;
+    await withMockServer(
+      (_req, res) => {
+        hits401 += 1;
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+      },
+      async (baseUrl) => {
+        const provider = new OpenAiCompatibleProvider("k", baseUrl, "mock-model-1", 5000, 2);
+        await expect(
+          provider.generate({ messages: [{ role: "user", content: "hi" }] }),
+        ).rejects.toThrow(/401/);
+        expect(hits401).toBe(1);
+      },
+    );
+
+    let hits500 = 0;
+    await withMockServer(
+      (_req, res) => {
+        hits500 += 1;
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "boom" }));
+      },
+      async (baseUrl) => {
+        const provider = new OpenAiCompatibleProvider("k", baseUrl, "mock-model-1", 5000, 2);
+        await expect(
+          provider.generate({ messages: [{ role: "user", content: "hi" }] }),
+        ).rejects.toThrow(/500/);
+        expect(hits500).toBe(3);
+      },
+    );
+  });
+
+  it("times out a hung provider within the configured bound", async () => {
+    await withMockServer(
+      (_req, res) => {
+        setTimeout(() => {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ choices: [{ message: { content: "late" } }] }));
+        }, 2000).unref();
+      },
+      async (baseUrl) => {
+        const provider = new OpenAiCompatibleProvider("k", baseUrl, "mock-model-1", 150, 0);
+        const started = Date.now();
+        await expect(
+          provider.generate({ messages: [{ role: "user", content: "hi" }] }),
+        ).rejects.toThrow(/timed out/i);
+        expect(Date.now() - started).toBeLessThan(1500);
+      },
+    );
+  });
+
+  it("maps malformed JSON responses to a provider error instead of crashing", async () => {
+    await withMockServer(
+      (_req, res) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end("{not json at all");
+      },
+      async (baseUrl) => {
+        const provider = new OpenAiCompatibleProvider("k", baseUrl, "mock-model-1", 5000, 0);
+        await expect(
+          provider.generate({ messages: [{ role: "user", content: "hi" }] }),
+        ).rejects.toThrow(/AI_PROVIDER_ERROR|Unexpected|JSON/i);
+      },
+    );
+  });
+});

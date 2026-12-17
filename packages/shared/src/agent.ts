@@ -75,6 +75,9 @@ export const createAgentRunSchema = z
     // capability when either field is provided).
     provider: z.string().trim().min(1).max(60).optional(),
     model: z.string().trim().min(1).max(120).optional(),
+    // 3.2.14: async creation idempotency. Repeating a create with the same
+    // key returns the original run instead of starting a second execution.
+    idempotencyKey: z.string().trim().min(8).max(120).optional(),
     steps: z.array(agentStepSchema).min(1).max(10),
   })
   .strict();

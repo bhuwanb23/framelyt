@@ -112,18 +112,32 @@ function blockMatchesQuestion(body: string, terms: Set<string>): boolean {
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const LONG_DIGITS_RE = /\b\d{9,16}\b/g;
+// 3.2.14: secret-shaped tokens (API keys, bearer/JWT tokens, key=value
+// secrets, long opaque strings) must never survive into excerpts/audit.
+const API_KEY_RE = /\b(?:sk|rk|pk)(?:-[A-Za-z0-9_-]+){1,}\b/g;
+const BEARER_RE = /\bBearer\s+[A-Za-z0-9._-]{8,}/g;
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+const KEY_VALUE_SECRET_RE =
+  /\b(api[_-]?key|apikey|secret|password|passwd|access[_-]?token|auth[_-]?token)(\s*[:=]\s*)\S+/gi;
+const LONG_TOKEN_RE = /\b[A-Za-z0-9_-]{32,}\b/g;
 
 function maskSensitive(text: string): { text: string; count: number } {
   let count = 0;
+  const hide = (replacement: string) => () => {
+    count += 1;
+    return replacement;
+  };
   const masked = text
-    .replace(EMAIL_RE, () => {
+    .replace(API_KEY_RE, hide("[secret hidden]"))
+    .replace(BEARER_RE, hide("Bearer [secret hidden]"))
+    .replace(JWT_RE, hide("[secret hidden]"))
+    .replace(KEY_VALUE_SECRET_RE, (_match, key: string, sep: string) => {
       count += 1;
-      return "[email hidden]";
+      return `${key}${sep}[secret hidden]`;
     })
-    .replace(LONG_DIGITS_RE, () => {
-      count += 1;
-      return "[number hidden]";
-    });
+    .replace(EMAIL_RE, hide("[email hidden]"))
+    .replace(LONG_DIGITS_RE, hide("[number hidden]"))
+    .replace(LONG_TOKEN_RE, hide("[secret hidden]"));
   return { text: masked, count };
 }
 

@@ -5,6 +5,10 @@ import type { ArtifactSummaryDto, ProductEntityDto } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import type { AssistantReference } from "@/features/ide/hooks/use-ide-assistant";
 import type { ChatMode } from "@/features/ide/types/ide";
+import {
+  convertSelectionToRequirement,
+  createTaskCandidatesFromSelection,
+} from "@/lib/api/workspace-actions";
 
 /**
  * 3.2.3 composer: textarea (Enter sends, Shift+Enter adds a line),
@@ -97,6 +101,7 @@ export function ChatComposer({
   onStop,
   onAttachReference,
   onAttachSelectionText,
+  projectId,
   activeTab,
   artifacts,
   entities,
@@ -111,6 +116,7 @@ export function ChatComposer({
   onStop: () => void;
   onAttachReference: (reference: AssistantReference) => void;
   onAttachSelectionText: (text: string) => void;
+  projectId?: string;
   activeTab: { kind: string; id: string; title: string } | null;
   artifacts: ArtifactSummaryDto[];
   entities: ProductEntityDto[];
@@ -118,6 +124,9 @@ export function ChatComposer({
   const [menu, setMenu] = useState<"at" | "slash" | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [chipNote, setChipNote] = useState("");
+  // 3.2.15: outcome of a direct selection conversion (draft created / error).
+  const [selectionNote, setSelectionNote] = useState("");
+  const [conversionBusy, setConversionBusy] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -159,9 +168,14 @@ export function ChatComposer({
     );
   };
 
-  const startSelectionAction = (action: "Explain" | "Improve" | "Analyze"): void => {
-    const text =
-      typeof window === "undefined" ? "" : (window.getSelection()?.toString().trim() ?? "");
+  const selectionTextNow = (): string =>
+    typeof window === "undefined" ? "" : (window.getSelection()?.toString().trim() ?? "");
+
+  // 3.2.15: text actions attach the selection as context and prefill the
+  // composer; the user still presses Send. Conversion actions (below)
+  // create DRAFT proposals directly — never silent canonical writes.
+  const startSelectionAction = (action: "Explain" | "Improve" | "Critique" | "Rewrite"): void => {
+    const text = selectionTextNow();
     if (!text) return;
     onAttachSelectionText(text);
     const verb =
@@ -169,9 +183,42 @@ export function ChatComposer({
         ? "Explain this selected text in plain words"
         : action === "Improve"
           ? "Improve this selected text. Keep the meaning"
-          : "Analyze this selected text. Name strengths, risks, and gaps";
+          : action === "Critique"
+            ? "Critique this selected text. Name weak points, risks, and gaps"
+            : "Rewrite this selected text more clearly. Keep the meaning";
     setDraft(`${verb}: `);
     textareaRef.current?.focus();
+  };
+
+  const convertSelection = async (kind: "requirement" | "tasks"): Promise<void> => {
+    const text = selectionTextNow();
+    if (!text || !projectId || conversionBusy) return;
+    setConversionBusy(true);
+    setSelectionNote("");
+    try {
+      if (kind === "requirement") {
+        const entity = await convertSelectionToRequirement(projectId, text);
+        setSelectionNote(
+          `Requirement draft created: "${entity.title}". It needs review before use.`,
+        );
+      } else {
+        const created = await createTaskCandidatesFromSelection(projectId, text);
+        setSelectionNote(
+          `Created ${created.length} task candidate${created.length === 1 ? "" : "s"} (drafts) from the selection.`,
+        );
+      }
+    } catch (err) {
+      setSelectionNote(
+        err instanceof Error
+          ? err.message
+          : "Could not create the draft. Your role may not allow it.",
+      );
+    } finally {
+      setConversionBusy(false);
+      // The selection row may unmount after the click; land focus back in
+      // the composer so keyboard flow (Ctrl+L included) keeps working.
+      textareaRef.current?.focus();
+    }
   };
 
   const applyQuickChip = (chip: (typeof QUICK_CHIPS)[number]): void => {
@@ -272,6 +319,14 @@ export function ChatComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    // 3.2.15: Ctrl/Cmd+Enter submits from anywhere in the composer,
+    // including with a menu open (the menu choice is not applied).
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      setMenu(null);
+      onSend();
+      return;
+    }
     if (menu) {
       const options = menu === "at" ? atOptions : slashOptions;
       if (event.key === "ArrowDown") {
@@ -332,22 +387,49 @@ export function ChatComposer({
       ) : null}
 
       {hasSelection ? (
-        <div className="mb-2 flex flex-wrap gap-1" aria-label="Selected text actions">
-          <span className="px-1 py-0.5 text-[11px]" style={{ color: "var(--muted)" }}>
-            Selection:
-          </span>
-          {(["Explain", "Improve", "Analyze"] as const).map((action) => (
+        <div className="mb-2">
+          <div className="flex flex-wrap gap-1" aria-label="Selected text actions">
+            <span className="px-1 py-0.5 text-[11px]" style={{ color: "var(--muted)" }}>
+              Selection:
+            </span>
+            {(["Explain", "Improve", "Critique", "Rewrite"] as const).map((action) => (
+              <button
+                key={action}
+                type="button"
+                className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                style={{ borderColor: "var(--border)" }}
+                aria-label={`${action} selection`}
+                onClick={() => startSelectionAction(action)}
+              >
+                {action} selection
+              </button>
+            ))}
             <button
-              key={action}
               type="button"
               className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
               style={{ borderColor: "var(--border)" }}
-              aria-label={`${action} selection`}
-              onClick={() => startSelectionAction(action)}
+              aria-label="Convert selection to requirement"
+              disabled={!projectId || conversionBusy}
+              onClick={() => void convertSelection("requirement")}
             >
-              {action} selection
+              Convert to requirement
             </button>
-          ))}
+            <button
+              type="button"
+              className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              style={{ borderColor: "var(--border)" }}
+              aria-label="Create task candidates from selection"
+              disabled={!projectId || conversionBusy}
+              onClick={() => void convertSelection("tasks")}
+            >
+              Create task candidates
+            </button>
+          </div>
+          {selectionNote ? (
+            <p role="status" className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
+              {selectionNote}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -417,7 +499,9 @@ export function ChatComposer({
           </Button>
         )}
         <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-          {starting ? "Waiting for the answer…" : "Enter sends. Shift+Enter adds a line."}
+          {starting
+            ? "Waiting for the answer…"
+            : "Enter or Ctrl+Enter sends. Shift+Enter adds a line."}
         </span>
       </div>
     </div>

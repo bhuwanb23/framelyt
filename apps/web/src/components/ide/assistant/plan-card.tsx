@@ -45,6 +45,7 @@ export function PlanCard({
   onRunPlan,
   projectId,
   onOpenArtifact,
+  onPreviewArtifact,
   onApprovalChanged,
 }: {
   messageId: string;
@@ -58,6 +59,7 @@ export function PlanCard({
   onReviewApproval?: () => void;
   projectId?: string;
   onOpenArtifact?: (artifactId: string, title: string) => void;
+  onPreviewArtifact?: (artifactId: string, title: string) => void;
   onApprovalChanged?: () => void;
 }): JSX.Element {
   const [editing, setEditing] = useState(false);
@@ -404,10 +406,12 @@ export function PlanCard({
                     </dd>
                   </div>
                   {step.requiredTools.some((tool) => WRITE_TOOLS.has(tool)) ? (
-                    <p style={{ color: "var(--muted)" }}>
-                      Stages a draft only. It runs after approval, and the draft still needs human
-                      approval.
-                    </p>
+                    <div>
+                      <dd className="text-[11px]" style={{ color: "var(--muted)" }}>
+                        Stages a draft only. It runs after approval, and the draft still needs human
+                        approval.
+                      </dd>
+                    </div>
                   ) : null}
                   <div>
                     <dt className="inline font-semibold">Expected output: </dt>
@@ -478,6 +482,7 @@ export function PlanCard({
               onReviewApproval={onReviewApproval}
               projectId={projectId}
               onOpenArtifact={onOpenArtifact}
+              onPreviewArtifact={onPreviewArtifact}
               onApprovalChanged={onApprovalChanged}
             />
           ) : null}

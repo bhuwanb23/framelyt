@@ -340,6 +340,16 @@ export class OpenAiCompatibleProvider implements AiProvider {
       maxAttempts: Math.max(1, this.maxRetries + 1),
       backoffMs: 300,
       timeoutMs: input.timeoutMs ?? this.timeoutMs,
+      // 3.2.14: bounded retries for transient failures only. Client errors
+      // (4xx except 429) are deterministic — retrying them wastes quota.
+      shouldRetry: (error: unknown) =>
+        !(
+          error instanceof AiProviderError &&
+          error.status !== undefined &&
+          error.status >= 400 &&
+          error.status < 500 &&
+          error.status !== 429
+        ),
     };
     try {
       return await runWithRetry(runOnce, policy);

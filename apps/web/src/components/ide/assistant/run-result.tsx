@@ -38,20 +38,46 @@ function isStagedChange(output: unknown): boolean {
   return Boolean((staged as { approvalRequired?: boolean }).approvalRequired);
 }
 
+type GeneratedArtifact = { id: string; title: string };
+
+function generatedArtifactsFrom(outputs: { output?: unknown }[]): GeneratedArtifact[] {
+  const found: GeneratedArtifact[] = [];
+  const seen = new Set<string>();
+  for (const step of outputs) {
+    const output = step.output as { id?: unknown; title?: unknown; status?: unknown } | null;
+    if (
+      output &&
+      typeof output.id === "string" &&
+      typeof output.title === "string" &&
+      typeof output.status === "string" &&
+      !seen.has(output.id)
+    ) {
+      seen.add(output.id);
+      found.push({ id: output.id, title: output.title });
+    }
+  }
+  return found;
+}
+
 /** 3.2.6: a result bubble for a run started from an approved plan. It shows
  * the run id, the state, the tool calls, the staged change, and a link to the
- * human review. The agent never approves anything itself. */
+ * human review. The agent never approves anything itself.
+ * 3.2.15: an activity summary (current step, active tool, completed steps,
+ * generated artifacts, pending approvals) derived from the persisted run
+ * events, with in-panel preview for generated documents. */
 export function RunResult({
   run,
   onReviewApproval,
   projectId,
   onOpenArtifact,
+  onPreviewArtifact,
   onApprovalChanged,
 }: {
   run: RunView | null;
   onReviewApproval?: () => void;
   projectId?: string;
   onOpenArtifact?: (artifactId: string, title: string) => void;
+  onPreviewArtifact?: (artifactId: string, title: string) => void;
   onApprovalChanged?: () => void;
 }): JSX.Element | null {
   if (!run) return null;
@@ -107,6 +133,75 @@ export function RunResult({
       <p className="mt-1 text-sm">{finalText}</p>
       {run.error ? <p className="mt-1 text-xs text-red-600">{run.error}</p> : null}
 
+      {/* 3.2.15: activity summary from the persisted event stream. */}
+      {(() => {
+        const toolCalls = run.events.filter((event) => event.type === "TOOL_CALL");
+        const lastToolCall = toolCalls[toolCalls.length - 1];
+        const completedFromEvents = run.events.filter(
+          (event) => event.type === "TOOL_RESULT" && event.status === "ok",
+        ).length;
+        const completedSteps =
+          completedFromEvents > 0
+            ? completedFromEvents
+            : outputs.filter((step) => step.output !== undefined && step.output !== null).length;
+        const generated = generatedArtifactsFrom(outputs);
+        const isActive = ACTIVE.includes(run.state);
+        const pendingApprovals = stagedId ? 1 : 0;
+        return (
+          <div className="mt-2 text-xs" aria-label="Run activity">
+            <p className="font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              ACTIVITY
+            </p>
+            <ul className="mt-1 space-y-0.5" style={{ color: "var(--muted)" }}>
+              {isActive && lastToolCall?.tool ? (
+                <li>
+                  Current step: <span className="font-medium">{lastToolCall.tool}</span> (active
+                  tool)
+                </li>
+              ) : null}
+              <li>
+                Completed steps: {completedSteps}
+                {toolCalls.length > 0 ? ` of ${toolCalls.length} tool call(s)` : ""}
+              </li>
+              <li>Generated artifacts: {generated.length}</li>
+              <li>
+                Pending approvals: {pendingApprovals}
+                {pendingApprovals > 0 ? " (review below; nothing applies without approval)" : ""}
+              </li>
+            </ul>
+            {generated.length > 0 ? (
+              <ul className="mt-1 space-y-1" aria-label="Generated artifacts">
+                {generated.map((artifact) => (
+                  <li key={artifact.id} className="flex flex-wrap items-center gap-1">
+                    <span>{artifact.title}</span>
+                    {onPreviewArtifact ? (
+                      <button
+                        type="button"
+                        className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        aria-label={`Preview generated artifact ${artifact.title}`}
+                        onClick={() => onPreviewArtifact(artifact.id, artifact.title)}
+                      >
+                        Preview
+                      </button>
+                    ) : null}
+                    {onOpenArtifact ? (
+                      <button
+                        type="button"
+                        className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        aria-label={`Open generated artifact ${artifact.title} in editor`}
+                        onClick={() => onOpenArtifact(artifact.id, artifact.title)}
+                      >
+                        Open in editor
+                      </button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        );
+      })()}
+
       <details className="mt-1">
         <summary className="cursor-pointer text-xs" style={{ color: "var(--muted)" }}>
           Tool history
@@ -125,6 +220,7 @@ export function RunResult({
           approvalId={stagedId}
           projectId={projectId}
           onOpenArtifact={onOpenArtifact}
+          onPreviewArtifact={onPreviewArtifact}
           onChanged={onApprovalChanged}
         />
       ) : null}

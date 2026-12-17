@@ -59,7 +59,10 @@ export class JobTimeoutError extends Error {
  */
 export async function runWithRetry<T>(
   fn: (attempt: number, signal: AbortSignal) => Promise<T>,
-  policy: RetryPolicy = DEFAULT_RETRY_POLICY,
+  policy: RetryPolicy & {
+    /** 3.2.14: return false to stop retrying (e.g. non-retryable 4xx). */
+    shouldRetry?: (error: unknown, attempt: number) => boolean;
+  } = DEFAULT_RETRY_POLICY,
   onAttempt?: (attempt: number, error: unknown) => void,
 ): Promise<T> {
   let lastError: unknown;
@@ -78,6 +81,7 @@ export async function runWithRetry<T>(
       lastError = error;
       onAttempt?.(attempt, error);
       if (attempt >= policy.maxAttempts) break;
+      if (policy.shouldRetry && !policy.shouldRetry(error, attempt)) break;
       const waitMs = policy.backoffMs * 2 ** (attempt - 1);
       if (waitMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, waitMs));

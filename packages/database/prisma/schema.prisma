@@ -289,6 +289,9 @@ model AgentRun {
   error         String?
   resultJson    String   @default("null")
   cancelRequested Boolean @default(false)
+  // 3.2.14: async-creation idempotency key, unique per project. A repeated
+  // create with the same key returns the original run instead of a new one.
+  idempotencyKey String?
   createdBy     String
   creator       User     @relation("RunCreator", fields: [createdBy], references: [id], onDelete: Cascade)
   createdAt     DateTime @default(now())
@@ -296,6 +299,7 @@ model AgentRun {
 
   events AgentEvent[]
 
+  @@unique([projectId, idempotencyKey])
   @@index([projectId, createdAt])
   @@map("agent_runs")
 }

@@ -17,6 +17,7 @@ import {
   refreshConversationMemory,
 } from "@/lib/api/chat";
 import { approveApproval, rejectApproval, submitApproval } from "@/lib/api/approvals";
+import { ArtifactPreview } from "./artifact-preview";
 import { ChatComposer } from "./chat-composer";
 import { MessageBubble } from "./message-bubble";
 import { cn } from "@/lib/utils";
@@ -103,6 +104,44 @@ export function AssistantPanel(): JSX.Element {
     }
   };
   const [draft, setDraft] = useState("");
+  // 3.2.15: in-panel artifact preview (generated documents read in place).
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [previewArtifact, setPreviewArtifact] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const stopAsk = assistant.stopAsk;
+  const assistantStarting = assistant.starting;
+
+  // 3.2.15 keyboard flow, scoped to this panel so editor/browser shortcuts
+  // outside the panel are untouched: Ctrl/Cmd+L focuses the composer,
+  // Escape closes the preview first, then cancels an in-flight generation.
+  // Open @// menus keep their own Escape handling in the composer.
+  useEffect(() => {
+    const handler = (event: globalThis.KeyboardEvent): void => {
+      const root = panelRef.current;
+      if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l") {
+        event.preventDefault();
+        root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chat input"]')?.focus();
+        return;
+      }
+      if (event.key === "Escape") {
+        if (previewArtifact) {
+          event.preventDefault();
+          setPreviewArtifact(null);
+          return;
+        }
+        if (root.querySelector('[role="listbox"]')) return;
+        if (assistantStarting) {
+          event.preventDefault();
+          stopAsk();
+        }
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [previewArtifact, assistantStarting, stopAsk]);
+
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -154,6 +193,57 @@ export function AssistantPanel(): JSX.Element {
   const pendingApprovals = approvals.filter((a) =>
     ["DRAFT", "SUBMITTED", "UNDER_REVIEW", "APPROVED"].includes(a.state),
   );
+
+  // 3.2.15: deterministic artifact-aware suggestions. Pure rules over the
+  // active artifact's kind/status, source coverage, requirements, pending
+  // approvals, and the last answer's uncertainty — no model call involved.
+  const activeArtifact =
+    activeTab?.kind === "artifact"
+      ? artifacts.find((a) => a.id === activeTab.id.split(":").slice(1).join(":"))
+      : undefined;
+  const sourceCount = entities.filter((e) => e.type === "SOURCE").length;
+  const requirementCount = entities.filter((e) => e.type === "REQUIREMENT").length;
+  const lastAssistant = [...assistant.messages].reverse().find((m) => m.role === "assistant");
+  type Suggestion = { id: string; label: string; run: () => void };
+  const suggestions: Suggestion[] = [];
+  if (pendingApprovals.length > 0) {
+    suggestions.push({
+      id: "review-approvals",
+      label: `Review ${pendingApprovals.length} pending approval${pendingApprovals.length === 1 ? "" : "s"}`,
+      run: () =>
+        document
+          .getElementById("pending-approvals")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    });
+  }
+  if (activeArtifact?.status === "DRAFT") {
+    suggestions.push({
+      id: "critique-draft",
+      label: "Critique the open draft",
+      run: () => setDraft("Critique this draft. Name weak points, risks, and missing evidence: "),
+    });
+  }
+  if (sourceCount === 0) {
+    suggestions.push({
+      id: "find-evidence",
+      label: "No research sources yet — find evidence",
+      run: () => setDraft("Find evidence in my workspace sources for: "),
+    });
+  }
+  if (requirementCount === 0) {
+    suggestions.push({
+      id: "draft-requirement",
+      label: "No requirements yet — draft one",
+      run: () => setDraft("Draft a requirement based on the problems identified so far: "),
+    });
+  }
+  if (lastAssistant?.uncertainty === "high") {
+    suggestions.push({
+      id: "missing-evidence",
+      label: "Sources looked thin — ask what's missing",
+      run: () => setDraft("What evidence is missing for the last answer? Name the gaps: "),
+    });
+  }
   const runBulk = async (kind: "approve" | "reject"): Promise<void> => {
     if (bulkBusy || selectedApprovals.length === 0) return;
     setBulkBusy(true);
@@ -187,6 +277,7 @@ export function AssistantPanel(): JSX.Element {
 
   return (
     <aside
+      ref={panelRef}
       aria-label="AI assistant panel"
       className="flex h-full flex-col border-l"
       style={{ borderColor: "var(--border)" }}
@@ -340,7 +431,6 @@ export function AssistantPanel(): JSX.Element {
                         <button
                           type="button"
                           className="min-w-0 flex-1 text-left"
-                          aria-label={`Open chat ${conversation.title}`}
                           aria-current={assistant.activeConversationId === conversation.id}
                           onClick={() => void assistant.openConversation(conversation.id)}
                         >
@@ -441,6 +531,8 @@ export function AssistantPanel(): JSX.Element {
                 void reloadApprovals();
               }}
               projectId={ide.projectId}
+              conversationId={assistant.activeConversationId ?? undefined}
+              onPreviewArtifact={(id, title) => setPreviewArtifact({ id, title })}
               onApprovalChanged={() => void reloadApprovals()}
             />
           ))
@@ -631,7 +723,11 @@ export function AssistantPanel(): JSX.Element {
         </div>
         {/* 3.2.11: pending approvals with bulk review. */}
         {pendingApprovals.length > 0 ? (
-          <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
+          <div
+            id="pending-approvals"
+            className="border-t pt-3"
+            style={{ borderColor: "var(--border)" }}
+          >
             <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
               PENDING APPROVALS ({pendingApprovals.length})
             </p>
@@ -699,6 +795,24 @@ export function AssistantPanel(): JSX.Element {
         ) : null}
       </div>
 
+      {/* 3.2.15: generated documents read in place; editing stays in the editor. */}
+      {previewArtifact ? (
+        <ArtifactPreview
+          artifactId={previewArtifact.id}
+          title={previewArtifact.title}
+          onClose={() => setPreviewArtifact(null)}
+          onOpenInEditor={(id, title) => {
+            ide.openTab({
+              kind: "artifact",
+              id: `artifact:${id}`,
+              title,
+              projectId: ide.projectId,
+            });
+            setPreviewArtifact(null);
+          }}
+        />
+      ) : null}
+
       <div className="border-t p-2" style={{ borderColor: "var(--border)" }}>
         <div className="mb-2 flex flex-wrap gap-1">
           <Button onClick={assistant.attachActive}>Attach active</Button>
@@ -723,10 +837,34 @@ export function AssistantPanel(): JSX.Element {
               excerpt: text.slice(0, 2000),
             })
           }
+          projectId={ide.projectId}
           activeTab={activeTab}
           artifacts={artifacts}
           entities={entities}
         />
+        {suggestions.length > 0 ? (
+          <div className="mt-2" aria-label="Suggested next steps">
+            <p
+              className="text-[11px] font-semibold tracking-wide"
+              style={{ color: "var(--muted)" }}
+            >
+              SUGGESTED NEXT STEPS
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion.id}
+                  type="button"
+                  className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  aria-label={suggestion.label}
+                  onClick={suggestion.run}
+                >
+                  {suggestion.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="mt-2 flex flex-wrap gap-1">
           {["Find supporting research", "Summarize this project", "What needs confirmation?"].map(
             (prompt) => (

@@ -24,11 +24,13 @@ export function ApprovalCard({
   approvalId,
   projectId,
   onOpenArtifact,
+  onPreviewArtifact,
   onChanged,
 }: {
   approvalId: string;
   projectId?: string;
   onOpenArtifact?: (artifactId: string, title: string) => void;
+  onPreviewArtifact?: (artifactId: string, title: string) => void;
   onChanged?: () => void;
 }): JSX.Element {
   const [approval, setApproval] = useState<ApprovalDto | null>(null);
@@ -155,7 +157,17 @@ export function ApprovalCard({
           </button>
         ) : (
           approval.targetTitle
-        )}
+        )}{" "}
+        {onPreviewArtifact ? (
+          <button
+            type="button"
+            className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            aria-label={`Preview affected artifact ${approval.targetTitle}`}
+            onClick={() => onPreviewArtifact(approval.targetArtifactId, approval.targetTitle)}
+          >
+            Preview
+          </button>
+        ) : null}
       </p>
       {approval.preview ? (
         <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>

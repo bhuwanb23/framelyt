@@ -5,6 +5,12 @@ import type { ChatPlan, ContextSourceDto } from "@onesource/shared";
 import type { AssistantMessage } from "@/features/ide/hooks/use-ide-assistant";
 import { ChatMarkdown } from "./chat-markdown";
 import { PlanCard } from "./plan-card";
+import {
+  saveMessageAsDecision,
+  saveMessageAsDocument,
+  saveMessageAsInsight,
+  saveMessageAsRequirement,
+} from "@/lib/api/workspace-actions";
 import { cn } from "@/lib/utils";
 
 /**
@@ -41,6 +47,8 @@ export function MessageBubble({
   onRunPlan,
   onReviewApproval,
   projectId,
+  conversationId,
+  onPreviewArtifact,
   onApprovalChanged,
 }: {
   message: AssistantMessage;
@@ -52,9 +60,15 @@ export function MessageBubble({
   onRunPlan?: (messageId: string) => void;
   onReviewApproval?: () => void;
   projectId?: string;
+  conversationId?: string;
+  onPreviewArtifact?: (artifactId: string, title: string) => void;
   onApprovalChanged?: () => void;
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
+  // 3.2.15: save-to-workspace outcome (draft created or server refusal).
+  const [saveNote, setSaveNote] = useState("");
+  const [savingKind, setSavingKind] = useState("");
+  const [savedArtifact, setSavedArtifact] = useState<{ id: string; title: string } | null>(null);
   const isUser = message.role === "user";
   const isPending =
     message.text === "Thinking…" || (message.streaming === true && message.text === "");
@@ -66,6 +80,42 @@ export function MessageBubble({
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  };
+
+  // 3.2.15: save this answer into the workspace as DRAFT state. The server
+  // enforces membership (viewers are refused) and links the source message.
+  const saveToWorkspace = async (
+    kind: "document" | "insight" | "requirement" | "decision",
+  ): Promise<void> => {
+    if (!projectId || savingKind) return;
+    setSavingKind(kind);
+    setSaveNote("");
+    setSavedArtifact(null);
+    const source = { conversationId, messageId: message.id };
+    try {
+      if (kind === "document") {
+        const artifact = await saveMessageAsDocument(projectId, message.text, source);
+        setSavedArtifact({ id: artifact.id, title: artifact.title });
+        setSaveNote(`Saved as document draft "${artifact.title}".`);
+      } else if (kind === "insight") {
+        const entity = await saveMessageAsInsight(projectId, message.text, source);
+        setSaveNote(`Saved as insight draft "${entity.title}".`);
+      } else if (kind === "requirement") {
+        const entity = await saveMessageAsRequirement(projectId, message.text, source);
+        setSaveNote(`Saved as requirement draft "${entity.title}".`);
+      } else {
+        const entity = await saveMessageAsDecision(projectId, message.text, source);
+        setSaveNote(`Added to the decision log as draft "${entity.title}".`);
+      }
+    } catch (err) {
+      setSaveNote(
+        err instanceof Error
+          ? err.message
+          : "Could not save. Your role may not allow creating drafts.",
+      );
+    } finally {
+      setSavingKind("");
     }
   };
 
@@ -104,6 +154,7 @@ export function MessageBubble({
           onRunPlan={(id) => onRunPlan?.(id)}
           onReviewApproval={onReviewApproval}
           projectId={projectId}
+          onPreviewArtifact={onPreviewArtifact}
           onOpenArtifact={(id, title) => onOpenSource("artifact", id, title)}
           onApprovalChanged={onApprovalChanged}
           run={
@@ -174,6 +225,51 @@ export function MessageBubble({
         <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
           Read-only. Ask cannot change project files.
         </p>
+      ) : null}
+
+      {!isUser && !isPending && !message.plan && projectId ? (
+        <div className="mt-2">
+          <div className="flex flex-wrap items-center gap-1" aria-label="Save to workspace">
+            <span className="px-1 py-0.5 text-[11px]" style={{ color: "var(--muted)" }}>
+              Save to workspace:
+            </span>
+            {(
+              [
+                ["document", "Document draft"],
+                ["insight", "Product insight"],
+                ["requirement", "Requirement"],
+                ["decision", "Decision log"],
+              ] as const
+            ).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                style={{ borderColor: "var(--border)" }}
+                aria-label={`Save as ${label.toLowerCase()}`}
+                disabled={savingKind !== ""}
+                onClick={() => void saveToWorkspace(kind)}
+              >
+                {savingKind === kind ? "Saving…" : label}
+              </button>
+            ))}
+          </div>
+          {saveNote ? (
+            <p role="status" className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
+              {saveNote}{" "}
+              {savedArtifact && onPreviewArtifact ? (
+                <button
+                  type="button"
+                  className="underline"
+                  aria-label={`Preview saved document ${savedArtifact.title}`}
+                  onClick={() => onPreviewArtifact(savedArtifact.id, savedArtifact.title)}
+                >
+                  Preview
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       <div className="mt-2 flex gap-1">

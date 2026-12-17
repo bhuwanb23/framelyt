@@ -2,6 +2,8 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  HttpException,
+  HttpStatus,
   MessageEvent,
   NotFoundException,
 } from "@nestjs/common";
@@ -509,6 +511,30 @@ export class ChatService {
     });
   }
 
+  /** 3.2.14: per-user chat send rate limit (fixed window, per-process).
+   *  Env CHAT_RATE_PER_MIN (default 60, 0 disables). Reads are unaffected. */
+  private readonly chatSendLog = new Map<string, number[]>();
+
+  private assertChatRateLimit(userId: string): void {
+    const limit = Number(process.env.CHAT_RATE_PER_MIN ?? 60);
+    if (!Number.isFinite(limit) || limit <= 0) return;
+    const now = Date.now();
+    const windowStart = now - 60_000;
+    const hits = (this.chatSendLog.get(userId) ?? []).filter((t) => t > windowStart);
+    if (hits.length >= limit) {
+      this.chatSendLog.set(userId, hits);
+      throw new HttpException(
+        {
+          code: "RATE_LIMITED",
+          message: `Chat rate limit reached (${limit}/min). Wait a moment and retry.`,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    hits.push(now);
+    this.chatSendLog.set(userId, hits);
+  }
+
   async send(
     userId: string,
     projectId: string,
@@ -517,6 +543,7 @@ export class ChatService {
     // Access first: outsider 404, then member+ for sends (viewer 403).
     const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
     this.authz.assertRole(role, "member", "send chat messages");
+    this.assertChatRateLimit(userId);
 
     // Mode routing. 3.2.5: ASK and PLAN are ready. AGENT arrives in 3.2.6.
     if (input.mode === "AGENT") {
@@ -801,6 +828,7 @@ export class ChatService {
   ): Promise<SendChatResponse> {
     const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
     this.authz.assertRole(role, "member", "send chat messages");
+    this.assertChatRateLimit(userId);
     if (input.mode === "AGENT") {
       throw new BadRequestException(
         "Agent mode arrives in subphase 3.2.6. Use ASK or PLAN for now.",
@@ -1825,10 +1853,17 @@ export class ChatService {
     const metadata = message.metadataJson
       ? parseJsonSafe<Record<string, unknown>>(message.metadataJson, {})
       : {};
+    // 3.2.14: idempotent execution. Re-executing an already-executed plan
+    // returns the original run instead of repeating its side effects.
+    if (typeof metadata.executedRunId === "string" && metadata.executedRunId) {
+      return this.agents.getRun(userId, metadata.executedRunId);
+    }
     const run = await this.agents.createRun(userId, conversation.projectId, {
       mode: "AGENT",
       prompt: plan.summary?.trim() || message.content,
-      model: typeof metadata.model === "string" ? metadata.model : "approved-plan",
+      // Only an explicit, non-empty recorded model is forwarded (3.2.13
+      // validation would otherwise reject legacy placeholder labels).
+      model: typeof metadata.model === "string" && metadata.model ? metadata.model : undefined,
       steps,
     });
     // 3.2.6: save the run result on the message so a reload shows the same

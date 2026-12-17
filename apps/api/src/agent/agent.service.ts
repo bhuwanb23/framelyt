@@ -3,8 +3,12 @@ import {
   Inject,
   Injectable,
   MessageEvent,
+  HttpException,
+  HttpStatus,
   NotFoundException,
+  OnModuleInit,
 } from "@nestjs/common";
+import { getLogger } from "@onesource/observability";
 import { Observable } from "rxjs";
 import { prisma } from "@onesource/database";
 import {
@@ -30,6 +34,17 @@ import { ToolsService, WRITE_TOOL_NAMES } from "./tools.service.js";
 
 const MAX_STEPS = 10;
 const STEP_TIMEOUT_MS = 10000;
+
+// 3.2.14: nonterminal execution states. WAITING_FOR_APPROVAL is deliberately
+// excluded from orphan recovery (it legitimately waits on a human).
+const RUNNING_STATES = ["CREATED", "QUEUED", "RUNNING"];
+
+function intEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
 
 type EventType = "STATE" | "TOOL_CALL" | "TOOL_RESULT" | "ERROR";
 type EventStatus = "ok" | "error" | "skipped";
@@ -58,7 +73,7 @@ async function writeAudit(
 }
 
 @Injectable()
-export class AgentService {
+export class AgentService implements OnModuleInit {
   constructor(
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ToolsService) private readonly tools: ToolsService,
@@ -75,6 +90,86 @@ export class AgentService {
       model: input.model,
       mode: input.mode,
     });
+  }
+
+  /** 3.2.14: per-user / per-project concurrent active-run limits. Env:
+   *  AGENT_MAX_ACTIVE_RUNS_PER_USER (default 3),
+   *  AGENT_MAX_ACTIVE_RUNS_PER_PROJECT (default 10); 0 disables a limit. */
+  private async assertRunCapacity(userId: string, projectId: string): Promise<void> {
+    const perUser = intEnv("AGENT_MAX_ACTIVE_RUNS_PER_USER", 3);
+    const perProject = intEnv("AGENT_MAX_ACTIVE_RUNS_PER_PROJECT", 10);
+    if (perUser > 0) {
+      const count = await prisma.agentRun.count({
+        where: { createdBy: userId, state: { in: [...RUNNING_STATES] } },
+      });
+      if (count >= perUser) {
+        throw new HttpException(
+          {
+            code: "RATE_LIMITED",
+            message: `Too many active agent runs for this user (limit ${perUser}). Wait for a run to finish.`,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+    if (perProject > 0) {
+      const count = await prisma.agentRun.count({
+        where: { projectId, state: { in: [...RUNNING_STATES] } },
+      });
+      if (count >= perProject) {
+        throw new HttpException(
+          {
+            code: "RATE_LIMITED",
+            message: `Too many active agent runs in this project (limit ${perProject}). Wait for a run to finish.`,
+          },
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+  }
+
+  /**
+   * 3.2.14: startup recovery. In-process async runs die with the process;
+   * any run still in an execution state with no progress for longer than
+   * AGENT_ORPHAN_AFTER_SECONDS (default 600) is marked FAILED with a clear
+   * recoverable error + terminal event + audit, instead of staying stuck.
+   * WAITING_FOR_APPROVAL runs are never touched (they wait on humans).
+   */
+  async recoverOrphanedRuns(): Promise<number> {
+    const afterSeconds = intEnv("AGENT_ORPHAN_AFTER_SECONDS", 600);
+    const cutoff = new Date(Date.now() - afterSeconds * 1000);
+    const stuck = await prisma.agentRun.findMany({
+      where: { state: { in: [...RUNNING_STATES] }, updatedAt: { lt: cutoff } },
+      select: { id: true, createdBy: true },
+    });
+    let recovered = 0;
+    for (const run of stuck) {
+      const updated = await prisma.agentRun.updateMany({
+        where: { id: run.id, state: { in: [...RUNNING_STATES] } },
+        data: {
+          state: "FAILED",
+          error: `Recovered after restart: run was orphaned (no progress for ${afterSeconds}s). Safe to retry.`,
+        },
+      });
+      if (updated.count > 0) {
+        recovered += 1;
+        await this.ensureTerminalEvent(run.id, "FAILED").catch(() => undefined);
+        await writeAudit(run.createdBy, "run.failed", run.id, {
+          error: "orphaned_run_recovered_at_startup",
+        }).catch(() => undefined);
+      }
+    }
+    return recovered;
+  }
+
+  onModuleInit(): void {
+    void this.recoverOrphanedRuns()
+      .then((count) => {
+        if (count > 0) {
+          getLogger("framelyt-api").warn({ count }, "agent.orphaned_runs_recovered");
+        }
+      })
+      .catch(() => undefined);
   }
 
   private toEventDto(row: {
@@ -320,18 +415,40 @@ export class AgentService {
       throw new ForbiddenException("This project is archived. Agent runs are blocked.");
     }
     await this.assertRunModelSelection(input);
-    const run = await prisma.agentRun.create({
-      data: {
-        projectId: project.id,
-        workspaceId: project.workspaceId,
-        mode: input.mode,
-        prompt: input.prompt,
-        provider: input.provider ?? null,
-        model: input.model ?? "caller-steps",
-        state: "CREATED",
-        createdBy: userId,
-      },
-    });
+    // 3.2.14: idempotent async creation. A repeated key returns the
+    // original run instead of starting a second execution.
+    if (input.idempotencyKey) {
+      const existing = await prisma.agentRun.findFirst({
+        where: { projectId: project.id, idempotencyKey: input.idempotencyKey },
+      });
+      if (existing) return this.getRun(userId, existing.id);
+    }
+    await this.assertRunCapacity(userId, project.id);
+    let run: Awaited<ReturnType<typeof prisma.agentRun.create>>;
+    try {
+      run = await prisma.agentRun.create({
+        data: {
+          projectId: project.id,
+          workspaceId: project.workspaceId,
+          mode: input.mode,
+          prompt: input.prompt,
+          provider: input.provider ?? null,
+          model: input.model ?? "caller-steps",
+          state: "CREATED",
+          idempotencyKey: input.idempotencyKey ?? null,
+          createdBy: userId,
+        },
+      });
+    } catch (error) {
+      // Lost the concurrent same-key race: return the winner's run.
+      if ((error as { code?: unknown }).code === "P2002" && input.idempotencyKey) {
+        const winner = await prisma.agentRun.findFirst({
+          where: { projectId: project.id, idempotencyKey: input.idempotencyKey },
+        });
+        if (winner) return this.getRun(userId, winner.id);
+      }
+      throw error;
+    }
     await writeAudit(userId, "run.created", run.id, { mode: input.mode, async: true });
     void this.createRun(userId, projectId, input, run.id).catch(async (error: unknown) => {
       const message = error instanceof Error ? error.message : "Async run failed";
@@ -370,6 +487,10 @@ export class AgentService {
       throw new ForbiddenException("This project is archived. Agent runs are blocked.");
     }
     await this.assertRunModelSelection(input);
+    // 3.2.14: synchronous creation counts against the same active-run
+    // limits. The async path already checked capacity before creating its
+    // row, so existingRunId resumes skip the (already-counted) check.
+    if (!existingRunId) await this.assertRunCapacity(userId, project.id);
 
     const run = existingRunId
       ? await prisma.agentRun.findUnique({ where: { id: existingRunId } })
