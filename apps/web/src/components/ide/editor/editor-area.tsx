@@ -7,7 +7,9 @@ import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { TabBar } from "./tab-bar";
 import { GenericArtifactEditor } from "./generic-artifact-editor";
+import { DocumentEditor } from "../document/document-editor";
 import { resolveEditorKind } from "./registry";
+import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { EntityPreview } from "../preview/entity-preview";
 import { ShellErrorBoundary } from "../shell/error-boundary";
 import { PanelResizeHandle } from "../shell/panel-resize-handle";
@@ -23,6 +25,7 @@ import { LAYOUT_DEFAULTS, LAYOUT_LIMITS } from "@/features/ide/types/ide";
 export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
   const ide = useIde();
   const { artifacts, error: artifactError } = useArtifacts(ide.projectId);
+  const { documents } = useDocuments(ide.projectId);
   const { entities, error: brainError } = useBrain(ide.projectId);
   const active = ide.tabs.find((tab) => tab.id === ide.session.activeTabId) ?? null;
   const prevActiveId = useRef<string | null>(null);
@@ -54,8 +57,12 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           </div>
         );
       }
-      // Generic text editor for every type in 3.1.4.
-      void kind;
+      // 3.4.3: artifacts with a Document row use the rich-text editor;
+      // everything else keeps the generic text editor.
+      const isDocument = documents.some((d) => d.artifactId === artifactId);
+      if (isDocument || kind === "document") {
+        return <DocumentEditor key={tab.id + keySuffix} artifactId={artifactId} />;
+      }
       return <GenericArtifactEditor key={tab.id + keySuffix} artifactId={artifactId} />;
     }
     if (tab.kind === "entity") {
