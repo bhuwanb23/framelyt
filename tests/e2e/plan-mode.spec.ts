@@ -83,11 +83,11 @@ test("plan mode: structured plan, edit, approve, and run with Agent", async ({ p
   await expect(panel.getByText(/Step step-1: Edited launch objective/)).toBeVisible({
     timeout: 15_000,
   });
-  await expect(panel.getByText("Proposed")).toBeVisible();
+  await expect(panel.getByText("Proposed", { exact: true })).toBeVisible();
 
   // Approve: status Approved and the Run with Agent action appears.
   await panel.getByRole("button", { name: "Approve plan" }).click();
-  await expect(panel.getByText("Approved")).toBeVisible({ timeout: 15_000 });
+  await expect(panel.getByText("Approved", { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(panel.getByRole("button", { name: "Run with Agent" })).toBeVisible({
     timeout: 15_000,
   });

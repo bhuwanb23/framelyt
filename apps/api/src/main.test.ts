@@ -2828,6 +2828,569 @@ describe("API integration", () => {
     expect(assistantRow.metadata.context.droppedRefs).toContain(entityB);
   });
 
+  it("Subphase 3.2.16: deterministic CRM fixture end-to-end journey + local performance measurements", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`crm16-owner-${stamp}@example.com`, "Crm Owner");
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `CRM16 WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "StudyLoop CRM", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    // --- Deterministic CRM fixture -------------------------------------
+    async function makeEntity(
+      type: string,
+      title: string,
+      payload: Record<string, unknown>,
+      status = "ACTIVE",
+    ): Promise<{ id: string }> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/entities`)
+        .set("Cookie", ownerCookie)
+        .send({ type, title, status, payload })
+        .expect(201);
+      return res.body as { id: string };
+    }
+    const sourceEntity = await makeEntity(
+      "SOURCE",
+      "Discovery interviews: founder-led sales onboarding",
+      { kind: "INTERVIEW", origin: "5 founder interviews, Nov 2026" },
+    );
+    const problem1Title = "Customers lose onboarding time on email setup";
+    const problem2Title = "Pipeline visibility is missing after the first deal";
+    await makeEntity("OPPORTUNITY", problem1Title, {
+      problem:
+        "Founders spend hours configuring email automation before seeing any value from the CRM.",
+      upside: "Guided setup cuts time-to-value and lifts activation.",
+    });
+    await makeEntity("OPPORTUNITY", problem2Title, {
+      problem: "After the first deal, founders cannot see which prospects are stalled or why.",
+    });
+    await makeEntity("INSIGHT", "Activation stalls at email setup", {
+      evidenceSummary:
+        "4 of 5 interviewed founders stalled during email automation setup and nearly churned.",
+    });
+    await makeEntity("DECISION", "CRM MVP scope: core pipeline first", {
+      question: "What belongs in the CRM MVP?",
+      choice: "Core pipeline and onboarding guidance first; email automation later",
+      rationale:
+        "Interviews show setup friction blocks activation before advanced features matter.",
+      decisionStatus: "ACCEPTED",
+    });
+    const strategyV1 = [
+      "# CRM MVP strategy",
+      "",
+      "## Wedge",
+      "Email automation is the activation wedge: automated follow-ups prove value in week one.",
+      "",
+      "## Core",
+      "Contacts, pipeline stages, onboarding checklist.",
+      "",
+    ].join("\n");
+    const strategy = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DOCUMENT",
+        title: "CRM MVP strategy: email automation wedge",
+        contentFormat: "TEXT",
+        content: strategyV1,
+        status: "DRAFT",
+      })
+      .expect(201);
+    const strategyId = strategy.body.id as string;
+    expect(strategy.body.currentVersion).toBe(1);
+
+    // 1) Ask what customer problems have been identified: grounded +
+    //    sourced; an unsupported question reports high uncertainty.
+    const ask = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "What customer problems have been identified for this CRM?",
+      })
+      .expect(201);
+    const conversationId = ask.body.conversation.id as string;
+    expect(ask.body.assistantMessage.uncertainty).toBe("low");
+    const sourceTitles = ((ask.body.assistantMessage.sources ?? []) as { title: string }[]).map(
+      (s) => s.title,
+    );
+    expect(sourceTitles.some((t) => t.includes("email setup"))).toBe(true);
+    const unsupported = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "ASK",
+        prompt: "What is the enterprise pricing in Norway?",
+        conversationId,
+      })
+      .expect(201);
+    expect(unsupported.body.assistantMessage.uncertainty).toBe("high");
+
+    // 2) Differentiated CRM MVP plan: structured steps with dependencies,
+    //    required research, risks — then edited (editability) into a
+    //    deterministic executable plan.
+    const planned = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/chat`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "PLAN",
+        prompt: "Plan a differentiated CRM MVP that removes onboarding friction",
+        conversationId,
+      })
+      .expect(201);
+    const planMessageId = planned.body.assistantMessage.id as string;
+    const generatedPlan = planned.body.assistantMessage.plan;
+    expect(generatedPlan.steps.length).toBeGreaterThanOrEqual(3);
+    for (const step of generatedPlan.steps) {
+      expect(step.objective).toBeTruthy();
+      expect(Array.isArray(step.dependencies)).toBe(true);
+      expect(Array.isArray(step.requiredTools)).toBe(true);
+      expect(step.expectedOutput).toBeTruthy();
+      expect(Array.isArray(step.risks)).toBe(true);
+    }
+    const editedPlan = {
+      ...generatedPlan,
+      summary: "Differentiated CRM MVP: core pipeline first, guided email setup, no wedge lock-in",
+      steps: [
+        {
+          ...generatedPlan.steps[0],
+          objective: "Collect the identified customer problems and interview evidence",
+          toolInput: { query: "CRM customer problems onboarding email setup", limit: 5 },
+        },
+        {
+          ...generatedPlan.steps[1],
+          objective: "Review the identified opportunities that shape the MVP",
+          requiredTools: ["product_entity.search"],
+          toolInput: { type: "OPPORTUNITY" },
+        },
+        {
+          id: "step-3",
+          objective: "Propose the guided-setup requirement with linked interview evidence",
+          dependencies: ["step-1"],
+          requiredTools: ["requirement.propose"],
+          expectedOutput: "A DRAFT requirement with a source reference to the interviews.",
+          risks: ["Statement may need tightening during review."],
+          completionCondition: "DRAFT requirement exists with a linked source.",
+          effort: { estimate: "10 minutes", uncertainty: "low" },
+          toolInput: {
+            statement:
+              "The CRM shall guide email setup during onboarding so customers do not lose setup time.",
+            title: "Guided email setup during onboarding",
+            priority: "MUST",
+            sourceRefs: [
+              {
+                sourceId: sourceEntity.id,
+                sourceLocation: "Discovery interviews, Nov 2026",
+                excerpt: "4 of 5 founders stalled during email setup.",
+                verificationStatus: "UNVERIFIED",
+              },
+            ],
+          },
+        },
+        {
+          id: "step-4",
+          objective: "Create the differentiated MVP strategy draft from the evidence",
+          dependencies: ["step-1", "step-3"],
+          requiredTools: ["research_summary.create_draft"],
+          expectedOutput: "A DRAFT strategy document citing the interview source.",
+          risks: ["Strategy may over-weight one wedge; review before approval."],
+          completionCondition: "DRAFT strategy document exists with citations.",
+          effort: { estimate: "15 minutes", uncertainty: "medium" },
+          toolInput: {
+            title: "CRM MVP strategy: differentiated core",
+            content:
+              "Core first: contacts, pipeline stages, onboarding checklist. Guided email setup removes the activation stall found in interviews.",
+            sourceRefs: [
+              {
+                title: "Discovery interviews: founder-led sales onboarding",
+                excerpt: "Founders spend hours configuring email automation before value.",
+              },
+            ],
+          },
+        },
+      ],
+    };
+    await request(app.getHttpServer())
+      .patch(`/api/v1/messages/${planMessageId}/plan`)
+      .set("Cookie", ownerCookie)
+      .send({ plan: editedPlan })
+      .expect(200);
+
+    // 3) Approve + execute: run, tool events, retrieved research, draft
+    //    strategy, candidate requirement, linked evidence, history.
+    await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/approve`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    const executed = await request(app.getHttpServer())
+      .post(`/api/v1/messages/${planMessageId}/plan/execute`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+    expect(executed.body.state).toBe("COMPLETED");
+    const resultTools = ((executed.body.result?.steps ?? []) as { tool: string }[]).map(
+      (s) => s.tool,
+    );
+    expect(resultTools).toContain("knowledge.search");
+    expect(resultTools).toContain("requirement.propose");
+    expect(resultTools).toContain("research_summary.create_draft");
+    expect(JSON.stringify(executed.body.result).toLowerCase()).toContain("email");
+    expect(executed.body.events.some((e: { type: string }) => e.type === "TOOL_RESULT")).toBe(true);
+
+    const artifactsAfterRun = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const createdStrategy = (
+      artifactsAfterRun.body as { id: string; title: string; status: string }[]
+    ).find((a) => a.title === "CRM MVP strategy: differentiated core");
+    expect(createdStrategy?.status).toBe("DRAFT");
+
+    const reqDrafts = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/entities?type=REQUIREMENT&status=DRAFT`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const candReq = (
+      reqDrafts.body as { id: string; title: string; payload?: { statement?: string } }[]
+    ).find((e) => e.title === "Guided email setup during onboarding");
+    expect(candReq).toBeTruthy();
+    expect(candReq?.payload?.statement).toContain("guide email setup");
+    const reqSources = await request(app.getHttpServer())
+      .get(`/api/v1/entities/${candReq?.id}/sources`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(
+      (reqSources.body as { sourceId?: string | null }[]).some(
+        (s) => s.sourceId === sourceEntity.id,
+      ),
+    ).toBe(true);
+
+    // 4) Remove email automation from the proposed MVP: an agent run
+    //    stages a change-proposal diff; nothing applies yet.
+    const strategyV2 = [
+      "# CRM MVP strategy",
+      "",
+      "## Wedge",
+      "Core pipeline visibility is the wedge: the first stalled deal is visible in week one.",
+      "",
+      "## Core",
+      "Contacts, pipeline stages, onboarding checklist.",
+      "",
+      "Email automation deferred until after activation metrics prove the core.",
+      "",
+    ].join("\n");
+    const removalRun = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "AGENT",
+        prompt: "Remove email automation from the proposed CRM MVP strategy",
+        steps: [
+          {
+            tool: "change.propose",
+            input: {
+              artifactId: strategyId,
+              expectedVersion: 1,
+              content: strategyV2,
+              reason: "Remove email automation from the proposed MVP.",
+            },
+          },
+        ],
+      })
+      .expect(201);
+    expect(removalRun.body.state).toBe("COMPLETED");
+    const removalOutput = (removalRun.body.result?.steps?.[0]?.output ?? {}) as {
+      approvalId?: string;
+      applied?: boolean;
+    };
+    expect(removalOutput.applied).toBe(false);
+    const approvalId = removalOutput.approvalId as string;
+    expect(approvalId).toBeTruthy();
+
+    const proposal = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(proposal.body.state).toBe("DRAFT");
+    expect(proposal.body.beforeContent).toContain("activation wedge");
+    expect(proposal.body.afterContent).not.toContain("activation wedge");
+    expect(proposal.body.textDiff.removedLines.join(" ")).toContain("Email automation");
+    const beforeApply = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${strategyId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(beforeApply.body.currentVersion).toBe(1);
+    expect(beforeApply.body.content).toBe(strategyV1);
+
+    // 5) Approve the change: canonical version advances, Product Brain
+    //    stays in sync, audit history is preserved.
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${approvalId}/submit`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    const applied = await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${approvalId}/approve`)
+      .set("Cookie", ownerCookie)
+      .send({ expectedBaseVersion: 1 })
+      .expect(201);
+    expect(applied.body.state).toBe("APPLIED");
+    const afterApply = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${strategyId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(afterApply.body.currentVersion).toBe(2);
+    expect(afterApply.body.content).not.toContain("activation wedge");
+    expect(afterApply.body.content).toContain("Contacts, pipeline stages");
+    const history = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}/history`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const historyActions = (history.body as { action: string }[]).map((h) => h.action);
+    expect(historyActions).toContain("approval.created");
+    expect(historyActions).toContain("change.staged");
+    expect(historyActions).toContain("approval.submitted");
+    expect(historyActions).toContain("approval.applied");
+    const brain = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/entities?type=OPPORTUNITY`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const brainTitles = (brain.body as { title: string }[]).map((e) => e.title);
+    expect(brainTitles).toContain(problem1Title);
+    expect(brainTitles).toContain(problem2Title);
+    const audit = await request(app.getHttpServer())
+      .get(`/api/v1/workspaces/${workspaceId}/audit`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const auditActions = (audit.body as { action: string }[]).map((r) => r.action);
+    expect(auditActions).toContain("chat.agent.run_started");
+    expect(auditActions).toContain("approval.applied");
+
+    // --- Local performance harness (test provider only) ----------------
+    // Measurements are recorded and reported against the Stage 3.2
+    // targets in the handoff doc. Sanity ceilings below only guard
+    // against pathological regressions on a slow shared machine; the
+    // p95-vs-target verdicts are reported, not asserted, because they
+    // depend on local hardware.
+    const p95 = (samples: number[]): number => {
+      const sorted = [...samples].sort((a, b) => a - b);
+      const idx = Math.max(0, Math.ceil(0.95 * sorted.length) - 1);
+      return sorted[idx] ?? 0;
+    };
+    const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value: T }> => {
+      const start = Date.now();
+      const value = await fn();
+      return { ms: Date.now() - start, value };
+    };
+    let failures = 0;
+    const check = (status: number): void => {
+      if (status >= 500) failures += 1;
+    };
+
+    const retrievalSamples: number[] = [];
+    for (let i = 0; i < 15; i += 1) {
+      const { ms, value } = await timed(() =>
+        request(app.getHttpServer()).get(`/api/v1/conversations/${conversationId}`),
+      );
+      check(value.status);
+      retrievalSamples.push(ms);
+    }
+    const contextSamples: number[] = [];
+    let tokensUsedSample = 0;
+    for (let i = 0; i < 15; i += 1) {
+      const { ms, value } = await timed(() =>
+        request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/chat/context-preview`)
+          .set("Cookie", ownerCookie)
+          .send({ prompt: "What customer problems exist in this CRM?" }),
+      );
+      check(value.status);
+      contextSamples.push(ms);
+      tokensUsedSample = value.body?.tokensUsed ?? tokensUsedSample;
+    }
+    const chatSamples: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const { ms, value } = await timed(() =>
+        request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/chat`)
+          .set("Cookie", ownerCookie)
+          .send({
+            mode: "ASK",
+            prompt: `Perf probe ${i}: summarize the onboarding problem`,
+            conversationId,
+          }),
+      );
+      check(value.status);
+      chatSamples.push(ms);
+    }
+    const streamStartupSamples: number[] = [];
+    const streamAssistantIds: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const { ms, value } = await timed(() =>
+        request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/chat/stream`)
+          .set("Cookie", ownerCookie)
+          .send({
+            mode: "ASK",
+            prompt: `Perf stream probe ${i}`,
+            conversationId,
+            idempotencyKey: `perf-stream-${stamp}-${i}-abcdef`,
+          }),
+      );
+      check(value.status);
+      streamStartupSamples.push(ms);
+      streamAssistantIds.push(value.body?.assistantMessage?.id ?? "");
+    }
+    const dispatchSamples: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const { ms, value } = await timed(() =>
+        request(app.getHttpServer())
+          .post(`/api/v1/projects/${projectId}/agent-runs`)
+          .set("Cookie", ownerCookie)
+          .send({
+            mode: "AGENT",
+            prompt: "Perf dispatch probe",
+            steps: [{ tool: "knowledge.search", input: { query: "email setup", limit: 3 } }],
+          }),
+      );
+      check(value.status);
+      dispatchSamples.push(ms);
+    }
+
+    // TTFT + cancel ack need a real listening socket for SSE fetch.
+    const httpServer = app.getHttpServer();
+    const startedListening = !httpServer.listening;
+    if (startedListening) httpServer.listen(0);
+    const address = httpServer.address();
+    const port = address && typeof address === "object" ? (address as { port: number }).port : 0;
+    const ttftSamples: number[] = [];
+    const cancelSamples: number[] = [];
+    try {
+      const decoder = new TextDecoder();
+      for (let i = 0; i < 5; i += 1) {
+        const t0 = Date.now();
+        const startRes = await fetch(
+          `http://127.0.0.1:${port}/api/v1/projects/${projectId}/chat/stream`,
+          {
+            method: "POST",
+            headers: { Cookie: ownerCookie, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "ASK",
+              prompt: `Perf TTFT probe ${i}: what customer problems exist?`,
+              conversationId,
+              idempotencyKey: `perf-ttft-${stamp}-${i}-abcdef`,
+            }),
+          },
+        );
+        check(startRes.status);
+        const started = (await startRes.json()) as {
+          assistantMessage: { id: string };
+        };
+        const eventsRes = await fetch(
+          `http://127.0.0.1:${port}/api/v1/projects/${projectId}/chat/messages/${started.assistantMessage.id}/stream?after=0`,
+          { headers: { Cookie: ownerCookie } },
+        );
+        check(eventsRes.status);
+        const reader = eventsRes.body?.getReader();
+        if (reader) {
+          let buf = "";
+          let ttft = -1;
+          while (ttft < 0 && Date.now() - t0 < 15_000) {
+            const { done, value: chunk } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(chunk, { stream: true });
+            if (buf.includes("message.delta")) ttft = Date.now() - t0;
+          }
+          ttftSamples.push(ttft);
+          await reader.cancel().catch(() => undefined);
+        }
+        const cancelStart = Date.now();
+        const cancelRes = await fetch(
+          `http://127.0.0.1:${port}/api/v1/projects/${projectId}/chat/messages/${started.assistantMessage.id}/cancel`,
+          { method: "POST", headers: { Cookie: ownerCookie } },
+        );
+        check(cancelRes.status);
+        cancelSamples.push(Date.now() - cancelStart);
+      }
+    } finally {
+      if (startedListening) {
+        await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      }
+    }
+
+    const report = {
+      label:
+        "Local test-provider measurements (in-process supertest/fetch), NOT production results",
+      generatedAt: new Date().toISOString(),
+      targetsMs: {
+        chatInteraction: 100,
+        conversationRetrievalP95: 500,
+        streamingStartupP95: 2000,
+        contextBuildP95: 1000,
+        toolDispatchP95: 500,
+        timeToFirstTokenP95: 2000,
+        cancelAck: 1000,
+      },
+      measuredP95Ms: {
+        chatInteraction: p95(chatSamples),
+        conversationRetrieval: p95(retrievalSamples),
+        streamingStartup: p95(streamStartupSamples),
+        contextBuild: p95(contextSamples),
+        toolDispatch: p95(dispatchSamples),
+        timeToFirstToken: p95(ttftSamples),
+        cancelAck: p95(cancelSamples),
+      },
+      samples: {
+        chatInteraction: chatSamples,
+        conversationRetrieval: retrievalSamples,
+        streamingStartup: streamStartupSamples,
+        contextBuild: contextSamples,
+        toolDispatch: dispatchSamples,
+        timeToFirstToken: ttftSamples,
+        cancelAck: cancelSamples,
+      },
+      contextTokensUsedSample: tokensUsedSample,
+      failures5xx: failures,
+    };
+    console.log(`PERF-3.2.16 ${JSON.stringify(report.measuredP95Ms)} tokens=${tokensUsedSample}`);
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    mkdirSync("test-results", { recursive: true });
+    writeFileSync("test-results/perf-3.2.16.json", JSON.stringify(report, null, 2));
+
+    expect(failures).toBe(0);
+    expect(ttftSamples.every((v) => v >= 0)).toBe(true);
+    // Sanity ceilings only (targets reported above, hardware-dependent).
+    expect(report.measuredP95Ms.conversationRetrieval).toBeLessThan(2000);
+    expect(report.measuredP95Ms.contextBuild).toBeLessThan(3000);
+    expect(report.measuredP95Ms.streamingStartup).toBeLessThan(5000);
+    expect(report.measuredP95Ms.toolDispatch).toBeLessThan(5000);
+    expect(report.measuredP95Ms.timeToFirstToken).toBeLessThan(5000);
+    expect(report.measuredP95Ms.cancelAck).toBeLessThan(3000);
+    expect(report.measuredP95Ms.chatInteraction).toBeLessThan(5000);
+    // Journey + ~50 perf probes exceed the 5s default under parallel load.
+  }, 120_000);
+
   it("Subphase 3.2.15: save-to-workspace payloads create linked DRAFTs for members and refuse viewers", async () => {
     const stamp = Date.now();
     const password = "TestPass123!";
