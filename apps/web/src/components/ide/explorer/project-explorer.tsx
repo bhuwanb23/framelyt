@@ -4,8 +4,13 @@ import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } fr
 import { useIde } from "@/features/ide/state/ide-context";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
-import { createDocument, duplicateDocument } from "@/lib/api/documents";
-import { documentTypeSchema, type DocumentType } from "@onesource/shared";
+import {
+  createDocument,
+  duplicateDocument,
+  instantiateTemplate,
+  listTemplates,
+} from "@/lib/api/documents";
+import { documentTypeSchema, type DocumentTemplateDto, type DocumentType } from "@onesource/shared";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorites";
 import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
@@ -67,6 +72,28 @@ export function ProjectExplorer(): JSX.Element {
   const { documents } = useDocuments(ide.projectId);
   const documentIds = useMemo(() => new Set(documents.map((doc) => doc.artifactId)), [documents]);
   const [newDocType, setNewDocType] = useState<DocumentType>("PRD");
+  // 3.4.5: template picker ("" = blank document of the chosen type).
+  const [templates, setTemplates] = useState<DocumentTemplateDto[]>([]);
+  const [templateId, setTemplateId] = useState("");
+  const [templateVars, setTemplateVars] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!ide.projectId) {
+      setTemplates([]);
+      return;
+    }
+    let cancelled = false;
+    listTemplates(ide.projectId)
+      .then((rows) => {
+        if (!cancelled) setTemplates(rows ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setTemplates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ide.projectId, ide.dataVersion]);
+  const selectedTemplate = templates.find((template) => template.id === templateId) ?? null;
   const {
     entities,
     error: brainError,
@@ -222,11 +249,17 @@ export function ProjectExplorer(): JSX.Element {
 
   const createNewDocument = async () => {
     try {
-      const title = `Untitled ${newDocType.replace(/_/g, " ")}`;
-      const created = await createDocument(ide.projectId, {
-        documentType: newDocType,
-        title,
-      });
+      // 3.4.5: a picked template instantiates server-side (variables
+      // substituted, block ids assigned); otherwise blank by type.
+      const created = selectedTemplate
+        ? await instantiateTemplate(selectedTemplate.id, {
+            projectId: ide.projectId,
+            variables: templateVars,
+          })
+        : await createDocument(ide.projectId, {
+            documentType: newDocType,
+            title: `Untitled ${newDocType.replace(/_/g, " ")}`,
+          });
       ide.bumpDataVersion();
       ide.openTab({
         kind: "artifact",
@@ -483,6 +516,56 @@ export function ProjectExplorer(): JSX.Element {
         >
           New document
         </button>
+      </div>
+
+      <div className="mt-2">
+        <label className="sr-only" htmlFor="explorer-document-template">
+          Document template
+        </label>
+        <select
+          id="explorer-document-template"
+          aria-label="Document template"
+          value={templateId}
+          onChange={(event) => setTemplateId(event.target.value)}
+          className="w-full rounded border px-2 py-1 text-sm"
+        >
+          <option value="">Blank document</option>
+          {templates.map((template) => (
+            <option key={template.id} value={template.id}>
+              {template.name}
+              {template.isBuiltIn ? "" : " (workspace)"}
+            </option>
+          ))}
+        </select>
+        {selectedTemplate ? (
+          <div className="mt-2" aria-label="Template preview">
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              {selectedTemplate.description}
+            </p>
+            <ul className="mt-1 list-disc pl-5 text-xs" style={{ color: "var(--muted)" }}>
+              {selectedTemplate.sections.map((section) => (
+                <li key={section.heading}>{section.heading}</li>
+              ))}
+            </ul>
+            {selectedTemplate.variables.map((variable) => (
+              <div key={variable} className="mt-1">
+                <label className="sr-only" htmlFor={`explorer-template-var-${variable}`}>
+                  Template variable {variable}
+                </label>
+                <input
+                  id={`explorer-template-var-${variable}`}
+                  aria-label={`Template variable ${variable}`}
+                  value={templateVars[variable] ?? ""}
+                  onChange={(event) =>
+                    setTemplateVars((prev) => ({ ...prev, [variable]: event.target.value }))
+                  }
+                  placeholder={variable}
+                  className="w-full rounded border px-2 py-1 text-sm"
+                />
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {artifactError || brainError ? (

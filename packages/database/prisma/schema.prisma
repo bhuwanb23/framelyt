@@ -108,6 +108,7 @@ model Workspace {
   projects    Project[]
   productEntities ProductEntity[]
   outboxEvents OutboxEvent[]
+  documentTemplates DocumentTemplate[]
 
   @@map("workspaces")
 }
@@ -248,6 +249,27 @@ model Document {
 
   @@index([documentType])
   @@map("documents")
+}
+
+// 3.4.5: reusable document structure. workspaceId null = built-in seed.
+// sections/variables are JSON text (SQLite has no Json type).
+model DocumentTemplate {
+  id           String     @id @default(cuid())
+  workspaceId  String?
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  key          String
+  name         String
+  documentType String     @default("CUSTOM")
+  description  String     @default("")
+  sections     String // JSON: TemplateSection[]
+  variables    String     @default("[]") // JSON: string[]
+  version      Int        @default(1)
+  isBuiltIn    Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([workspaceId])
+  @@map("document_templates")
 }
 
 model ArtifactRevision {

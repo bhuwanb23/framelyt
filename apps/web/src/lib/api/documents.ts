@@ -2,7 +2,9 @@ import type {
   CreateDocumentInput,
   DocumentDto,
   DocumentSummaryDto,
+  DocumentTemplateDto,
   DuplicateDocumentInput,
+  InstantiateTemplateInput,
   UpdateDocumentInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
@@ -42,6 +44,22 @@ export function duplicateDocument(
   input: DuplicateDocumentInput = {},
 ): Promise<DocumentDto> {
   return apiFetch<DocumentDto>(`/documents/${artifactId}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// 3.4.5: document templates.
+
+export function listTemplates(projectId: string): Promise<DocumentTemplateDto[]> {
+  return apiFetch<DocumentTemplateDto[]>(`/projects/${projectId}/templates`);
+}
+
+export function instantiateTemplate(
+  templateId: string,
+  input: InstantiateTemplateInput,
+): Promise<DocumentDto> {
+  return apiFetch<DocumentDto>(`/templates/${templateId}/instantiate`, {
     method: "POST",
     body: JSON.stringify(input),
   });

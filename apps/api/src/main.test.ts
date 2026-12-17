@@ -3057,6 +3057,173 @@ describe("API integration", () => {
       .expect(404);
   });
 
+  it("Subphase 3.4.5: document templates — built-in seeds scoped, instantiate with variables, CRUD + versioning, authz", async () => {
+    const stamp = Date.now() + 11;
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerEmail = `tmpl-owner-${stamp}@example.com`;
+    const viewerEmail = `tmpl-viewer-${stamp}@example.com`;
+    const outsiderEmail = `tmpl-outsider-${stamp}@example.com`;
+    const ownerCookie = await register(ownerEmail, "Tmpl Owner");
+    await register(viewerEmail, "Tmpl Viewer");
+    await register(outsiderEmail, "Tmpl Outsider");
+    const viewerCookie = await signIn(viewerEmail);
+    const outsiderCookie = await signIn(outsiderEmail);
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Tmpl WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Tmpl Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    type WalkNode = {
+      type?: string;
+      attrs?: { id?: unknown };
+      content?: WalkNode[];
+      text?: string;
+    };
+    const collect = (content: string, pick: (node: WalkNode) => string | null): string[] => {
+      const out: string[] = [];
+      const walk = (node: WalkNode): void => {
+        const value = pick(node);
+        if (value !== null) out.push(value);
+        for (const child of node.content ?? []) walk(child);
+      };
+      walk(JSON.parse(content) as WalkNode);
+      return out;
+    };
+
+    // Built-in seeds are listed for the project scope (10 templates).
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/templates`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const builtIns = (list.body as Array<{ key: string; isBuiltIn: boolean }>).filter(
+      (row) => row.isBuiltIn,
+    );
+    expect(builtIns.length).toBeGreaterThanOrEqual(10);
+    const prd = (list.body as Array<{ id: string; key: string }>).find((row) => row.key === "prd");
+    expect(prd).toBeTruthy();
+
+    // Instantiate the PRD built-in: valid PM doc, stable unique block ids.
+    const fromPrd = await request(app.getHttpServer())
+      .post(`/api/v1/templates/${prd?.id}/instantiate`)
+      .set("Cookie", ownerCookie)
+      .send({ projectId, title: "Onboarding PRD", variables: { product_name: "StudyLoop" } })
+      .expect(201);
+    expect(fromPrd.body.documentType).toBe("PRD");
+    const headings = collect(fromPrd.body.content as string, (node) =>
+      node.type === "heading" ? (node.content ?? []).map((n) => n.text ?? "").join("") : null,
+    );
+    expect(headings).toContain("Problem");
+    const prdIds = collect(fromPrd.body.content as string, (node) =>
+      typeof node.attrs?.id === "string" ? node.attrs.id : null,
+    );
+    expect(prdIds.length).toBeGreaterThan(0);
+    expect(new Set(prdIds).size).toBe(prdIds.length);
+    expect(prdIds.every((id) => id.trim() !== "")).toBe(true);
+
+    // Custom workspace template: slug key, version 1, variable substitution.
+    const custom = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/templates`)
+      .set("Cookie", ownerCookie)
+      .send({
+        name: "Launch Checklist",
+        documentType: "CUSTOM",
+        description: "Launch-day checklist",
+        variables: ["product_name"],
+        sections: [
+          { heading: "Ship {{product_name}}", level: 2, guidance: "For {{product_name}} launches" },
+          { heading: "Verify", level: 2 },
+        ],
+      })
+      .expect(201);
+    expect(custom.body.key).toBe("launch-checklist");
+    expect(custom.body.version).toBe(1);
+    expect(custom.body.isBuiltIn).toBe(false);
+    const customId = custom.body.id as string;
+
+    const fromCustom = await request(app.getHttpServer())
+      .post(`/api/v1/templates/${customId}/instantiate`)
+      .set("Cookie", ownerCookie)
+      .send({ projectId, variables: { product_name: "StudyLoop" } })
+      .expect(201);
+    const customHeadings = collect(fromCustom.body.content as string, (node) =>
+      node.type === "heading" ? (node.content ?? []).map((n) => n.text ?? "").join("") : null,
+    );
+    expect(customHeadings).toContain("Ship StudyLoop");
+    expect(fromCustom.body.content as string).toContain("For StudyLoop launches");
+
+    // Workspace template update bumps version; other fields untouched.
+    const patched = await request(app.getHttpServer())
+      .patch(`/api/v1/templates/${customId}`)
+      .set("Cookie", ownerCookie)
+      .send({ description: "v2 description" })
+      .expect(200);
+    expect(patched.body.version).toBe(2);
+    expect(patched.body.description).toBe("v2 description");
+    expect(patched.body.name).toBe("Launch Checklist");
+
+    // Built-ins are read-only via API.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/templates/${prd?.id}`)
+      .set("Cookie", ownerCookie)
+      .send({ description: "nope" })
+      .expect(403);
+
+    // Viewer reads templates but cannot create; outsider sees nothing.
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/templates`)
+      .set("Cookie", viewerCookie)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/templates`)
+      .set("Cookie", viewerCookie)
+      .send({ name: "Viewer Template", sections: [{ heading: "X" }] })
+      .expect(403);
+    await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/templates`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/templates/${customId}`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+  });
+
   it("Subphase 3.4.4: artifact archive/restore keeps the 1:1 Document status in sync", async () => {
     const stamp = Date.now() + 7;
     const password = "TestPass123!";

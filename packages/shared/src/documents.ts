@@ -204,3 +204,112 @@ export function emptyProseMirrorDocString(firstBlockId: string): string {
     content: [{ type: "paragraph", attrs: { id: firstBlockId }, content: [] }],
   });
 }
+
+// --- Document templates (3.4.5) ------------------------------------------
+// A template is a reusable section structure, not a document. Instantiating
+// one substitutes {{variables}} and produces a normal document (with stable
+// block ids) through the documents API.
+
+export const templateSectionSchema = z
+  .object({
+    heading: shortText,
+    level: z.number().int().min(1).max(3).default(2),
+    guidance: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type TemplateSection = z.infer<typeof templateSectionSchema>;
+
+export const documentTemplateDtoSchema = z.object({
+  id: idSchema,
+  workspaceId: idSchema.nullable(),
+  key: z.string().trim().min(1).max(100),
+  name: shortText,
+  documentType: documentTypeSchema,
+  description: z.string().trim().max(1000),
+  sections: z.array(templateSectionSchema).min(1).max(40),
+  variables: z.array(z.string().trim().min(1).max(60)).max(20),
+  version: z.number().int().min(1),
+  isBuiltIn: z.boolean(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type DocumentTemplateDto = z.infer<typeof documentTemplateDtoSchema>;
+
+export const createTemplateSchema = z
+  .object({
+    key: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .regex(/^[a-z0-9][a-z0-9-_]*$/, "key must be slug-like (a-z, 0-9, -, _) ")
+      .optional(),
+    name: shortText,
+    documentType: documentTypeSchema.default("CUSTOM"),
+    description: z.string().trim().max(1000).default(""),
+    sections: z.array(templateSectionSchema).min(1).max(40),
+    variables: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  })
+  .strict();
+export type CreateTemplateInput = z.input<typeof createTemplateSchema>;
+
+export const updateTemplateSchema = z
+  .object({
+    name: shortText.optional(),
+    documentType: documentTypeSchema.optional(),
+    description: z.string().trim().max(1000).optional(),
+    sections: z.array(templateSectionSchema).min(1).max(40).optional(),
+    variables: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "At least one field is required",
+  });
+export type UpdateTemplateInput = z.input<typeof updateTemplateSchema>;
+
+export const instantiateTemplateSchema = z
+  .object({
+    projectId: idSchema,
+    title: shortText.optional(),
+    variables: z.record(z.string().trim().min(1).max(60), z.string().trim().max(500)).default({}),
+  })
+  .strict();
+export type InstantiateTemplateInput = z.input<typeof instantiateTemplateSchema>;
+
+/** Replace {{name}} placeholders; unknown names stay visible as {{name}}. */
+export function substituteTemplateVariables(
+  text: string,
+  variables: Record<string, string>,
+): string {
+  return text.replace(/\{\{(\w+)\}\}/g, (whole, name: string) => variables[name] ?? whole);
+}
+
+/**
+ * Build a ProseMirror doc (JSON string) from template sections: one heading
+ * per section, an optional guidance paragraph under it, and one empty
+ * paragraph to start writing in. Block ids are assigned via `idFactory`.
+ */
+export function templateToProseMirrorDocString(
+  sections: TemplateSection[],
+  variables: Record<string, string>,
+  idFactory: () => string,
+): string {
+  const content: ProseMirrorNode[] = [];
+  const textNode = (text: string): ProseMirrorNode => ({ type: "text", text });
+  for (const section of sections) {
+    content.push({
+      type: "heading",
+      attrs: { level: section.level ?? 2 },
+      content: [textNode(substituteTemplateVariables(section.heading, variables))],
+    });
+    if (section.guidance) {
+      content.push({
+        type: "paragraph",
+        content: [textNode(substituteTemplateVariables(section.guidance, variables))],
+      });
+    }
+    content.push({ type: "paragraph", content: [] });
+  }
+  const doc = assignBlockIds({ type: "doc", content }, idFactory);
+  return JSON.stringify(doc);
+}
