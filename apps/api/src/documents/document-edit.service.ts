@@ -266,6 +266,113 @@ export class DocumentEditService {
     return this.toResult(staged.id, doc.currentRevision, ops, parsed);
   }
 
+  // 3.4.8: agent tool helpers. Everything stages — tools never write
+  // document content directly, whatever the document status.
+
+  async proposeInsert(
+    userId: string,
+    artifactId: string,
+    input: { afterBlockId: string; node: ProseMirrorNode; baseRevision: number },
+  ): Promise<SuggestEditResultDto> {
+    const doc = await this.documents.getDocument(userId, artifactId);
+    await this.assertMember(userId, doc.projectId);
+    if (doc.status === "ARCHIVED") {
+      throw new BadRequestException("Archived documents cannot be edited.");
+    }
+    if (doc.currentRevision !== input.baseRevision) {
+      throw new ConflictException("Document changed since you loaded it (stale base revision).");
+    }
+    const parsed = this.parseDoc(doc.content);
+    const ops: DocumentEditOp[] = [
+      { type: "insert_after", blockId: input.afterBlockId, node: input.node },
+    ];
+    this.validateOps(ops, parsed, new Set([input.afterBlockId]));
+    const proposedContent = this.assembleProposed(parsed, ops);
+    const staged = await this.staged.proposeEdit({
+      userId,
+      projectId: doc.projectId,
+      artifactId,
+      baseVersion: doc.currentRevision,
+      proposedContent,
+    });
+    await this.audit(userId, doc.projectId, "document.propose_insert", {
+      artifactId,
+      stagedChangeId: staged.id,
+    });
+    return this.toResult(staged.id, doc.currentRevision, ops, parsed);
+  }
+
+  async proposeAddReference(
+    userId: string,
+    artifactId: string,
+    input: {
+      label: string;
+      sourceId?: string;
+      afterBlockId?: string;
+      baseRevision: number;
+    },
+  ): Promise<SuggestEditResultDto> {
+    const doc = await this.documents.getDocument(userId, artifactId);
+    const parsed = this.parseDoc(doc.content);
+    const blocks = collectBlockMap(parsed);
+    const afterBlockId = input.afterBlockId ?? [...blocks.keys()].at(-1);
+    if (!afterBlockId) {
+      throw new BadRequestException("Document has no blocks to attach a reference to.");
+    }
+    return this.proposeInsert(userId, artifactId, {
+      afterBlockId,
+      baseRevision: input.baseRevision,
+      node: {
+        type: "reference",
+        attrs: { label: input.label, ...(input.sourceId ? { sourceId: input.sourceId } : {}) },
+        content: [],
+      },
+    });
+  }
+
+  /** Structural quality check for document.validate (read-only). */
+  async validateDocument(
+    userId: string,
+    artifactId: string,
+  ): Promise<{
+    valid: boolean;
+    issues: string[];
+    blockCount: number;
+    revision: number;
+    status: string;
+  }> {
+    const doc = await this.documents.getDocument(userId, artifactId);
+    const issues: string[] = [];
+    const parsed = parseProseMirrorDoc(doc.content);
+    if (!parsed) {
+      return {
+        valid: false,
+        issues: ["Stored content is not valid ProseMirror JSON."],
+        blockCount: 0,
+        revision: doc.currentRevision,
+        status: doc.status,
+      };
+    }
+    issues.push(...validateBlockIds(parsed));
+    const walk = (node: ProseMirrorNode): void => {
+      if (node.type === "reference") {
+        const label = node.attrs?.label;
+        if (typeof label !== "string" || !label.trim()) {
+          issues.push("A reference block is missing its label.");
+        }
+      }
+      for (const child of node.content ?? []) walk(child);
+    };
+    walk(parsed);
+    return {
+      valid: issues.length === 0,
+      issues,
+      blockCount: collectBlockMap(parsed).size,
+      revision: doc.currentRevision,
+      status: doc.status,
+    };
+  }
+
   /** Edit-suggestion flow: replace a pending suggestion with edited ops. */
   async reviseSuggestion(
     userId: string,

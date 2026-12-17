@@ -3057,6 +3057,220 @@ describe("API integration", () => {
       .expect(404);
   });
 
+  it("Subphase 3.4.8: agent document tools — bounded workflow on drafts, staged-only edits, honest export stub, authz", async () => {
+    const stamp = Date.now() + 19;
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`agtdoc-owner-${stamp}@example.com`, "Agent Doc Owner");
+    const outsiderCookie = await register(
+      `agtdoc-outsider-${stamp}@example.com`,
+      "Agent Doc Outsider",
+    );
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `AgentDoc WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "AgentDoc Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    async function run(mode: string, steps: unknown[], cookie = ownerCookie) {
+      return request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/agent-runs`)
+        .set("Cookie", cookie)
+        .send({ mode, prompt: "3.4.8 document workflow", steps });
+    }
+    async function getDoc(artifactId: string) {
+      const res = await request(app.getHttpServer())
+        .get(`/api/v1/documents/${artifactId}`)
+        .set("Cookie", ownerCookie)
+        .expect(200);
+      return res.body as {
+        artifactId: string;
+        status: string;
+        currentRevision: number;
+        content: string;
+      };
+    }
+
+    const seedContent = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p1" },
+          content: [{ type: "text", text: "Remind students about due dates." }],
+        },
+      ],
+    });
+    const seed = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .send({ documentType: "FEATURE_SPEC", title: "Reminder Spec", content: seedContent })
+      .expect(201);
+    const seedId = seed.body.artifactId as string;
+
+    // ASK mode cannot write: document.create_draft is rejected.
+    const askRun = await run("ASK", [
+      { tool: "document.create_draft", input: { title: "Ask Draft" } },
+    ]);
+    expect(askRun.status).toBe(201);
+    expect(askRun.body.state).toBe("FAILED");
+    expect(String(askRun.body.error)).toContain("read-only");
+
+    // Read path: search + read + validate.
+    const readRun = await run("AGENT", [
+      { tool: "document.search", input: { query: "reminder" } },
+      { tool: "document.read", input: { artifactId: seedId } },
+      { tool: "document.validate", input: { artifactId: seedId } },
+    ]);
+    expect(readRun.body.state).toBe("COMPLETED");
+    expect(readRun.body.result.steps[0].output[0].title).toContain("Reminder");
+    expect(readRun.body.result.steps[1].output.artifactId).toBe(seedId);
+    expect(readRun.body.result.steps[2].output.valid).toBe(true);
+
+    // Agent creates a DRAFT document with provenance.
+    const createRun = await run("AGENT", [
+      {
+        tool: "document.create_draft",
+        input: { title: "Agent Draft PRD", documentType: "PRD", content: seedContent },
+      },
+    ]);
+    expect(createRun.body.state).toBe("COMPLETED");
+    const createdDoc = createRun.body.result.steps[0].output.document;
+    expect(createdDoc.status).toBe("DRAFT");
+    expect(createdDoc.artifactId).toBeTruthy();
+    expect(createRun.body.result.steps[0].output.provenance.runId).toBe(createRun.body.id);
+    const draftId = createdDoc.artifactId as string;
+
+    // Multi-step workflow: generate section (text only), stage an AI
+    // edit, stage a reference, stage an inserted block. Nothing applies.
+    const workRun = await run("AGENT", [
+      {
+        tool: "document.generate_section",
+        input: { artifactId: draftId, heading: "Risks", instruction: "List launch risks" },
+      },
+      {
+        tool: "document.propose_edit",
+        input: { artifactId: draftId, blockIds: ["p1"], baseRevision: 1, action: "REWRITE" },
+      },
+      {
+        tool: "document.add_reference",
+        input: {
+          artifactId: draftId,
+          label: "Interview evidence",
+          afterBlockId: "p1",
+          baseRevision: 1,
+        },
+      },
+      {
+        tool: "document.insert_block",
+        input: {
+          artifactId: draftId,
+          afterBlockId: "p1",
+          baseRevision: 1,
+          node: {
+            type: "paragraph",
+            content: [{ type: "text", text: "Inserted by agent." }],
+          },
+        },
+      },
+    ]);
+    expect(workRun.body.state).toBe("COMPLETED");
+    expect(workRun.body.result.steps[0].output.paragraphs.length).toBeGreaterThanOrEqual(1);
+    expect(workRun.body.result.steps[0].output.applied).toBe(false);
+    expect(workRun.body.result.steps[1].output.applied).toBe(false);
+    expect(workRun.body.result.steps[1].output.suggestion.stagedChangeId).toBeTruthy();
+    const afterWork = await getDoc(draftId);
+    expect(afterWork.currentRevision).toBe(1);
+    expect(afterWork.content).not.toContain("Inserted by agent.");
+
+    // Tool calls are logged on the run.
+    const detail = await request(app.getHttpServer())
+      .get(`/api/v1/agent-runs/${workRun.body.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(
+      detail.body.events.some(
+        (event: { type: string; tool?: string }) =>
+          event.type === "TOOL_RESULT" && event.tool === "document.propose_edit",
+      ),
+    ).toBe(true);
+
+    // Request review moves DRAFT -> IN_REVIEW through the document flow.
+    const reviewRun = await run("AGENT", [
+      { tool: "document.request_review", input: { artifactId: draftId } },
+    ]);
+    expect(reviewRun.body.state).toBe("COMPLETED");
+    expect(reviewRun.body.result.steps[0].output.document.status).toBe("IN_REVIEW");
+
+    // Approved documents: agent proposals stage only, never apply.
+    const beforeApprove = await getDoc(draftId);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${draftId}`)
+      .set("Cookie", ownerCookie)
+      .send({ status: "APPROVED", expectedVersion: beforeApprove.currentRevision })
+      .expect(200);
+    const approvedSnapshot = await getDoc(draftId);
+    expect(approvedSnapshot.status).toBe("APPROVED");
+    const proposeOnApproved = await run("AGENT", [
+      {
+        tool: "document.propose_edit",
+        input: {
+          artifactId: draftId,
+          blockIds: ["p1"],
+          baseRevision: approvedSnapshot.currentRevision,
+          action: "EXPAND",
+        },
+      },
+    ]);
+    expect(proposeOnApproved.body.state).toBe("COMPLETED");
+    expect(proposeOnApproved.body.result.steps[0].output.applied).toBe(false);
+    const afterPropose = await getDoc(draftId);
+    expect(afterPropose.currentRevision).toBe(approvedSnapshot.currentRevision);
+    expect(afterPropose.content).toBe(approvedSnapshot.content);
+
+    // Export is an honest stub until 3.4.17.
+    const exportRun = await run("AGENT", [
+      { tool: "document.export", input: { artifactId: draftId, format: "PDF" } },
+    ]);
+    expect(exportRun.body.state).toBe("FAILED");
+    expect(String(exportRun.body.error)).toContain("3.4.17");
+
+    // Bounded limits: >10 steps rejected at creation; outsider refused.
+    const tooMany = await run(
+      "AGENT",
+      Array.from({ length: 11 }, () => ({
+        tool: "document.validate",
+        input: { artifactId: draftId },
+      })),
+    );
+    expect(tooMany.status).toBe(400);
+    const outsiderRun = await run(
+      "AGENT",
+      [{ tool: "document.read", input: { artifactId: draftId } }],
+      outsiderCookie,
+    );
+    expect(outsiderRun.status).toBe(404);
+  });
+
   it("Subphase 3.4.7: inline AI editing — staged ops anchored to selection, approve applies only selected block, revise supersedes, authz", async () => {
     const stamp = Date.now() + 17;
     const password = "TestPass123!";

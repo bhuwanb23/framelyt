@@ -1,7 +1,8 @@
-import { Module } from "@nestjs/common";
+import { Module, forwardRef } from "@nestjs/common";
 import { AiModule } from "../ai/ai.module.js";
 import { AuthModule } from "../auth/auth.module.js";
 import { ArtifactsModule } from "../artifacts/artifacts.module.js";
+import { DocumentsModule } from "../documents/documents.module.js";
 import { KnowledgeModule } from "../knowledge/knowledge.module.js";
 import { RelationshipsModule } from "../relationships/relationships.module.js";
 import { ProductBrainModule } from "../product-brain/product-brain.module.js";
@@ -22,6 +23,9 @@ import { WebResearchService } from "./web-research.service.js";
     KnowledgeModule,
     RelationshipsModule,
     ProductBrainModule,
+    // 3.4.8: document.* tools delegate to the Documents services;
+    // DocumentsModule imports AgentModule for staged changes (cycle).
+    forwardRef(() => DocumentsModule),
   ],
   controllers: [AgentController, StagedChangesController, ApprovalsController],
   providers: [

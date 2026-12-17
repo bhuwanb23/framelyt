@@ -44,6 +44,18 @@ export const toolNameSchema = z.enum([
   "research_summary.create_draft",
   "task_candidates.propose",
   "plan.create_draft",
+  // 3.4.8: Document Studio agent operations. Writes create drafts or
+  // staged proposals only; approved documents are never edited directly.
+  "document.create_draft",
+  "document.read",
+  "document.search",
+  "document.generate_section",
+  "document.propose_edit",
+  "document.insert_block",
+  "document.add_reference",
+  "document.validate",
+  "document.request_review",
+  "document.export",
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
 
@@ -58,6 +70,12 @@ export const WRITE_TOOLS = [
   "research_summary.create_draft",
   "task_candidates.propose",
   "plan.create_draft",
+  "document.create_draft",
+  "document.generate_section",
+  "document.propose_edit",
+  "document.insert_block",
+  "document.add_reference",
+  "document.request_review",
 ] as const;
 export type WriteToolName = (typeof WRITE_TOOLS)[number];
 

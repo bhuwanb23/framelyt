@@ -1,4 +1,4 @@
-import { Module } from "@nestjs/common";
+import { Module, forwardRef } from "@nestjs/common";
 import { AgentModule } from "../agent/agent.module.js";
 import { AiModule } from "../ai/ai.module.js";
 import { ArtifactsModule } from "../artifacts/artifacts.module.js";
@@ -12,7 +12,7 @@ import { TemplatesController } from "./templates.controller.js";
 import { TemplatesService } from "./templates.service.js";
 
 @Module({
-  imports: [AuthModule, ArtifactsModule, AiModule, ContextModule, AgentModule],
+  imports: [AuthModule, ArtifactsModule, AiModule, ContextModule, forwardRef(() => AgentModule)],
   controllers: [DocumentsController, TemplatesController],
   providers: [DocumentsService, TemplatesService, DocumentGenerationService, DocumentEditService],
   exports: [DocumentsService, TemplatesService, DocumentGenerationService, DocumentEditService],

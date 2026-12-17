@@ -95,6 +95,8 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.4.6 AI Document Generation | Done | DocumentGenerationService over generateStructured (context via Stage 3.2 ContextService, template-aware), preview-only generation endpoint + section generation, server-assembled validated PM JSON, fake-provider markers, explorer Generate dialog with assumptions/sources preview, editor Generate section | API Subphase 3.4.6 test (preview validates, nothing persisted, invalid output 400, authz) + E2E document-generation green | plans/stage-3-feature-development/37-ai-generation-3.4.6.md | Fake provider only (no live proof); section UI is prompt-minimal; synchronous generation |
 
+| 3.4.7 Inline AI Editing | Done | Structured block ops (shared discriminated union), DocumentEditService staging full assembled PM docs via StagedChanges/Approvals, revise-supersede via requester cancel (new cancelByStaged pipeline path), bubble Ask AI + review panel (accept/reject/regenerate/edit) in DocumentEditor | API Subphase 3.4.7 test (anchored ops, stale 409, approve applies one block, revise/cancel, authz) + E2E document-inline-ai-edit green | plans/stage-3-feature-development/38-inline-ai-editing-3.4.7.md | Accept follows approver rules (owner/admin, self-approval setting); fake provider only |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

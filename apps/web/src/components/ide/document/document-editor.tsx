@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer, useRef, useState, type JSX } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
+import type { Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
@@ -12,15 +13,45 @@ import { TaskItem } from "@tiptap/extension-task-item";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { Image } from "@tiptap/extension-image";
-import type { ArtifactRevisionDto, DocumentDto } from "@onesource/shared";
+import {
+  DOCUMENT_BLOCK_NODE_TYPES,
+  documentEditActionSchema,
+  type ArtifactRevisionDto,
+  type DocumentDto,
+  type DocumentEditAction,
+  type SuggestEditResultDto,
+} from "@onesource/shared";
 import { ApiError, apiFetch } from "@/lib/api-client";
-import { generateSection, getDocument, updateDocument } from "@/lib/api/documents";
+import {
+  generateSection,
+  getDocument,
+  reviseSuggestion,
+  suggestEdit,
+  updateDocument,
+} from "@/lib/api/documents";
 import { useIde } from "@/features/ide/state/ide-context";
 import { BlockIdExtension, SlashMenu, ensureBlockIds } from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
 import { SelectionToolbar } from "./selection-toolbar";
 import { DocumentOutline, outlineFromDoc, type OutlineEntry } from "./document-outline";
 import { SaveStatus, type SaveStatusKind } from "./save-status";
+
+/** 3.4.7: stable block ids intersecting the current editor selection. */
+function selectedBlockIds(ed: Editor): string[] {
+  const { from, to } = ed.state.selection;
+  const ids: string[] = [];
+  ed.state.doc.descendants((node, pos) => {
+    if (DOCUMENT_BLOCK_NODE_TYPES.has(node.type.name)) {
+      const end = pos + node.nodeSize;
+      if (end > from && pos < to) {
+        const id = node.attrs.id;
+        if (typeof id === "string" && id && !ids.includes(id)) ids.push(id);
+      }
+    }
+    return true;
+  });
+  return ids;
+}
 
 /**
  * 3.4.3: Tiptap rich-text document editor.
@@ -46,6 +77,14 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [versions, setVersions] = useState<ArtifactRevisionDto[] | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [notice, setNotice] = useState("");
+  // 3.4.7: inline AI editing panel.
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  const [aiAction, setAiAction] = useState<DocumentEditAction>("REWRITE");
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [suggestion, setSuggestion] = useState<SuggestEditResultDto | null>(null);
+  const [editedTexts, setEditedTexts] = useState<Record<number, string>>({});
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
   const [, bumpTick] = useReducer((x: number) => x + 1, 0);
 
   const revisionRef = useRef(1);
@@ -321,6 +360,106 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     }
   };
 
+  // 3.4.7: inline AI editing handlers. Suggestions stage server-side;
+  // Accept approves the staged change (approver rules apply), Reject
+  // withdraws it (requester cancel), Regenerate supersedes it.
+  const requestSuggestion = async (): Promise<void> => {
+    const ed = editorRef.current;
+    if (!ed || !saved || saved.status === "ARCHIVED") return;
+    const blockIds = selectedBlockIds(ed);
+    if (blockIds.length === 0) {
+      setAiError("Select some text first, then ask AI.");
+      return;
+    }
+    setAiBusy(true);
+    setAiError("");
+    try {
+      const result = await suggestEdit(artifactId, {
+        blockIds,
+        baseRevision: revisionRef.current,
+        action: aiAction,
+        instruction: aiInstruction.trim() || undefined,
+      });
+      setSuggestion(result);
+      setEditedTexts({});
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "AI suggestion failed");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const acceptSuggestion = async (): Promise<void> => {
+    const ed = editorRef.current;
+    if (!ed || !suggestion) return;
+    if (computeDirty(ed)) {
+      setAiError("Save or discard your local changes before accepting this suggestion.");
+      return;
+    }
+    setAiBusy(true);
+    setAiError("");
+    try {
+      await apiFetch(`/staged-changes/${suggestion.stagedChangeId}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ expectedBaseVersion: suggestion.baseRevision }),
+      });
+      setSuggestion(null);
+      setAiPanelOpen(false);
+      load();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not apply the suggestion");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const withdrawSuggestion = async (): Promise<void> => {
+    if (!suggestion) return;
+    setAiBusy(true);
+    try {
+      await apiFetch(`/staged-changes/${suggestion.stagedChangeId}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+    } catch {
+      // Already decided elsewhere — the panel state is cleared either way.
+    }
+    setSuggestion(null);
+    setAiBusy(false);
+  };
+
+  const saveEditedSuggestion = async (): Promise<void> => {
+    if (!suggestion) return;
+    setAiBusy(true);
+    setAiError("");
+    try {
+      const ops = suggestion.ops.map((op, index) => {
+        if (op.type === "delete_block") {
+          return { type: "delete_block" as const, blockId: op.blockId };
+        }
+        const text = editedTexts[index] ?? op.afterText;
+        return {
+          type: op.type,
+          blockId: op.blockId,
+          node: {
+            type: "paragraph",
+            content: [{ type: "text", text }],
+          },
+        };
+      });
+      const result = await reviseSuggestion(artifactId, {
+        stagedChangeId: suggestion.stagedChangeId,
+        ops,
+      });
+      setSuggestion(result);
+      setEditedTexts({});
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not save the edited suggestion");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const discardLocal = (): void => {
     if (!saved) return;
     applyRemote(saved, false);
@@ -450,7 +589,165 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         </div>
       </div>
 
-      <SelectionToolbar editor={editor} />
+      <SelectionToolbar
+        editor={editor}
+        onAskAi={() => {
+          setAiPanelOpen(true);
+          void requestSuggestion();
+        }}
+      />
+
+      {aiPanelOpen ? (
+        <section
+          aria-label="AI edit suggestion"
+          className="mt-3 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="sr-only" htmlFor={`ai-action-${artifactId}`}>
+              AI action
+            </label>
+            <select
+              id={`ai-action-${artifactId}`}
+              aria-label="AI action"
+              value={aiAction}
+              onChange={(event) => setAiAction(event.target.value as DocumentEditAction)}
+              className="rounded border px-2 py-1 text-sm"
+            >
+              {documentEditActionSchema.options.map((option) => (
+                <option key={option} value={option}>
+                  {option.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="AI instruction"
+              value={aiInstruction}
+              onChange={(event) => setAiInstruction(event.target.value)}
+              placeholder="Optional instruction"
+              className="min-w-40 flex-1 rounded border px-2 py-1 text-sm"
+            />
+            <button
+              type="button"
+              disabled={aiBusy || archived}
+              onClick={() => void requestSuggestion()}
+              className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+              style={{ borderColor: "var(--border)" }}
+            >
+              {aiBusy ? "Working…" : "Suggest edit"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAiPanelOpen(false);
+                setSuggestion(null);
+                setAiError("");
+              }}
+              className="rounded border px-3 py-1 text-sm"
+              style={{ borderColor: "var(--border)" }}
+            >
+              Close
+            </button>
+          </div>
+
+          {aiError ? (
+            <p role="alert" className="mt-2 text-sm text-red-600">
+              {aiError}
+            </p>
+          ) : null}
+
+          {suggestion ? (
+            <div className="mt-2">
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                AI proposes {suggestion.ops.length} change
+                {suggestion.ops.length === 1 ? "" : "s"} — nothing is applied until you accept.
+              </p>
+              <ul className="mt-2 space-y-2">
+                {suggestion.ops.map((op, index) => (
+                  <li key={`${op.blockId}-${index}`} className="rounded border p-2">
+                    <p className="text-xs font-medium">
+                      {op.type === "delete_block"
+                        ? "Delete block"
+                        : op.type === "insert_after"
+                          ? "Insert after block"
+                          : "Replace block"}
+                    </p>
+                    <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                      Before: {op.beforeText || "(empty)"}
+                    </p>
+                    {op.type === "delete_block" ? (
+                      <p className="mt-1 text-sm">After: (removed)</p>
+                    ) : (
+                      <>
+                        <label className="sr-only" htmlFor={`ai-edit-${artifactId}-${index}`}>
+                          Edited suggestion text {index + 1}
+                        </label>
+                        <textarea
+                          id={`ai-edit-${artifactId}-${index}`}
+                          aria-label={`Edited suggestion text ${index + 1}`}
+                          value={editedTexts[index] ?? op.afterText}
+                          onChange={(event) =>
+                            setEditedTexts((prev) => ({ ...prev, [index]: event.target.value }))
+                          }
+                          rows={2}
+                          className="mt-1 w-full rounded border px-2 py-1 text-sm"
+                        />
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => void acceptSuggestion()}
+                  className="rounded bg-neutral-900 px-3 py-1 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+                >
+                  Accept suggestion
+                </button>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => void withdrawSuggestion()}
+                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  Reject suggestion
+                </button>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => void saveEditedSuggestion()}
+                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  Save edited suggestion
+                </button>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => {
+                    void (async () => {
+                      await withdrawSuggestion();
+                      setAiPanelOpen(true);
+                      await requestSuggestion();
+                    })();
+                  }}
+                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  Regenerate
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+              Select text in the document, choose an action, then Suggest edit.
+            </p>
+          )}
+        </section>
+      ) : null}
 
       <div className="mt-3 flex items-center gap-2">
         <button
@@ -486,6 +783,16 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           style={{ borderColor: "var(--border)" }}
         >
           Generate section
+        </button>
+        <button
+          type="button"
+          disabled={archived}
+          onClick={() => setAiPanelOpen((prev) => !prev)}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--border)" }}
+          aria-expanded={aiPanelOpen}
+        >
+          Ask AI
         </button>
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>

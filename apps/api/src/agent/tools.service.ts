@@ -8,14 +8,22 @@ import {
 import { prisma } from "@onesource/database";
 import {
   createArtifactSchema,
+  createDocumentSchema,
   createEntitySchema,
   createSourceReferenceSchema,
+  instantiateTemplateSchema,
   parseJsonSafe,
+  proseMirrorNodeSchema,
+  suggestEditRequestSchema,
   type CreateSourceReferenceInput,
   type ToolName,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ArtifactsService } from "../artifacts/artifacts.service.js";
+import { DocumentEditService } from "../documents/document-edit.service.js";
+import { DocumentGenerationService } from "../documents/document-generation.service.js";
+import { DocumentsService } from "../documents/documents.service.js";
+import { TemplatesService } from "../documents/templates.service.js";
 import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ProductBrainService } from "../product-brain/product-brain.service.js";
 import { RelationshipsService } from "../relationships/relationships.service.js";
@@ -41,6 +49,13 @@ export const WRITE_TOOL_NAMES = new Set([
   "research_summary.create_draft",
   "task_candidates.propose",
   "plan.create_draft",
+  // 3.4.8: document writes stage or create drafts; never direct edits.
+  "document.create_draft",
+  "document.generate_section",
+  "document.propose_edit",
+  "document.insert_block",
+  "document.add_reference",
+  "document.request_review",
 ]);
 
 // 3.2.8: read-only external fetches. They never write and never execute in
@@ -85,6 +100,19 @@ export const TOOL_PERMISSIONS: Record<string, string[]> = {
   "research_summary.create_draft": ["CREATE_DRAFT"],
   "task_candidates.propose": ["CREATE_DRAFT"],
   "plan.create_draft": ["CREATE_DRAFT"],
+  // 3.4.8: document operations. Proposals stage through
+  // StagedChanges/Approvals; export is read-class but unimplemented
+  // until 3.4.17 (honest error, no fake files).
+  "document.create_draft": ["CREATE_DRAFT"],
+  "document.read": ["READ"],
+  "document.search": ["READ"],
+  "document.generate_section": ["CREATE_DRAFT"],
+  "document.propose_edit": ["PROPOSE_CHANGE"],
+  "document.insert_block": ["PROPOSE_CHANGE"],
+  "document.add_reference": ["PROPOSE_CHANGE"],
+  "document.validate": ["READ"],
+  "document.request_review": ["PROPOSE_CHANGE"],
+  "document.export": ["READ"],
 };
 
 /**
@@ -312,6 +340,117 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     ),
     write: true,
   },
+  // 3.4.8: Document Studio agent operations.
+  {
+    name: "document.create_draft",
+    description:
+      "Create a DRAFT document (optionally from a templateId) with ProseMirror JSON content.",
+    parameters: obj(
+      {
+        title: { type: "string" },
+        documentType: { type: "string" },
+        content: { type: "string" },
+        templateId: { type: "string" },
+        variables: { type: "object" },
+      },
+      ["title"],
+    ),
+    write: true,
+  },
+  {
+    name: "document.read",
+    description: "Read one document (metadata + content) by artifactId.",
+    parameters: obj({ artifactId: { type: "string" } }, ["artifactId"]),
+    write: false,
+  },
+  {
+    name: "document.search",
+    description: "Search project documents by title text.",
+    parameters: obj({ query: { type: "string" }, limit: { type: "number" } }),
+    write: false,
+  },
+  {
+    name: "document.generate_section",
+    description:
+      "Generate AI paragraphs for one section heading. Returns text only; nothing is inserted until proposed.",
+    parameters: obj(
+      {
+        artifactId: { type: "string" },
+        heading: { type: "string" },
+        instruction: { type: "string" },
+      },
+      ["artifactId", "heading"],
+    ),
+    write: true,
+  },
+  {
+    name: "document.propose_edit",
+    description:
+      "Stage an AI edit suggestion for selected blocks (structured ops; requires human approval to apply).",
+    parameters: obj(
+      {
+        artifactId: { type: "string" },
+        blockIds: { type: "array", items: { type: "string" } },
+        baseRevision: { type: "number" },
+        action: { type: "string" },
+        instruction: { type: "string" },
+      },
+      ["artifactId", "blockIds", "baseRevision", "action"],
+    ),
+    write: true,
+  },
+  {
+    name: "document.insert_block",
+    description:
+      "Stage insertion of one ProseMirror block after a block id (human approval required).",
+    parameters: obj(
+      {
+        artifactId: { type: "string" },
+        afterBlockId: { type: "string" },
+        node: { type: "object" },
+        baseRevision: { type: "number" },
+      },
+      ["artifactId", "afterBlockId", "node", "baseRevision"],
+    ),
+    write: true,
+  },
+  {
+    name: "document.add_reference",
+    description: "Stage a reference block with a label (and optional sourceId) after a block.",
+    parameters: obj(
+      {
+        artifactId: { type: "string" },
+        label: { type: "string" },
+        sourceId: { type: "string" },
+        afterBlockId: { type: "string" },
+        baseRevision: { type: "number" },
+      },
+      ["artifactId", "label", "baseRevision"],
+    ),
+    write: true,
+  },
+  {
+    name: "document.validate",
+    description:
+      "Run structural checks (ProseMirror shape, block ids, reference labels) on a document.",
+    parameters: obj({ artifactId: { type: "string" } }, ["artifactId"]),
+    write: false,
+  },
+  {
+    name: "document.request_review",
+    description: "Move a DRAFT document to IN_REVIEW for human approval.",
+    parameters: obj({ artifactId: { type: "string" } }, ["artifactId"]),
+    write: true,
+  },
+  {
+    name: "document.export",
+    description: "Export a document (PDF/DOCX/Markdown). Arrives in subphase 3.4.17.",
+    parameters: obj({ artifactId: { type: "string" }, format: { type: "string" } }, [
+      "artifactId",
+      "format",
+    ]),
+    write: false,
+  },
 ];
 
 export const AGENT_FORBIDDEN_PERMISSIONS = new Set([
@@ -347,6 +486,11 @@ export class ToolsService {
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(WebResearchService) private readonly web: WebResearchService,
     @Inject(ProductBrainService) private readonly brain: ProductBrainService,
+    // 3.4.8: Document Studio services (forwardRef module cycle).
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(DocumentGenerationService) private readonly generation: DocumentGenerationService,
+    @Inject(DocumentEditService) private readonly edits: DocumentEditService,
+    @Inject(TemplatesService) private readonly templates: TemplatesService,
   ) {}
 
   private assertModeAllows(ctx: ToolContext, tool: ToolName): void {
@@ -863,6 +1007,171 @@ export class ToolsService {
           stepCount: input.steps.length,
           provenance: this.provenance(ctx, tool),
         };
+      }
+      // ── 3.4.8: Document Studio agent operations ──────────────────
+      case "document.read": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        if (!artifactId) throw new BadRequestException("document.read needs artifactId.");
+        const doc = await this.documents.getDocument(ctx.userId, artifactId);
+        if (doc.projectId !== ctx.projectId) {
+          throw new NotFoundException("Document not found in this project");
+        }
+        return doc;
+      }
+      case "document.search": {
+        const query = typeof input.query === "string" ? input.query.trim().toLowerCase() : "";
+        const limit =
+          typeof input.limit === "number" && Number.isFinite(input.limit)
+            ? Math.min(20, Math.max(1, Math.floor(input.limit)))
+            : 10;
+        const rows = await this.documents.listDocuments(ctx.userId, ctx.projectId);
+        return rows
+          .filter((doc) => !query || doc.title.toLowerCase().includes(query))
+          .slice(0, limit);
+      }
+      case "document.create_draft": {
+        if (typeof input.templateId === "string" && input.templateId) {
+          const parsed = instantiateTemplateSchema.safeParse({
+            projectId: ctx.projectId,
+            title: typeof input.title === "string" ? input.title : undefined,
+            variables:
+              input.variables &&
+              typeof input.variables === "object" &&
+              !Array.isArray(input.variables)
+                ? input.variables
+                : {},
+          });
+          if (!parsed.success) {
+            throw new BadRequestException(
+              parsed.error.issues.map((issue) => issue.message).join("; "),
+            );
+          }
+          const dto = await this.templates.instantiateTemplate(
+            ctx.userId,
+            input.templateId,
+            parsed.data,
+          );
+          return { document: dto, provenance: this.provenance(ctx, tool) };
+        }
+        const parsed = createDocumentSchema.safeParse({
+          title: input.title,
+          documentType: input.documentType ?? "CUSTOM",
+          ...(typeof input.content === "string" ? { content: input.content } : {}),
+        });
+        if (!parsed.success) {
+          throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+        }
+        const dto = await this.documents.createDocument(ctx.userId, ctx.projectId, parsed.data);
+        return { document: dto, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.generate_section": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        const heading = typeof input.heading === "string" ? input.heading.trim() : "";
+        if (!artifactId)
+          throw new BadRequestException("document.generate_section needs artifactId.");
+        if (!heading) throw new BadRequestException("document.generate_section needs heading.");
+        const result = await this.generation.generateSection(ctx.userId, artifactId, {
+          heading,
+          ...(typeof input.instruction === "string" && input.instruction.trim()
+            ? { instruction: input.instruction.trim() }
+            : {}),
+        });
+        return { ...result, applied: false, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.propose_edit": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        if (!artifactId) throw new BadRequestException("document.propose_edit needs artifactId.");
+        const parsed = suggestEditRequestSchema.safeParse({
+          blockIds: input.blockIds,
+          baseRevision: input.baseRevision,
+          action: input.action,
+          ...(typeof input.instruction === "string" ? { instruction: input.instruction } : {}),
+        });
+        if (!parsed.success) {
+          throw new BadRequestException(parsed.error.issues.map((i) => i.message).join("; "));
+        }
+        const suggestion = await this.edits.suggestEdit(ctx.userId, artifactId, parsed.data);
+        return { suggestion, applied: false, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.insert_block": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        const afterBlockId = typeof input.afterBlockId === "string" ? input.afterBlockId : "";
+        const baseRevision = input.baseRevision;
+        if (!artifactId) throw new BadRequestException("document.insert_block needs artifactId.");
+        if (!afterBlockId) {
+          throw new BadRequestException("document.insert_block needs afterBlockId.");
+        }
+        if (typeof baseRevision !== "number" || !Number.isInteger(baseRevision)) {
+          throw new BadRequestException("document.insert_block needs integer baseRevision.");
+        }
+        const node = proseMirrorNodeSchema.safeParse(input.node);
+        if (!node.success) {
+          throw new BadRequestException(
+            `document.insert_block node is invalid: ${node.error.issues.map((i) => i.message).join("; ")}`,
+          );
+        }
+        const suggestion = await this.edits.proposeInsert(ctx.userId, artifactId, {
+          afterBlockId,
+          node: node.data,
+          baseRevision,
+        });
+        return { suggestion, applied: false, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.add_reference": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        const label = typeof input.label === "string" ? input.label.trim() : "";
+        const baseRevision = input.baseRevision;
+        if (!artifactId) throw new BadRequestException("document.add_reference needs artifactId.");
+        if (!label) throw new BadRequestException("document.add_reference needs label.");
+        if (typeof baseRevision !== "number" || !Number.isInteger(baseRevision)) {
+          throw new BadRequestException("document.add_reference needs integer baseRevision.");
+        }
+        const suggestion = await this.edits.proposeAddReference(ctx.userId, artifactId, {
+          label,
+          ...(typeof input.sourceId === "string" && input.sourceId
+            ? { sourceId: input.sourceId }
+            : {}),
+          ...(typeof input.afterBlockId === "string" && input.afterBlockId
+            ? { afterBlockId: input.afterBlockId }
+            : {}),
+          baseRevision,
+        });
+        return { suggestion, applied: false, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.validate": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        if (!artifactId) throw new BadRequestException("document.validate needs artifactId.");
+        const doc = await this.documents.getDocument(ctx.userId, artifactId);
+        if (doc.projectId !== ctx.projectId) {
+          throw new NotFoundException("Document not found in this project");
+        }
+        const result = await this.edits.validateDocument(ctx.userId, artifactId);
+        return { ...result, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.request_review": {
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        if (!artifactId) throw new BadRequestException("document.request_review needs artifactId.");
+        const doc = await this.documents.getDocument(ctx.userId, artifactId);
+        if (doc.projectId !== ctx.projectId) {
+          throw new NotFoundException("Document not found in this project");
+        }
+        if (doc.status !== "DRAFT") {
+          throw new BadRequestException(
+            `Only DRAFT documents can be submitted for review (this one is ${doc.status}).`,
+          );
+        }
+        const dto = await this.documents.updateDocument(ctx.userId, artifactId, {
+          status: "IN_REVIEW",
+          expectedVersion: doc.currentRevision,
+        });
+        return { document: dto, provenance: this.provenance(ctx, tool) };
+      }
+      case "document.export": {
+        // Honest stub: export rendering lands in 3.4.17. No fake files.
+        throw new BadRequestException({
+          code: "DOCUMENT_EXPORT_NOT_AVAILABLE",
+          message: "Document export arrives in subphase 3.4.17. Nothing was exported.",
+        });
       }
       default:
         throw new BadRequestException(`Unknown tool: ${tool}`);
