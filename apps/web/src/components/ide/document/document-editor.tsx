@@ -12,8 +12,8 @@ import { TaskItem } from "@tiptap/extension-task-item";
 import { TextAlign } from "@tiptap/extension-text-align";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { Image } from "@tiptap/extension-image";
-import type { DocumentDto } from "@onesource/shared";
-import { ApiError } from "@/lib/api-client";
+import type { ArtifactRevisionDto, DocumentDto } from "@onesource/shared";
+import { ApiError, apiFetch } from "@/lib/api-client";
 import { getDocument, updateDocument } from "@/lib/api/documents";
 import { useIde } from "@/features/ide/state/ide-context";
 import { BlockIdExtension, SlashMenu, ensureBlockIds } from "./tiptap-extensions";
@@ -41,6 +41,11 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [conflict, setConflict] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
+  // 3.4.4: version history dialog + palette-driven notices.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [versions, setVersions] = useState<ArtifactRevisionDto[] | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const [notice, setNotice] = useState("");
   const [, bumpTick] = useReducer((x: number) => x + 1, 0);
 
   const revisionRef = useRef(1);
@@ -176,11 +181,14 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     try {
       ensureBlockIds(ed);
       const content = JSON.stringify(ed.getJSON());
+      const titleChanged = titleRef.current !== savedTitleRef.current;
       const dto = await updateDocument(artifactId, {
-        title: titleRef.current !== savedTitleRef.current ? titleRef.current : undefined,
+        title: titleChanged ? titleRef.current : undefined,
         content,
         expectedVersion: revisionRef.current,
       });
+      // 3.4.4: a title save must refresh explorer/tab-adjacent lists.
+      if (titleChanged) ide.bumpDataVersion();
       revisionRef.current = dto.currentRevision;
       savedTitleRef.current = dto.title;
       savedContentRef.current = content;
@@ -239,6 +247,52 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     },
     [],
   );
+
+  const openHistory = (): void => {
+    setHistoryOpen(true);
+    setHistoryError("");
+    setVersions(null);
+    apiFetch<ArtifactRevisionDto[]>(`/artifacts/${artifactId}/versions`)
+      .then((rows) => setVersions(rows ?? []))
+      .catch((err: unknown) =>
+        setHistoryError(err instanceof Error ? err.message : "Could not load history"),
+      );
+  };
+
+  const restoreVersion = async (version: number): Promise<void> => {
+    try {
+      await apiFetch(`/artifacts/${artifactId}/restore`, {
+        method: "POST",
+        body: JSON.stringify({ version }),
+      });
+      setHistoryOpen(false);
+      load();
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : "Restore failed");
+    }
+  };
+
+  // 3.4.4: command palette commands targeting this document arrive as
+  // window events (history opens the dialog; export is honestly stubbed).
+  useEffect(() => {
+    const onHistory = (event: Event) => {
+      const detail = (event as CustomEvent<{ artifactId?: string }>).detail;
+      if (detail?.artifactId === artifactId) openHistory();
+    };
+    const onExport = (event: Event) => {
+      const detail = (event as CustomEvent<{ artifactId?: string }>).detail;
+      if (detail?.artifactId === artifactId) {
+        setNotice("Export arrives in subphase 3.4.17. Nothing was exported.");
+      }
+    };
+    window.addEventListener("framelyt:document-history", onHistory);
+    window.addEventListener("framelyt:document-export", onExport);
+    return () => {
+      window.removeEventListener("framelyt:document-history", onHistory);
+      window.removeEventListener("framelyt:document-export", onExport);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifactId]);
 
   const discardLocal = (): void => {
     if (!saved) return;
@@ -341,6 +395,16 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         </p>
       ) : null}
 
+      {notice ? (
+        <p
+          role="status"
+          className="mt-2 rounded border p-3 text-sm"
+          style={{ borderColor: "var(--border)" }}
+        >
+          {notice}
+        </p>
+      ) : null}
+
       <div className="mt-3">
         <EditorToolbar editor={editor} />
       </div>
@@ -379,11 +443,91 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         >
           Discard changes
         </button>
+        <button
+          type="button"
+          onClick={() => openHistory()}
+          className="rounded border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--border)" }}
+        >
+          History
+        </button>
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>
           Autosaves as you type. Ctrl+S saves now. Type / for blocks.
         </span>
       </div>
+
+      {historyOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-24"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setHistoryOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Document history"
+            className="w-[32rem] max-w-[92vw] rounded border bg-[var(--background)] shadow-xl"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <h2 className="text-base font-semibold">Document history</h2>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="rounded border px-2 py-1 text-sm"
+                style={{ borderColor: "var(--border)" }}
+              >
+                Close
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto p-2">
+              {historyError ? (
+                <p role="alert" className="px-2 py-1 text-sm text-red-600">
+                  {historyError}
+                </p>
+              ) : versions === null ? (
+                <p className="px-2 py-1 text-sm" style={{ color: "var(--muted)" }}>
+                  Loading history…
+                </p>
+              ) : versions.length === 0 ? (
+                <p className="px-2 py-1 text-sm" style={{ color: "var(--muted)" }}>
+                  No saved versions yet.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {[...versions].reverse().map((revision) => {
+                    const isCurrent = revision.version === saved.currentRevision;
+                    return (
+                      <li
+                        key={revision.id}
+                        className="flex items-center justify-between rounded px-2 py-1 text-sm"
+                      >
+                        <span>
+                          Version {revision.version}
+                          {isCurrent ? " (current)" : ""} ·{" "}
+                          {new Date(revision.createdAt).toLocaleString()}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isCurrent || archived}
+                          onClick={() => void restoreVersion(revision.version)}
+                          className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          Restore
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

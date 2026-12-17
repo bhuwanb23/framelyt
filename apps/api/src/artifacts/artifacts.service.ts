@@ -370,6 +370,11 @@ export class ArtifactsService {
       ),
       actorId: userId,
     });
+    // 3.4.4: keep a 1:1 Document row in sync (no-op for plain artifacts).
+    await prisma.document.updateMany({
+      where: { artifactId },
+      data: { status: "ARCHIVED" },
+    });
     await writeAudit(userId, "artifact.archived", artifactId, {});
     return toDto(updated, current);
   }
@@ -405,6 +410,11 @@ export class ArtifactsService {
         { title: updated.title, status: updated.status, contentFormat: current.contentFormat },
       ),
       actorId: userId,
+    });
+    // 3.4.4: mirror the Document row back (ACTIVE artifact = DRAFT document).
+    await prisma.document.updateMany({
+      where: { artifactId },
+      data: { status: "DRAFT" },
     });
     await writeAudit(userId, "artifact.restored_status", artifactId, {});
     return toDto(updated, current);

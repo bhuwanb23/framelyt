@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
+import { createDocument, duplicateDocument } from "@/lib/api/documents";
+import { documentTypeSchema, type DocumentType } from "@onesource/shared";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorites";
 import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
@@ -59,6 +62,11 @@ export function ProjectExplorer(): JSX.Element {
     archive: archiveArtifact,
     restore: restoreArtifact,
   } = useArtifacts(ide.projectId);
+  // 3.4.4: documents are artifacts with a 1:1 Document row; the explorer
+  // routes create/duplicate for them to the documents API.
+  const { documents } = useDocuments(ide.projectId);
+  const documentIds = useMemo(() => new Set(documents.map((doc) => doc.artifactId)), [documents]);
+  const [newDocType, setNewDocType] = useState<DocumentType>("PRD");
   const {
     entities,
     error: brainError,
@@ -190,8 +198,46 @@ export function ProjectExplorer(): JSX.Element {
   const doDuplicate = async (item: ExplorerItem) => {
     setMenuId(null);
     if (item.kind !== "artifact") return;
+    // 3.4.4: documents duplicate through the documents API so the copy
+    // also gets a Document row (and opens in the rich-text editor).
+    if (documentIds.has(item.id)) {
+      try {
+        const copy = await duplicateDocument(item.id);
+        ide.bumpDataVersion();
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${copy.artifactId}`,
+          title: copy.title,
+          projectId: ide.projectId,
+        });
+        setNote("Duplicated as a new draft document.");
+      } catch {
+        setNote("Duplicate failed.");
+      }
+      return;
+    }
     const copyId = await duplicate(item.id);
     setNote(copyId ? "Duplicated as a new draft." : "Duplicate failed.");
+  };
+
+  const createNewDocument = async () => {
+    try {
+      const title = `Untitled ${newDocType.replace(/_/g, " ")}`;
+      const created = await createDocument(ide.projectId, {
+        documentType: newDocType,
+        title,
+      });
+      ide.bumpDataVersion();
+      ide.openTab({
+        kind: "artifact",
+        id: `artifact:${created.artifactId}`,
+        title: created.title,
+        projectId: ide.projectId,
+      });
+      setNote(`Created document "${created.title}".`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Create document failed.");
+    }
   };
 
   const doArchive = async (item: ExplorerItem) => {
@@ -412,6 +458,32 @@ export function ProjectExplorer(): JSX.Element {
         />
         Show archived
       </label>
+
+      <div className="mt-2 flex items-center gap-2">
+        <label className="sr-only" htmlFor="explorer-new-document-type">
+          New document type
+        </label>
+        <select
+          id="explorer-new-document-type"
+          aria-label="New document type"
+          value={newDocType}
+          onChange={(event) => setNewDocType(event.target.value as DocumentType)}
+          className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+        >
+          {documentTypeSchema.options.map((option) => (
+            <option key={option} value={option}>
+              {option.replace(/_/g, " ")}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={() => void createNewDocument()}
+          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+        >
+          New document
+        </button>
+      </div>
 
       {artifactError || brainError ? (
         <p role="alert" className="mt-2 text-sm text-red-600">

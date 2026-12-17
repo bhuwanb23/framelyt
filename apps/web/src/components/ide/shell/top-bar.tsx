@@ -9,6 +9,7 @@ import { useIde } from "@/features/ide/state/ide-context";
 import { useProjects } from "@/features/ide/hooks/use-ide-projects";
 import { useWorkspaces } from "@/features/ide/hooks/use-ide-workspaces";
 import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
+import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
@@ -35,6 +36,14 @@ export function TopBar(): JSX.Element {
     (project) => project.id === ide.projectId,
   );
   const activeTab = ide.tabs.find((tab) => tab.id === ide.session.activeTabId);
+  // 3.4.4: document tabs get a Documents breadcrumb segment.
+  const { documents } = useDocuments(ide.projectId);
+  const activeTabArtifactId =
+    activeTab?.kind === "artifact" && activeTab.id.startsWith("artifact:")
+      ? activeTab.id.slice("artifact:".length)
+      : null;
+  const activeTabIsDocument =
+    activeTabArtifactId !== null && documents.some((doc) => doc.artifactId === activeTabArtifactId);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -125,6 +134,14 @@ export function TopBar(): JSX.Element {
             <span aria-hidden="true" style={{ color: "var(--muted)" }}>
               /
             </span>
+            {activeTabIsDocument ? (
+              <>
+                <span className="truncate">Documents</span>
+                <span aria-hidden="true" style={{ color: "var(--muted)" }}>
+                  /
+                </span>
+              </>
+            ) : null}
             <span className="truncate" aria-current="page">
               {activeTab.title}
             </span>

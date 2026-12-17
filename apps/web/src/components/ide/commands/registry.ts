@@ -46,7 +46,16 @@ export type PaletteContext = {
   workspaceId: string;
   projectId: string;
   pushRoute: (path: string) => void;
-  createDocument: () => Promise<void>;
+  // 3.4.4: Document Studio commands. `id` values are artifact ids
+  // (documents are artifacts 1:1); `activeTabId` is the shell tab id.
+  documents: { id: string; title: string; documentType: string; status: string }[];
+  activeTabId: string | null;
+  createStudioDocument: (documentType: string) => Promise<void>;
+  renameDocumentById: (artifactId: string) => void;
+  duplicateDocumentById: (artifactId: string) => Promise<void>;
+  saveActiveDocument: () => void;
+  showDocumentHistory: (artifactId: string) => void;
+  notifyDocumentExport: (artifactId: string) => void;
   focusChatInput: () => void;
   focusExplorerSearch: () => void;
   openGlobalSearch: () => void;
@@ -63,6 +72,14 @@ export type PaletteContext = {
 };
 
 const modHint = "Ctrl+K";
+
+/** 3.4.4: artifact id of the active tab when it is a document, else null. */
+function activeDocumentId(ctx: PaletteContext): string | null {
+  const tabId = ctx.activeTabId;
+  if (!tabId || !tabId.startsWith("artifact:")) return null;
+  const artifactId = tabId.slice("artifact:".length);
+  return ctx.documents.some((doc) => doc.id === artifactId) ? artifactId : null;
+}
 
 /** Built-in commands that do not depend on one record. */
 export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
@@ -184,11 +201,36 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       run: () => ctx.openGlobalSearch(),
     },
     {
-      id: "doc.create",
+      id: "document.create",
       label: "Create document",
-      category: "Create",
+      category: "Documents",
       available: hasProject,
-      run: () => void ctx.createDocument(),
+      run: () => void ctx.createStudioDocument("PRD"),
+    },
+    {
+      id: "document.create-custom",
+      label: "Create custom document",
+      category: "Documents",
+      available: hasProject,
+      run: () => void ctx.createStudioDocument("CUSTOM"),
+    },
+    {
+      id: "document.save",
+      label: "Save document",
+      category: "Documents",
+      shortcut: "Ctrl+S",
+      available: () => activeDocumentId(ctx) !== null,
+      run: () => ctx.saveActiveDocument(),
+    },
+    {
+      id: "document.askAI",
+      label: "Ask AI about document",
+      category: "Documents",
+      available: () => activeDocumentId(ctx) !== null,
+      run: () => {
+        ctx.setAiPanelOpen(true);
+        ctx.focusChatInput();
+      },
     },
     {
       id: "nav.overview",
@@ -216,8 +258,12 @@ export function buildDynamicCommands(ctx: PaletteContext): IdeCommand[] {
     });
   }
 
+  const documentIds = new Set(ctx.documents.map((doc) => doc.id));
+
   for (const artifact of ctx.artifacts) {
     if (artifact.status === "ARCHIVED") continue;
+    // 3.4.4: documents get their own command set below.
+    if (documentIds.has(artifact.id)) continue;
     commands.push({
       id: `artifact.open:${artifact.id}`,
       label: `Open artifact: ${artifact.title}`,
@@ -237,6 +283,49 @@ export function buildDynamicCommands(ctx: PaletteContext): IdeCommand[] {
       available: () => ctx.hasProject,
       run: () => ctx.openTab({ kind: "entity", id: `entity:${entity.id}`, title: entity.title }),
     });
+  }
+
+  for (const doc of ctx.documents) {
+    if (doc.status === "ARCHIVED") continue;
+    const artifactId = doc.id;
+    commands.push(
+      {
+        id: `document.open:${artifactId}`,
+        label: `Open document: ${doc.title}`,
+        category: "Documents",
+        available: () => ctx.hasProject,
+        run: () =>
+          ctx.openTab({ kind: "artifact", id: `artifact:${artifactId}`, title: doc.title }),
+      },
+      {
+        id: `document.rename:${artifactId}`,
+        label: `Rename document: ${doc.title}`,
+        category: "Documents",
+        available: () => ctx.hasProject,
+        run: () => ctx.renameDocumentById(artifactId),
+      },
+      {
+        id: `document.duplicate:${artifactId}`,
+        label: `Duplicate document: ${doc.title}`,
+        category: "Documents",
+        available: () => ctx.hasProject,
+        run: () => void ctx.duplicateDocumentById(artifactId),
+      },
+      {
+        id: `document.showHistory:${artifactId}`,
+        label: `Document history: ${doc.title}`,
+        category: "Documents",
+        available: () => ctx.hasProject,
+        run: () => ctx.showDocumentHistory(artifactId),
+      },
+      {
+        id: `document.export:${artifactId}`,
+        label: `Export document: ${doc.title}`,
+        category: "Documents",
+        available: () => ctx.hasProject,
+        run: () => ctx.notifyDocumentExport(artifactId),
+      },
+    );
   }
 
   for (const tab of ctx.recentTabs) {

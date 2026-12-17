@@ -58,21 +58,28 @@ function newBlockId(): string {
 }
 
 /**
- * Fill missing block ids in one transaction before serializing for save,
- * so the stored JSON always satisfies server block-id validation.
- * Existing ids are never changed.
+ * Fill missing-or-duplicate block ids in one transaction before
+ * serializing for save, so the stored JSON always satisfies server
+ * block-id validation. Splitting a block inherits its attrs (including
+ * id) in ProseMirror, hence the duplicate check: the first occurrence
+ * keeps its id, later ones get fresh ids. Unique existing ids are
+ * never changed.
  */
 export function ensureBlockIds(editor: Editor): void {
   const { doc, tr } = editor.view.state;
+  const seen = new Set<string>();
   let changed = false;
   doc.descendants((node, pos) => {
-    if (
-      DOCUMENT_BLOCK_NODE_TYPES.has(node.type.name) &&
-      (typeof node.attrs.id !== "string" || node.attrs.id.trim() === "")
-    ) {
-      tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: newBlockId() });
-      changed = true;
+    if (!DOCUMENT_BLOCK_NODE_TYPES.has(node.type.name)) return;
+    const id = node.attrs.id;
+    if (typeof id === "string" && id.trim() !== "" && !seen.has(id)) {
+      seen.add(id);
+      return;
     }
+    const fresh = newBlockId();
+    seen.add(fresh);
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, id: fresh });
+    changed = true;
   });
   if (changed) editor.view.dispatch(tr);
 }

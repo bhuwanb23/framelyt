@@ -3057,6 +3057,86 @@ describe("API integration", () => {
       .expect(404);
   });
 
+  it("Subphase 3.4.4: artifact archive/restore keeps the 1:1 Document status in sync", async () => {
+    const stamp = Date.now() + 7;
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`sync-owner-${stamp}@example.com`, "Sync Owner");
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Sync WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Sync Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .send({ documentType: "PRD", title: "Sync Doc" })
+      .expect(201);
+    const artifactId = created.body.artifactId as string;
+    expect(created.body.status).toBe("DRAFT");
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/archive`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201)
+      .then((res) => expect(res.body.status).toBe("ARCHIVED"));
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200)
+      .then((res) => expect(res.body.status).toBe("ARCHIVED"));
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${artifactId}/restore-status`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201)
+      .then((res) => expect(res.body.status).toBe("ACTIVE"));
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200)
+      .then((res) => expect(res.body.status).toBe("DRAFT"));
+
+    // Plain artifacts (no Document row) archive/restore unchanged.
+    const plain = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .send({ type: "DOCUMENT", title: "Plain", contentFormat: "TEXT", content: "hi" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${plain.body.id}/archive`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${plain.body.id}/restore-status`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201)
+      .then((res) => expect(res.body.status).toBe("ACTIVE"));
+  });
+
   it("Subphase 3.2.16: deterministic CRM fixture end-to-end journey + local performance measurements", async () => {
     const stamp = Date.now();
     const password = "TestPass123!";

@@ -6,6 +6,9 @@ import { useIde } from "@/features/ide/state/ide-context";
 import { useDialogFocus } from "@/features/ide/hooks/use-dialog-focus";
 import { useProjects } from "@/features/ide/hooks/use-ide-projects";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
+import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
+import { createDocument, duplicateDocument } from "@/lib/api/documents";
+import type { DocumentType } from "@onesource/shared";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { buildCommands, filterCommands, type IdeCommand, type PaletteContext } from "./registry";
 import { cn } from "@/lib/utils";
@@ -33,7 +36,9 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
   const ide = useIde();
   const router = useRouter();
   const { projects } = useProjects(ide.workspaceId);
-  const { artifacts, createArtifact } = useArtifacts(ide.projectId);
+  const { artifacts, rename: renameArtifact } = useArtifacts(ide.projectId);
+  // 3.4.4: Document Studio commands read the same document list.
+  const { documents } = useDocuments(ide.projectId);
   const { entities } = useBrain(ide.projectId);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -60,16 +65,75 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
       workspaceId: ide.workspaceId,
       projectId: ide.projectId,
       pushRoute: (path) => router.push(path),
-      createDocument: async () => {
-        const createdId = await createArtifact("Untitled document", "");
-        if (createdId) {
-          ide.openTab({
-            kind: "artifact",
-            id: `artifact:${createdId}`,
-            title: "Untitled document",
-            projectId: ide.projectId,
-          });
-        }
+      documents: documents.map((doc) => ({
+        id: doc.artifactId,
+        title: doc.title,
+        documentType: doc.documentType,
+        status: doc.status,
+      })),
+      activeTabId: ide.session.activeTabId,
+      createStudioDocument: async (documentType) => {
+        const created = await createDocument(ide.projectId, {
+          documentType: documentType as DocumentType,
+          title: `Untitled ${documentType.replace(/_/g, " ")}`,
+        });
+        ide.bumpDataVersion();
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${created.artifactId}`,
+          title: created.title,
+          projectId: ide.projectId,
+        });
+      },
+      renameDocumentById: (artifactId) => {
+        const summary = artifacts.find((artifact) => artifact.id === artifactId);
+        const doc = documents.find((item) => item.artifactId === artifactId);
+        const next = window.prompt("New document title", doc?.title ?? summary?.title ?? "");
+        const title = next?.trim();
+        if (!title || !summary || title === summary.title) return;
+        void renameArtifact(artifactId, title, summary.currentVersion);
+      },
+      duplicateDocumentById: async (artifactId) => {
+        const copy = await duplicateDocument(artifactId);
+        ide.bumpDataVersion();
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${copy.artifactId}`,
+          title: copy.title,
+          projectId: ide.projectId,
+        });
+      },
+      saveActiveDocument: () => {
+        if (ide.session.activeTabId) ide.requestSave(ide.session.activeTabId);
+      },
+      showDocumentHistory: (artifactId) => {
+        const doc = documents.find((item) => item.artifactId === artifactId);
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${artifactId}`,
+          title: doc?.title ?? "Document",
+          projectId: ide.projectId,
+        });
+        // The editor (already mounted, or just opened) listens for this.
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("framelyt:document-history", { detail: { artifactId } }),
+          );
+        }, 350);
+      },
+      notifyDocumentExport: (artifactId) => {
+        const doc = documents.find((item) => item.artifactId === artifactId);
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${artifactId}`,
+          title: doc?.title ?? "Document",
+          projectId: ide.projectId,
+        });
+        window.setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("framelyt:document-export", { detail: { artifactId } }),
+          );
+        }, 350);
       },
       focusChatInput: () => {
         requestAnimationFrame(() => {
@@ -110,7 +174,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
         .filter((tab) => tab.kind === "artifact" || tab.kind === "entity")
         .map((tab) => ({ id: tab.id, title: tab.title })),
     }),
-    [ide, router, projects, artifacts, entities, createArtifact],
+    [ide, router, projects, artifacts, entities, documents, renameArtifact],
   );
 
   const allCommands = useMemo(() => buildCommands(ctx), [ctx]);

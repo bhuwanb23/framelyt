@@ -30,7 +30,7 @@ export function resolveEditorKind(type: string): EditorKind {
 
 /** Future editor labels per type, shown in the editor meta line. */
 export const FUTURE_EDITOR_LABELS: Partial<Record<ArtifactType, string>> = {
-  DOCUMENT: "Rich-text editor arrives in a later feature.",
+  DOCUMENT: "Plain-text document. Use “New document” in the explorer for the rich-text editor.",
   CANVAS: "Visual canvas arrives in a later feature.",
   ROADMAP: "Roadmap editor arrives in a later feature.",
   PRESENTATION: "Slide editor arrives in a later feature.",

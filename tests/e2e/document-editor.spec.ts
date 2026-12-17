@@ -64,9 +64,14 @@ test("document editor: rich text editing, autosave recovery, conflict banner", a
   expect(created.ok()).toBeTruthy();
   const artifactId = (await created.json()).artifactId as string;
 
-  // Open the document from the explorer.
+  // The IDE mounted before the API seed, so reload to refresh lists,
+  // then open the document from the explorer.
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 30_000 });
   const explorer = page.getByLabel(/project explorer/i);
-  await explorer.getByText("Onboarding PRD").first().click();
+  const docItem = explorer.getByText(/Onboarding PRD/).first();
+  await expect(docItem).toBeVisible({ timeout: 60_000 });
+  await docItem.click();
   const editorBody = page.locator(".tiptap.document-body");
   await expect(editorBody).toBeVisible({ timeout: 20_000 });
   await expect(editorBody).toContainText("Original paragraph.");
@@ -88,7 +93,7 @@ test("document editor: rich text editing, autosave recovery, conflict banner", a
   await page.keyboard.type("/");
   const slashMenu = page.getByRole("listbox", { name: /block menu/i });
   await expect(slashMenu).toBeVisible({ timeout: 10_000 });
-  await page.keyboard.type("heading 1");
+  await page.keyboard.type("heading");
   await page.keyboard.press("Enter");
   await page.keyboard.type("Slash Heading");
   await expect(editorBody).toContainText("Slash Heading");
