@@ -2828,6 +2828,235 @@ describe("API integration", () => {
     expect(assistantRow.metadata.context.droppedRefs).toContain(entityB);
   });
 
+  it("Subphase 3.4.2: document domain on the Artifact Engine — metadata, PM JSON block ids, status sync, authz", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerEmail = `doc-owner-${stamp}@example.com`;
+    const viewerEmail = `doc-viewer-${stamp}@example.com`;
+    const outsiderEmail = `doc-outsider-${stamp}@example.com`;
+    const ownerCookie = await register(ownerEmail, "Doc Owner");
+    await register(viewerEmail, "Doc Viewer");
+    await register(outsiderEmail, "Doc Outsider");
+    const viewerCookie = await signIn(viewerEmail);
+    const outsiderCookie = await signIn(outsiderEmail);
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Doc WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Doc Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const docV1 = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h-onboarding", level: 2 },
+          content: [{ type: "text", text: "Onboarding" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-goal" },
+          content: [{ type: "text", text: "Cut setup time." }],
+        },
+      ],
+    });
+    const docV2 = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h-onboarding", level: 2 },
+          content: [{ type: "text", text: "Onboarding" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-goal" },
+          content: [{ type: "text", text: "Cut setup time in half." }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-scope" },
+          content: [{ type: "text", text: "Guided email setup first." }],
+        },
+      ],
+    });
+
+    // Create: PRD document with canonical PM JSON content.
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .send({ documentType: "PRD", title: "Onboarding PRD", content: docV1 })
+      .expect(201);
+    expect(created.body.documentType).toBe("PRD");
+    expect(created.body.status).toBe("DRAFT");
+    expect(created.body.currentRevision).toBe(1);
+    expect(created.body.contentFormat).toBe("JSON");
+    expect(created.body.content).toBe(docV1);
+    const artifactId = created.body.artifactId as string;
+    expect(artifactId).toBeTruthy();
+
+    // Default content: created without content gets an empty PM doc.
+    const bare = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .send({ documentType: "CUSTOM", title: "Bare doc" })
+      .expect(201);
+    expect(JSON.parse(bare.body.content).type).toBe("doc");
+
+    // Read back + list.
+    const fetched = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(fetched.body.content).toContain("Cut setup time");
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect((list.body as { artifactId: string }[]).some((d) => d.artifactId === artifactId)).toBe(
+      true,
+    );
+
+    // Content save appends a revision (revision-aware, expectedVersion).
+    const saved = await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .send({ content: docV2, expectedVersion: 1 })
+      .expect(200);
+    expect(saved.body.currentRevision).toBe(2);
+    expect(saved.body.content).toBe(docV2);
+
+    // Stale version conflicts; duplicate/missing block ids are rejected.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .send({ content: docV2, expectedVersion: 1 })
+      .expect(409);
+    const dupIds = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { id: "same" }, content: [] },
+        { type: "paragraph", attrs: { id: "same" }, content: [] },
+      ],
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .send({ content: dupIds, expectedVersion: 2 })
+      .expect(400);
+    const missingId = JSON.stringify({
+      type: "doc",
+      content: [{ type: "paragraph", content: [] }],
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .send({ content: missingId, expectedVersion: 2 })
+      .expect(400);
+    const afterRejects = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(afterRejects.body.currentRevision).toBe(2);
+    expect(afterRejects.body.content).toBe(docV2);
+
+    // Document status syncs to the derived artifact status.
+    const inReview = await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .send({ status: "IN_REVIEW", expectedVersion: 2 })
+      .expect(200);
+    expect(inReview.body.status).toBe("IN_REVIEW");
+    const artifactAfter = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(artifactAfter.body.status).toBe("ACTIVE");
+    expect(artifactAfter.body.currentVersion).toBe(2);
+
+    // Duplicate copies metadata as a fresh DRAFT.
+    const dup = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/duplicate`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    expect(dup.body.artifactId).not.toBe(artifactId);
+    expect(dup.body.documentType).toBe("PRD");
+    expect(dup.body.status).toBe("DRAFT");
+    expect(dup.body.content).toBe(docV2);
+
+    // A plain (non-document) artifact is not a document.
+    const plain = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .send({ type: "DOCUMENT", title: "Plain text doc", contentFormat: "TEXT", content: "hi" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${plain.body.id}`)
+      .set("Cookie", ownerCookie)
+      .expect(404);
+
+    // Authorization: viewer reads but cannot write; outsider sees nothing.
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", viewerCookie)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", viewerCookie)
+      .send({ documentType: "PRD", title: "Viewer doc" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", viewerCookie)
+      .send({ content: docV1, expectedVersion: 2 })
+      .expect(403);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", outsiderCookie)
+      .send({ documentType: "PRD", title: "Outsider doc" })
+      .expect(404);
+  });
+
   it("Subphase 3.2.16: deterministic CRM fixture end-to-end journey + local performance measurements", async () => {
     const stamp = Date.now();
     const password = "TestPass123!";

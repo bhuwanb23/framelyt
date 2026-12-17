@@ -228,10 +228,26 @@ model Artifact {
   revisions ArtifactRevision[]
   stagedChanges StagedChange[]
   approvalRequests ApprovalRequest[]
+  document      Document?
 
   @@index([projectId, type])
   @@index([status])
   @@map("artifacts")
+}
+
+// Stage 3.4.2: Document Studio metadata, 1:1 with Artifact. Content and
+// revisions stay in ArtifactRevision (extend, don't duplicate).
+model Document {
+  id           String   @id @default(cuid())
+  artifactId   String   @unique
+  artifact     Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  documentType String   @default("CUSTOM") // PRD | PRODUCT_BRIEF | FEATURE_SPEC | TECHNICAL_SPEC | RESEARCH_REPORT | COMPETITOR_ANALYSIS | PRODUCT_STRATEGY | BUSINESS_CASE | USER_STORIES | RELEASE_PLAN | MEETING_NOTES | EXECUTIVE_SUMMARY | CUSTOM
+  status       String   @default("DRAFT") // DRAFT | IN_REVIEW | APPROVED | PUBLISHED | ARCHIVED
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([documentType])
+  @@map("documents")
 }
 
 model ArtifactRevision {

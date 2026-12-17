@@ -180,6 +180,7 @@ export * from "./jobs.js";
 export * from "./security.js";
 export * from "./product-brain.js";
 export * from "./artifacts.js";
+export * from "./documents.js";
 export * from "./knowledge.js";
 export * from "./context.js";
 export * from "./agent.js";
