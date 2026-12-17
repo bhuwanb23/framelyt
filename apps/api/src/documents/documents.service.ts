@@ -3,16 +3,26 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@onesource/database";
 import {
   artifactStatusForDocument,
+  collectCitations,
+  collectEmbeds,
+  collectReferences,
   emptyProseMirrorDocString,
   parseProseMirrorDoc,
+  proseMirrorNodeText,
   validateBlockIds,
   type ArtifactDto,
+  type CitationResolutionDto,
   type CreateDocumentInput,
   type DocumentDto,
+  type DocumentReferenceResolutionDto,
   type DocumentStatus,
   type DocumentSummaryDto,
   type DocumentType,
   type DuplicateDocumentInput,
+  type EmbedResolutionDto,
+  type LabelVersionRequestInput,
+  type LabelVersionResultDto,
+  type ProseMirrorNodeLike,
   type UpdateDocumentInput,
 } from "@onesource/shared";
 import { ArtifactsService } from "../artifacts/artifacts.service.js";
@@ -49,6 +59,26 @@ export class DocumentsService {
       );
     }
     const issues = validateBlockIds(doc);
+    if (issues.length > 0) {
+      throw new BadRequestException(issues.join(" "));
+    }
+    // 3.4.9/3.4.11: reference and embed blocks must point somewhere.
+    const walk = (node: ProseMirrorNodeLike): void => {
+      if (node.type === "reference") {
+        const entityId = node.attrs?.entityId;
+        if (typeof entityId !== "string" || entityId.trim() === "") {
+          issues.push("Reference blocks must link an entity (entityId).");
+        }
+      }
+      if (node.type === "embeddedArtifact") {
+        const artifactId = node.attrs?.artifactId;
+        if (typeof artifactId !== "string" || artifactId.trim() === "") {
+          issues.push("Embedded artifact blocks must reference an artifact (artifactId).");
+        }
+      }
+      for (const child of node.content ?? []) walk(child);
+    };
+    walk(doc);
     if (issues.length > 0) {
       throw new BadRequestException(issues.join(" "));
     }
@@ -189,5 +219,237 @@ export class DocumentsService {
       },
     });
     return this.toDto(copy, row, await this.workspaceIdForProject(copy.projectId));
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.4.9: Product Brain reference resolution. Entities are scoped to the
+  // document's project; missing or cross-project ids resolve found:false
+  // (no cross-project leak).
+  // -------------------------------------------------------------------------
+
+  private async loadDoc(userId: string, artifactId: string): Promise<ArtifactDto> {
+    const artifact = await this.artifacts.getArtifact(userId, artifactId);
+    await this.loadDocumentRow(artifactId);
+    return artifact;
+  }
+
+  async getReferenceResolutions(
+    userId: string,
+    artifactId: string,
+  ): Promise<DocumentReferenceResolutionDto[]> {
+    const artifact = await this.loadDoc(userId, artifactId);
+    const doc = parseProseMirrorDoc(artifact.content) as ProseMirrorNodeLike;
+    const refs = collectReferences(doc);
+    const ids = [...new Set(refs.map((r) => r.entityId).filter(Boolean))];
+    const entities = ids.length
+      ? await prisma.productEntity.findMany({
+          where: { id: { in: ids }, projectId: artifact.projectId },
+        })
+      : [];
+    const byId = new Map(entities.map((e) => [e.id, e]));
+    return refs.map((r) => {
+      const entity = byId.get(r.entityId);
+      return {
+        blockId: r.blockId,
+        entityId: r.entityId,
+        label: r.label,
+        found: Boolean(entity),
+        entityType: entity?.type ?? r.entityType,
+        title: entity?.title ?? null,
+        status: entity?.status ?? null,
+        version: entity?.version ?? null,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.4.10: citation validity. Deterministic excerpt matching (not semantic
+  // entailment). Precedence: missing > stale-version > supported/unsupported.
+  // -------------------------------------------------------------------------
+
+  private normalize(value: string): string {
+    return value.toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  async getCitationResolutions(
+    userId: string,
+    artifactId: string,
+  ): Promise<CitationResolutionDto[]> {
+    const artifact = await this.loadDoc(userId, artifactId);
+    const doc = parseProseMirrorDoc(artifact.content) as ProseMirrorNodeLike;
+    const citations = collectCitations(doc);
+    const ids = [...new Set(citations.map((c) => c.entityId).filter(Boolean))];
+    const entities = ids.length
+      ? await prisma.productEntity.findMany({
+          where: { id: { in: ids }, projectId: artifact.projectId },
+        })
+      : [];
+    const entityById = new Map(entities.map((e) => [e.id, e]));
+    const artifactIds = ids.filter((id) => !entityById.has(id));
+    const sourceArtifacts = artifactIds.length
+      ? await prisma.artifact.findMany({
+          where: { id: { in: artifactIds }, projectId: artifact.projectId },
+          include: { revisions: { orderBy: { version: "desc" }, take: 1 } },
+        })
+      : [];
+    const artById = new Map(sourceArtifacts.map((a) => [a.id, a]));
+
+    return citations.map((c) => {
+      const base = {
+        blockId: c.blockId,
+        label: c.label,
+        sourceId: c.entityId,
+        sourceVersion: c.sourceVersion,
+        sourceLocation: c.sourceLocation,
+        excerpt: c.excerpt,
+      };
+      const entity = entityById.get(c.entityId);
+      if (entity) {
+        if (entity.status === "ARCHIVED") {
+          return {
+            ...base,
+            currentVersion: entity.version,
+            status: "missing" as const,
+            sourceTitle: entity.title,
+          };
+        }
+        if (c.sourceVersion !== null && c.sourceVersion !== entity.version) {
+          return {
+            ...base,
+            currentVersion: entity.version,
+            status: "stale-version" as const,
+            sourceTitle: entity.title,
+          };
+        }
+        const sourceText = this.normalize(`${entity.title} ${entity.payloadJson}`);
+        const supported = c.excerpt ? sourceText.includes(this.normalize(c.excerpt)) : true;
+        return {
+          ...base,
+          currentVersion: entity.version,
+          status: supported ? ("supported" as const) : ("unsupported" as const),
+          sourceTitle: entity.title,
+        };
+      }
+      const source = artById.get(c.entityId);
+      if (!source) {
+        return {
+          ...base,
+          currentVersion: null,
+          status: "missing" as const,
+          sourceTitle: null,
+        };
+      }
+      const revision = source.revisions[0];
+      const currentVersion = revision?.version ?? source.currentVersion;
+      if (c.sourceVersion !== null && c.sourceVersion !== currentVersion) {
+        return {
+          ...base,
+          currentVersion,
+          status: "stale-version" as const,
+          sourceTitle: source.title,
+        };
+      }
+      let contentText = revision?.content ?? "";
+      if (revision?.contentFormat === "JSON") {
+        const parsed = parseProseMirrorDoc(contentText) as ProseMirrorNodeLike | null;
+        if (parsed) contentText = proseMirrorNodeText(parsed);
+      }
+      const sourceText = this.normalize(`${source.title} ${contentText}`);
+      const supported = c.excerpt ? sourceText.includes(this.normalize(c.excerpt)) : true;
+      return {
+        ...base,
+        currentVersion,
+        status: supported ? ("supported" as const) : ("unsupported" as const),
+        sourceTitle: source.title,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.4.11: embedded artifacts. Artifact embeds only (entity embeds are not
+  // resolved here). Cross-project artifacts surface as forbidden.
+  // -------------------------------------------------------------------------
+
+  async getEmbedResolutions(userId: string, artifactId: string): Promise<EmbedResolutionDto[]> {
+    const artifact = await this.loadDoc(userId, artifactId);
+    const doc = parseProseMirrorDoc(artifact.content) as ProseMirrorNodeLike;
+    const embeds = collectEmbeds(doc);
+    const ids = [...new Set(embeds.map((e) => e.artifactId).filter(Boolean))];
+    const sources = ids.length
+      ? await prisma.artifact.findMany({ where: { id: { in: ids } } })
+      : [];
+    const byId = new Map(sources.map((a) => [a.id, a]));
+    return embeds.map((e) => {
+      const base = {
+        blockId: e.blockId,
+        artifactId: e.artifactId,
+        pinnedVersion: e.pinnedVersion,
+      };
+      const source = byId.get(e.artifactId);
+      if (!source) {
+        return {
+          ...base,
+          currentVersion: null,
+          title: null,
+          artifactType: null,
+          status: null,
+          state: "missing" as const,
+        };
+      }
+      if (source.projectId !== artifact.projectId) {
+        return {
+          ...base,
+          currentVersion: null,
+          title: null,
+          artifactType: null,
+          status: null,
+          state: "forbidden" as const,
+        };
+      }
+      const state =
+        e.pinnedVersion === null
+          ? ("live" as const)
+          : e.pinnedVersion < source.currentVersion
+            ? ("outdated" as const)
+            : ("pinned-current" as const);
+      return {
+        ...base,
+        currentVersion: source.currentVersion,
+        title: source.title,
+        artifactType: source.type,
+        status: source.status,
+        state,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.4.12: name/note a revision. Member+ only (labels are annotations,
+  // not content writes); history rows themselves are never deleted and
+  // restore stays copy-forward.
+  // -------------------------------------------------------------------------
+
+  async labelVersion(
+    userId: string,
+    artifactId: string,
+    version: number,
+    input: LabelVersionRequestInput,
+  ): Promise<LabelVersionResultDto> {
+    const artifact = await this.artifacts.getArtifact(userId, artifactId);
+    await this.loadDocumentRow(artifactId);
+    const { role } = await this.authz.assertProjectAccess(userId, artifact.projectId);
+    this.authz.assertRole(role, "member", "label document versions");
+    const existing = await prisma.artifactRevision.findUnique({
+      where: { artifactId_version: { artifactId, version } },
+    });
+    if (!existing) throw new NotFoundException("Version not found");
+    const updated = await prisma.artifactRevision.update({
+      where: { artifactId_version: { artifactId, version } },
+      data: {
+        ...(input.label !== undefined ? { label: input.label } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+      },
+    });
+    return { version: updated.version, label: updated.label, note: updated.note };
   }
 }

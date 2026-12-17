@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@onesource/database";
 import {
   assignBlockIds,
+  collectReferences,
   documentEditOpSchema,
   parseProseMirrorDoc,
   validateBlockIds,
@@ -17,6 +18,7 @@ import {
 } from "@onesource/shared";
 import { StagedChangesService } from "../agent/staged-changes.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
+import { ContextService } from "../context/context.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { DocumentsService } from "./documents.service.js";
 
@@ -109,6 +111,7 @@ export class DocumentEditService {
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(StagedChangesService) private readonly staged: StagedChangesService,
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(ContextService) private readonly context: ContextService,
   ) {}
 
   private async assertMember(userId: string, projectId: string): Promise<void> {
@@ -222,12 +225,37 @@ export class DocumentEditService {
     const selectedText = input.blockIds
       .map((blockId) => nodeText(blocks.get(blockId) as ProseMirrorNode).trim())
       .join("\n");
+
+    // 3.4.9: ground the edit in the document's referenced Product Brain
+    // entities (best-effort — context failure never blocks an edit).
+    const referencedIds = [
+      ...new Set(
+        collectReferences(parsed)
+          .map((r) => r.entityId)
+          .filter(Boolean),
+      ),
+    ].slice(0, 20);
+    let referencedContext = "";
+    if (referencedIds.length > 0) {
+      try {
+        const ctx = await this.context.buildContext(userId, doc.projectId, {
+          prompt: selectedText,
+          selectedEntityIds: referencedIds,
+          tokenBudget: 3000,
+        });
+        referencedContext = ctx.userPrompt;
+      } catch {
+        referencedContext = "";
+      }
+    }
+
     const instruction = [
       ACTION_INSTRUCTIONS[input.action],
       input.instruction ? `Additional instruction: ${input.instruction}` : "",
       "Return structured ops (replace_block / insert_after / delete_block) only.",
       `Selected block ids: ${input.blockIds.join(", ")}`,
       `Selected text:\n${selectedText}`,
+      referencedContext ? `Referenced context:\n${referencedContext}` : "",
     ]
       .filter(Boolean)
       .join("\n");

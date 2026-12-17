@@ -60,6 +60,8 @@ function toRevisionDto(row: RevisionRow): ArtifactRevisionDto {
     version: row.version,
     contentFormat: row.contentFormat as ContentFormat,
     content: row.content,
+    label: row.label ?? null,
+    note: row.note ?? null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
   };

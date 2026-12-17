@@ -16,25 +16,77 @@ import { Image } from "@tiptap/extension-image";
 import {
   DOCUMENT_BLOCK_NODE_TYPES,
   documentEditActionSchema,
+  type ArtifactDto,
   type ArtifactRevisionDto,
+  type CitationResolutionDto,
   type DocumentDto,
   type DocumentEditAction,
+  type ProductEntityDto,
+  type SearchResultDto,
   type SuggestEditResultDto,
 } from "@onesource/shared";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import {
   generateSection,
+  getCitationResolutions,
   getDocument,
+  getEmbedResolutions,
+  getReferenceResolutions,
   reviseSuggestion,
   suggestEdit,
   updateDocument,
 } from "@/lib/api/documents";
 import { useIde } from "@/features/ide/state/ide-context";
-import { BlockIdExtension, SlashMenu, ensureBlockIds } from "./tiptap-extensions";
+import {
+  BlockIdExtension,
+  EmbeddedArtifactNode,
+  ReferenceNode,
+  SlashMenu,
+  ensureBlockIds,
+} from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
 import { SelectionToolbar } from "./selection-toolbar";
 import { DocumentOutline, outlineFromDoc, type OutlineEntry } from "./document-outline";
 import { SaveStatus, type SaveStatusKind } from "./save-status";
+
+/**
+ * 3.4.9–3.4.11: paint resolution states onto chip DOM nodes (missing
+ * references and unsupported/stale citations warn; outdated embeds get
+ * an "Update available" badge; broken embeds look disabled). Node views
+ * are plain renderHTML, so styling is applied after load by block id.
+ */
+function patchResolutionStyles(
+  refs: { blockId: string; found: boolean }[],
+  cits: { blockId: string; status: string }[],
+  embeds: { blockId: string; state: string }[],
+): void {
+  const byBlock = (blockId: string): Element | null =>
+    blockId ? document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) : null;
+  for (const r of refs) {
+    if (!r.found) byBlock(r.blockId)?.classList.add("doc-chip-warn");
+  }
+  for (const c of cits) {
+    if (c.status !== "supported") byBlock(c.blockId)?.classList.add("doc-chip-warn");
+  }
+  for (const e of embeds) {
+    const el = byBlock(e.blockId);
+    if (!el) continue;
+    if (e.state === "outdated" && !el.querySelector(".doc-embed-badge")) {
+      const badge = document.createElement("span");
+      badge.className = "doc-embed-badge";
+      badge.textContent = "Update available";
+      el.append(" ", badge);
+    }
+    if (e.state === "missing" || e.state === "forbidden") el.classList.add("doc-chip-broken");
+  }
+}
+
+function scrollToBlock(blockId: string): void {
+  if (!blockId) return;
+  document
+    .querySelector(`[data-block-id="${CSS.escape(blockId)}"]`)
+    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
 /** 3.4.7: stable block ids intersecting the current editor selection. */
 function selectedBlockIds(ed: Editor): string[] {
@@ -85,6 +137,9 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [editedTexts, setEditedTexts] = useState<Record<number, string>>({});
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
+  // 3.4.10: evidence sidebar (citation resolutions).
+  const [citations, setCitations] = useState<CitationResolutionDto[]>([]);
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [, bumpTick] = useReducer((x: number) => x + 1, 0);
 
   const revisionRef = useRef(1);
@@ -97,6 +152,11 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveCount = ide.saveRequests[tabId] ?? 0;
   const lastHandledSave = useRef(0);
+  // Chip clicks (3.4.9/3.4.11) fire from editorProps handlers created once
+  // by useEditor; route them through a ref so they always see fresh ide.
+  const ideRef = useRef(ide);
+  ideRef.current = ide;
+  const projectIdRef = useRef("");
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -113,9 +173,45 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       Image,
       BlockIdExtension,
       SlashMenu,
+      ReferenceNode,
+      EmbeddedArtifactNode,
     ],
     editable: false,
-    editorProps: { attributes: { class: "tiptap document-body", spellcheck: "true" } },
+    editorProps: {
+      attributes: { class: "tiptap document-body", spellcheck: "true" },
+      handleDOMEvents: {
+        click: (_view, event) => {
+          const target = event.target as HTMLElement | null;
+          const refChip = target?.closest?.("[data-reference-chip]");
+          if (refChip) {
+            const entityId = refChip.getAttribute("data-entity-id") ?? "";
+            if (entityId) {
+              ideRef.current.openTab({
+                kind: "entity",
+                id: `entity:${entityId}`,
+                title: refChip.textContent?.trim() || "Entity",
+                projectId: projectIdRef.current,
+              });
+              return true;
+            }
+          }
+          const embedChip = target?.closest?.("[data-embed-chip]");
+          if (embedChip) {
+            const embedArtifactId = embedChip.getAttribute("data-artifact-id") ?? "";
+            if (embedArtifactId) {
+              ideRef.current.openTab({
+                kind: "artifact",
+                id: `artifact:${embedArtifactId}`,
+                title: embedChip.textContent?.trim() || "Artifact",
+                projectId: projectIdRef.current,
+              });
+              return true;
+            }
+          }
+          return false;
+        },
+      },
+    },
     onTransaction: () => bumpTick(),
     onUpdate: ({ editor: ed }) => {
       if (applyingRemoteRef.current) return;
@@ -139,8 +235,135 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     autosaveTimerRef.current = setTimeout(() => void saveNow(), 1500);
   };
 
+  /**
+   * 3.4.9–3.4.11: fetch server resolutions and paint chip states. Reads
+   * saved content server-side, so freshly inserted (unsaved) chips pick
+   * up styles after the next autosave/load.
+   */
+  const refreshResolutions = async (): Promise<void> => {
+    const [refs, cits, embeds] = await Promise.all([
+      getReferenceResolutions(artifactId).catch(() => null),
+      getCitationResolutions(artifactId).catch(() => null),
+      getEmbedResolutions(artifactId).catch(() => null),
+    ]);
+    if (cits) setCitations(cits);
+    if (refs || cits || embeds) {
+      setTimeout(() => patchResolutionStyles(refs ?? [], cits ?? [], embeds ?? []), 80);
+    }
+  };
+
+  // 3.4.9: link a Product Brain entity (prompt picker; rich picker is
+  // 3.4.18 polish). Inserts a `reference` chip block at the cursor.
+  const insertReferenceNode = async (): Promise<void> => {
+    const ed = editorRef.current;
+    const projectId = saved?.projectId;
+    if (!ed || !projectId) return;
+    const query = window.prompt("Search Product Brain entities by title:");
+    if (!query) return;
+    const rows = await apiFetch<ProductEntityDto[]>(
+      `/projects/${projectId}/entities?includeArchived=true`,
+    ).catch(() => [] as ProductEntityDto[]);
+    const matches = (rows ?? [])
+      .filter((e) => e.title.toLowerCase().includes(query.toLowerCase()))
+      .slice(0, 8);
+    if (matches.length === 0) {
+      setNotice("No entities match that search.");
+      return;
+    }
+    const pick = window.prompt(
+      matches.map((e, i) => `${i + 1}. ${e.title} (${e.type})`).join("\n") +
+        "\n\nEnter the number to link:",
+    );
+    const entity = matches[Number(pick) - 1];
+    if (!entity) return;
+    ed.chain()
+      .focus()
+      .insertContent({
+        type: "reference",
+        attrs: { entityId: entity.id, entityType: entity.type, label: entity.title },
+      })
+      .run();
+  };
+
+  // 3.4.10: insert a citation from a knowledge search hit (excerpt +
+  // source version + location ride along as node attrs).
+  const insertCitationNode = async (): Promise<void> => {
+    const ed = editorRef.current;
+    const projectId = saved?.projectId;
+    if (!ed || !projectId) return;
+    const query = window.prompt("Search the knowledge base for a citation:");
+    if (!query) return;
+    const result = await apiFetch<SearchResultDto>(`/projects/${projectId}/knowledge/search`, {
+      method: "POST",
+      body: JSON.stringify({ query, mode: "keyword", limit: 5 }),
+    }).catch(() => null);
+    const hits = (result?.hits ?? []).filter((h) => h.sourceId);
+    if (hits.length === 0) {
+      setNotice("No knowledge hits with a citable source.");
+      return;
+    }
+    const pick = window.prompt(
+      hits.map((h, i) => `${i + 1}. ${h.sourceTitle} — ${h.text.slice(0, 60)}…`).join("\n") +
+        "\n\nEnter the number to cite:",
+    );
+    const hit = hits[Number(pick) - 1];
+    if (!hit?.sourceId) return;
+    ed.chain()
+      .focus()
+      .insertContent({
+        type: "reference",
+        attrs: {
+          entityId: hit.sourceId,
+          label: hit.sourceTitle,
+          sourceVersion: hit.sourceVersion,
+          sourceLocation: `${hit.sourceKind}:${hit.sourceId}`,
+          excerpt: hit.text.slice(0, 280),
+        },
+      })
+      .run();
+    void refreshResolutions();
+  };
+
+  // 3.4.11: embed a project artifact (live by default, or pinned).
+  const insertEmbedNode = async (): Promise<void> => {
+    const ed = editorRef.current;
+    const projectId = saved?.projectId;
+    if (!ed || !projectId) return;
+    const query = window.prompt("Search project artifacts by title to embed:");
+    if (!query) return;
+    const rows = await apiFetch<ArtifactDto[]>(`/projects/${projectId}/artifacts`).catch(
+      () => [] as ArtifactDto[],
+    );
+    const matches = (rows ?? [])
+      .filter((a) => a.title.toLowerCase().includes(query.toLowerCase()))
+      .slice(0, 8);
+    if (matches.length === 0) {
+      setNotice("No artifacts match that search.");
+      return;
+    }
+    const pick = window.prompt(
+      matches.map((a, i) => `${i + 1}. ${a.title} (${a.type}, v${a.currentVersion})`).join("\n") +
+        "\n\nEnter the number to embed:",
+    );
+    const artifact = matches[Number(pick) - 1];
+    if (!artifact) return;
+    const pinAnswer = window.prompt("Pin to a version number, or leave blank to embed live:");
+    const pinNumber = pinAnswer?.trim() ? Number(pinAnswer) : null;
+    const pinnedVersion =
+      pinNumber !== null && Number.isInteger(pinNumber) && pinNumber >= 1 ? pinNumber : null;
+    ed.chain()
+      .focus()
+      .insertContent({
+        type: "embeddedArtifact",
+        attrs: { artifactId: artifact.id, pinnedVersion, label: artifact.title },
+      })
+      .run();
+    void refreshResolutions();
+  };
+
   const applyRemote = (dto: DocumentDto, silentSaveIfIdsAdded: boolean): void => {
     const ed = editorRef.current;
+    projectIdRef.current = dto.projectId;
     revisionRef.current = dto.currentRevision;
     savedTitleRef.current = dto.title;
     titleRef.current = dto.title;
@@ -171,6 +394,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         setSaveStatus("dirty");
         ide.setTabDirty(tabId, true);
       }
+      void refreshResolutions();
     }
   };
 
@@ -232,6 +456,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       savedTitleRef.current = dto.title;
       savedContentRef.current = content;
       setSaved(dto);
+      void refreshResolutions();
       setConflict(false);
       conflictRef.current = false;
       const dirtyNow =
@@ -794,11 +1019,80 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         >
           Ask AI
         </button>
+        <button
+          type="button"
+          disabled={archived}
+          onClick={() => void insertReferenceNode()}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--border)" }}
+        >
+          Link entity
+        </button>
+        <button
+          type="button"
+          disabled={archived}
+          onClick={() => void insertCitationNode()}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--border)" }}
+        >
+          Insert citation
+        </button>
+        <button
+          type="button"
+          disabled={archived}
+          onClick={() => void insertEmbedNode()}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--border)" }}
+        >
+          Insert embed
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEvidenceOpen((prev) => !prev);
+            void refreshResolutions();
+          }}
+          className="rounded border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--border)" }}
+          aria-expanded={evidenceOpen}
+        >
+          Evidence
+        </button>
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>
           Autosaves as you type. Ctrl+S saves now. Type / for blocks.
         </span>
       </div>
+
+      {evidenceOpen ? (
+        <section
+          aria-label="Evidence"
+          className="mt-2 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-sm font-semibold">Evidence ({citations.length})</h3>
+          {citations.length === 0 ? (
+            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              No citations yet — use Insert citation to attach evidence.
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {citations.map((c) => (
+                <li key={c.blockId} className="text-sm">
+                  <button
+                    type="button"
+                    onClick={() => scrollToBlock(c.blockId)}
+                    className="font-medium underline"
+                  >
+                    {c.sourceTitle ?? c.label} — {c.status}
+                  </button>
+                  {c.excerpt ? <span style={{ color: "var(--muted)" }}> “{c.excerpt}”</span> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
 
       {historyOpen ? (
         <div

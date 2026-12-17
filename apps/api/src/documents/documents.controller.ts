@@ -1,21 +1,38 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   createDocumentSchema,
   duplicateDocumentSchema,
   generateDocumentRequestSchema,
   generateSectionRequestSchema,
+  labelVersionRequestSchema,
   reviseSuggestionRequestSchema,
   suggestEditRequestSchema,
   updateDocumentSchema,
   type CreateDocumentInput,
   type DocumentDto,
   type DocumentSummaryDto,
+  type CitationResolutionDto,
+  type DocumentReferenceResolutionDto,
   type DuplicateDocumentInput,
+  type EmbedResolutionDto,
   type GenerateDocumentPreviewDto,
   type GenerateDocumentRequestInput,
   type GenerateSectionRequestInput,
   type GenerateSectionResultDto,
+  type LabelVersionRequestInput,
+  type LabelVersionResultDto,
   type ReviseSuggestionRequestInput,
   type SuggestEditRequestInput,
   type SuggestEditResultDto,
@@ -127,5 +144,48 @@ export class DocumentsController {
     @Body(new ZodValidationPipe(duplicateDocumentSchema)) body: DuplicateDocumentInput,
   ): Promise<DocumentDto> {
     return this.documents.duplicateDocument(req.user?.id ?? "", id, body);
+  }
+
+  // 3.4.9–3.4.11: resolution endpoints (read-only; member access via the
+  // document itself, outsiders get 404 from getArtifact).
+  @Get("documents/:id/references")
+  @ApiOperation({ summary: "Resolve Product Brain reference nodes (missing → found:false)" })
+  references(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<DocumentReferenceResolutionDto[]> {
+    return this.documents.getReferenceResolutions(req.user?.id ?? "", id);
+  }
+
+  @Get("documents/:id/citations")
+  @ApiOperation({
+    summary: "Validate citation nodes (supported/unsupported/stale-version/missing)",
+  })
+  citations(@Req() req: AuthedRequest, @Param("id") id: string): Promise<CitationResolutionDto[]> {
+    return this.documents.getCitationResolutions(req.user?.id ?? "", id);
+  }
+
+  @Get("documents/:id/embeds")
+  @ApiOperation({
+    summary: "Resolve embedded artifacts (live/pinned-current/outdated/missing/forbidden)",
+  })
+  embeds(@Req() req: AuthedRequest, @Param("id") id: string): Promise<EmbedResolutionDto[]> {
+    return this.documents.getEmbedResolutions(req.user?.id ?? "", id);
+  }
+
+  // 3.4.12: name/note a version (member+).
+  @Patch("documents/:id/versions/:version/label")
+  @ApiOperation({ summary: "Set label/note on one document version (member+)" })
+  labelVersion(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("version") version: string,
+    @Body(new ZodValidationPipe(labelVersionRequestSchema)) body: LabelVersionRequestInput,
+  ): Promise<LabelVersionResultDto> {
+    const parsed = Number.parseInt(version, 10);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      throw new BadRequestException("Version must be a positive integer.");
+    }
+    return this.documents.labelVersion(req.user?.id ?? "", id, parsed, body);
   }
 }

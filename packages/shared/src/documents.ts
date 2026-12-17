@@ -492,3 +492,308 @@ export function templateToProseMirrorDocString(
   const doc = assignBlockIds({ type: "doc", content }, idFactory);
   return JSON.stringify(doc);
 }
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.9: Product Brain reference nodes.
+// A `reference` block node links the document to a Product Brain entity.
+// attrs: { entityId, entityType?, label? }.
+// ---------------------------------------------------------------------------
+
+export interface ProseMirrorNodeLike {
+  type: string;
+  attrs?: Record<string, unknown>;
+  text?: string;
+  content?: ProseMirrorNodeLike[];
+}
+
+export interface ReferenceInfo {
+  blockId: string;
+  entityId: string;
+  entityType: string | null;
+  label: string;
+}
+
+export interface CitationInfo extends ReferenceInfo {
+  sourceVersion: number | null;
+  sourceLocation: string | null;
+  excerpt: string | null;
+}
+
+export interface EmbedInfo {
+  blockId: string;
+  artifactId: string;
+  pinnedVersion: number | null;
+  label: string | null;
+}
+
+/** Plain text of a ProseMirror subtree (leaf text joined with spaces). */
+export function proseMirrorNodeText(node: ProseMirrorNodeLike): string {
+  if (typeof node.text === "string" && node.text) return node.text;
+  const parts: string[] = [];
+  for (const child of node.content ?? []) {
+    const t = proseMirrorNodeText(child);
+    if (t) parts.push(t);
+  }
+  return parts.join(" ");
+}
+
+function walkNodes(node: ProseMirrorNodeLike, visit: (n: ProseMirrorNodeLike) => void): void {
+  visit(node);
+  for (const child of node.content ?? []) walkNodes(child, visit);
+}
+
+function nodeBlockId(node: ProseMirrorNodeLike): string {
+  const id = node.attrs?.id;
+  return typeof id === "string" ? id : "";
+}
+
+/** All `reference` block nodes (includes citation variants). */
+export function collectReferences(doc: ProseMirrorNodeLike): ReferenceInfo[] {
+  const out: ReferenceInfo[] = [];
+  walkNodes(doc, (n) => {
+    if (n.type !== "reference") return;
+    out.push({
+      blockId: nodeBlockId(n),
+      entityId: typeof n.attrs?.entityId === "string" ? n.attrs.entityId : "",
+      entityType: typeof n.attrs?.entityType === "string" ? n.attrs.entityType : null,
+      label: typeof n.attrs?.label === "string" ? n.attrs.label : "",
+    });
+  });
+  return out;
+}
+
+/** Citation variant of a reference node: carries excerpt and/or sourceVersion. */
+export function collectCitations(doc: ProseMirrorNodeLike): CitationInfo[] {
+  const out: CitationInfo[] = [];
+  walkNodes(doc, (n) => {
+    if (n.type !== "reference") return;
+    const excerpt = typeof n.attrs?.excerpt === "string" ? n.attrs.excerpt : null;
+    const rawVersion = n.attrs?.sourceVersion;
+    const sourceVersion =
+      typeof rawVersion === "number" && Number.isFinite(rawVersion) ? rawVersion : null;
+    if (!excerpt && sourceVersion === null) return;
+    out.push({
+      blockId: nodeBlockId(n),
+      entityId: typeof n.attrs?.entityId === "string" ? n.attrs.entityId : "",
+      entityType: typeof n.attrs?.entityType === "string" ? n.attrs.entityType : null,
+      label: typeof n.attrs?.label === "string" ? n.attrs.label : "",
+      sourceVersion,
+      sourceLocation: typeof n.attrs?.sourceLocation === "string" ? n.attrs.sourceLocation : null,
+      excerpt,
+    });
+  });
+  return out;
+}
+
+/** All `embeddedArtifact` block nodes (3.4.11). */
+export function collectEmbeds(doc: ProseMirrorNodeLike): EmbedInfo[] {
+  const out: EmbedInfo[] = [];
+  walkNodes(doc, (n) => {
+    if (n.type !== "embeddedArtifact") return;
+    const rawPinned = n.attrs?.pinnedVersion;
+    out.push({
+      blockId: nodeBlockId(n),
+      artifactId: typeof n.attrs?.artifactId === "string" ? n.attrs.artifactId : "",
+      pinnedVersion: typeof rawPinned === "number" && Number.isFinite(rawPinned) ? rawPinned : null,
+      label: typeof n.attrs?.label === "string" ? n.attrs.label : null,
+    });
+  });
+  return out;
+}
+
+export function referenceNode(entity: {
+  id: string;
+  type?: string | null;
+  title: string;
+}): ProseMirrorNodeLike {
+  return {
+    type: "reference",
+    attrs: { entityId: entity.id, entityType: entity.type ?? null, label: entity.title },
+  };
+}
+
+export function citationNode(input: {
+  sourceId: string;
+  label: string;
+  sourceVersion?: number | null;
+  sourceLocation?: string | null;
+  excerpt?: string | null;
+}): ProseMirrorNodeLike {
+  return {
+    type: "reference",
+    attrs: {
+      entityId: input.sourceId,
+      label: input.label,
+      sourceVersion: input.sourceVersion ?? null,
+      sourceLocation: input.sourceLocation ?? null,
+      excerpt: input.excerpt ?? null,
+    },
+  };
+}
+
+export function embedNode(input: {
+  artifactId: string;
+  pinnedVersion?: number | null;
+  label?: string | null;
+}): ProseMirrorNodeLike {
+  return {
+    type: "embeddedArtifact",
+    attrs: {
+      artifactId: input.artifactId,
+      pinnedVersion: input.pinnedVersion ?? null,
+      label: input.label ?? null,
+    },
+  };
+}
+
+/** Resolved reference (GET /documents/:id/references). Missing/cross-project → found:false. */
+export const documentReferenceResolutionSchema = z.object({
+  blockId: z.string(),
+  entityId: z.string(),
+  label: z.string(),
+  found: z.boolean(),
+  entityType: z.string().nullable(),
+  title: z.string().nullable(),
+  status: z.string().nullable(),
+  version: z.number().int().min(0).nullable(),
+});
+export type DocumentReferenceResolutionDto = z.infer<typeof documentReferenceResolutionSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.10: evidence & citations.
+// ---------------------------------------------------------------------------
+
+export const citationStatusSchema = z.enum([
+  "supported",
+  "unsupported",
+  "stale-version",
+  "missing",
+]);
+export type CitationStatus = z.infer<typeof citationStatusSchema>;
+
+export const citationResolutionSchema = z.object({
+  blockId: z.string(),
+  label: z.string(),
+  sourceId: z.string(),
+  sourceVersion: z.number().int().min(0).nullable(),
+  currentVersion: z.number().int().min(0).nullable(),
+  sourceLocation: z.string().nullable(),
+  excerpt: z.string().nullable(),
+  status: citationStatusSchema,
+  sourceTitle: z.string().nullable(),
+});
+export type CitationResolutionDto = z.infer<typeof citationResolutionSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.11: embedded artifacts.
+// ---------------------------------------------------------------------------
+
+export const embedStateSchema = z.enum([
+  "live",
+  "pinned-current",
+  "outdated",
+  "missing",
+  "forbidden",
+]);
+export type EmbedState = z.infer<typeof embedStateSchema>;
+
+export const embedResolutionSchema = z.object({
+  blockId: z.string(),
+  artifactId: z.string(),
+  pinnedVersion: z.number().int().min(0).nullable(),
+  currentVersion: z.number().int().min(0).nullable(),
+  title: z.string().nullable(),
+  artifactType: z.string().nullable(),
+  status: z.string().nullable(),
+  state: embedStateSchema,
+});
+export type EmbedResolutionDto = z.infer<typeof embedResolutionSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.12: block-level compare + revision labels.
+// ---------------------------------------------------------------------------
+
+export interface BlockDiff {
+  blockId: string;
+  kind: "added" | "removed" | "modified";
+  beforeText: string;
+  afterText: string;
+}
+
+/**
+ * Block-level diff of two ProseMirror docs, keyed by attrs.id.
+ * Blocks without ids are matched by position among id-less blocks.
+ */
+export function diffProseMirrorBlocks(
+  before: ProseMirrorNodeLike,
+  after: ProseMirrorNodeLike,
+): BlockDiff[] {
+  const byId = (doc: ProseMirrorNodeLike) => {
+    const map = new Map<string, ProseMirrorNodeLike>();
+    const idless: ProseMirrorNodeLike[] = [];
+    for (const child of doc.content ?? []) {
+      const id = nodeBlockId(child);
+      if (id) map.set(id, child);
+      else idless.push(child);
+    }
+    return { map, idless };
+  };
+  const b = byId(before);
+  const a = byId(after);
+  const diffs: BlockDiff[] = [];
+  const seen = new Set<string>();
+
+  for (const [id, node] of a.map) {
+    seen.add(id);
+    const beforeNode = b.map.get(id);
+    const afterText = proseMirrorNodeText(node);
+    if (!beforeNode) {
+      diffs.push({ blockId: id, kind: "added", beforeText: "", afterText });
+    } else {
+      const beforeText = proseMirrorNodeText(beforeNode);
+      if (beforeText !== afterText) {
+        diffs.push({ blockId: id, kind: "modified", beforeText, afterText });
+      }
+    }
+  }
+  for (const [id, node] of b.map) {
+    if (!seen.has(id)) {
+      diffs.push({
+        blockId: id,
+        kind: "removed",
+        beforeText: proseMirrorNodeText(node),
+        afterText: "",
+      });
+    }
+  }
+  const idlessCount = Math.max(a.idless.length, b.idless.length);
+  for (let i = 0; i < idlessCount; i++) {
+    const beforeNode = b.idless[i];
+    const afterNode = a.idless[i];
+    const beforeText = beforeNode ? proseMirrorNodeText(beforeNode) : "";
+    const afterText = afterNode ? proseMirrorNodeText(afterNode) : "";
+    if (beforeText === afterText) continue;
+    diffs.push({
+      blockId: "",
+      kind: !beforeNode ? "added" : !afterNode ? "removed" : "modified",
+      beforeText,
+      afterText,
+    });
+  }
+  return diffs;
+}
+
+export const labelVersionRequestSchema = z
+  .object({
+    label: z.string().trim().max(200).nullable().optional(),
+    note: z.string().trim().max(1000).nullable().optional(),
+  })
+  .strict();
+export type LabelVersionRequestInput = z.infer<typeof labelVersionRequestSchema>;
+
+export const labelVersionResultSchema = z.object({
+  version: z.number().int().min(1),
+  label: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type LabelVersionResultDto = z.infer<typeof labelVersionResultSchema>;

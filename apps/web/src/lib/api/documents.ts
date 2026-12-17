@@ -1,14 +1,19 @@
 import type {
+  CitationResolutionDto,
   CreateDocumentInput,
   DocumentDto,
+  DocumentReferenceResolutionDto,
   DocumentSummaryDto,
   DocumentTemplateDto,
   DuplicateDocumentInput,
+  EmbedResolutionDto,
   GenerateDocumentPreviewDto,
   GenerateDocumentRequestInput,
   GenerateSectionRequestInput,
   GenerateSectionResultDto,
   InstantiateTemplateInput,
+  LabelVersionRequestInput,
+  LabelVersionResultDto,
   ReviseSuggestionRequestInput,
   SuggestEditRequestInput,
   SuggestEditResultDto,
@@ -113,6 +118,35 @@ export function reviseSuggestion(
 ): Promise<SuggestEditResultDto> {
   return apiFetch<SuggestEditResultDto>(`/documents/${artifactId}/suggest-edit/revise`, {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// 3.4.9–3.4.11: reference/citation/embed resolution (read-only).
+
+export function getReferenceResolutions(
+  artifactId: string,
+): Promise<DocumentReferenceResolutionDto[]> {
+  return apiFetch<DocumentReferenceResolutionDto[]>(`/documents/${artifactId}/references`);
+}
+
+export function getCitationResolutions(artifactId: string): Promise<CitationResolutionDto[]> {
+  return apiFetch<CitationResolutionDto[]>(`/documents/${artifactId}/citations`);
+}
+
+export function getEmbedResolutions(artifactId: string): Promise<EmbedResolutionDto[]> {
+  return apiFetch<EmbedResolutionDto[]>(`/documents/${artifactId}/embeds`);
+}
+
+// 3.4.12: name/note a revision (history never deleted; restore stays copy-forward).
+
+export function labelDocumentVersion(
+  artifactId: string,
+  version: number,
+  input: LabelVersionRequestInput,
+): Promise<LabelVersionResultDto> {
+  return apiFetch<LabelVersionResultDto>(`/documents/${artifactId}/versions/${version}/label`, {
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 }

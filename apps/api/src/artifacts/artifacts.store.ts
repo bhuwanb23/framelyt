@@ -60,6 +60,8 @@ export interface RevisionRow {
   version: number;
   contentFormat: string;
   content: string;
+  label: string | null;
+  note: string | null;
   createdBy: string;
   createdAt: Date;
 }

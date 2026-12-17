@@ -6911,4 +6911,423 @@ describe("API integration", () => {
     expect(fetched.body.status).toBe("failed");
     expect(fetched.body.attemptsMade).toBe(3);
   });
+
+  it("Subphase 3.4.9: Product Brain references resolve in-project, missing/cross-project stay unresolved, entity-less reference save rejected", async () => {
+    const stamp = Date.now() + 3490;
+    const email = `sub349-${stamp}@example.com`;
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password: "TestPass123!" })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const cookie = await register(email);
+    const auth = cookie.split(";")[0] ?? "";
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Sub349 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Sub349 Project" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const project2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Sub349 Other Project" })
+      .expect(201);
+    const project2Id = project2.body.id as string;
+
+    const entity = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "Login via SSO",
+        payload: { statement: "Users sign in with company SSO", priority: "MUST" },
+      })
+      .expect(201);
+
+    const foreign = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project2Id}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "REQUIREMENT",
+        title: "Foreign Requirement",
+        payload: { statement: "Must not leak", priority: "MUST" },
+      })
+      .expect(201);
+
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { id: "p-349" }, content: [{ type: "text", text: "Refs:" }] },
+        {
+          type: "reference",
+          attrs: {
+            id: "ref-ok",
+            entityId: entity.body.id,
+            entityType: "REQUIREMENT",
+            label: "Login via SSO",
+          },
+        },
+        {
+          type: "reference",
+          attrs: { id: "ref-missing", entityId: "missing-entity-id", label: "Gone" },
+        },
+        {
+          type: "reference",
+          attrs: { id: "ref-foreign", entityId: foreign.body.id, label: "Foreign Requirement" },
+        },
+      ],
+    });
+    const doc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", auth)
+      .send({ documentType: "PRD", title: "Ref Doc", content })
+      .expect(201);
+    const docId = doc.body.artifactId as string;
+
+    const refs = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/references`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(Array.isArray(refs.body)).toBe(true);
+    expect(refs.body).toHaveLength(3);
+    const ok = refs.body.find((r: { blockId: string }) => r.blockId === "ref-ok");
+    expect(ok.found).toBe(true);
+    expect(ok.title).toBe("Login via SSO");
+    expect(ok.entityType).toBe("REQUIREMENT");
+    expect(ok.version).toBe(entity.body.version);
+    const missing = refs.body.find((r: { blockId: string }) => r.blockId === "ref-missing");
+    expect(missing.found).toBe(false);
+    expect(missing.title).toBeNull();
+    const cross = refs.body.find((r: { blockId: string }) => r.blockId === "ref-foreign");
+    expect(cross.found).toBe(false);
+    expect(cross.title).toBeNull();
+
+    // Saving a reference without entityId is rejected.
+    const badContent = JSON.stringify({
+      type: "doc",
+      content: [
+        { type: "paragraph", attrs: { id: "p-349" }, content: [{ type: "text", text: "Refs:" }] },
+        { type: "reference", attrs: { id: "ref-bad", label: "No target" } },
+      ],
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}`)
+      .set("Cookie", auth)
+      .send({ content: badContent, expectedVersion: doc.body.currentRevision })
+      .expect(400);
+
+    // Outsider gets 404, not a leak.
+    const outsiderCookie = await register(`sub349-out-${stamp}@example.com`);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/references`)
+      .set("Cookie", outsiderCookie.split(";")[0] ?? "")
+      .expect(404);
+  });
+
+  it("Subphase 3.4.10: citations validate supported/unsupported/stale-version/missing with outsider 404", async () => {
+    const stamp = Date.now() + 3410;
+    const email = `sub3410-${stamp}@example.com`;
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password: "TestPass123!" })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const cookie = await register(email);
+    const auth = cookie.split(";")[0] ?? "";
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Sub3410 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Sub3410 Project" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const metric = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", auth)
+      .send({
+        type: "METRIC",
+        title: "Checkout latency",
+        payload: {
+          metricName: "Checkout latency p95",
+          definition: "Checkout latency p95 is 240ms in production",
+          unit: "ms",
+        },
+      })
+      .expect(201);
+
+    const makeDoc = async (title: string, citations: unknown[]) => {
+      const content = JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { id: "p-3410" },
+            content: [{ type: "text", text: "Evidence:" }],
+          },
+          ...citations,
+        ],
+      });
+      const created = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/documents`)
+        .set("Cookie", auth)
+        .send({ documentType: "RESEARCH_REPORT", title, content })
+        .expect(201);
+      return created.body.artifactId as string;
+    };
+
+    const supportedDoc = await makeDoc("Supported Citations", [
+      {
+        type: "reference",
+        attrs: {
+          id: "cit-ok",
+          entityId: metric.body.id,
+          label: "Checkout latency",
+          sourceVersion: metric.body.version,
+          sourceLocation: "payload.definition",
+          excerpt: "Checkout latency p95 is 240ms",
+        },
+      },
+    ]);
+    const supported = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${supportedDoc}/citations`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(supported.body).toHaveLength(1);
+    expect(supported.body[0].status).toBe("supported");
+    expect(supported.body[0].sourceTitle).toBe("Checkout latency");
+    expect(supported.body[0].currentVersion).toBe(metric.body.version);
+
+    const tamperedDoc = await makeDoc("Tampered Citations", [
+      {
+        type: "reference",
+        attrs: {
+          id: "cit-bad",
+          entityId: metric.body.id,
+          label: "Checkout latency",
+          sourceVersion: metric.body.version,
+          excerpt: "Checkout latency p95 is 12ms",
+        },
+      },
+    ]);
+    const tampered = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${tamperedDoc}/citations`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(tampered.body[0].status).toBe("unsupported");
+
+    const staleDoc = await makeDoc("Stale Citations", [
+      {
+        type: "reference",
+        attrs: {
+          id: "cit-stale",
+          entityId: metric.body.id,
+          label: "Checkout latency",
+          sourceVersion: 99,
+          excerpt: "Checkout latency p95 is 240ms",
+        },
+      },
+    ]);
+    const stale = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${staleDoc}/citations`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(stale.body[0].status).toBe("stale-version");
+
+    const missingDoc = await makeDoc("Missing Citations", [
+      {
+        type: "reference",
+        attrs: {
+          id: "cit-gone",
+          entityId: "deleted-source-id",
+          label: "Gone",
+          sourceVersion: 1,
+          excerpt: "anything",
+        },
+      },
+    ]);
+    const missing = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${missingDoc}/citations`)
+      .set("Cookie", auth)
+      .expect(200);
+    expect(missing.body[0].status).toBe("missing");
+    expect(missing.body[0].sourceTitle).toBeNull();
+
+    const outsiderCookie = await register(`sub3410-out-${stamp}@example.com`);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${supportedDoc}/citations`)
+      .set("Cookie", outsiderCookie.split(";")[0] ?? "")
+      .expect(404);
+  });
+
+  it("Subphase 3.4.11: embeds resolve live/pinned-current/outdated/missing/forbidden with outsider 404", async () => {
+    const stamp = Date.now() + 3411;
+    const email = `sub3411-${stamp}@example.com`;
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password: "TestPass123!" })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const cookie = await register(email);
+    const auth = cookie.split(";")[0] ?? "";
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", auth)
+      .send({ name: `Sub3411 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Sub3411 Project" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const project2 = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", auth)
+      .send({ name: "Sub3411 Other Project" })
+      .expect(201);
+    const project2Id = project2.body.id as string;
+
+    const emptyDoc = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-src" },
+          content: [{ type: "text", text: "Source v1" }],
+        },
+      ],
+    });
+    const source = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", auth)
+      .send({ documentType: "CUSTOM", title: "Embed Source", content: emptyDoc })
+      .expect(201);
+    const sourceId = source.body.artifactId as string;
+
+    const foreignDoc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${project2Id}/documents`)
+      .set("Cookie", auth)
+      .send({ documentType: "CUSTOM", title: "Foreign Doc", content: emptyDoc })
+      .expect(201);
+
+    // Bump source to version 2 so a pin at 1 reads outdated.
+    const bumped = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-src" },
+          content: [{ type: "text", text: "Source v2" }],
+        },
+      ],
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${sourceId}`)
+      .set("Cookie", auth)
+      .send({ content: bumped, expectedVersion: source.body.currentRevision })
+      .expect(200);
+
+    const hostContent = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-host" },
+          content: [{ type: "text", text: "Embeds:" }],
+        },
+        {
+          type: "embeddedArtifact",
+          attrs: { id: "emb-live", artifactId: sourceId, pinnedVersion: null },
+        },
+        {
+          type: "embeddedArtifact",
+          attrs: { id: "emb-pinned", artifactId: sourceId, pinnedVersion: 2 },
+        },
+        {
+          type: "embeddedArtifact",
+          attrs: { id: "emb-old", artifactId: sourceId, pinnedVersion: 1 },
+        },
+        {
+          type: "embeddedArtifact",
+          attrs: { id: "emb-missing", artifactId: "missing-artifact-id", pinnedVersion: null },
+        },
+        {
+          type: "embeddedArtifact",
+          attrs: { id: "emb-foreign", artifactId: foreignDoc.body.artifactId, pinnedVersion: null },
+        },
+      ],
+    });
+    const host = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", auth)
+      .send({ documentType: "CUSTOM", title: "Embed Host", content: hostContent })
+      .expect(201);
+    const hostId = host.body.artifactId as string;
+
+    const embeds = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${hostId}/embeds`)
+      .set("Cookie", auth)
+      .expect(200);
+    const byBlock = new Map(
+      (
+        embeds.body as Array<{
+          blockId: string;
+          state: string;
+          currentVersion: number | null;
+          title: string | null;
+        }>
+      ).map((e) => [e.blockId, e]),
+    );
+    expect(byBlock.get("emb-live")?.state).toBe("live");
+    expect(byBlock.get("emb-live")?.currentVersion).toBe(2);
+    expect(byBlock.get("emb-live")?.title).toBe("Embed Source");
+    expect(byBlock.get("emb-pinned")?.state).toBe("pinned-current");
+    expect(byBlock.get("emb-old")?.state).toBe("outdated");
+    expect(byBlock.get("emb-missing")?.state).toBe("missing");
+    expect(byBlock.get("emb-foreign")?.state).toBe("forbidden");
+    expect(byBlock.get("emb-foreign")?.title).toBeNull();
+
+    const outsiderCookie = await register(`sub3411-out-${stamp}@example.com`);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${hostId}/embeds`)
+      .set("Cookie", outsiderCookie.split(";")[0] ?? "")
+      .expect(404);
+  });
 });

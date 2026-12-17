@@ -279,6 +279,8 @@ model ArtifactRevision {
   version       Int
   contentFormat String   @default("TEXT") // TEXT | JSON | MARKDOWN
   content       String   @default("")
+  label         String? // 3.4.12: optional human name for this version
+  note          String? // 3.4.12: optional note for this version
   createdBy     String
   creator       User     @relation("RevisionCreator", fields: [createdBy], references: [id], onDelete: Cascade)
   createdAt     DateTime @default(now())

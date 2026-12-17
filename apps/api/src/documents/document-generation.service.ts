@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@onesource/database";
 import {
+  collectReferences,
   generateDocumentOutputSchema,
   generateSectionOutputSchema,
   generatedOutputToProseMirrorDocString,
@@ -177,6 +178,32 @@ export class DocumentGenerationService {
     this.authz.assertRole(role, "member", "generate document sections");
 
     const instruction = input.instruction ?? "Write this section.";
+
+    // 3.4.9: ground generation in the document's referenced entities.
+    let referencedContext = "";
+    const parsedDoc = parseProseMirrorDoc(doc.content);
+    const referencedIds = parsedDoc
+      ? [
+          ...new Set(
+            collectReferences(parsedDoc)
+              .map((r) => r.entityId)
+              .filter(Boolean),
+          ),
+        ].slice(0, 20)
+      : [];
+    if (referencedIds.length > 0) {
+      try {
+        const ctx = await this.context.buildContext(userId, doc.projectId, {
+          prompt: instruction,
+          selectedEntityIds: referencedIds,
+          tokenBudget: 3000,
+        });
+        referencedContext = ctx.userPrompt;
+      } catch {
+        referencedContext = "";
+      }
+    }
+
     const result = await this.ai.generateStructured({
       messages: [
         { role: "system", content: SYSTEM_CONTRACT },
@@ -186,8 +213,11 @@ export class DocumentGenerationService {
             `Document: ${doc.title} (${doc.documentType})`,
             `Section heading: ${input.heading}`,
             `Instruction: ${instruction}`,
+            referencedContext ? `Referenced context:\n${referencedContext}` : "",
             GENERATE_MARKER,
-          ].join("\n"),
+          ]
+            .filter(Boolean)
+            .join("\n"),
         },
       ],
     });

@@ -50,6 +50,9 @@ export const artifactRevisionDtoSchema = z.object({
   version: z.number().int().min(1),
   contentFormat: contentFormatSchema,
   content: artifactContentSchema,
+  // 3.4.12: optional version name/note (additive; existing rows null).
+  label: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
   createdBy: idSchema,
   createdAt: timestampSchema,
 });

@@ -550,3 +550,203 @@ Tool execution has bounded limits.
 Acceptance gate
 
 An agent completes a document workflow without bypassing the existing approval and artifact systems.
+
+13. Subphase 3.4.9: Product Brain Integration
+    Objective
+    Make documents context-aware and connected to product knowledge.
+
+Features
+Link requirements.
+Link decisions.
+Link research sources.
+Link product goals.
+Link roadmap items.
+Link tasks.
+Retrieve related context.
+Detect missing references.
+Navigate connected entities.
+Example
+A PRD requirement references:
+
+REQ-014: Support passwordless authentication
+
+Clicking the reference opens the canonical requirement.
+
+Context-aware AI
+When editing the PRD, AI can retrieve:
+
+Relevant customer feedback.
+Existing decisions.
+Related requirements.
+Product constraints.
+Acceptance gate
+Document references resolve to the correct Product Brain entities, and AI uses authorized project context.
+
+14. Subphase 3.4.10: Evidence & Citation System
+    Objective
+    Make document claims traceable.
+
+Features
+Inline citations.
+Source reference cards.
+Evidence sidebar.
+Citation previews.
+Source navigation.
+Unsupported-claim warnings.
+Citation validity checks.
+Source version awareness.
+Citation model
+Each citation should reference:
+
+Source ID.
+Source version.
+Source location.
+Relevant excerpt.
+Referencing document block.
+Verification status.
+Example
+Document statement:
+
+"Three interviewed customers reported difficulty finding the restart button."
+
+The citation should link to the actual interview excerpts.
+
+If the evidence does not support the count, OneSource must flag the statement.
+
+Acceptance gate
+Users can inspect the source supporting a claim and identify unsupported statements.
+
+15. Subphase 3.4.11: Embedded Product Artifacts
+    Objective
+    Support rich product documents beyond plain text.
+
+Supported blocks
+Tables.
+Images.
+Diagrams.
+Canvas previews.
+Requirement cards.
+Decision cards.
+Roadmap previews.
+Task summaries.
+Metric cards.
+Code snippets.
+Callouts.
+Integration model
+Use references to canonical artifacts rather than copying their data into documents.
+
+Example
+A PRD embeds a user-flow diagram.
+
+When the diagram changes, the document can display the updated version or indicate that the pinned version is outdated.
+
+Features
+Live references.
+Pinned-version references.
+Artifact previews.
+Broken-reference detection.
+Embed permissions.
+Export fallbacks.
+Acceptance gate
+An embedded artifact remains connected to its source and handles updates, deletion, and permission changes correctly.
+
+16. Subphase 3.4.12: Document Versioning & History
+    Objective
+    Provide reliable document history.
+
+Features
+Automatic revisions.
+Named versions.
+Revision timeline.
+Version comparison.
+Restore previous version.
+Change attribution.
+AI-generated change tracking.
+Revision notes.
+Important architecture
+Use the Stage 2 Artifact Versioning Engine.
+
+Do not maintain a second independent revision system.
+
+Concurrency
+Implement optimistic concurrency.
+
+Every write includes the expected base revision.
+
+If the revision has changed, OneSource must offer a safe conflict-resolution path.
+
+Acceptance gate
+Users can restore previous document content without deleting historical revisions.
+
+17. Subphase 3.4.13: AI Diff & Review System
+    Objective
+    Let users inspect AI modifications before applying them.
+
+Features
+Inline diff.
+Side-by-side comparison.
+Added content highlighting.
+Removed content highlighting.
+Modified block highlighting.
+Accept individual changes.
+Reject individual changes.
+Accept all compatible changes.
+Review history.
+Example
+User:
+
+"Update this PRD to reflect our revised MVP scope."
+
+OneSource identifies affected sections and proposes modifications.
+
+The user reviews each change.
+
+Critical rule
+An AI-generated change must reference the document revision against which it was created.
+
+If the document changes before approval, the proposal must be revalidated or regenerated.
+
+Acceptance gate
+AI changes can be reviewed and applied without overwriting unrelated edits.
+
+18. Subphase 3.4.14: Living Documents Engine
+    Objective
+    Keep documents aligned with evolving product information.
+
+This is the signature feature of Document Studio.
+
+Features
+Detect changed referenced entities.
+Identify affected document blocks.
+Determine whether references are stale.
+Generate proposed corrections.
+Show impact notifications.
+Preview changes.
+Request approval.
+Apply approved changes.
+Record document revisions.
+Update reference metadata.
+Example
+An approved requirement changes:
+
+"Support Google and Microsoft login."
+
+New requirement:
+
+"Support Microsoft login only."
+
+OneSource detects the PRD section referencing Google login.
+
+It proposes an update and explains which approved requirement triggered it.
+
+Important distinction
+Not every related change should trigger automatic rewriting.
+
+Use:
+
+Deterministic reference checks.
+Dependency analysis.
+Semantic impact suggestions.
+Human review.
+Acceptance gate
+A changed requirement triggers a relevant document review suggestion, while unrelated sections remain untouched.

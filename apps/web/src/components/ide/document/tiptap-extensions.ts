@@ -1,6 +1,6 @@
 "use client";
 
-import { Extension, type Editor } from "@tiptap/core";
+import { Extension, Node, type Editor } from "@tiptap/core";
 import {
   Suggestion,
   type SuggestionKeyDownProps,
@@ -28,6 +28,8 @@ const BLOCK_TYPES_WITH_ID = [
   "horizontalRule",
   "table",
   "image",
+  "reference",
+  "embeddedArtifact",
 ];
 
 export const BlockIdExtension = Extension.create({
@@ -285,5 +287,84 @@ export const SlashMenu = Extension.create({
   name: "slashMenu",
   addProseMirrorPlugins() {
     return [Suggestion<SlashItem>({ ...slashPluginOptions, editor: this.editor })];
+  },
+});
+
+// --- 3.4.9/3.4.10: Product Brain reference + citation chips ----------------
+// Rendered as plain (non-React) HTML so the atom round-trips through
+// ProseMirror JSON untouched; click handling lives in the editor
+// component (editorProps) and opens the linked entity tab. A citation
+// is the same node carrying excerpt/sourceVersion attrs.
+
+export const ReferenceNode = Node.create({
+  name: "reference",
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      entityId: { default: "" },
+      entityType: { default: null },
+      label: { default: "" },
+      sourceVersion: { default: null },
+      sourceLocation: { default: null },
+      excerpt: { default: null },
+      verificationStatus: { default: null },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-reference-chip]" }];
+  },
+  renderHTML({ node }) {
+    const isCitation = Boolean(node.attrs.excerpt) || node.attrs.sourceVersion != null;
+    const text =
+      typeof node.attrs.label === "string" && node.attrs.label ? node.attrs.label : "Reference";
+    return [
+      "div",
+      {
+        "data-reference-chip": "",
+        "data-entity-id": typeof node.attrs.entityId === "string" ? node.attrs.entityId : "",
+        class: isCitation ? "doc-citation-chip" : "doc-reference-chip",
+      },
+      isCitation ? `❝ ${text}` : text,
+    ];
+  },
+});
+
+// --- 3.4.11: embedded artifact cards ---------------------------------------
+
+export const EmbeddedArtifactNode = Node.create({
+  name: "embeddedArtifact",
+  group: "block",
+  atom: true,
+  selectable: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      artifactId: { default: "" },
+      pinnedVersion: { default: null },
+      label: { default: null },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-embed-chip]" }];
+  },
+  renderHTML({ node }) {
+    const label =
+      typeof node.attrs.label === "string" && node.attrs.label
+        ? node.attrs.label
+        : "Embedded artifact";
+    const version =
+      typeof node.attrs.pinnedVersion === "number" ? `v${node.attrs.pinnedVersion}` : "live";
+    return [
+      "div",
+      {
+        "data-embed-chip": "",
+        "data-artifact-id": typeof node.attrs.artifactId === "string" ? node.attrs.artifactId : "",
+        class: "doc-embed-chip",
+      },
+      `${label} · ${version}`,
+    ];
   },
 });
