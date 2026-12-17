@@ -33,6 +33,10 @@ export default defineConfig({
           env: {
             DATABASE_URL: "file:./dev.db",
             BETTER_AUTH_SECRET: process.env.E2E_BETTER_AUTH_SECRET ?? "e2e-test-value",
+            // E2E runs many fake users from one loopback IP; the per-IP
+            // rate-limit bucket would otherwise 429 the IDE boot flow.
+            RATE_LIMIT_MAX: "5000",
+            AUTH_RATE_LIMIT_MAX: "1000",
           },
         },
         {

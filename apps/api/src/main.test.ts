@@ -7330,4 +7330,138 @@ describe("API integration", () => {
       .set("Cookie", outsiderCookie.split(";")[0] ?? "")
       .expect(404);
   });
+
+  it("Subphase 3.4.12: revision label/note round-trips, viewer 403, outsider 404, restore stays copy-forward", async () => {
+    const stamp = Date.now() + 3412;
+    const password = "TestPass123!";
+
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const owner = await register(`sub3412-owner-${stamp}@example.com`);
+    const viewerEmail = `sub3412-viewer-${stamp}@example.com`;
+    const viewer = await register(viewerEmail);
+    const outsider = await register(`sub3412-out-${stamp}@example.com`);
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Sub3412 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Sub3412 Project" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const v1Content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-3412" },
+          content: [{ type: "text", text: "Alpha body" }],
+        },
+      ],
+    });
+    const doc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", owner)
+      .send({ documentType: "CUSTOM", title: "Versioned Doc", content: v1Content })
+      .expect(201);
+    const docId = doc.body.artifactId as string;
+
+    const v2Content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-3412" },
+          content: [{ type: "text", text: "Beta body" }],
+        },
+      ],
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}`)
+      .set("Cookie", owner)
+      .send({ content: v2Content, expectedVersion: 1 })
+      .expect(200);
+
+    // Label v1.
+    const labeled = await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}/versions/1/label`)
+      .set("Cookie", owner)
+      .send({ label: "Kickoff draft", note: "First pass" })
+      .expect(200);
+    expect(labeled.body.version).toBe(1);
+    expect(labeled.body.label).toBe("Kickoff draft");
+    expect(labeled.body.note).toBe("First pass");
+
+    // Versions list carries label/note (additive DTO fields).
+    const versions = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${docId}/versions`)
+      .set("Cookie", owner)
+      .expect(200);
+    const v1 = (
+      versions.body as Array<{ version: number; label: string | null; note: string | null }>
+    ).find((v) => v.version === 1);
+    expect(v1?.label).toBe("Kickoff draft");
+    expect(v1?.note).toBe("First pass");
+
+    // Viewer cannot label; outsider gets 404.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}/versions/1/label`)
+      .set("Cookie", viewer)
+      .send({ label: "Nope" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}/versions/1/label`)
+      .set("Cookie", outsider)
+      .send({ label: "Nope" })
+      .expect(404);
+
+    // Unknown version → 404.
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}/versions/99/label`)
+      .set("Cookie", owner)
+      .send({ label: "Ghost" })
+      .expect(404);
+
+    // Restore is still copy-forward after labeling: v1 content returns as
+    // a NEW version and the labeled v1 row is untouched.
+    const restored = await request(app.getHttpServer())
+      .post(`/api/v1/artifacts/${docId}/restore`)
+      .set("Cookie", owner)
+      .send({ version: 1, expectedVersion: 2 })
+      .expect(201);
+    expect(restored.body.currentVersion).toBe(3);
+    expect(restored.body.content).toContain("Alpha body");
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${docId}/versions`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(after.body).toHaveLength(3);
+    const v1After = (after.body as Array<{ version: number; label: string | null }>).find(
+      (v) => v.version === 1,
+    );
+    expect(v1After?.label).toBe("Kickoff draft");
+  });
 });

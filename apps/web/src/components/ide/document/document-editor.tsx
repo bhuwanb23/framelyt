@@ -14,9 +14,12 @@ import { TextAlign } from "@tiptap/extension-text-align";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { Image } from "@tiptap/extension-image";
 import {
+  diffProseMirrorBlocks,
   DOCUMENT_BLOCK_NODE_TYPES,
   documentEditActionSchema,
   type ArtifactDto,
+  type BlockDiff,
+  type ProseMirrorNodeLike,
   type ArtifactRevisionDto,
   type CitationResolutionDto,
   type DocumentDto,
@@ -32,6 +35,7 @@ import {
   getDocument,
   getEmbedResolutions,
   getReferenceResolutions,
+  labelDocumentVersion,
   reviseSuggestion,
   suggestEdit,
   updateDocument,
@@ -56,20 +60,32 @@ import { SaveStatus, type SaveStatusKind } from "./save-status";
  * are plain renderHTML, so styling is applied after load by block id.
  */
 function patchResolutionStyles(
-  refs: { blockId: string; found: boolean }[],
-  cits: { blockId: string; status: string }[],
-  embeds: { blockId: string; state: string }[],
+  refs: { blockId: string; entityId: string; found: boolean }[],
+  cits: { blockId: string; sourceId: string; status: string }[],
+  embeds: { blockId: string; artifactId: string; state: string }[],
 ): void {
   const byBlock = (blockId: string): Element | null =>
     blockId ? document.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) : null;
+  const byChipId = (selector: string, id: string): Element | null =>
+    id
+      ? document.querySelector(
+          `${selector}[data-entity-id="${CSS.escape(id)}"], ${selector}[data-artifact-id="${CSS.escape(id)}"]`,
+        )
+      : null;
   for (const r of refs) {
-    if (!r.found) byBlock(r.blockId)?.classList.add("doc-chip-warn");
+    if (!r.found)
+      (byBlock(r.blockId) ?? byChipId("[data-reference-chip]", r.entityId))?.classList.add(
+        "doc-chip-warn",
+      );
   }
   for (const c of cits) {
-    if (c.status !== "supported") byBlock(c.blockId)?.classList.add("doc-chip-warn");
+    if (c.status !== "supported")
+      (byBlock(c.blockId) ?? byChipId("[data-reference-chip]", c.sourceId))?.classList.add(
+        "doc-chip-warn",
+      );
   }
   for (const e of embeds) {
-    const el = byBlock(e.blockId);
+    const el = byBlock(e.blockId) ?? byChipId("[data-embed-chip]", e.artifactId);
     if (!el) continue;
     if (e.state === "outdated" && !el.querySelector(".doc-embed-badge")) {
       const badge = document.createElement("span");
@@ -137,6 +153,9 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [editedTexts, setEditedTexts] = useState<Record<number, string>>({});
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
+  // 3.4.12: block-level compare result for the history dialog.
+  const [compareDiffs, setCompareDiffs] = useState<BlockDiff[] | null>(null);
+  const [compareTitle, setCompareTitle] = useState("");
   // 3.4.10: evidence sidebar (citation resolutions).
   const [citations, setCitations] = useState<CitationResolutionDto[]>([]);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
@@ -202,7 +221,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               ideRef.current.openTab({
                 kind: "artifact",
                 id: `artifact:${embedArtifactId}`,
-                title: embedChip.textContent?.trim() || "Artifact",
+                title: (embedChip.textContent?.trim() || "Artifact").split(" · ")[0] || "Artifact",
                 projectId: projectIdRef.current,
               });
               return true;
@@ -248,7 +267,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     ]);
     if (cits) setCitations(cits);
     if (refs || cits || embeds) {
-      setTimeout(() => patchResolutionStyles(refs ?? [], cits ?? [], embeds ?? []), 80);
+      // Retry: chip DOM may mount after the fetch resolves on fast hosts.
+      for (const delay of [100, 500, 1200]) {
+        setTimeout(() => patchResolutionStyles(refs ?? [], cits ?? [], embeds ?? []), delay);
+      }
     }
   };
 
@@ -293,7 +315,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     if (!ed || !projectId) return;
     const query = window.prompt("Search the knowledge base for a citation:");
     if (!query) return;
-    const result = await apiFetch<SearchResultDto>(`/projects/${projectId}/knowledge/search`, {
+    const result = await apiFetch<SearchResultDto>(`/projects/${projectId}/search`, {
       method: "POST",
       body: JSON.stringify({ query, mode: "keyword", limit: 5 }),
     }).catch(() => null);
@@ -514,6 +536,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
 
   const openHistory = (): void => {
     setHistoryOpen(true);
+    setCompareDiffs(null);
     setHistoryError("");
     setVersions(null);
     apiFetch<ArtifactRevisionDto[]>(`/artifacts/${artifactId}/versions`)
@@ -523,11 +546,42 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       );
   };
 
+  // 3.4.12: name/note a version, then refresh the timeline.
+  const nameVersion = async (version: number): Promise<void> => {
+    const label = window.prompt("Name for this version (blank clears):");
+    if (label === null) return;
+    const noteAnswer = window.prompt("Version note (optional):");
+    try {
+      await labelDocumentVersion(artifactId, version, {
+        label: label.trim() ? label.trim() : null,
+        ...(noteAnswer?.trim() ? { note: noteAnswer.trim() } : {}),
+      });
+      openHistory();
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : "Could not name this version");
+    }
+  };
+
+  // 3.4.12: block-level compare of a past version against current saved
+  // content (client-side diff over already-fetched revision payloads).
+  const compareWithCurrent = (revision: ArtifactRevisionDto): void => {
+    if (!saved) return;
+    const parse = (raw: string): ProseMirrorNodeLike => {
+      try {
+        return JSON.parse(raw) as ProseMirrorNodeLike;
+      } catch {
+        return { type: "doc", content: [] };
+      }
+    };
+    setCompareDiffs(diffProseMirrorBlocks(parse(revision.content), parse(saved.content)));
+    setCompareTitle(`Version ${revision.version} → current`);
+  };
+
   const restoreVersion = async (version: number): Promise<void> => {
     try {
       await apiFetch(`/artifacts/${artifactId}/restore`, {
         method: "POST",
-        body: JSON.stringify({ version }),
+        body: JSON.stringify({ version, expectedVersion: saved?.currentRevision ?? 1 }),
       });
       setHistoryOpen(false);
       load();
@@ -1145,23 +1199,94 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                         <span>
                           Version {revision.version}
                           {isCurrent ? " (current)" : ""} ·{" "}
-                          {new Date(revision.createdAt).toLocaleString()}
+                          {new Date(revision.createdAt).toLocaleString()} · by{" "}
+                          {revision.createdBy.slice(0, 8)}
+                          {revision.label ? (
+                            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+                              {revision.label}
+                            </span>
+                          ) : null}
+                          {revision.note ? (
+                            <span className="ml-2 text-xs" style={{ color: "var(--muted)" }}>
+                              {revision.note}
+                            </span>
+                          ) : null}
                         </span>
-                        <button
-                          type="button"
-                          disabled={isCurrent || archived}
-                          onClick={() => void restoreVersion(revision.version)}
-                          className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                          style={{ borderColor: "var(--border)" }}
-                        >
-                          Restore
-                        </button>
+                        <span className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={isCurrent}
+                            onClick={() => compareWithCurrent(revision)}
+                            className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                            style={{ borderColor: "var(--border)" }}
+                          >
+                            Compare
+                          </button>
+                          <button
+                            type="button"
+                            disabled={archived}
+                            onClick={() => void nameVersion(revision.version)}
+                            className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                            style={{ borderColor: "var(--border)" }}
+                          >
+                            Name…
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isCurrent || archived}
+                            onClick={() => void restoreVersion(revision.version)}
+                            className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+                            style={{ borderColor: "var(--border)" }}
+                          >
+                            Restore
+                          </button>
+                        </span>
                       </li>
                     );
                   })}
                 </ul>
               )}
             </div>
+            {compareDiffs ? (
+              <div
+                className="max-h-64 overflow-y-auto border-t px-4 py-2"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <h3 className="text-sm font-semibold">{compareTitle}</h3>
+                {compareDiffs.length === 0 ? (
+                  <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                    No block differences.
+                  </p>
+                ) : (
+                  <ul className="mt-1 space-y-1 text-sm">
+                    {compareDiffs.map((d, i) => (
+                      <li
+                        key={`${d.blockId}-${i}`}
+                        className={
+                          d.kind === "added"
+                            ? "rounded bg-emerald-50 px-2 py-1 dark:bg-emerald-950"
+                            : d.kind === "removed"
+                              ? "rounded bg-red-50 px-2 py-1 dark:bg-red-950"
+                              : "rounded bg-amber-50 px-2 py-1 dark:bg-amber-950"
+                        }
+                      >
+                        <span className="font-medium capitalize">{d.kind}</span>
+                        {d.kind === "modified" ? (
+                          <span>
+                            {" "}
+                            “{d.beforeText}” → “{d.afterText}”
+                          </span>
+                        ) : d.kind === "added" ? (
+                          <span> “{d.afterText}”</span>
+                        ) : (
+                          <span> “{d.beforeText}”</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}

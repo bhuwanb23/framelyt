@@ -285,6 +285,20 @@ export class DocumentsService {
         })
       : [];
     const entityById = new Map(entities.map((e) => [e.id, e]));
+    // Citations inserted from knowledge hits quote chunk text, so chunk
+    // text for the cited source counts as supporting evidence too.
+    const chunks = ids.length
+      ? await prisma.knowledgeChunk.findMany({
+          where: { sourceId: { in: ids } },
+          select: { sourceId: true, text: true },
+        })
+      : [];
+    const chunkTextBySource = new Map<string, string>();
+    for (const chunk of chunks) {
+      if (!chunk.sourceId) continue;
+      const prev = chunkTextBySource.get(chunk.sourceId) ?? "";
+      chunkTextBySource.set(chunk.sourceId, `${prev} ${chunk.text}`);
+    }
     const artifactIds = ids.filter((id) => !entityById.has(id));
     const sourceArtifacts = artifactIds.length
       ? await prisma.artifact.findMany({
@@ -321,7 +335,9 @@ export class DocumentsService {
             sourceTitle: entity.title,
           };
         }
-        const sourceText = this.normalize(`${entity.title} ${entity.payloadJson}`);
+        const sourceText = this.normalize(
+          `${entity.title} ${entity.payloadJson} ${chunkTextBySource.get(entity.id) ?? ""}`,
+        );
         const supported = c.excerpt ? sourceText.includes(this.normalize(c.excerpt)) : true;
         return {
           ...base,
@@ -354,7 +370,9 @@ export class DocumentsService {
         const parsed = parseProseMirrorDoc(contentText) as ProseMirrorNodeLike | null;
         if (parsed) contentText = proseMirrorNodeText(parsed);
       }
-      const sourceText = this.normalize(`${source.title} ${contentText}`);
+      const sourceText = this.normalize(
+        `${source.title} ${contentText} ${chunkTextBySource.get(source.id) ?? ""}`,
+      );
       const supported = c.excerpt ? sourceText.includes(this.normalize(c.excerpt)) : true;
       return {
         ...base,
