@@ -2,8 +2,11 @@ import type {
   ApplyPartialRequestInput,
   ApplyPartialResultDto,
   CitationResolutionDto,
+  CreateCommentRequestInput,
   CreateDocumentInput,
+  DocumentCommentDto,
   DocumentDto,
+  DocumentImpactEntryDto,
   DocumentReferenceResolutionDto,
   DocumentSummaryDto,
   DocumentTemplateDto,
@@ -16,6 +19,11 @@ import type {
   InstantiateTemplateInput,
   LabelVersionRequestInput,
   LabelVersionResultDto,
+  QualityReportDto,
+  ReplyCommentRequestInput,
+  ResolveCommentRequestInput,
+  ResolveFindingRequestInput,
+  RunQualityReportRequestInput,
   ReviseSuggestionRequestInput,
   StagedChangeDto,
   SuggestEditRequestInput,
@@ -155,6 +163,77 @@ export function getCitationResolutions(artifactId: string): Promise<CitationReso
 
 export function getEmbedResolutions(artifactId: string): Promise<EmbedResolutionDto[]> {
   return apiFetch<EmbedResolutionDto[]>(`/documents/${artifactId}/embeds`);
+}
+
+// 3.4.14: Living Documents deterministic impact scan.
+
+export function getDocumentImpact(artifactId: string): Promise<DocumentImpactEntryDto[]> {
+  return apiFetch<DocumentImpactEntryDto[]>(`/documents/${artifactId}/impact`);
+}
+
+// 3.4.15: quality intelligence.
+
+export function runQualityReport(
+  artifactId: string,
+  input: RunQualityReportRequestInput,
+): Promise<QualityReportDto> {
+  return apiFetch<QualityReportDto>(`/documents/${artifactId}/quality/report`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getLatestQualityReport(artifactId: string): Promise<QualityReportDto> {
+  return apiFetch<QualityReportDto>(`/documents/${artifactId}/quality/report`);
+}
+
+// 3.4.16: comments & review feedback.
+
+export function createDocumentComment(
+  artifactId: string,
+  input: CreateCommentRequestInput,
+): Promise<DocumentCommentDto> {
+  return apiFetch<DocumentCommentDto>(`/documents/${artifactId}/comments`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listDocumentComments(artifactId: string): Promise<DocumentCommentDto[]> {
+  return apiFetch<DocumentCommentDto[]>(`/documents/${artifactId}/comments`);
+}
+
+export function replyDocumentComment(
+  artifactId: string,
+  commentId: string,
+  input: ReplyCommentRequestInput,
+): Promise<DocumentCommentDto> {
+  return apiFetch<DocumentCommentDto>(`/documents/${artifactId}/comments/${commentId}/replies`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function setDocumentCommentResolved(
+  artifactId: string,
+  commentId: string,
+  input: ResolveCommentRequestInput,
+): Promise<DocumentCommentDto> {
+  return apiFetch<DocumentCommentDto>(`/documents/${artifactId}/comments/${commentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function resolveQualityFinding(
+  artifactId: string,
+  reportId: string,
+  input: ResolveFindingRequestInput,
+): Promise<QualityReportDto> {
+  return apiFetch<QualityReportDto>(`/documents/${artifactId}/quality/report/${reportId}/resolve`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 }
 
 // 3.4.12: name/note a revision (history never deleted; restore stays copy-forward).

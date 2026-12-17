@@ -307,6 +307,8 @@ export const ReferenceNode = Node.create({
       entityId: { default: "" },
       entityType: { default: null },
       label: { default: "" },
+      // 3.4.14: baseline entity version stamped server-side on save.
+      entityVersion: { default: null },
       sourceVersion: { default: null },
       sourceLocation: { default: null },
       excerpt: { default: null },

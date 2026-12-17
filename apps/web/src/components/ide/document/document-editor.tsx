@@ -23,9 +23,12 @@ import {
   type ProseMirrorNodeLike,
   type ArtifactRevisionDto,
   type CitationResolutionDto,
+  type DocumentCommentDto,
   type DocumentDto,
   type DocumentEditAction,
+  type DocumentImpactEntryDto,
   type ProductEntityDto,
+  type QualityReportDto,
   type SearchResultDto,
   type StagedChangeDto,
   type SuggestEditResultDto,
@@ -33,13 +36,21 @@ import {
 import { ApiError, apiFetch } from "@/lib/api-client";
 import {
   applyPartialSuggestion,
+  createDocumentComment,
   generateSection,
   getCitationResolutions,
   getDocument,
+  getDocumentImpact,
   getEmbedResolutions,
+  getLatestQualityReport,
   getReferenceResolutions,
   getReviewHistory,
   labelDocumentVersion,
+  listDocumentComments,
+  replyDocumentComment,
+  resolveQualityFinding,
+  setDocumentCommentResolved,
+  runQualityReport,
   reviseSuggestion,
   suggestEdit,
   updateDocument,
@@ -212,6 +223,17 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   // 3.4.12: block-level compare result for the history dialog.
   const [compareDiffs, setCompareDiffs] = useState<BlockDiff[] | null>(null);
   const [compareTitle, setCompareTitle] = useState("");
+  // 3.4.14: Living Documents impact scan results.
+  const [impactRows, setImpactRows] = useState<DocumentImpactEntryDto[] | null>(null);
+  // 3.4.16: comments panel + drafts.
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [comments, setComments] = useState<DocumentCommentDto[]>([]);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  // 3.4.15: quality report panel.
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [qualityReport, setQualityReport] = useState<QualityReportDto | null>(null);
+  const [qualityBusy, setQualityBusy] = useState(false);
   // 3.4.10: evidence sidebar (citation resolutions).
   const [citations, setCitations] = useState<CitationResolutionDto[]>([]);
   const [evidenceOpen, setEvidenceOpen] = useState(false);
@@ -780,6 +802,127 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     }
   };
 
+  // 3.4.14: deterministic impact scan + AI-drafted corrections for stale
+  // blocks (staged through the normal suggest-edit review pipeline).
+  const loadImpact = async (): Promise<void> => {
+    try {
+      setImpactRows(await getDocumentImpact(artifactId));
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not scan for updates");
+    }
+  };
+
+  const draftCorrections = async (): Promise<void> => {
+    const stale = (impactRows ?? []).filter(
+      (row) => row.state === "stale" && row.kind !== "embed" && row.blockId,
+    );
+    if (stale.length === 0) return;
+    setAiBusy(true);
+    setAiError("");
+    try {
+      const names = stale
+        .map(
+          (row) => `${row.title ?? row.refId} (v${row.baselineVersion} → v${row.currentVersion})`,
+        )
+        .join("; ");
+      const result = await suggestEdit(artifactId, {
+        blockIds: stale.map((row) => row.blockId),
+        baseRevision: revisionRef.current,
+        action: "REWRITE",
+        instruction: `Update these sections to reflect changed product information: ${names}. Keep all other sections unchanged.`,
+      });
+      setSuggestion(result);
+      setEditedTexts({});
+      setAcceptedOps(result.ops.map((_, i) => i));
+      setAiCompareOpen(false);
+      setAiPanelOpen(true);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not draft corrections");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  // 3.4.15: quality checks (deterministic; AI critique on request).
+  const loadQuality = async (includeAi: boolean | null): Promise<void> => {
+    setQualityBusy(true);
+    try {
+      if (includeAi === null) {
+        try {
+          setQualityReport(await getLatestQualityReport(artifactId));
+        } catch {
+          setQualityReport(null);
+        }
+      } else {
+        setQualityReport(await runQualityReport(artifactId, { includeAi }));
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Quality check failed");
+    } finally {
+      setQualityBusy(false);
+    }
+  };
+
+  const toggleFindingResolved = async (findingId: string, resolved: boolean): Promise<void> => {
+    if (!qualityReport) return;
+    try {
+      setQualityReport(
+        await resolveQualityFinding(artifactId, qualityReport.id, { findingId, resolved }),
+      );
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not update the finding");
+    }
+  };
+
+  // 3.4.16: comments (threads anchored to blocks; resolve/reopen).
+  const loadComments = async (): Promise<void> => {
+    try {
+      setComments(await listDocumentComments(artifactId));
+    } catch {
+      setComments([]);
+    }
+  };
+
+  useEffect(() => {
+    void loadComments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifactId]);
+
+  const postComment = async (onSelection: boolean): Promise<void> => {
+    const body = commentDraft.trim();
+    if (!body) return;
+    const ed = editorRef.current;
+    const blockId = onSelection && ed ? (selectedBlockIds(ed)[0] ?? null) : null;
+    try {
+      await createDocumentComment(artifactId, { body, blockId });
+      setCommentDraft("");
+      await loadComments();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not post the comment");
+    }
+  };
+
+  const postReply = async (commentId: string): Promise<void> => {
+    const body = (replyDrafts[commentId] ?? "").trim();
+    if (!body) return;
+    try {
+      await replyDocumentComment(artifactId, commentId, { body });
+      setReplyDrafts((prev) => ({ ...prev, [commentId]: "" }));
+      await loadComments();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not post the reply");
+    }
+  };
+
+  const toggleCommentResolved = async (commentId: string, resolved: boolean): Promise<void> => {
+    try {
+      await setDocumentCommentResolved(artifactId, commentId, { resolved });
+      await loadComments();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not update the comment");
+    }
+  };
+
   const loadReviewHistory = async (): Promise<void> => {
     try {
       setReviewHistoryRows(await getReviewHistory(artifactId));
@@ -1321,6 +1464,41 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         >
           Evidence
         </button>
+        <button
+          type="button"
+          disabled={archived}
+          onClick={() => {
+            if (impactRows) setImpactRows(null);
+            else void loadImpact();
+          }}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--border)" }}
+          aria-expanded={impactRows !== null}
+        >
+          Check for updates
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const next = !qualityOpen;
+            setQualityOpen(next);
+            if (next && !qualityReport) void loadQuality(null);
+          }}
+          className="rounded border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--border)" }}
+          aria-expanded={qualityOpen}
+        >
+          Quality
+        </button>
+        <button
+          type="button"
+          onClick={() => setCommentsOpen((prev) => !prev)}
+          className="rounded border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--border)" }}
+          aria-expanded={commentsOpen}
+        >
+          Comments{comments.length > 0 ? ` (${comments.length})` : ""}
+        </button>
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>
           Autosaves as you type. Ctrl+S saves now. Type / for blocks.
@@ -1352,6 +1530,270 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   {c.excerpt ? <span style={{ color: "var(--muted)" }}> “{c.excerpt}”</span> : null}
                 </li>
               ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {impactRows ? (
+        <section
+          aria-label="Document updates"
+          className="mt-2 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-sm font-semibold">
+            Document updates ({impactRows.filter((r) => r.state === "stale").length} stale)
+          </h3>
+          {impactRows.length === 0 ? (
+            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              No references, citations, or embeds to check.
+            </p>
+          ) : (
+            <>
+              <ul className="mt-1 space-y-1">
+                {impactRows.map((row) => (
+                  <li key={`${row.kind}-${row.blockId}`} className="text-sm">
+                    <button
+                      type="button"
+                      onClick={() => scrollToBlock(row.blockId)}
+                      className="font-medium underline"
+                    >
+                      {row.title ?? row.refId} — {row.state}
+                    </button>
+                    <span style={{ color: "var(--muted)" }}>
+                      {" "}
+                      ({row.kind}
+                      {row.baselineVersion !== null ? ` v${row.baselineVersion}` : ""}
+                      {row.currentVersion !== null ? ` → v${row.currentVersion}` : ""})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {impactRows.some((r) => r.state === "stale") ? (
+                <button
+                  type="button"
+                  disabled={archived || aiBusy}
+                  onClick={() => void draftCorrections()}
+                  className="mt-2 rounded border px-3 py-1 text-sm disabled:opacity-40"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  Draft corrections
+                </button>
+              ) : null}
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {qualityOpen ? (
+        <section
+          aria-label="Document quality"
+          className="mt-2 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold">Document quality</h3>
+            <button
+              type="button"
+              disabled={qualityBusy || archived}
+              onClick={() => void loadQuality(false)}
+              className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+              style={{ borderColor: "var(--border)" }}
+            >
+              Run quality check
+            </button>
+            <button
+              type="button"
+              disabled={qualityBusy || archived}
+              onClick={() => void loadQuality(true)}
+              className="rounded border px-2 py-1 text-xs disabled:opacity-40"
+              style={{ borderColor: "var(--border)" }}
+            >
+              AI critique
+            </button>
+          </div>
+          {!qualityReport ? (
+            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              No quality report yet — run a check.
+            </p>
+          ) : qualityReport.findings.length === 0 ? (
+            <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              No findings — the deterministic checks passed.
+            </p>
+          ) : (
+            <>
+              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                {qualityReport.findings.filter((f) => f.severity === "error").length} errors ·{" "}
+                {qualityReport.findings.filter((f) => f.severity === "warning").length} warnings ·{" "}
+                {qualityReport.findings.filter((f) => f.severity === "info").length} info — findings
+                with evidence, not a score · {new Date(qualityReport.createdAt).toLocaleString()}
+              </p>
+              <ul className="mt-2 space-y-1">
+                {qualityReport.findings.map((finding) => {
+                  const resolved = qualityReport.resolvedFindingIds.includes(finding.id);
+                  return (
+                    <li key={finding.id} className="rounded border px-2 py-1 text-sm">
+                      <span className="font-medium">
+                        {finding.dimension} · {finding.severity} · {finding.source}
+                      </span>
+                      <span className={resolved ? "line-through opacity-60" : undefined}>
+                        {" "}
+                        — {finding.message}
+                      </span>
+                      {finding.evidence ? (
+                        <span className="block text-xs" style={{ color: "var(--muted)" }}>
+                          Evidence: “{finding.evidence}”
+                        </span>
+                      ) : null}
+                      {finding.suggestion ? (
+                        <span className="block text-xs">Suggestion: {finding.suggestion}</span>
+                      ) : null}
+                      <span className="mt-1 flex items-center gap-2">
+                        <label className="flex items-center gap-1 text-xs">
+                          <input
+                            type="checkbox"
+                            aria-label={`Resolve finding ${finding.id}`}
+                            checked={resolved}
+                            disabled={archived}
+                            onChange={(event) =>
+                              void toggleFindingResolved(finding.id, event.target.checked)
+                            }
+                          />
+                          Resolved
+                        </label>
+                        {finding.blockId ? (
+                          <button
+                            type="button"
+                            onClick={() => scrollToBlock(finding.blockId as string)}
+                            className="text-xs underline"
+                          >
+                            Go to block
+                          </button>
+                        ) : null}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {commentsOpen ? (
+        <section
+          aria-label="Document comments"
+          className="mt-2 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-sm font-semibold">Comments ({comments.length})</h3>
+          <div className="mt-2 flex gap-2">
+            <label className="sr-only" htmlFor={`comment-draft-${artifactId}`}>
+              New comment
+            </label>
+            <input
+              id={`comment-draft-${artifactId}`}
+              value={commentDraft}
+              onChange={(event) => setCommentDraft(event.target.value)}
+              placeholder="Write a comment…"
+              className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+            />
+            <button
+              type="button"
+              disabled={archived || !commentDraft.trim()}
+              onClick={() => void postComment(false)}
+              className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+              style={{ borderColor: "var(--border)" }}
+            >
+              Add comment
+            </button>
+            <button
+              type="button"
+              disabled={archived || !commentDraft.trim()}
+              onClick={() => void postComment(true)}
+              className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+              style={{ borderColor: "var(--border)" }}
+            >
+              Comment on selection
+            </button>
+          </div>
+          {comments.length === 0 ? (
+            <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+              No comments yet.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-2">
+              {comments
+                .filter((c) => c.parentId === null)
+                .map((thread) => (
+                  <li key={thread.id} className="rounded border p-2 text-sm">
+                    <p className={thread.resolved ? "line-through opacity-60" : undefined}>
+                      <span className="font-medium">{thread.body}</span>
+                      <span style={{ color: "var(--muted)" }}>
+                        {" "}
+                        · by {thread.authorId.slice(0, 8)} ·{" "}
+                        {new Date(thread.createdAt).toLocaleString()}
+                        {thread.resolved ? " · resolved" : ""}
+                      </span>
+                    </p>
+                    <span className="mt-1 flex gap-2">
+                      {thread.blockId ? (
+                        <button
+                          type="button"
+                          onClick={() => scrollToBlock(thread.blockId as string)}
+                          className="text-xs underline"
+                        >
+                          Go to block
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        disabled={archived}
+                        onClick={() => void toggleCommentResolved(thread.id, !thread.resolved)}
+                        className="text-xs underline disabled:opacity-40"
+                      >
+                        {thread.resolved ? "Reopen" : "Resolve"}
+                      </button>
+                    </span>
+                    <ul className="mt-1 space-y-1 pl-4">
+                      {comments
+                        .filter((c) => c.parentId === thread.id)
+                        .map((reply) => (
+                          <li key={reply.id}>
+                            <span className="font-medium">{reply.body}</span>
+                            <span style={{ color: "var(--muted)" }}>
+                              {" "}
+                              · by {reply.authorId.slice(0, 8)} ·{" "}
+                              {new Date(reply.createdAt).toLocaleString()}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
+                    <span className="mt-1 flex gap-2">
+                      <label className="sr-only" htmlFor={`reply-draft-${artifactId}-${thread.id}`}>
+                        Reply to comment
+                      </label>
+                      <input
+                        id={`reply-draft-${artifactId}-${thread.id}`}
+                        value={replyDrafts[thread.id] ?? ""}
+                        onChange={(event) =>
+                          setReplyDrafts((prev) => ({ ...prev, [thread.id]: event.target.value }))
+                        }
+                        placeholder="Reply…"
+                        className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+                      />
+                      <button
+                        type="button"
+                        disabled={archived || !(replyDrafts[thread.id] ?? "").trim()}
+                        onClick={() => void postReply(thread.id)}
+                        className="rounded border px-2 py-1 text-sm disabled:opacity-40"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        Reply
+                      </button>
+                    </span>
+                  </li>
+                ))}
             </ul>
           )}
         </section>

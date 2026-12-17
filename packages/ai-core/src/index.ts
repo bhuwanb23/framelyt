@@ -230,6 +230,33 @@ export class TestAiProvider implements AiProvider {
         assumptions: ["Fake provider output: assumptions are illustrative in tests."],
       };
     }
+    // 3.4.15: deterministic fake quality critique. The quality service
+    // lists blocks as "block <id>: <text>"; anchor findings to the
+    // first two block ids found.
+    if (source.includes("QUALITY_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/block\s+([A-Za-z0-9_-]+):/g)].map((m) => m[1] ?? "");
+      const unique = [...new Set(ids)].filter(Boolean).slice(0, 2);
+      payload = {
+        findings: [
+          ...unique.map((blockId) => ({
+            dimension: "CONSISTENCY",
+            severity: "warning",
+            blockId,
+            message: "This statement should be cross-checked against related sections.",
+            evidence: "Fake provider critique (test).",
+            suggestion: "Verify the claim against linked entities.",
+          })),
+          {
+            dimension: "FEASIBILITY",
+            severity: "info",
+            blockId: null,
+            message: "Constraints mentioned in passing may be unaddressed.",
+            evidence: "Fake provider critique (test).",
+            suggestion: "Call out key constraints explicitly.",
+          },
+        ],
+      };
+    }
     // 3.4.7: deterministic fake inline edit. The editing service lists
     // "Selected block ids: <id>, ..." in the prompt; echo the first id
     // back as a replace_block target so tests prove anchoring works.

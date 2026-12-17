@@ -29,6 +29,8 @@ export type DocumentType = z.infer<typeof documentTypeSchema>;
 export const documentStatusSchema = z.enum([
   "DRAFT",
   "IN_REVIEW",
+  // 3.4.16: reviewer requested changes; document goes back for revision.
+  "CHANGES_REQUESTED",
   "APPROVED",
   "PUBLISHED",
   "ARCHIVED",
@@ -579,11 +581,16 @@ export function collectCitations(doc: ProseMirrorNodeLike): CitationInfo[] {
     const sourceVersion =
       typeof rawVersion === "number" && Number.isFinite(rawVersion) ? rawVersion : null;
     if (!excerpt && sourceVersion === null) return;
+    const rawEntityVersion = n.attrs?.entityVersion;
     out.push({
       blockId: nodeBlockId(n),
       entityId: typeof n.attrs?.entityId === "string" ? n.attrs.entityId : "",
       entityType: typeof n.attrs?.entityType === "string" ? n.attrs.entityType : null,
       label: typeof n.attrs?.label === "string" ? n.attrs.label : "",
+      entityVersion:
+        typeof rawEntityVersion === "number" && Number.isFinite(rawEntityVersion)
+          ? rawEntityVersion
+          : null,
       sourceVersion,
       sourceLocation: typeof n.attrs?.sourceLocation === "string" ? n.attrs.sourceLocation : null,
       excerpt,
@@ -825,3 +832,121 @@ export const applyPartialResultSchema = z.object({
   state: z.literal("APPLIED"),
 });
 export type ApplyPartialResultDto = z.infer<typeof applyPartialResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.14: Living Documents impact scan (deterministic).
+// ---------------------------------------------------------------------------
+
+export const impactStateSchema = z.enum(["current", "stale", "missing", "unknown"]);
+export type ImpactState = z.infer<typeof impactStateSchema>;
+
+export const documentImpactEntrySchema = z.object({
+  blockId: z.string(),
+  kind: z.enum(["reference", "citation", "embed"]),
+  title: z.string().nullable(),
+  refId: z.string(),
+  baselineVersion: z.number().int().min(0).nullable(),
+  currentVersion: z.number().int().min(0).nullable(),
+  state: impactStateSchema,
+});
+export type DocumentImpactEntryDto = z.infer<typeof documentImpactEntrySchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.15: Document Quality Intelligence. Findings carry evidence —
+// never an aggregate score presented as objective truth.
+// ---------------------------------------------------------------------------
+
+export const qualityDimensionSchema = z.enum([
+  "COMPLETENESS",
+  "CLARITY",
+  "TESTABILITY",
+  "CONSISTENCY",
+  "EVIDENCE",
+  "SCOPE",
+  "FEASIBILITY",
+  "TRACEABILITY",
+  "FRESHNESS",
+  "READABILITY",
+]);
+export type QualityDimension = z.infer<typeof qualityDimensionSchema>;
+
+export const qualitySeveritySchema = z.enum(["error", "warning", "info"]);
+export type QualitySeverity = z.infer<typeof qualitySeveritySchema>;
+
+export const qualityFindingSchema = z.object({
+  id: z.string().min(1),
+  dimension: qualityDimensionSchema,
+  severity: qualitySeveritySchema,
+  blockId: z.string().nullable(),
+  message: z.string().min(1),
+  evidence: z.string(),
+  suggestion: z.string().nullable(),
+  source: z.enum(["deterministic", "ai"]),
+});
+export type QualityFindingDto = z.infer<typeof qualityFindingSchema>;
+
+export const qualityReportSchema = z.object({
+  id: idSchema,
+  artifactId: idSchema,
+  createdAt: timestampSchema,
+  findings: z.array(qualityFindingSchema),
+  resolvedFindingIds: z.array(z.string()),
+});
+export type QualityReportDto = z.infer<typeof qualityReportSchema>;
+
+export const runQualityReportRequestSchema = z
+  .object({
+    includeAi: z.boolean().default(false),
+  })
+  .strict();
+export type RunQualityReportRequestInput = z.infer<typeof runQualityReportRequestSchema>;
+
+export const resolveFindingRequestSchema = z
+  .object({
+    findingId: z.string().min(1).max(200),
+    resolved: z.boolean(),
+  })
+  .strict();
+export type ResolveFindingRequestInput = z.infer<typeof resolveFindingRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.16: comments & review workflows. Flat DTO list; clients thread
+// by parentId. Mentions are raw @-tokens parsed from the body.
+// ---------------------------------------------------------------------------
+
+export const documentCommentSchema = z.object({
+  id: idSchema,
+  artifactId: idSchema,
+  blockId: z.string().nullable(),
+  parentId: idSchema.nullable(),
+  authorId: idSchema,
+  body: z.string(),
+  mentions: z.array(z.string()),
+  resolved: z.boolean(),
+  resolvedById: idSchema.nullable(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type DocumentCommentDto = z.infer<typeof documentCommentSchema>;
+
+export const createCommentRequestSchema = z
+  .object({
+    body: z.string().trim().min(1).max(2000),
+    blockId: z.string().trim().min(1).max(100).nullable().optional(),
+  })
+  .strict();
+export type CreateCommentRequestInput = z.infer<typeof createCommentRequestSchema>;
+
+export const replyCommentRequestSchema = z
+  .object({
+    body: z.string().trim().min(1).max(2000),
+  })
+  .strict();
+export type ReplyCommentRequestInput = z.infer<typeof replyCommentRequestSchema>;
+
+export const resolveCommentRequestSchema = z
+  .object({
+    resolved: z.boolean(),
+  })
+  .strict();
+export type ResolveCommentRequestInput = z.infer<typeof resolveCommentRequestSchema>;

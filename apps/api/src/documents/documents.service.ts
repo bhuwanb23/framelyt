@@ -18,6 +18,7 @@ import {
   type DocumentStatus,
   type DocumentSummaryDto,
   type DocumentType,
+  type DocumentImpactEntryDto,
   type DuplicateDocumentInput,
   type EmbedResolutionDto,
   type LabelVersionRequestInput,
@@ -127,13 +128,53 @@ export class DocumentsService {
     return row;
   }
 
+  /**
+   * 3.4.14: stamp plain reference nodes with the linked entity's current
+   * version so later scans can detect drift deterministically. Rides the
+   * same write (no extra revision). Citations keep their own
+   * sourceVersion; unresolved/missing entities are left unstamped.
+   */
+  private async stampEntityVersions(content: string, projectId: string): Promise<string> {
+    const doc = parseProseMirrorDoc(content) as ProseMirrorNodeLike | null;
+    if (!doc) return content;
+    const targets: { node: ProseMirrorNodeLike; entityId: string }[] = [];
+    const walk = (node: ProseMirrorNodeLike): void => {
+      if (
+        node.type === "reference" &&
+        node.attrs?.sourceVersion === undefined &&
+        typeof node.attrs?.entityId === "string" &&
+        node.attrs.entityId
+      ) {
+        targets.push({ node, entityId: node.attrs.entityId });
+      }
+      for (const child of node.content ?? []) walk(child);
+    };
+    walk(doc);
+    if (targets.length === 0) return content;
+    const ids = [...new Set(targets.map((t) => t.entityId))];
+    const entities = await prisma.productEntity.findMany({
+      where: { id: { in: ids }, projectId },
+      select: { id: true, version: true },
+    });
+    const versionById = new Map(entities.map((e) => [e.id, e.version]));
+    let changed = false;
+    for (const target of targets) {
+      const version = versionById.get(target.entityId);
+      if (version === undefined) continue;
+      target.node.attrs = { ...(target.node.attrs ?? {}), entityVersion: version };
+      changed = true;
+    }
+    return changed ? JSON.stringify(doc) : content;
+  }
+
   async createDocument(
     userId: string,
     projectId: string,
     input: CreateDocumentInput,
   ): Promise<DocumentDto> {
-    const content = input.content ?? emptyProseMirrorDocString(randomUUID());
-    this.validateContent(content);
+    const rawContent = input.content ?? emptyProseMirrorDocString(randomUUID());
+    this.validateContent(rawContent);
+    const content = await this.stampEntityVersions(rawContent, projectId);
     const artifact = await this.artifacts.createArtifact(userId, projectId, {
       type: "DOCUMENT",
       title: input.title,
@@ -183,11 +224,16 @@ export class DocumentsService {
     input: UpdateDocumentInput,
   ): Promise<DocumentDto> {
     const row = await this.loadDocumentRow(artifactId);
-    if (input.content !== undefined) this.validateContent(input.content);
+    let content = input.content;
+    if (input.content !== undefined) {
+      this.validateContent(input.content);
+      const existing = await this.artifacts.getArtifact(userId, artifactId);
+      content = await this.stampEntityVersions(input.content, existing.projectId);
+    }
     const updated = await this.artifacts.updateArtifact(userId, artifactId, {
       title: input.title,
       status: input.status ? artifactStatusForDocument(input.status) : undefined,
-      content: input.content,
+      content,
       contentFormat: input.content !== undefined ? "JSON" : undefined,
       expectedVersion: input.expectedVersion,
       reason: input.reason,
@@ -439,6 +485,156 @@ export class DocumentsService {
         state,
       };
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.4.14: Living Documents impact scan. Deterministic only — compares
+  // stamped baselines (entityVersion / citation sourceVersion / embed pin)
+  // against current versions. Unstamped baselines report "unknown".
+  // -------------------------------------------------------------------------
+
+  async getImpact(userId: string, artifactId: string): Promise<DocumentImpactEntryDto[]> {
+    const artifact = await this.loadDoc(userId, artifactId);
+    const doc = parseProseMirrorDoc(artifact.content) as ProseMirrorNodeLike;
+    const refs = collectReferences(doc);
+    const cits = collectCitations(doc);
+    const citBlockIds = new Set(cits.map((c) => c.blockId));
+    const embeds = collectEmbeds(doc);
+
+    const entityIds = [
+      ...new Set([...refs.map((r) => r.entityId), ...cits.map((c) => c.entityId)].filter(Boolean)),
+    ];
+    const entities = entityIds.length
+      ? await prisma.productEntity.findMany({
+          where: { id: { in: entityIds }, projectId: artifact.projectId },
+        })
+      : [];
+    const entityById = new Map(entities.map((e) => [e.id, e]));
+
+    const artifactIds = [
+      ...new Set([
+        ...embeds.map((e) => e.artifactId),
+        ...cits.map((c) => c.entityId).filter((id) => id && !entityById.has(id)),
+      ]),
+    ].filter(Boolean);
+    const sources = artifactIds.length
+      ? await prisma.artifact.findMany({ where: { id: { in: artifactIds } } })
+      : [];
+    const artById = new Map(sources.map((a) => [a.id, a]));
+
+    const entries: DocumentImpactEntryDto[] = [];
+    const entityState = (
+      baseline: number | null,
+      entity: { version: number; status: string } | undefined,
+    ): { currentVersion: number | null; state: DocumentImpactEntryDto["state"] } => {
+      if (!entity) return { currentVersion: null, state: "missing" };
+      if (entity.status === "ARCHIVED") {
+        return { currentVersion: entity.version, state: "missing" };
+      }
+      if (baseline === null) return { currentVersion: entity.version, state: "unknown" };
+      return {
+        currentVersion: entity.version,
+        state: baseline === entity.version ? "current" : "stale",
+      };
+    };
+
+    for (const ref of refs) {
+      if (citBlockIds.has(ref.blockId)) continue;
+      const entity = entityById.get(ref.entityId);
+      const { currentVersion, state } = entityState(ref.entityVersion, entity);
+      entries.push({
+        blockId: ref.blockId,
+        kind: "reference",
+        title: entity?.title ?? ref.label ?? null,
+        refId: ref.entityId,
+        baselineVersion: ref.entityVersion,
+        currentVersion,
+        state,
+      });
+    }
+    for (const cit of cits) {
+      const entity = entityById.get(cit.entityId);
+      if (entity) {
+        const { currentVersion, state } = entityState(cit.sourceVersion, entity);
+        entries.push({
+          blockId: cit.blockId,
+          kind: "citation",
+          title: entity.title,
+          refId: cit.entityId,
+          baselineVersion: cit.sourceVersion,
+          currentVersion,
+          state,
+        });
+        continue;
+      }
+      const source = artById.get(cit.entityId);
+      if (!source || source.projectId !== artifact.projectId) {
+        entries.push({
+          blockId: cit.blockId,
+          kind: "citation",
+          title: null,
+          refId: cit.entityId,
+          baselineVersion: cit.sourceVersion,
+          currentVersion: null,
+          state: "missing",
+        });
+        continue;
+      }
+      entries.push({
+        blockId: cit.blockId,
+        kind: "citation",
+        title: source.title,
+        refId: cit.entityId,
+        baselineVersion: cit.sourceVersion,
+        currentVersion: source.currentVersion,
+        state:
+          cit.sourceVersion === null
+            ? "unknown"
+            : cit.sourceVersion === source.currentVersion
+              ? "current"
+              : "stale",
+      });
+    }
+    for (const embed of embeds) {
+      const source = artById.get(embed.artifactId);
+      if (!source) {
+        entries.push({
+          blockId: embed.blockId,
+          kind: "embed",
+          title: embed.label,
+          refId: embed.artifactId,
+          baselineVersion: embed.pinnedVersion,
+          currentVersion: null,
+          state: "missing",
+        });
+        continue;
+      }
+      if (source.projectId !== artifact.projectId) {
+        entries.push({
+          blockId: embed.blockId,
+          kind: "embed",
+          title: null,
+          refId: embed.artifactId,
+          baselineVersion: embed.pinnedVersion,
+          currentVersion: null,
+          state: "unknown",
+        });
+        continue;
+      }
+      entries.push({
+        blockId: embed.blockId,
+        kind: "embed",
+        title: source.title,
+        refId: embed.artifactId,
+        baselineVersion: embed.pinnedVersion,
+        currentVersion: source.currentVersion,
+        state:
+          embed.pinnedVersion === null || embed.pinnedVersion >= source.currentVersion
+            ? "current"
+            : "stale",
+      });
+    }
+    return entries;
   }
 
   // -------------------------------------------------------------------------

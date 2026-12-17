@@ -13,12 +13,17 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   applyPartialRequestSchema,
+  createCommentRequestSchema,
   createDocumentSchema,
   duplicateDocumentSchema,
   generateDocumentRequestSchema,
   generateSectionRequestSchema,
   labelVersionRequestSchema,
+  replyCommentRequestSchema,
+  resolveCommentRequestSchema,
+  resolveFindingRequestSchema,
   reviseSuggestionRequestSchema,
+  runQualityReportRequestSchema,
   suggestEditRequestSchema,
   updateDocumentSchema,
   type CreateDocumentInput,
@@ -27,6 +32,9 @@ import {
   type ApplyPartialRequestInput,
   type ApplyPartialResultDto,
   type CitationResolutionDto,
+  type CreateCommentRequestInput,
+  type DocumentImpactEntryDto,
+  type DocumentCommentDto,
   type DocumentReferenceResolutionDto,
   type DuplicateDocumentInput,
   type EmbedResolutionDto,
@@ -36,6 +44,11 @@ import {
   type GenerateSectionResultDto,
   type LabelVersionRequestInput,
   type LabelVersionResultDto,
+  type QualityReportDto,
+  type ReplyCommentRequestInput,
+  type ResolveCommentRequestInput,
+  type ResolveFindingRequestInput,
+  type RunQualityReportRequestInput,
   type ReviseSuggestionRequestInput,
   type StagedChangeDto,
   type SuggestEditRequestInput,
@@ -46,7 +59,9 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { DocumentEditService } from "./document-edit.service.js";
 import { DocumentGenerationService } from "./document-generation.service.js";
+import { DocumentCommentsService } from "./document-comments.service.js";
 import { DocumentsService } from "./documents.service.js";
+import { QualityService } from "./quality.service.js";
 
 /**
  * 3.4.2: Document Studio routes. `:id` is the artifact id (documents are
@@ -62,6 +77,8 @@ export class DocumentsController {
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(DocumentGenerationService) private readonly generation: DocumentGenerationService,
     @Inject(DocumentEditService) private readonly edits: DocumentEditService,
+    @Inject(QualityService) private readonly quality: QualityService,
+    @Inject(DocumentCommentsService) private readonly comments: DocumentCommentsService,
   ) {}
 
   @Post("projects/:id/documents")
@@ -186,12 +203,88 @@ export class DocumentsController {
     return this.documents.getCitationResolutions(req.user?.id ?? "", id);
   }
 
+  @Get("documents/:id/impact")
+  @ApiOperation({ summary: "Living Documents impact scan (deterministic stale checks)" })
+  impact(@Req() req: AuthedRequest, @Param("id") id: string): Promise<DocumentImpactEntryDto[]> {
+    return this.documents.getImpact(req.user?.id ?? "", id);
+  }
+
   @Get("documents/:id/embeds")
   @ApiOperation({
     summary: "Resolve embedded artifacts (live/pinned-current/outdated/missing/forbidden)",
   })
   embeds(@Req() req: AuthedRequest, @Param("id") id: string): Promise<EmbedResolutionDto[]> {
     return this.documents.getEmbedResolutions(req.user?.id ?? "", id);
+  }
+
+  // 3.4.16: comments & review feedback.
+  @Post("documents/:id/comments")
+  @ApiOperation({ summary: "Add a comment (member+)" })
+  createComment(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createCommentRequestSchema)) body: CreateCommentRequestInput,
+  ): Promise<DocumentCommentDto> {
+    return this.comments.createComment(req.user?.id ?? "", id, body);
+  }
+
+  @Get("documents/:id/comments")
+  @ApiOperation({ summary: "List comments oldest-first (member)" })
+  listComments(@Req() req: AuthedRequest, @Param("id") id: string): Promise<DocumentCommentDto[]> {
+    return this.comments.listComments(req.user?.id ?? "", id);
+  }
+
+  @Post("documents/:id/comments/:commentId/replies")
+  @ApiOperation({ summary: "Reply to a comment thread (member+)" })
+  replyComment(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("commentId") commentId: string,
+    @Body(new ZodValidationPipe(replyCommentRequestSchema)) body: ReplyCommentRequestInput,
+  ): Promise<DocumentCommentDto> {
+    return this.comments.replyComment(req.user?.id ?? "", id, commentId, body);
+  }
+
+  @Patch("documents/:id/comments/:commentId")
+  @ApiOperation({ summary: "Resolve/reopen a comment (author or owner/admin)" })
+  resolveComment(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("commentId") commentId: string,
+    @Body(new ZodValidationPipe(resolveCommentRequestSchema)) body: ResolveCommentRequestInput,
+  ): Promise<DocumentCommentDto> {
+    return this.comments.setResolved(req.user?.id ?? "", id, commentId, body);
+  }
+
+  // 3.4.15: quality reports (deterministic checks + optional AI critique).
+  @Post("documents/:id/quality/report")
+  @ApiOperation({ summary: "Run quality checks and persist a report (member+)" })
+  runQualityReport(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(runQualityReportRequestSchema)) body: RunQualityReportRequestInput,
+  ): Promise<QualityReportDto> {
+    return this.quality.runReport(req.user?.id ?? "", id, body.includeAi);
+  }
+
+  @Get("documents/:id/quality/report")
+  @ApiOperation({ summary: "Latest quality report (404 until one is run)" })
+  latestQualityReport(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<QualityReportDto> {
+    return this.quality.getLatestReport(req.user?.id ?? "", id);
+  }
+
+  @Patch("documents/:id/quality/report/:reportId/resolve")
+  @ApiOperation({ summary: "Toggle a finding resolved (member+)" })
+  resolveQualityFinding(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("reportId") reportId: string,
+    @Body(new ZodValidationPipe(resolveFindingRequestSchema)) body: ResolveFindingRequestInput,
+  ): Promise<QualityReportDto> {
+    return this.quality.resolveFinding(req.user?.id ?? "", id, reportId, body);
   }
 
   // 3.4.12: name/note a version (member+).
