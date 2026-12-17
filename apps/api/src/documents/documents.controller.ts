@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
+  applyPartialRequestSchema,
   createDocumentSchema,
   duplicateDocumentSchema,
   generateDocumentRequestSchema,
@@ -23,6 +24,8 @@ import {
   type CreateDocumentInput,
   type DocumentDto,
   type DocumentSummaryDto,
+  type ApplyPartialRequestInput,
+  type ApplyPartialResultDto,
   type CitationResolutionDto,
   type DocumentReferenceResolutionDto,
   type DuplicateDocumentInput,
@@ -34,6 +37,7 @@ import {
   type LabelVersionRequestInput,
   type LabelVersionResultDto,
   type ReviseSuggestionRequestInput,
+  type StagedChangeDto,
   type SuggestEditRequestInput,
   type SuggestEditResultDto,
   type UpdateDocumentInput,
@@ -134,6 +138,23 @@ export class DocumentsController {
     @Body(new ZodValidationPipe(reviseSuggestionRequestSchema)) body: ReviseSuggestionRequestInput,
   ): Promise<SuggestEditResultDto> {
     return this.edits.reviseSuggestion(req.user?.id ?? "", id, body);
+  }
+
+  // 3.4.13: accept individual changes from a staged suggestion.
+  @Post("documents/:id/suggest-edit/apply-partial")
+  @ApiOperation({ summary: "Apply a subset of staged AI ops (approver; stale base → 409)" })
+  applyPartial(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(applyPartialRequestSchema)) body: ApplyPartialRequestInput,
+  ): Promise<ApplyPartialResultDto> {
+    return this.edits.applyPartial(req.user?.id ?? "", id, body);
+  }
+
+  @Get("documents/:id/review-history")
+  @ApiOperation({ summary: "Staged-change review history for one document (member only)" })
+  reviewHistory(@Req() req: AuthedRequest, @Param("id") id: string): Promise<StagedChangeDto[]> {
+    return this.edits.listReviewHistory(req.user?.id ?? "", id);
   }
 
   @Post("documents/:id/duplicate")

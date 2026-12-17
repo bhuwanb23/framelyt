@@ -260,3 +260,14 @@ body {
   color: #92400e;
   font-size: 0.8em;
 }
+
+/* 3.4.13: AI suggestion impact tints in the document editor. */
+.doc-ai-modified {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  border-radius: 4px;
+}
+.doc-ai-delete {
+  background: color-mix(in srgb, #ef4444 16%, transparent);
+  border-radius: 4px;
+  text-decoration: line-through;
+}

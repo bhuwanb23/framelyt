@@ -61,16 +61,37 @@ export class StagedChangesService {
     artifactId: string;
     baseVersion: number;
     proposedContent: string;
+    /** 3.4.13: structured ops, stored so reviewers can apply a subset. */
+    ops?: unknown;
   }): Promise<StagedChangeDto> {
     const approval = await this.approvals.createDraft(params.userId, params.projectId, {
       artifactId: params.artifactId,
       baseVersion: params.baseVersion,
       proposedContent: params.proposedContent,
     });
+    if (params.ops !== undefined) {
+      await prisma.stagedChange.update({
+        where: { id: approval.stagedChangeId },
+        data: { opsJson: JSON.stringify(params.ops) },
+      });
+    }
     const row = await prisma.stagedChange.findUniqueOrThrow({
       where: { id: approval.stagedChangeId },
     });
     return toDto(row);
+  }
+
+  /** 3.4.13: per-document review history (most recent first). */
+  async listForArtifact(userId: string, artifactId: string): Promise<StagedChangeDto[]> {
+    const artifact = await prisma.artifact.findUnique({ where: { id: artifactId } });
+    if (!artifact) throw new NotFoundException("Artifact not found");
+    await this.authz.assertProjectAccess(userId, artifact.projectId);
+    const rows = await prisma.stagedChange.findMany({
+      where: { artifactId },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    return rows.map(toDto);
   }
 
   async listForProject(userId: string, projectId: string): Promise<StagedChangeDto[]> {

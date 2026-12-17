@@ -750,3 +750,472 @@ Semantic impact suggestions.
 Human review.
 Acceptance gate
 A changed requirement triggers a relevant document review suggestion, while unrelated sections remain untouched.
+
+19. Subphase 3.4.15: Document Quality Intelligence
+    Objective
+
+Provide intelligent document critique.
+
+Quality dimensions
+Dimension What OneSource checks
+Completeness Missing required sections
+Clarity Ambiguous wording
+Testability Unmeasurable requirements
+Consistency Contradictory statements
+Evidence Unsupported claims
+Scope Missing exclusions
+Feasibility Unaddressed constraints
+Traceability Missing entity links
+Freshness Outdated references
+Readability Excessive complexity
+Features
+AI critique.
+Section-level review.
+Missing-information detection.
+Requirement quality checks.
+Suggested improvements.
+Review checklist.
+Quality report.
+Issue resolution tracking.
+Important rule
+
+Avoid presenting an arbitrary AI-generated score as objective truth.
+
+Use explicit findings with supporting evidence.
+
+Acceptance gate
+
+The critique engine identifies known seeded defects and provides actionable suggestions without inventing problems.
+
+20. Subphase 3.4.16: Comments & Review Workflows
+    Objective
+
+Support structured document feedback.
+
+Features
+Inline comments.
+Threaded replies.
+Mentions.
+Resolve/reopen comments.
+Review requests.
+Reviewer assignments.
+Approval status.
+Review history.
+Notifications.
+Review states
+DRAFT
+SUBMITTED
+IN_REVIEW
+CHANGES_REQUESTED
+APPROVED
+PUBLISHED
+Integration
+
+Reuse the Stage 2 Workflow and Approval Engine.
+
+Acceptance gate
+
+A document can move through a review process with correct permissions and preserved feedback history.
+
+21. Subphase 3.4.17: Document Export & Import
+    Objective
+
+Allow documents to move between OneSource and external formats.
+
+Export formats
+Format Purpose
+PDF Sharing and printing
+DOCX Editable Word document
+Markdown Portable text
+HTML Web-compatible representation
+Plain text Simple content extraction
+Import formats
+Markdown.
+DOCX.
+Plain text.
+HTML, after sanitization.
+
+PDF import should initially use the Knowledge Ingestion Engine for extraction. Editable PDF-to-document reconstruction is a separate, more complex capability.
+
+Export requirements
+Preserve headings.
+Preserve tables.
+Preserve lists.
+Preserve images.
+Render citations.
+Include document metadata.
+Respect page breaks.
+Handle embedded diagrams.
+Support long documents.
+Technical approach
+
+Use format-specific renderers rather than assuming one HTML conversion pipeline will produce perfect output in every format.
+
+For PDF, a controlled HTML-to-PDF renderer is a practical initial approach.
+
+For DOCX, generate native document structures so the result remains editable.
+
+Acceptance gate
+
+Exported documents open correctly in their target applications and preserve supported content structures.
+
+22. Subphase 3.4.18: Advanced Editing Experience
+    Objective
+
+Make Document Studio feel like a high-end professional editor.
+
+Features
+
+Navigation
+
+Document outline.
+Heading navigation.
+Breadcrumbs.
+Find and replace.
+Cross-document search.
+
+Editing
+
+Slash commands.
+Block dragging.
+Keyboard shortcuts.
+Smart paste.
+Table controls.
+Focus mode.
+Distraction-free mode.
+
+AI experience
+
+Floating AI toolbar.
+Selection-based prompts.
+Context-aware suggestions.
+AI-generated section alternatives.
+AI edit previews.
+
+Workspace experience
+
+Split editor.
+Document comparison.
+Side-by-side research.
+Persistent scroll position.
+Recent documents.
+Additional high-end feature: Document Branches
+
+Users can create alternative document versions for exploration.
+
+Example:
+
+MVP strategy A.
+MVP strategy B.
+
+Both can be compared before selecting approved changes.
+
+This should use the platform's branching/versioning contracts rather than duplicating document storage.
+
+Acceptance gate
+
+Users can perform common document workflows efficiently using both mouse and keyboard.
+
+23. Subphase 3.4.19: Security, Performance & Reliability
+    Objective
+
+Make Document Studio dependable under realistic workloads.
+
+Security
+
+Implement:
+
+Workspace authorization.
+Document-level permissions.
+Input sanitization.
+Safe rich-text rendering.
+Secure uploads.
+File-type validation.
+Export authorization.
+Agent tool restrictions.
+Audit logging.
+Reliability
+
+Implement:
+
+Autosave retry.
+Conflict detection.
+Failed export recovery.
+Revision integrity.
+Safe restoration.
+Background job monitoring.
+Graceful handling of large documents.
+Performance targets
+
+These are initial engineering targets for a defined test environment.
+
+Operation Proposed target
+Open a typical document p95 < 1 second
+Local typing response No perceptible input delay
+Autosave acknowledgment p95 < 1 second
+Document search p95 < 500 ms
+Revision retrieval p95 < 500 ms
+Diff generation p95 < 1 second for typical documents
+PDF export, 10 pages Under 10 seconds
+DOCX export, 10 pages Under 10 seconds
+Test document sizes
+
+Use representative documents containing:
+
+1,000 words.
+10,000 words.
+50,000 words.
+Tables.
+Images.
+Citations.
+Embedded references.
+Acceptance gate
+
+No acknowledged edits are lost, and common document operations meet agreed performance targets.
+
+24. Subphase 3.4.20: End-to-End Integration & Validation
+    Objective
+
+Verify that Document Studio works as one complete feature.
+
+Test scenario: CRM Product PRD
+
+Step 1: Create
+
+Open the CRM workspace.
+
+Create a PRD from the template library.
+
+Step 2: Generate
+
+Ask:
+
+"Generate a PRD for improving customer onboarding using our existing research."
+
+Expected:
+
+Product Brain context retrieved.
+Relevant evidence included.
+Structured document generated.
+Missing information marked.
+
+Step 3: Edit
+
+Manually modify a requirement.
+
+Expected:
+
+Autosave.
+New revision.
+Product Brain indexing triggered.
+
+Step 4: Inline AI
+
+Select a vague requirement.
+
+Ask:
+
+"Rewrite this into clear, testable acceptance criteria."
+
+Expected:
+
+Proposed edit.
+Visible diff.
+Accept/reject controls.
+
+Step 5: Connect
+
+Link a requirement and its supporting research.
+
+Expected:
+
+Valid entity references.
+Evidence navigation.
+
+Step 6: Change
+
+Modify the canonical requirement elsewhere in OneSource.
+
+Expected:
+
+Living Document detects the change.
+Affected section identified.
+Update suggested.
+
+Step 7: Review
+
+Approve the suggested document update.
+
+Expected:
+
+Correct revision updated.
+Unrelated content preserved.
+Audit history recorded.
+
+Step 8: Export
+
+Export the document to PDF and DOCX.
+
+Expected:
+
+Correct headings.
+Readable tables.
+Preserved citations.
+Embedded content rendered.
+
+Step 9: Restore
+
+Restore an earlier revision.
+
+Expected:
+
+Historical revision remains available.
+Restoration creates a new revision.
+Search indexing updates.
+
+Step 10: Security
+
+Attempt to access the document from an unauthorized workspace.
+
+Expected:
+
+Access denied.
+No document content exposed. 25. Quality and Testing Strategy
+
+We'll use several test layers.
+
+Test layer Coverage
+Unit tests Document schemas, transformations, diff operations
+Component tests Editor controls, toolbars, dialogs
+API tests CRUD, revisions, permissions
+Integration tests Artifact Engine, Product Brain, Agent Runtime
+E2E tests Complete document workflows
+Security tests Unauthorized access, malicious content
+Export tests PDF/DOCX/Markdown correctness
+Regression tests Existing IDE and AI features
+Critical test cases
+Two users edit the same revision.
+AI proposes an edit while the user is typing.
+User closes a document with unsaved changes.
+Network disconnects during autosave.
+A referenced requirement is deleted.
+A source citation becomes stale.
+A large document contains multiple tables.
+An export job fails halfway.
+An agent proposes an unauthorized change.
+A restored document requires re-indexing. 26. Recommended Implementation Order
+
+Although the roadmap contains 20 numbered subphases, some components should be developed together.
+
+Wave Subphases Outcome
+A 3.4.1–3.4.2 Architecture and data model
+B 3.4.3–3.4.4 Functional editor integrated into IDE
+C 3.4.5–3.4.6 Templates and AI generation
+D 3.4.7–3.4.8 Inline AI and agent operations
+E 3.4.9–3.4.10 Product Brain and evidence
+F 3.4.11–3.4.12 Embeds and version history
+G 3.4.13–3.4.14 AI review and Living Documents
+H 3.4.15–3.4.16 Quality intelligence and collaboration
+I 3.4.17–3.4.18 Export and advanced editing
+J 3.4.19–3.4.20 Hardening and final validation
+Continuous integration rule
+
+At the end of every wave:
+
+The Document Studio must remain usable.
+Existing features must continue working.
+Database migrations must succeed.
+Automated tests must pass.
+New functionality must be integrated into the IDE.
+Documentation must reflect implemented behavior.
+
+We will not postpone integration until the end.
+
+27. Stage 3.4 Definition of Done
+    Document foundation
+    Document domain model implemented.
+    Rich-text editor working.
+    Documents persist correctly.
+    IDE integration complete.
+    Templates functional.
+    AI capabilities
+    AI document generation.
+    Inline AI editing.
+    Agent document operations.
+    Context-aware generation.
+    AI critique.
+    Change previews.
+    Product intelligence
+    Product Brain references.
+    Evidence citations.
+    Linked artifact embeds.
+    Living Document updates.
+    Knowledge indexing.
+    Stale-content detection.
+    Document lifecycle
+    Revision history.
+    Restore functionality.
+    Comments.
+    Review workflows.
+    Document approvals.
+    PDF export.
+    DOCX export.
+    Markdown export.
+    Quality
+    Security tests passing.
+    Editor tests passing.
+    API tests passing.
+    E2E tests passing.
+    Export fidelity verified.
+    Performance benchmarks recorded.
+    Existing features unaffected.
+    Documentation updated.
+28. Integration With Future Features
+
+Document Studio should become a reusable foundation for future OneSource modules.
+
+Future feature Document Studio integration
+Research Studio Generate research reports with citations
+AI Canvas Embed diagrams and convert visual ideas into documents
+Ideation Studio Convert concepts into product briefs
+Requirements Studio Generate and maintain PRDs
+Roadmap Studio Embed roadmap summaries
+Task Management Generate engineering handoffs
+Decision Intelligence Detect outdated decisions in documents
+Presentation Studio Convert documents into editable slides
+Analytics Studio Generate outcome and experiment reports
+
+The Document Studio must expose reusable APIs and editor extensions so these integrations do not require rebuilding it.
+
+29. Final Stage 3.4 Summary
+    Item Decision
+    Feature AI Document Studio
+    Subphases 20
+    Editor Tiptap / ProseMirror
+    Canonical format Structured document JSON
+    Storage Existing Artifact Engine
+    AI Existing Ask, Plan, Agent Runtime
+    Context Product Brain
+    Signature capability Living Documents
+    Collaboration Comments and review workflows
+    Export PDF, DOCX, Markdown
+    Quality Automated tests + end-to-end validation
+    Next feature Stage 3.5, AI Research Studio
+    Our Immediate Next Task: 3.4.1, Document Studio Architecture
+
+We'll begin by establishing:
+
+Document domain boundaries.
+Structured content schemas.
+Editor extension architecture.
+Artifact Engine integration.
+Product Brain reference contracts.
+AI editing operation contracts.
+Versioning and concurrency rules.
+Export interfaces.
+Security boundaries.
+Initial architecture tests.
+
+Our completion goal: A user should be able to create a professional product document, collaborate with AI to develop it, connect it to actual product knowledge, safely manage changes, and export it without leaving OneSource.
+
+This is how we make Document Studio a first-class part of the Cursor for Product Managers, rather than just another AI writing tool.

@@ -511,6 +511,8 @@ export interface ReferenceInfo {
   entityId: string;
   entityType: string | null;
   label: string;
+  /** 3.4.14: entity version stamped at last save (null = never stamped). */
+  entityVersion: number | null;
 }
 
 export interface CitationInfo extends ReferenceInfo {
@@ -552,11 +554,16 @@ export function collectReferences(doc: ProseMirrorNodeLike): ReferenceInfo[] {
   const out: ReferenceInfo[] = [];
   walkNodes(doc, (n) => {
     if (n.type !== "reference") return;
+    const rawEntityVersion = n.attrs?.entityVersion;
     out.push({
       blockId: nodeBlockId(n),
       entityId: typeof n.attrs?.entityId === "string" ? n.attrs.entityId : "",
       entityType: typeof n.attrs?.entityType === "string" ? n.attrs.entityType : null,
       label: typeof n.attrs?.label === "string" ? n.attrs.label : "",
+      entityVersion:
+        typeof rawEntityVersion === "number" && Number.isFinite(rawEntityVersion)
+          ? rawEntityVersion
+          : null,
     });
   });
   return out;
@@ -797,3 +804,24 @@ export const labelVersionResultSchema = z.object({
   note: z.string().nullable(),
 });
 export type LabelVersionResultDto = z.infer<typeof labelVersionResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.13: AI diff & review — partial apply of staged ops.
+// ---------------------------------------------------------------------------
+
+export const applyPartialRequestSchema = z
+  .object({
+    stagedChangeId: idSchema,
+    opIndexes: z.array(z.number().int().min(0)).min(1).max(20),
+    expectedBaseVersion: z.number().int().min(1),
+  })
+  .strict();
+export type ApplyPartialRequestInput = z.infer<typeof applyPartialRequestSchema>;
+
+export const applyPartialResultSchema = z.object({
+  stagedChangeId: idSchema,
+  appliedOpIndexes: z.array(z.number().int().min(0)),
+  newRevision: z.number().int().min(1),
+  state: z.literal("APPLIED"),
+});
+export type ApplyPartialResultDto = z.infer<typeof applyPartialResultSchema>;

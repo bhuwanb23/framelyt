@@ -1,4 +1,6 @@
 import type {
+  ApplyPartialRequestInput,
+  ApplyPartialResultDto,
   CitationResolutionDto,
   CreateDocumentInput,
   DocumentDto,
@@ -15,6 +17,7 @@ import type {
   LabelVersionRequestInput,
   LabelVersionResultDto,
   ReviseSuggestionRequestInput,
+  StagedChangeDto,
   SuggestEditRequestInput,
   SuggestEditResultDto,
   UpdateDocumentInput,
@@ -120,6 +123,22 @@ export function reviseSuggestion(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+// 3.4.13: accept individual staged changes + review history.
+
+export function applyPartialSuggestion(
+  artifactId: string,
+  input: ApplyPartialRequestInput,
+): Promise<ApplyPartialResultDto> {
+  return apiFetch<ApplyPartialResultDto>(`/documents/${artifactId}/suggest-edit/apply-partial`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getReviewHistory(artifactId: string): Promise<StagedChangeDto[]> {
+  return apiFetch<StagedChangeDto[]>(`/documents/${artifactId}/review-history`);
 }
 
 // 3.4.9–3.4.11: reference/citation/embed resolution (read-only).

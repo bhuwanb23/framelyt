@@ -17,6 +17,7 @@ import {
   diffProseMirrorBlocks,
   DOCUMENT_BLOCK_NODE_TYPES,
   documentEditActionSchema,
+  proseMirrorNodeText,
   type ArtifactDto,
   type BlockDiff,
   type ProseMirrorNodeLike,
@@ -26,15 +27,18 @@ import {
   type DocumentEditAction,
   type ProductEntityDto,
   type SearchResultDto,
+  type StagedChangeDto,
   type SuggestEditResultDto,
 } from "@onesource/shared";
 import { ApiError, apiFetch } from "@/lib/api-client";
 import {
+  applyPartialSuggestion,
   generateSection,
   getCitationResolutions,
   getDocument,
   getEmbedResolutions,
   getReferenceResolutions,
+  getReviewHistory,
   labelDocumentVersion,
   reviseSuggestion,
   suggestEdit,
@@ -97,6 +101,54 @@ function patchResolutionStyles(
   }
 }
 
+/**
+ * 3.4.13: tint blocks a pending AI suggestion would change (amber =
+ * modified/insert anchor, red = delete) so reviewers see impact
+ * inline. DOM patch with retries, same pattern as chip styling;
+ * decorations are re-applied when the suggestion loads.
+ */
+function patchAiBlockStyles(ops: SuggestEditResultDto["ops"]): void {
+  for (const op of ops) {
+    if (!op.blockId || typeof CSS === "undefined") continue;
+    const el = document.querySelector(`[data-block-id="${CSS.escape(op.blockId)}"]`);
+    el?.classList.add(op.type === "delete_block" ? "doc-ai-delete" : "doc-ai-modified");
+  }
+}
+
+function clearAiBlockStyles(): void {
+  document
+    .querySelectorAll(".doc-ai-modified, .doc-ai-delete")
+    .forEach((el) => el.classList.remove("doc-ai-modified", "doc-ai-delete"));
+}
+
+/** 3.4.13: reconstruct proposed block texts for the side-by-side view. */
+function proposedBlockTexts(
+  base: ProseMirrorNodeLike,
+  ops: SuggestEditResultDto["ops"],
+  editedTexts: Record<number, string>,
+): string[] {
+  const blocks = (base.content ?? []).map((node) => ({
+    id: typeof node.attrs?.id === "string" ? node.attrs.id : "",
+    text: proseMirrorNodeText(node),
+  }));
+  const out: { id: string; text: string }[] = [];
+  for (const block of blocks) {
+    const matching = ops
+      .map((op, index) => ({ op, index }))
+      .filter(({ op }) => op.blockId === block.id);
+    let current: string | null = block.text;
+    const inserts: string[] = [];
+    for (const { op, index } of matching) {
+      if (op.type === "delete_block") current = null;
+      if (op.type === "replace_block") current = editedTexts[index] ?? op.afterText;
+      if (op.type === "insert_after") inserts.push(editedTexts[index] ?? op.afterText);
+    }
+    if (current !== null) out.push({ id: block.id, text: current });
+    for (const text of inserts) out.push({ id: "", text });
+  }
+  return out.map((b) => b.text);
+}
+
 function scrollToBlock(blockId: string): void {
   if (!blockId) return;
   document
@@ -151,6 +203,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [aiInstruction, setAiInstruction] = useState("");
   const [suggestion, setSuggestion] = useState<SuggestEditResultDto | null>(null);
   const [editedTexts, setEditedTexts] = useState<Record<number, string>>({});
+  // 3.4.13: per-change acceptance, side-by-side compare, review history.
+  const [acceptedOps, setAcceptedOps] = useState<number[]>([]);
+  const [aiCompareOpen, setAiCompareOpen] = useState(false);
+  const [reviewHistoryRows, setReviewHistoryRows] = useState<StagedChangeDto[] | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
   // 3.4.12: block-level compare result for the history dialog.
@@ -661,6 +717,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       });
       setSuggestion(result);
       setEditedTexts({});
+      setAcceptedOps(result.ops.map((_, i) => i));
+      setAiCompareOpen(false);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "AI suggestion failed");
     } finally {
@@ -691,6 +749,55 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       setAiBusy(false);
     }
   };
+
+  // 3.4.13: apply only the checked changes (approver-gated server-side).
+  const acceptSelectedSuggestion = async (): Promise<void> => {
+    const ed = editorRef.current;
+    if (!ed || !suggestion) return;
+    if (computeDirty(ed)) {
+      setAiError("Save or discard your local changes before accepting this suggestion.");
+      return;
+    }
+    if (acceptedOps.length === 0) {
+      setAiError("Check at least one change to accept.");
+      return;
+    }
+    setAiBusy(true);
+    setAiError("");
+    try {
+      await applyPartialSuggestion(artifactId, {
+        stagedChangeId: suggestion.stagedChangeId,
+        opIndexes: acceptedOps,
+        expectedBaseVersion: suggestion.baseRevision,
+      });
+      setSuggestion(null);
+      setAiPanelOpen(false);
+      load();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not apply the selected changes");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const loadReviewHistory = async (): Promise<void> => {
+    try {
+      setReviewHistoryRows(await getReviewHistory(artifactId));
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not load review history");
+    }
+  };
+
+  // 3.4.13: inline tint for blocks the pending suggestion would change.
+  useEffect(() => {
+    clearAiBlockStyles();
+    if (!suggestion) return;
+    const ops = suggestion.ops;
+    const timers = [100, 500, 1200].map((delay) =>
+      setTimeout(() => patchAiBlockStyles(ops), delay),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [suggestion]);
 
   const withdrawSuggestion = async (): Promise<void> => {
     if (!suggestion) return;
@@ -732,6 +839,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       });
       setSuggestion(result);
       setEditedTexts({});
+      setAcceptedOps(result.ops.map((_, i) => i));
     } catch (err) {
       setAiError(err instanceof Error ? err.message : "Could not save the edited suggestion");
     } finally {
@@ -944,12 +1052,26 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               <ul className="mt-2 space-y-2">
                 {suggestion.ops.map((op, index) => (
                   <li key={`${op.blockId}-${index}`} className="rounded border p-2">
-                    <p className="text-xs font-medium">
-                      {op.type === "delete_block"
-                        ? "Delete block"
-                        : op.type === "insert_after"
-                          ? "Insert after block"
-                          : "Replace block"}
+                    <p className="flex items-center gap-2 text-xs font-medium">
+                      <input
+                        type="checkbox"
+                        aria-label={`Accept change ${index + 1}`}
+                        checked={acceptedOps.includes(index)}
+                        onChange={(event) =>
+                          setAcceptedOps((prev) =>
+                            event.target.checked
+                              ? [...prev, index].sort((a, b) => a - b)
+                              : prev.filter((i) => i !== index),
+                          )
+                        }
+                      />
+                      <span>
+                        {op.type === "delete_block"
+                          ? "Delete block"
+                          : op.type === "insert_after"
+                            ? "Insert after block"
+                            : "Replace block"}
+                      </span>
                     </p>
                     <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
                       Before: {op.beforeText || "(empty)"}
@@ -987,6 +1109,25 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                 </button>
                 <button
                   type="button"
+                  disabled={aiBusy || acceptedOps.length === 0}
+                  onClick={() => void acceptSelectedSuggestion()}
+                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  Accept selected ({acceptedOps.length})
+                </button>
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => setAiCompareOpen((prev) => !prev)}
+                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
+                  style={{ borderColor: "var(--border)" }}
+                  aria-expanded={aiCompareOpen}
+                >
+                  Compare side by side
+                </button>
+                <button
+                  type="button"
                   disabled={aiBusy}
                   onClick={() => void withdrawSuggestion()}
                   className="rounded border px-3 py-1 text-sm disabled:opacity-40"
@@ -1019,12 +1160,80 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   Regenerate
                 </button>
               </div>
+              {aiCompareOpen && saved
+                ? (() => {
+                    let base: ProseMirrorNodeLike = { type: "doc", content: [] };
+                    try {
+                      base = JSON.parse(saved.content) as ProseMirrorNodeLike;
+                    } catch {
+                      base = { type: "doc", content: [] };
+                    }
+                    const beforeTexts = (base.content ?? []).map((n) => proseMirrorNodeText(n));
+                    const afterTexts = proposedBlockTexts(base, suggestion.ops, editedTexts);
+                    return (
+                      <div className="mt-3" aria-label="Side by side comparison">
+                        <p className="text-xs font-medium">Side by side</p>
+                        <div className="mt-1 grid grid-cols-2 gap-2 text-sm">
+                          <div className="rounded border p-2">
+                            <p className="text-xs font-medium">Current</p>
+                            {beforeTexts.map((t, i) => (
+                              <p key={i} className="mt-1">
+                                {t}
+                              </p>
+                            ))}
+                          </div>
+                          <div className="rounded border p-2">
+                            <p className="text-xs font-medium">Proposed</p>
+                            {afterTexts.map((t, i) => (
+                              <p key={i} className="mt-1">
+                                {t}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()
+                : null}
             </div>
           ) : (
             <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
               Select text in the document, choose an action, then Suggest edit.
             </p>
           )}
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={() => {
+                if (reviewHistoryRows) setReviewHistoryRows(null);
+                else void loadReviewHistory();
+              }}
+              className="rounded border px-3 py-1 text-sm"
+              style={{ borderColor: "var(--border)" }}
+              aria-expanded={reviewHistoryRows !== null}
+            >
+              Review history
+            </button>
+            {reviewHistoryRows ? (
+              reviewHistoryRows.length === 0 ? (
+                <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                  No past AI suggestions for this document.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-1 text-sm">
+                  {reviewHistoryRows.map((row) => (
+                    <li key={row.id} className="rounded border px-2 py-1">
+                      <span className="font-medium">{row.state}</span> · base v{row.baseVersion} ·{" "}
+                      {new Date(row.createdAt).toLocaleString()}
+                      {row.preview ? (
+                        <span style={{ color: "var(--muted)" }}> — {row.preview}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : null}
+          </div>
         </section>
       ) : null}
 

@@ -8,14 +8,18 @@ import {
   documentEditOpSchema,
   parseProseMirrorDoc,
   validateBlockIds,
+  type ApplyPartialRequestInput,
+  type ApplyPartialResultDto,
   type DocumentEditAction,
   type DocumentEditOp,
   type DocumentEditOpResult,
   type ProseMirrorNode,
   type ReviseSuggestionRequestInput,
+  type StagedChangeDto,
   type SuggestEditRequestInput,
   type SuggestEditResultDto,
 } from "@onesource/shared";
+import { ApprovalsService } from "../agent/approvals.service.js";
 import { StagedChangesService } from "../agent/staged-changes.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { ContextService } from "../context/context.service.js";
@@ -112,6 +116,7 @@ export class DocumentEditService {
     @Inject(StagedChangesService) private readonly staged: StagedChangesService,
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ContextService) private readonly context: ContextService,
+    @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
   ) {}
 
   private async assertMember(userId: string, projectId: string): Promise<void> {
@@ -284,6 +289,7 @@ export class DocumentEditService {
       artifactId,
       baseVersion: doc.currentRevision,
       proposedContent,
+      ops,
     });
     await this.audit(userId, doc.projectId, "document.suggest_edit", {
       artifactId,
@@ -322,6 +328,7 @@ export class DocumentEditService {
       artifactId,
       baseVersion: doc.currentRevision,
       proposedContent,
+      ops,
     });
     await this.audit(userId, doc.projectId, "document.propose_insert", {
       artifactId,
@@ -432,6 +439,7 @@ export class DocumentEditService {
       artifactId,
       baseVersion: doc.currentRevision,
       proposedContent,
+      ops: input.ops,
     });
     await this.audit(userId, doc.projectId, "document.suggest_edit_revised", {
       artifactId,
@@ -439,5 +447,98 @@ export class DocumentEditService {
       replaces: input.stagedChangeId,
     });
     return this.toResult(staged.id, doc.currentRevision, input.ops, parsed);
+  }
+
+  /** 3.4.13: per-document staged-change review history. */
+  async listReviewHistory(userId: string, artifactId: string): Promise<StagedChangeDto[]> {
+    await this.documents.getDocument(userId, artifactId);
+    return this.staged.listForArtifact(userId, artifactId);
+  }
+
+  /**
+   * 3.4.13: accept individual changes from a staged suggestion. Only the
+   * chosen ops are applied to the current content; the rest are dropped
+   * with the staged change marked APPLIED (notes record what landed).
+   * Guards: approver role (+ self-approval setting), staged change must
+   * belong to this document and still be PENDING, and the expected base
+   * must equal both the staged base and the current revision (409 stale
+   * — the critical rule: a proposal only applies against the revision
+   * it was created from).
+   */
+  async applyPartial(
+    userId: string,
+    artifactId: string,
+    input: ApplyPartialRequestInput,
+  ): Promise<ApplyPartialResultDto> {
+    const doc = await this.documents.getDocument(userId, artifactId);
+    await this.assertMember(userId, doc.projectId);
+    if (doc.status === "ARCHIVED") {
+      throw new BadRequestException("Archived documents cannot be edited.");
+    }
+
+    const row = await prisma.stagedChange.findUnique({
+      where: { id: input.stagedChangeId },
+    });
+    if (!row || row.artifactId !== artifactId) {
+      throw new ConflictException("Staged change does not belong to this document.");
+    }
+    if (row.state !== "PENDING") {
+      throw new ConflictException("Only a pending suggestion can be partially applied.");
+    }
+    if (!row.opsJson) {
+      throw new BadRequestException(
+        "This suggestion did not record its ops. Regenerate it to accept individual changes.",
+      );
+    }
+    if (input.expectedBaseVersion !== row.baseVersion || doc.currentRevision !== row.baseVersion) {
+      throw new ConflictException(
+        "Document changed since this suggestion was made. Reload and regenerate.",
+      );
+    }
+
+    // Approver gate (owner/admin or workspace self-approval setting).
+    await this.approvals.assertApproverForStaged(userId, row.id);
+
+    let ops: DocumentEditOp[];
+    try {
+      const parsedOps: unknown = JSON.parse(row.opsJson);
+      const result = z.array(documentEditOpSchema).safeParse(parsedOps);
+      if (!result.success) throw new Error("invalid ops");
+      ops = result.data;
+    } catch {
+      throw new BadRequestException("Stored suggestion ops are unreadable. Regenerate it.");
+    }
+
+    const indexes = [...new Set(input.opIndexes)].sort((a, b) => a - b);
+    for (const index of indexes) {
+      if (index < 0 || index >= ops.length) {
+        throw new BadRequestException(`Op index ${index} is out of range.`);
+      }
+    }
+    const chosen = indexes.map((index) => ops[index] as DocumentEditOp);
+
+    const parsed = this.parseDoc(doc.content);
+    this.validateOps(chosen, parsed, new Set(chosen.map((op) => op.blockId)));
+    const content = this.assembleProposed(parsed, chosen);
+
+    const note = `Partially applied staged change ${row.id} (ops ${indexes.join(", ")} of ${ops.length})`;
+    const updated = await this.documents.updateDocument(userId, artifactId, {
+      content,
+      expectedVersion: input.expectedBaseVersion,
+      reason: note,
+    });
+    await this.approvals.recordStagedApplied(userId, row.id, note);
+    await this.audit(userId, doc.projectId, "document.suggest_edit_partially_applied", {
+      artifactId,
+      stagedChangeId: row.id,
+      appliedOpIndexes: indexes,
+      newRevision: updated.currentRevision,
+    });
+    return {
+      stagedChangeId: row.id,
+      appliedOpIndexes: indexes,
+      newRevision: updated.currentRevision,
+      state: "APPLIED",
+    };
   }
 }

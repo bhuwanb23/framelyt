@@ -504,4 +504,41 @@ export class ApprovalsService {
     }
     return this.cancel(userId, row.id, input);
   }
+
+  /**
+   * 3.4.13: approver gate for partial application of a staged change.
+   * Same rules as approve/apply: owner/admin role, plus the workspace
+   * self-approval restriction. Returns the linked approval row.
+   */
+  async assertApproverForStaged(userId: string, stagedChangeId: string): Promise<ApprovalRow> {
+    const row = await this.loadByStaged(stagedChangeId);
+    if (!row) {
+      throw new BadRequestException(
+        "This staged change predates approval requests. Create a new proposal.",
+      );
+    }
+    const { role } = await this.authz.assertProjectAccess(userId, row.projectId);
+    this.assertApprover(role, "apply partial changes");
+    await this.assertSelfApproval(userId, row, "apply this change");
+    return row;
+  }
+
+  /**
+   * 3.4.13: record a partial application performed by DocumentEditService
+   * (content write stays there; this owns approval/staged state + audit).
+   */
+  async recordStagedApplied(userId: string, stagedChangeId: string, note: string): Promise<void> {
+    const row = await this.loadByStaged(stagedChangeId);
+    if (!row) {
+      throw new BadRequestException(
+        "This staged change predates approval requests. Create a new proposal.",
+      );
+    }
+    await this.setState(row, "APPLIED", { reviewerId: userId, note });
+    await writeAudit(userId, "approval.partially_applied", row.id, {
+      artifactId: row.artifactId,
+      stagedChangeId,
+      note,
+    });
+  }
 }

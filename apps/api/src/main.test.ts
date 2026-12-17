@@ -7464,4 +7464,189 @@ describe("API integration", () => {
     );
     expect(v1After?.label).toBe("Kickoff draft");
   });
+
+  it("Subphase 3.4.13: partial apply lands only chosen ops, stale base 409, non-approver 403, bad index 400, review history", async () => {
+    const stamp = Date.now() + 3413;
+    const password = "TestPass123!";
+
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const owner = await register(`sub3413-owner-${stamp}@example.com`);
+    const memberEmail = `sub3413-member-${stamp}@example.com`;
+    const member = await register(memberEmail);
+    const outsider = await register(`sub3413-out-${stamp}@example.com`);
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Sub3413 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Sub3413 Project" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const doc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", owner)
+      .send({
+        documentType: "PRD",
+        title: "Partial Doc",
+        content: JSON.stringify({
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              attrs: { id: "p-1" },
+              content: [{ type: "text", text: "First block" }],
+            },
+            {
+              type: "paragraph",
+              attrs: { id: "p-2" },
+              content: [{ type: "text", text: "Second block" }],
+            },
+          ],
+        }),
+      })
+      .expect(201);
+    const docId = doc.body.artifactId as string;
+
+    // Stage a suggestion, then revise it into two known ops.
+    const suggested = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit`)
+      .set("Cookie", owner)
+      .send({ blockIds: ["p-1"], baseRevision: 1, action: "REWRITE" })
+      .expect(201);
+    const revised = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit/revise`)
+      .set("Cookie", owner)
+      .send({
+        stagedChangeId: suggested.body.stagedChangeId,
+        ops: [
+          {
+            type: "replace_block",
+            blockId: "p-1",
+            node: { type: "paragraph", content: [{ type: "text", text: "First edited" }] },
+          },
+          {
+            type: "replace_block",
+            blockId: "p-2",
+            node: { type: "paragraph", content: [{ type: "text", text: "Second edited" }] },
+          },
+        ],
+      })
+      .expect(201);
+    const stagedId = revised.body.stagedChangeId as string;
+
+    // Out-of-range index → 400.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit/apply-partial`)
+      .set("Cookie", owner)
+      .send({ stagedChangeId: stagedId, opIndexes: [9], expectedBaseVersion: 1 })
+      .expect(400);
+
+    // Plain member is not an approver → 403.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit/apply-partial`)
+      .set("Cookie", member)
+      .send({ stagedChangeId: stagedId, opIndexes: [0], expectedBaseVersion: 1 })
+      .expect(403);
+
+    // Outsider → 404.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit/apply-partial`)
+      .set("Cookie", outsider)
+      .send({ stagedChangeId: stagedId, opIndexes: [0], expectedBaseVersion: 1 })
+      .expect(404);
+
+    // Owner applies only op 0.
+    const applied = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit/apply-partial`)
+      .set("Cookie", owner)
+      .send({ stagedChangeId: stagedId, opIndexes: [0], expectedBaseVersion: 1 })
+      .expect(201);
+    expect(applied.body.newRevision).toBe(2);
+    expect(applied.body.appliedOpIndexes).toEqual([0]);
+    expect(applied.body.state).toBe("APPLIED");
+
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(after.body.content).toContain("First edited");
+    expect(after.body.content).toContain("Second block");
+    expect(after.body.content).not.toContain("Second edited");
+
+    // Review history reflects apply + supersede.
+    const history = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/review-history`)
+      .set("Cookie", owner)
+      .expect(200);
+    const byId = new Map(
+      (history.body as Array<{ id: string; state: string }>).map((r) => [r.id, r]),
+    );
+    expect(byId.get(stagedId)?.state).toBe("APPLIED");
+    expect(byId.get(suggested.body.stagedChangeId)?.state).toBe("CANCELLED");
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/review-history`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    // Stale base: new suggestion at v2, doc bumps to v3, partial apply 409s.
+    const suggested2 = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit`)
+      .set("Cookie", owner)
+      .send({ blockIds: ["p-2"], baseRevision: 2, action: "REWRITE" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${docId}`)
+      .set("Cookie", owner)
+      .send({
+        content: JSON.stringify({
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              attrs: { id: "p-1" },
+              content: [{ type: "text", text: "First edited" }],
+            },
+            {
+              type: "paragraph",
+              attrs: { id: "p-2" },
+              content: [{ type: "text", text: "Human tweak" }],
+            },
+          ],
+        }),
+        expectedVersion: 2,
+      })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit/apply-partial`)
+      .set("Cookie", owner)
+      .send({
+        stagedChangeId: suggested2.body.stagedChangeId,
+        opIndexes: [0],
+        expectedBaseVersion: 2,
+      })
+      .expect(409);
+  });
 });

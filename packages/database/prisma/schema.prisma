@@ -374,6 +374,7 @@ model StagedChange {
   baseVersion      Int
   preview          String   @default("")
   proposedContent  String   @default("")
+  opsJson          String? // 3.4.13: structured edit ops for partial apply
   proposedBy       String
   proposer         User     @relation("ChangeProposer", fields: [proposedBy], references: [id], onDelete: Cascade)
   decidedBy        String?
