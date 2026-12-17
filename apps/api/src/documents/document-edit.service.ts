@@ -1,0 +1,308 @@
+import { BadRequestException, ConflictException, Inject, Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { prisma } from "@onesource/database";
+import {
+  assignBlockIds,
+  documentEditOpSchema,
+  parseProseMirrorDoc,
+  validateBlockIds,
+  type DocumentEditAction,
+  type DocumentEditOp,
+  type DocumentEditOpResult,
+  type ProseMirrorNode,
+  type ReviseSuggestionRequestInput,
+  type SuggestEditRequestInput,
+  type SuggestEditResultDto,
+} from "@onesource/shared";
+import { StagedChangesService } from "../agent/staged-changes.service.js";
+import { AiGatewayService } from "../ai/ai.service.js";
+import { AuthorizationService } from "../common/authorization.service.js";
+import { DocumentsService } from "./documents.service.js";
+
+const EDIT_MARKER = "DOCUMENT_EDIT_JSON_REQUEST";
+const MAX_CONTENT_CHARS = 256_000;
+
+// Internal model-output schema (unknown keys stripped).
+const editOutputSchema = z.object({
+  ops: z.array(documentEditOpSchema).min(1).max(20),
+});
+
+const ACTION_INSTRUCTIONS: Record<DocumentEditAction, string> = {
+  REWRITE: "Rewrite the selected text more clearly, preserving meaning.",
+  EXPAND: "Expand the selected text with useful detail.",
+  SHORTEN: "Shorten the selected text without losing meaning.",
+  CLARIFY: "Clarify ambiguous parts of the selected text.",
+  CRITIQUE: "Critique the selected text and propose an improved version.",
+  SUMMARIZE: "Summarize the selected text.",
+  TRANSLATE: "Translate the selected text.",
+  EXAMPLES: "Add a concrete example after the selected text (use insert_after).",
+  ACCEPTANCE_CRITERIA: "Rewrite as testable acceptance criteria.",
+  ASSUMPTIONS: "Identify assumptions and rewrite them explicitly.",
+  TECHNICAL_PRECISION: "Improve technical precision of the selected text.",
+  AUDIENCE: "Rewrite for the requested audience.",
+};
+
+function nodeText(node: ProseMirrorNode): string {
+  if (node.type === "text") return node.text ?? "";
+  return (node.content ?? []).map(nodeText).join(" ");
+}
+
+function collectBlockMap(doc: ProseMirrorNode): Map<string, ProseMirrorNode> {
+  const map = new Map<string, ProseMirrorNode>();
+  const walk = (node: ProseMirrorNode): void => {
+    const id = node.attrs?.id;
+    if (typeof id === "string" && id) map.set(id, node);
+    for (const child of node.content ?? []) walk(child);
+  };
+  walk(doc);
+  return map;
+}
+
+/**
+ * Apply structured ops to a deep copy of the doc. replace_block keeps
+ * the target block id (stable anchor); inserted nodes get fresh ids
+ * from assignBlockIds afterwards.
+ */
+function applyEditOps(doc: ProseMirrorNode, ops: DocumentEditOp[]): ProseMirrorNode {
+  const copy = JSON.parse(JSON.stringify(doc)) as ProseMirrorNode;
+  const transform = (children: ProseMirrorNode[]): ProseMirrorNode[] => {
+    const out: ProseMirrorNode[] = [];
+    for (const child of children) {
+      const id = typeof child.attrs?.id === "string" ? child.attrs.id : null;
+      const matching = id ? ops.filter((op) => op.blockId === id) : [];
+      let current: ProseMirrorNode | null = child;
+      const inserts: ProseMirrorNode[] = [];
+      for (const op of matching) {
+        if (op.type === "delete_block") current = null;
+        if (op.type === "replace_block" && current) {
+          const node = JSON.parse(JSON.stringify(op.node)) as ProseMirrorNode;
+          node.attrs = { ...(node.attrs ?? {}), id };
+          current = node;
+        }
+        if (op.type === "insert_after") {
+          inserts.push(JSON.parse(JSON.stringify(op.node)) as ProseMirrorNode);
+        }
+      }
+      if (current) {
+        if (current.content) current.content = transform(current.content);
+        out.push(current);
+      }
+      out.push(...inserts);
+    }
+    return out;
+  };
+  copy.content = transform(copy.content ?? []);
+  return copy;
+}
+
+/**
+ * 3.4.7: inline AI editing. The model returns structured ops anchored
+ * to stable block ids; ops are validated against the selection, the
+ * assembled document is staged through StagedChanges (never written
+ * directly), and approval applies it as one new revision.
+ */
+@Injectable()
+export class DocumentEditService {
+  constructor(
+    @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(StagedChangesService) private readonly staged: StagedChangesService,
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+  ) {}
+
+  private async assertMember(userId: string, projectId: string): Promise<void> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "suggest document edits");
+  }
+
+  private async audit(
+    userId: string,
+    projectId: string,
+    action: string,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { workspaceId: true },
+      });
+      await prisma.auditEvent.create({
+        data: {
+          actorId: userId,
+          action,
+          entity: "project",
+          entityId: projectId,
+          workspaceId: project?.workspaceId,
+          metadata: JSON.stringify(metadata),
+        },
+      });
+    } catch {
+      // Best-effort audit.
+    }
+  }
+
+  private parseDoc(content: string): ProseMirrorNode {
+    const doc = parseProseMirrorDoc(content);
+    if (!doc) throw new BadRequestException("Stored document content is not valid.");
+    return doc;
+  }
+
+  private validateOps(
+    ops: DocumentEditOp[],
+    doc: ProseMirrorNode,
+    allowedBlockIds: Set<string>,
+  ): void {
+    const existing = collectBlockMap(doc);
+    for (const op of ops) {
+      if (!existing.has(op.blockId)) {
+        throw new BadRequestException(`Edit targets unknown block "${op.blockId}".`);
+      }
+      if (!allowedBlockIds.has(op.blockId)) {
+        throw new BadRequestException("AI edit attempted to change content outside the selection.");
+      }
+    }
+  }
+
+  private assembleProposed(doc: ProseMirrorNode, ops: DocumentEditOp[]): string {
+    const proposed = assignBlockIds(applyEditOps(doc, ops), randomUUID);
+    const issues = validateBlockIds(proposed);
+    if (issues.length > 0) {
+      throw new BadRequestException(`Proposed edit is invalid: ${issues.join(" ")}`);
+    }
+    const content = JSON.stringify(proposed);
+    if (content.length > MAX_CONTENT_CHARS) {
+      throw new BadRequestException("Proposed document exceeds the maximum content size.");
+    }
+    return content;
+  }
+
+  private toResult(
+    stagedChangeId: string,
+    baseRevision: number,
+    ops: DocumentEditOp[],
+    doc: ProseMirrorNode,
+  ): SuggestEditResultDto {
+    const blocks = collectBlockMap(doc);
+    const results: DocumentEditOpResult[] = ops.map((op) => {
+      const before = blocks.get(op.blockId);
+      const beforeText = before ? nodeText(before).trim() : "";
+      const afterText = op.type === "delete_block" ? "" : nodeText(op.node).trim();
+      return {
+        type: op.type,
+        blockId: op.blockId,
+        ...(op.type !== "delete_block" ? { node: op.node } : {}),
+        beforeText,
+        afterText,
+      };
+    });
+    return { stagedChangeId, baseRevision, ops: results };
+  }
+
+  async suggestEdit(
+    userId: string,
+    artifactId: string,
+    input: SuggestEditRequestInput,
+  ): Promise<SuggestEditResultDto> {
+    const doc = await this.documents.getDocument(userId, artifactId);
+    await this.assertMember(userId, doc.projectId);
+    if (doc.currentRevision !== input.baseRevision) {
+      throw new ConflictException(
+        "Document changed since you loaded it (stale base revision). Reload and try again.",
+      );
+    }
+    const parsed = this.parseDoc(doc.content);
+    const blocks = collectBlockMap(parsed);
+    for (const blockId of input.blockIds) {
+      if (!blocks.has(blockId)) {
+        throw new BadRequestException(`Selected block "${blockId}" was not found.`);
+      }
+    }
+
+    const selectedText = input.blockIds
+      .map((blockId) => nodeText(blocks.get(blockId) as ProseMirrorNode).trim())
+      .join("\n");
+    const instruction = [
+      ACTION_INSTRUCTIONS[input.action],
+      input.instruction ? `Additional instruction: ${input.instruction}` : "",
+      "Return structured ops (replace_block / insert_after / delete_block) only.",
+      `Selected block ids: ${input.blockIds.join(", ")}`,
+      `Selected text:\n${selectedText}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const result = await this.ai.generateStructured({
+      messages: [
+        {
+          role: "system",
+          content:
+            "You propose structured document edits as JSON ops anchored to block ids. Never invent block ids.",
+        },
+        { role: "user", content: `${instruction}\n${EDIT_MARKER}` },
+      ],
+    });
+    const parsedOutput = editOutputSchema.safeParse(result.data);
+    if (!parsedOutput.success) {
+      throw new BadRequestException("AI returned an invalid edit proposal. Nothing was staged.");
+    }
+    const ops = parsedOutput.data.ops;
+    this.validateOps(ops, parsed, new Set(input.blockIds));
+    const proposedContent = this.assembleProposed(parsed, ops);
+
+    const staged = await this.staged.proposeEdit({
+      userId,
+      projectId: doc.projectId,
+      artifactId,
+      baseVersion: doc.currentRevision,
+      proposedContent,
+    });
+    await this.audit(userId, doc.projectId, "document.suggest_edit", {
+      artifactId,
+      stagedChangeId: staged.id,
+      action: input.action,
+      opCount: ops.length,
+    });
+    return this.toResult(staged.id, doc.currentRevision, ops, parsed);
+  }
+
+  /** Edit-suggestion flow: replace a pending suggestion with edited ops. */
+  async reviseSuggestion(
+    userId: string,
+    artifactId: string,
+    input: ReviseSuggestionRequestInput,
+  ): Promise<SuggestEditResultDto> {
+    const existing = await this.staged.getChange(userId, input.stagedChangeId);
+    if (existing.artifactId !== artifactId) {
+      throw new ConflictException("Staged change does not belong to this document.");
+    }
+    if (existing.state !== "PENDING") {
+      throw new ConflictException("Only a pending suggestion can be edited.");
+    }
+    const doc = await this.documents.getDocument(userId, artifactId);
+    await this.assertMember(userId, doc.projectId);
+    if (doc.currentRevision !== existing.baseVersion) {
+      throw new ConflictException(
+        "Document changed since the suggestion was made. Reload and try again.",
+      );
+    }
+    const parsed = this.parseDoc(doc.content);
+    this.validateOps(input.ops, parsed, new Set(input.ops.map((op) => op.blockId)));
+    const proposedContent = this.assembleProposed(parsed, input.ops);
+    // Supersede: requester withdraws the old suggestion, then re-stages.
+    await this.staged.cancel(userId, input.stagedChangeId);
+    const staged = await this.staged.proposeEdit({
+      userId,
+      projectId: doc.projectId,
+      artifactId,
+      baseVersion: doc.currentRevision,
+      proposedContent,
+    });
+    await this.audit(userId, doc.projectId, "document.suggest_edit_revised", {
+      artifactId,
+      stagedChangeId: staged.id,
+      replaces: input.stagedChangeId,
+    });
+    return this.toResult(staged.id, doc.currentRevision, input.ops, parsed);
+  }
+}

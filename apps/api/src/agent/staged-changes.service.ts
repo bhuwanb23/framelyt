@@ -111,4 +111,11 @@ export class StagedChangesService {
     await this.approvals.rejectByStaged(userId, changeId, {});
     return this.getChange(userId, changeId);
   }
+
+  /** 3.4.7: requester withdraws their own pending suggestion. */
+  async cancel(userId: string, changeId: string): Promise<StagedChangeDto> {
+    await this.loadChange(userId, changeId);
+    await this.approvals.cancelByStaged(userId, changeId, {});
+    return this.getChange(userId, changeId);
+  }
 }

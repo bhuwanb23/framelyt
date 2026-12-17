@@ -14,7 +14,7 @@ import { Placeholder } from "@tiptap/extension-placeholder";
 import { Image } from "@tiptap/extension-image";
 import type { ArtifactRevisionDto, DocumentDto } from "@onesource/shared";
 import { ApiError, apiFetch } from "@/lib/api-client";
-import { getDocument, updateDocument } from "@/lib/api/documents";
+import { generateSection, getDocument, updateDocument } from "@/lib/api/documents";
 import { useIde } from "@/features/ide/state/ide-context";
 import { BlockIdExtension, SlashMenu, ensureBlockIds } from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
@@ -294,6 +294,33 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifactId]);
 
+  // 3.4.6: generate one section's paragraphs with AI and append them;
+  // normal autosave persists (block ids are ensured on save).
+  const generateSectionIntoDoc = async (): Promise<void> => {
+    const ed = editorRef.current;
+    if (!ed || !saved || saved.status === "ARCHIVED") return;
+    const heading = window.prompt("New section heading", outline[0]?.text ?? "New section")?.trim();
+    if (!heading) return;
+    const instruction = window.prompt("What should this section contain?", "")?.trim() ?? "";
+    try {
+      const result = await generateSection(artifactId, {
+        heading,
+        instruction: instruction || undefined,
+      });
+      const nodes = [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: result.heading }] },
+        ...result.paragraphs.map((paragraph) => ({
+          type: "paragraph",
+          content: [{ type: "text", text: paragraph }],
+        })),
+      ];
+      ed.commands.insertContentAt(ed.state.doc.content.size, nodes);
+      ed.commands.focus("end");
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Section generation failed");
+    }
+  };
+
   const discardLocal = (): void => {
     if (!saved) return;
     applyRemote(saved, false);
@@ -450,6 +477,15 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           style={{ borderColor: "var(--border)" }}
         >
           History
+        </button>
+        <button
+          type="button"
+          disabled={archived}
+          onClick={() => void generateSectionIntoDoc()}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--border)" }}
+        >
+          Generate section
         </button>
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>

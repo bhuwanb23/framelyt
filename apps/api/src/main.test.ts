@@ -3057,6 +3057,328 @@ describe("API integration", () => {
       .expect(404);
   });
 
+  it("Subphase 3.4.7: inline AI editing — staged ops anchored to selection, approve applies only selected block, revise supersedes, authz", async () => {
+    const stamp = Date.now() + 17;
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerEmail = `edit-owner-${stamp}@example.com`;
+    const viewerEmail = `edit-viewer-${stamp}@example.com`;
+    const outsiderEmail = `edit-outsider-${stamp}@example.com`;
+    const ownerCookie = await register(ownerEmail, "Edit Owner");
+    await register(viewerEmail, "Edit Viewer");
+    await register(outsiderEmail, "Edit Outsider");
+    const viewerCookie = await signIn(viewerEmail);
+    const outsiderCookie = await signIn(outsiderEmail);
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Edit WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Edit Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h1", level: 2 },
+          content: [{ type: "text", text: "Login Plan" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p1" },
+          content: [{ type: "text", text: "Users should be able to log in quickly." }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p2" },
+          content: [{ type: "text", text: "Keep this paragraph unchanged." }],
+        },
+      ],
+    });
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .send({ documentType: "PRD", title: "Login PRD", content })
+      .expect(201);
+    const artifactId = created.body.artifactId as string;
+
+    // Suggest: ops staged, anchored to the selected block only; the
+    // document itself is untouched until approval.
+    const suggestion = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/suggest-edit`)
+      .set("Cookie", ownerCookie)
+      .send({ blockIds: ["p1"], baseRevision: 1, action: "REWRITE" })
+      .expect(201);
+    expect(suggestion.body.stagedChangeId).toBeTruthy();
+    expect(suggestion.body.baseRevision).toBe(1);
+    expect(suggestion.body.ops).toHaveLength(1);
+    expect(suggestion.body.ops[0].type).toBe("replace_block");
+    expect(suggestion.body.ops[0].blockId).toBe("p1");
+    expect(suggestion.body.ops[0].beforeText).toContain("log in quickly");
+    expect(suggestion.body.ops[0].afterText).toContain("Rewritten selection");
+
+    const unchanged = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(unchanged.body.currentRevision).toBe(1);
+    expect(unchanged.body.content as string).toContain("log in quickly");
+
+    // Stale base revision is a conflict, not a silent overwrite.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/suggest-edit`)
+      .set("Cookie", ownerCookie)
+      .send({ blockIds: ["p1"], baseRevision: 99, action: "REWRITE" })
+      .expect(409);
+
+    // Approve (owner) applies exactly one revised block as revision 2.
+    await request(app.getHttpServer())
+      .post(`/api/v1/staged-changes/${suggestion.body.stagedChangeId}/approve`)
+      .set("Cookie", ownerCookie)
+      .send({ expectedBaseVersion: 1 })
+      .expect(201);
+    const applied = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(applied.body.currentRevision).toBe(2);
+    expect(applied.body.content as string).toContain("Rewritten selection");
+    expect(applied.body.content as string).toContain("Keep this paragraph unchanged.");
+    expect(applied.body.content as string).not.toContain("log in quickly");
+
+    // Edit-suggestion: revise supersedes the pending staged change.
+    const second = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/suggest-edit`)
+      .set("Cookie", ownerCookie)
+      .send({ blockIds: ["p2"], baseRevision: 2, action: "EXPAND" })
+      .expect(201);
+    const revised = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/suggest-edit/revise`)
+      .set("Cookie", ownerCookie)
+      .send({
+        stagedChangeId: second.body.stagedChangeId,
+        ops: [
+          {
+            type: "replace_block",
+            blockId: "p2",
+            node: {
+              type: "paragraph",
+              content: [{ type: "text", text: "Edited suggestion text." }],
+            },
+          },
+        ],
+      })
+      .expect(201);
+    expect(revised.body.stagedChangeId).not.toBe(second.body.stagedChangeId);
+    expect(revised.body.ops[0].afterText).toContain("Edited suggestion text.");
+    const oldStaged = await request(app.getHttpServer())
+      .get(`/api/v1/staged-changes/${second.body.stagedChangeId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(oldStaged.body.state).not.toBe("PENDING");
+
+    // Requester can withdraw their own pending suggestion.
+    await request(app.getHttpServer())
+      .post(`/api/v1/staged-changes/${revised.body.stagedChangeId}/cancel`)
+      .set("Cookie", ownerCookie)
+      .expect(201);
+
+    // Authz: viewer cannot suggest; outsider cannot access the document.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/suggest-edit`)
+      .set("Cookie", viewerCookie)
+      .send({ blockIds: ["p2"], baseRevision: 2, action: "REWRITE" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/suggest-edit`)
+      .set("Cookie", outsiderCookie)
+      .send({ blockIds: ["p2"], baseRevision: 2, action: "REWRITE" })
+      .expect(404);
+  });
+
+  it("Subphase 3.4.6: AI document generation — preview validates + persists nothing, save works, section gen, invalid output rejected, authz", async () => {
+    const stamp = Date.now() + 13;
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerEmail = `gen-owner-${stamp}@example.com`;
+    const viewerEmail = `gen-viewer-${stamp}@example.com`;
+    const outsiderEmail = `gen-outsider-${stamp}@example.com`;
+    const ownerCookie = await register(ownerEmail, "Gen Owner");
+    await register(viewerEmail, "Gen Viewer");
+    await register(outsiderEmail, "Gen Outsider");
+    const viewerCookie = await signIn(viewerEmail);
+    const outsiderCookie = await signIn(outsiderEmail);
+
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Gen WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Gen Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    type WalkNode = {
+      type?: string;
+      attrs?: { id?: unknown };
+      content?: WalkNode[];
+      text?: string;
+    };
+    const collect = (content: string, pick: (node: WalkNode) => string | null): string[] => {
+      const out: string[] = [];
+      const walk = (node: WalkNode): void => {
+        const value = pick(node);
+        if (value !== null) out.push(value);
+        for (const child of node.content ?? []) walk(child);
+      };
+      walk(JSON.parse(content) as WalkNode);
+      return out;
+    };
+
+    // Generate -> preview DTO only: structured, references + assumptions
+    // attached, unique block ids, and NOT persisted.
+    const preview = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/generate`)
+      .set("Cookie", ownerCookie)
+      .send({
+        prompt: "Create a complete PRD for our onboarding improvement initiative",
+        documentType: "PRD",
+        title: "Onboarding PRD (generated)",
+      })
+      .expect(201);
+    expect(preview.body.title).toBe("Onboarding PRD (generated)");
+    expect(preview.body.documentType).toBe("PRD");
+    expect(preview.body.templateId).toBeNull();
+    const headings = collect(preview.body.content as string, (node) =>
+      node.type === "heading" ? (node.content ?? []).map((n) => n.text ?? "").join("") : null,
+    );
+    expect(headings).toContain("Problem");
+    expect(headings).toContain("Goals");
+    const ids = collect(preview.body.content as string, (node) =>
+      typeof node.attrs?.id === "string" ? node.attrs.id : null,
+    );
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect((preview.body.references as unknown[]).length).toBeGreaterThanOrEqual(1);
+    expect((preview.body.assumptions as unknown[]).length).toBeGreaterThanOrEqual(1);
+
+    const before = await request(app.getHttpServer())
+      .get(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect((before.body as unknown[]).length).toBe(0);
+
+    // Save the preview through the normal create path.
+    const saved = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", ownerCookie)
+      .send({
+        documentType: preview.body.documentType,
+        title: preview.body.title,
+        content: preview.body.content,
+      })
+      .expect(201);
+    const artifactId = saved.body.artifactId as string;
+    expect(saved.body.currentRevision).toBe(1);
+
+    // Section generation returns paragraphs without mutating the revision.
+    const section = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${artifactId}/generate-section`)
+      .set("Cookie", ownerCookie)
+      .send({ heading: "Risks", instruction: "List launch risks" })
+      .expect(201);
+    expect(section.body.heading).toBe("Risks");
+    expect((section.body.paragraphs as unknown[]).length).toBeGreaterThanOrEqual(1);
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(after.body.currentRevision).toBe(1);
+
+    // Malformed model output is refused (400) and persists nothing.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/generate`)
+      .set("Cookie", ownerCookie)
+      .send({ prompt: "DOCUMENT_GENERATE_JSON_INVALID produce broken output" })
+      .expect(400);
+
+    // Authz: viewer cannot generate; outsider cannot access the project.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/generate`)
+      .set("Cookie", viewerCookie)
+      .send({ prompt: "Viewer attempt" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/generate`)
+      .set("Cookie", outsiderCookie)
+      .send({ prompt: "Outsider attempt" })
+      .expect(404);
+  });
+
   it("Subphase 3.4.5: document templates — built-in seeds scoped, instantiate with variables, CRUD + versioning, authz", async () => {
     const stamp = Date.now() + 11;
     const password = "TestPass123!";

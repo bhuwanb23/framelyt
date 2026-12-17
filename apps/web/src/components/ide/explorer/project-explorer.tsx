@@ -11,6 +11,7 @@ import {
   listTemplates,
 } from "@/lib/api/documents";
 import { documentTypeSchema, type DocumentTemplateDto, type DocumentType } from "@onesource/shared";
+import { GenerateDocumentDialog } from "@/components/ide/document/generate-document-dialog";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorites";
 import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
@@ -94,6 +95,8 @@ export function ProjectExplorer(): JSX.Element {
     };
   }, [ide.projectId, ide.dataVersion]);
   const selectedTemplate = templates.find((template) => template.id === templateId) ?? null;
+  // 3.4.6: AI generation dialog.
+  const [generateOpen, setGenerateOpen] = useState(false);
   const {
     entities,
     error: brainError,
@@ -516,7 +519,33 @@ export function ProjectExplorer(): JSX.Element {
         >
           New document
         </button>
+        <button
+          type="button"
+          onClick={() => setGenerateOpen(true)}
+          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+        >
+          Generate with AI
+        </button>
       </div>
+
+      {generateOpen ? (
+        <GenerateDocumentDialog
+          projectId={ide.projectId}
+          templates={templates}
+          onClose={() => setGenerateOpen(false)}
+          onCreated={(dto) => {
+            ide.bumpDataVersion();
+            ide.openTab({
+              kind: "artifact",
+              id: `artifact:${dto.artifactId}`,
+              title: dto.title,
+              projectId: ide.projectId,
+            });
+            setGenerateOpen(false);
+            setNote(`Created document "${dto.title}".`);
+          }}
+        />
+      ) : null}
 
       <div className="mt-2">
         <label className="sr-only" htmlFor="explorer-document-template">

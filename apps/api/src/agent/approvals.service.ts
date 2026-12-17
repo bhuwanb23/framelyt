@@ -489,4 +489,19 @@ export class ApprovalsService {
     }
     return this.reject(userId, current.id, input);
   }
+
+  /** 3.4.7: requester withdraws their own staged suggestion (supersede/discard). */
+  async cancelByStaged(
+    userId: string,
+    stagedChangeId: string,
+    input: DecisionNoteInput,
+  ): Promise<ApprovalDto> {
+    const row = await this.loadByStaged(stagedChangeId);
+    if (!row) {
+      throw new BadRequestException(
+        "This staged change predates approval requests. Create a new proposal.",
+      );
+    }
+    return this.cancel(userId, row.id, input);
+  }
 }

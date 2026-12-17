@@ -276,6 +276,185 @@ export const instantiateTemplateSchema = z
   .strict();
 export type InstantiateTemplateInput = z.input<typeof instantiateTemplateSchema>;
 
+// --- AI document generation (3.4.6) --------------------------------------
+// The model returns section/paragraph text plus references and assumptions;
+// the server assembles and validates ProseMirror JSON. Raw model node trees
+// are never persisted.
+
+// Model-output schemas strip unknown keys (providers may add fields);
+// client request schemas below stay strict.
+export const generatedSectionSchema = z.object({
+  heading: shortText,
+  level: z.number().int().min(1).max(3).default(2),
+  paragraphs: z.array(z.string().trim().min(1).max(4000)).min(1).max(30),
+});
+export type GeneratedSection = z.infer<typeof generatedSectionSchema>;
+
+export const generatedReferenceSchema = z.object({
+  label: shortText,
+  sourceId: idSchema.nullable().optional(),
+});
+export type GeneratedReference = z.infer<typeof generatedReferenceSchema>;
+
+export const generateDocumentOutputSchema = z.object({
+  title: shortText,
+  sections: z.array(generatedSectionSchema).min(1).max(40),
+  references: z.array(generatedReferenceSchema).max(50).default([]),
+  assumptions: z.array(z.string().trim().min(1).max(1000)).max(50).default([]),
+});
+export type GenerateDocumentOutput = z.infer<typeof generateDocumentOutputSchema>;
+
+export const generateSectionOutputSchema = z.object({
+  paragraphs: z.array(z.string().trim().min(1).max(4000)).min(1).max(30),
+});
+export type GenerateSectionOutput = z.infer<typeof generateSectionOutputSchema>;
+
+export const generateDocumentRequestSchema = z
+  .object({
+    prompt: z.string().trim().min(1).max(2000),
+    documentType: documentTypeSchema.optional(),
+    templateId: idSchema.optional(),
+    sourceArtifactIds: z.array(idSchema).max(10).default([]),
+    title: shortText.optional(),
+  })
+  .strict();
+export type GenerateDocumentRequestInput = z.input<typeof generateDocumentRequestSchema>;
+
+export const generateDocumentPreviewDtoSchema = z.object({
+  title: shortText,
+  documentType: documentTypeSchema,
+  content: artifactContentSchema,
+  references: z.array(generatedReferenceSchema),
+  assumptions: z.array(z.string()),
+  templateId: idSchema.nullable(),
+});
+export type GenerateDocumentPreviewDto = z.infer<typeof generateDocumentPreviewDtoSchema>;
+
+export const generateSectionRequestSchema = z
+  .object({
+    heading: shortText,
+    instruction: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type GenerateSectionRequestInput = z.input<typeof generateSectionRequestSchema>;
+
+export const generateSectionResultDtoSchema = z.object({
+  heading: shortText,
+  paragraphs: z.array(z.string()),
+});
+export type GenerateSectionResultDto = z.infer<typeof generateSectionResultDtoSchema>;
+
+/** Assemble validated generation output into a ProseMirror doc JSON string. */
+export function generatedOutputToProseMirrorDocString(
+  sections: GeneratedSection[],
+  idFactory: () => string,
+): string {
+  const content: ProseMirrorNode[] = [];
+  const textNode = (text: string): ProseMirrorNode => ({ type: "text", text });
+  for (const section of sections) {
+    content.push({
+      type: "heading",
+      attrs: { level: section.level ?? 2 },
+      content: [textNode(section.heading)],
+    });
+    for (const paragraph of section.paragraphs) {
+      content.push({ type: "paragraph", content: [textNode(paragraph)] });
+    }
+  }
+  return JSON.stringify(assignBlockIds({ type: "doc", content }, idFactory));
+}
+
+// --- Inline AI editing (3.4.7) -------------------------------------------
+// AI returns structured edit operations against stable block ids — never
+// unrestricted HTML. Suggestions are staged (StagedChanges/Approvals);
+// accepting applies the assembled document as one new revision.
+
+export const proseMirrorNodeSchema: z.ZodType<ProseMirrorNode> = z.lazy(() =>
+  z.object({
+    type: z.string().trim().min(1).max(100),
+    attrs: z.record(z.string(), z.unknown()).optional(),
+    content: z.array(proseMirrorNodeSchema).max(500).optional(),
+    text: z.string().max(10000).optional(),
+    marks: z
+      .array(
+        z.object({
+          type: z.string().trim().min(1).max(100),
+          attrs: z.record(z.string(), z.unknown()).optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
+  }),
+);
+
+export const documentEditOpSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("replace_block"),
+    blockId: idSchema,
+    node: proseMirrorNodeSchema,
+  }),
+  z.object({
+    type: z.literal("insert_after"),
+    blockId: idSchema,
+    node: proseMirrorNodeSchema,
+  }),
+  z.object({
+    type: z.literal("delete_block"),
+    blockId: idSchema,
+  }),
+]);
+export type DocumentEditOp = z.infer<typeof documentEditOpSchema>;
+
+export const documentEditActionSchema = z.enum([
+  "REWRITE",
+  "EXPAND",
+  "SHORTEN",
+  "CLARIFY",
+  "CRITIQUE",
+  "SUMMARIZE",
+  "TRANSLATE",
+  "EXAMPLES",
+  "ACCEPTANCE_CRITERIA",
+  "ASSUMPTIONS",
+  "TECHNICAL_PRECISION",
+  "AUDIENCE",
+]);
+export type DocumentEditAction = z.infer<typeof documentEditActionSchema>;
+
+export const suggestEditRequestSchema = z
+  .object({
+    blockIds: z.array(idSchema).min(1).max(20),
+    baseRevision: z.number().int().min(1),
+    action: documentEditActionSchema,
+    instruction: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type SuggestEditRequestInput = z.input<typeof suggestEditRequestSchema>;
+
+export const documentEditOpResultSchema = z.object({
+  type: z.enum(["replace_block", "insert_after", "delete_block"]),
+  blockId: idSchema,
+  node: proseMirrorNodeSchema.optional(),
+  beforeText: z.string(),
+  afterText: z.string(),
+});
+export type DocumentEditOpResult = z.infer<typeof documentEditOpResultSchema>;
+
+export const suggestEditResultDtoSchema = z.object({
+  stagedChangeId: idSchema,
+  baseRevision: z.number().int().min(1),
+  ops: z.array(documentEditOpResultSchema).min(1),
+});
+export type SuggestEditResultDto = z.infer<typeof suggestEditResultDtoSchema>;
+
+export const reviseSuggestionRequestSchema = z
+  .object({
+    stagedChangeId: idSchema,
+    ops: z.array(documentEditOpSchema).min(1).max(20),
+  })
+  .strict();
+export type ReviseSuggestionRequestInput = z.input<typeof reviseSuggestionRequestSchema>;
+
 /** Replace {{name}} placeholders; unknown names stay visible as {{name}}. */
 export function substituteTemplateVariables(
   text: string,

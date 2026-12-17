@@ -3,15 +3,28 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   createDocumentSchema,
   duplicateDocumentSchema,
+  generateDocumentRequestSchema,
+  generateSectionRequestSchema,
+  reviseSuggestionRequestSchema,
+  suggestEditRequestSchema,
   updateDocumentSchema,
   type CreateDocumentInput,
   type DocumentDto,
   type DocumentSummaryDto,
   type DuplicateDocumentInput,
+  type GenerateDocumentPreviewDto,
+  type GenerateDocumentRequestInput,
+  type GenerateSectionRequestInput,
+  type GenerateSectionResultDto,
+  type ReviseSuggestionRequestInput,
+  type SuggestEditRequestInput,
+  type SuggestEditResultDto,
   type UpdateDocumentInput,
 } from "@onesource/shared";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
+import { DocumentEditService } from "./document-edit.service.js";
+import { DocumentGenerationService } from "./document-generation.service.js";
 import { DocumentsService } from "./documents.service.js";
 
 /**
@@ -24,7 +37,11 @@ import { DocumentsService } from "./documents.service.js";
 @UseGuards(AuthGuard)
 @Controller()
 export class DocumentsController {
-  constructor(@Inject(DocumentsService) private readonly documents: DocumentsService) {}
+  constructor(
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(DocumentGenerationService) private readonly generation: DocumentGenerationService,
+    @Inject(DocumentEditService) private readonly edits: DocumentEditService,
+  ) {}
 
   @Post("projects/:id/documents")
   @ApiOperation({ summary: "Create a document (member+)" })
@@ -56,6 +73,50 @@ export class DocumentsController {
     @Body(new ZodValidationPipe(updateDocumentSchema)) body: UpdateDocumentInput,
   ): Promise<DocumentDto> {
     return this.documents.updateDocument(req.user?.id ?? "", id, body);
+  }
+
+  // 3.4.6: preview-only generation — nothing persists until the client
+  // saves the preview through POST projects/:id/documents.
+  @Post("projects/:id/documents/generate")
+  @ApiOperation({ summary: "Generate a document preview with AI (member+; not persisted)" })
+  generate(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateDocumentRequestSchema)) body: GenerateDocumentRequestInput,
+  ): Promise<GenerateDocumentPreviewDto> {
+    return this.generation.generatePreview(req.user?.id ?? "", id, body);
+  }
+
+  @Post("documents/:id/generate-section")
+  @ApiOperation({ summary: "Generate one section's paragraphs with AI (member+; not persisted)" })
+  generateSection(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateSectionRequestSchema)) body: GenerateSectionRequestInput,
+  ): Promise<GenerateSectionResultDto> {
+    return this.generation.generateSection(req.user?.id ?? "", id, body);
+  }
+
+  // 3.4.7: inline AI editing — suggestions stage through
+  // StagedChanges/Approvals; nothing applies until approval.
+  @Post("documents/:id/suggest-edit")
+  @ApiOperation({ summary: "Stage an AI edit suggestion for selected blocks (member+)" })
+  suggestEdit(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(suggestEditRequestSchema)) body: SuggestEditRequestInput,
+  ): Promise<SuggestEditResultDto> {
+    return this.edits.suggestEdit(req.user?.id ?? "", id, body);
+  }
+
+  @Post("documents/:id/suggest-edit/revise")
+  @ApiOperation({ summary: "Replace a pending suggestion with edited ops (requester)" })
+  reviseSuggestion(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(reviseSuggestionRequestSchema)) body: ReviseSuggestionRequestInput,
+  ): Promise<SuggestEditResultDto> {
+    return this.edits.reviseSuggestion(req.user?.id ?? "", id, body);
   }
 
   @Post("documents/:id/duplicate")

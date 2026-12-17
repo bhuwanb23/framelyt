@@ -1,0 +1,204 @@
+import { BadRequestException, Inject, Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { prisma } from "@onesource/database";
+import {
+  generateDocumentOutputSchema,
+  generateSectionOutputSchema,
+  generatedOutputToProseMirrorDocString,
+  parseProseMirrorDoc,
+  validateBlockIds,
+  type GenerateDocumentPreviewDto,
+  type GenerateDocumentRequestInput,
+  type GenerateSectionRequestInput,
+  type GenerateSectionResultDto,
+} from "@onesource/shared";
+import { AiGatewayService } from "../ai/ai.service.js";
+import { AuthorizationService } from "../common/authorization.service.js";
+import { ContextService } from "../context/context.service.js";
+import { DocumentsService } from "./documents.service.js";
+import { TemplatesService } from "./templates.service.js";
+
+const GENERATE_MARKER = "DOCUMENT_GENERATE_JSON_REQUEST";
+const MAX_CONTENT_CHARS = 256_000;
+
+// Reliability contract (spec §10): missing information is marked as
+// assumptions, claims cite references, and metrics/quotes/dates are
+// never invented. Enforced again structurally: the model returns text
+// sections only, and the server assembles/validates ProseMirror JSON.
+const SYSTEM_CONTRACT = [
+  "You generate structured product documents as JSON.",
+  "Return ONLY the requested JSON shape.",
+  "Never invent metrics, customer quotations, or approval dates.",
+  "When information is missing, put it in assumptions instead of guessing.",
+  "Attach references for claims grounded in the provided context.",
+  "Write concrete, testable product language; mark uncertainty explicitly.",
+].join(" ");
+
+/**
+ * 3.4.6: AI document generation. Produces a preview DTO only — nothing
+ * is persisted until the client saves it through the normal documents
+ * API (preview-before-save). Context comes from the existing Stage 3.2
+ * context service; full Product Brain retrieval arrives with 3.3/3.4.9.
+ */
+@Injectable()
+export class DocumentGenerationService {
+  constructor(
+    @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+    @Inject(ContextService) private readonly context: ContextService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(TemplatesService) private readonly templates: TemplatesService,
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+  ) {}
+
+  private async audit(
+    userId: string,
+    projectId: string,
+    action: string,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    try {
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { workspaceId: true },
+      });
+      await prisma.auditEvent.create({
+        data: {
+          actorId: userId,
+          action,
+          entity: "project",
+          entityId: projectId,
+          workspaceId: project?.workspaceId,
+          metadata: JSON.stringify(metadata),
+        },
+      });
+    } catch {
+      // Audit is best-effort; the generation result is the record.
+    }
+  }
+
+  private assembleAndValidate(
+    sections: Parameters<typeof generatedOutputToProseMirrorDocString>[0],
+  ): string {
+    const content = generatedOutputToProseMirrorDocString(sections, randomUUID);
+    if (content.length > MAX_CONTENT_CHARS) {
+      throw new BadRequestException("Generated document exceeds the maximum content size.");
+    }
+    const doc = parseProseMirrorDoc(content);
+    if (!doc || validateBlockIds(doc).length > 0) {
+      throw new BadRequestException("Generated document failed structural validation.");
+    }
+    return content;
+  }
+
+  async generatePreview(
+    userId: string,
+    projectId: string,
+    input: GenerateDocumentRequestInput,
+  ): Promise<GenerateDocumentPreviewDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "generate documents");
+    const template = input.templateId
+      ? await this.templates.getTemplate(userId, input.templateId)
+      : null;
+
+    const context = await this.context.buildContext(userId, projectId, {
+      prompt: input.prompt,
+      selectedArtifactId: input.sourceArtifactIds?.[0],
+      tokenBudget: 4000,
+    });
+
+    const templateInstruction = template
+      ? [
+          "",
+          `Use this template structure (headings in order): ${template.sections
+            .map((section) => section.heading)
+            .join(" | ")}`,
+          `Template guidance: ${template.sections
+            .map((section) => section.guidance ?? "")
+            .filter(Boolean)
+            .join(" ")}`,
+        ].join("\n")
+      : "";
+
+    const result = await this.ai.generateStructured({
+      messages: [
+        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+        {
+          role: "user",
+          content: `${context.userPrompt}${templateInstruction}\n${GENERATE_MARKER}`,
+        },
+      ],
+    });
+
+    const parsed = generateDocumentOutputSchema.safeParse(result.data);
+    if (!parsed.success) {
+      throw new BadRequestException(
+        "AI generation returned an invalid document structure. Nothing was saved.",
+      );
+    }
+    const output = parsed.data;
+    const content = this.assembleAndValidate(output.sections);
+
+    // Server-attached references from the context actually used, merged
+    // with model-returned references (dedupe by label).
+    const references = [...output.references];
+    const seen = new Set(references.map((ref) => ref.label));
+    for (const source of context.sources) {
+      const label = source.title;
+      if (label && !seen.has(label)) {
+        references.push({ label, sourceId: source.refId ?? null });
+        seen.add(label);
+      }
+    }
+
+    await this.audit(userId, projectId, "document.generate_preview", {
+      templateId: template?.id ?? null,
+      sourceCount: context.sources.length,
+      sectionCount: output.sections.length,
+    });
+
+    return {
+      title: input.title ?? output.title,
+      documentType: input.documentType ?? template?.documentType ?? "CUSTOM",
+      content,
+      references,
+      assumptions: output.assumptions,
+      templateId: template?.id ?? null,
+    };
+  }
+
+  async generateSection(
+    userId: string,
+    artifactId: string,
+    input: GenerateSectionRequestInput,
+  ): Promise<GenerateSectionResultDto> {
+    const doc = await this.documents.getDocument(userId, artifactId);
+    const { role } = await this.authz.assertProjectAccess(userId, doc.projectId);
+    this.authz.assertRole(role, "member", "generate document sections");
+
+    const instruction = input.instruction ?? "Write this section.";
+    const result = await this.ai.generateStructured({
+      messages: [
+        { role: "system", content: SYSTEM_CONTRACT },
+        {
+          role: "user",
+          content: [
+            `Document: ${doc.title} (${doc.documentType})`,
+            `Section heading: ${input.heading}`,
+            `Instruction: ${instruction}`,
+            GENERATE_MARKER,
+          ].join("\n"),
+        },
+      ],
+    });
+    const parsed = generateSectionOutputSchema.safeParse(result.data);
+    if (!parsed.success) {
+      throw new BadRequestException("AI section generation returned invalid output.");
+    }
+    await this.audit(userId, doc.projectId, "document.generate_section", {
+      artifactId,
+      heading: input.heading,
+    });
+    return { heading: input.heading, paragraphs: parsed.data.paragraphs };
+  }
+}

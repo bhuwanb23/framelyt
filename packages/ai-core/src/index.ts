@@ -202,6 +202,53 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.4.6: deterministic fake document generation for Document Studio
+    // tests (same marker pattern as PLAN_JSON_REQUEST). The INVALID
+    // marker returns a schema-breaking payload so callers can prove
+    // they refuse to persist malformed model output.
+    if (source.includes("DOCUMENT_GENERATE_JSON_INVALID")) {
+      payload = { broken: true };
+    } else if (source.includes("DOCUMENT_GENERATE_JSON_REQUEST")) {
+      const prompt = source.replace("DOCUMENT_GENERATE_JSON_REQUEST", "").trim().slice(0, 300);
+      const short = prompt.slice(0, 80);
+      payload = {
+        title: `Generated: ${short}`,
+        sections: [
+          {
+            heading: "Problem",
+            level: 2,
+            paragraphs: [`Problem statement for: ${short}`],
+          },
+          {
+            heading: "Goals",
+            level: 2,
+            paragraphs: ["Reduce onboarding time for new users.", "Increase activation."],
+          },
+        ],
+        paragraphs: [`Generated section content for: ${short}`],
+        references: [{ label: "Project context (fake test source)", sourceId: null }],
+        assumptions: ["Fake provider output: assumptions are illustrative in tests."],
+      };
+    }
+    // 3.4.7: deterministic fake inline edit. The editing service lists
+    // "Selected block ids: <id>, ..." in the prompt; echo the first id
+    // back as a replace_block target so tests prove anchoring works.
+    if (source.includes("DOCUMENT_EDIT_JSON_REQUEST")) {
+      const match = source.match(/Selected block ids:\s*([A-Za-z0-9_-]+)/);
+      const blockId = match?.[1] ?? "unknown-block";
+      payload = {
+        ops: [
+          {
+            type: "replace_block",
+            blockId,
+            node: {
+              type: "paragraph",
+              content: [{ type: "text", text: "Rewritten selection (fake test provider)." }],
+            },
+          },
+        ],
+      };
+    }
     const rawText = JSON.stringify(payload);
     const tokens = countApprox(source + rawText);
     return {

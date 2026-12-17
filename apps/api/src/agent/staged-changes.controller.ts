@@ -43,4 +43,12 @@ export class StagedChangesController {
   reject(@Req() req: AuthedRequest, @Param("id") id: string): Promise<StagedChangeDto> {
     return this.changes.reject(req.user?.id ?? "", id);
   }
+
+  // 3.4.7: requester withdraws their own pending suggestion (editor
+  // Reject / supersede path — distinct from approver rejection).
+  @Post("staged-changes/:id/cancel")
+  @ApiOperation({ summary: "Withdraw your own pending staged change (requester only)" })
+  cancel(@Req() req: AuthedRequest, @Param("id") id: string): Promise<StagedChangeDto> {
+    return this.changes.cancel(req.user?.id ?? "", id);
+  }
 }
