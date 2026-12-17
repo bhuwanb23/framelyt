@@ -428,19 +428,22 @@ export function AssistantPanel(): JSX.Element {
                       </span>
                     ) : (
                       <span className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left"
-                          aria-current={assistant.activeConversationId === conversation.id}
-                          onClick={() => void assistant.openConversation(conversation.id)}
-                        >
-                          <span className="block truncate">{conversation.title}</span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <button
+                            type="button"
+                            className="min-w-0 text-left"
+                            aria-label={`Open chat ${conversation.title}`}
+                            aria-current={assistant.activeConversationId === conversation.id}
+                            onClick={() => void assistant.openConversation(conversation.id)}
+                          >
+                            <span className="block truncate">{conversation.title}</span>
+                          </button>
                           <span style={{ color: "var(--muted)" }}>
                             {conversation.messageCount} messages ·{" "}
                             {new Date(conversation.updatedAt).toLocaleDateString()}
                             {conversation.archivedAt ? " · archived" : ""}
                           </span>
-                        </button>
+                        </span>
                         <button
                           type="button"
                           aria-label={`Rename chat ${conversation.title}`}
