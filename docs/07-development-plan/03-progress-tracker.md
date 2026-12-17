@@ -97,6 +97,8 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.4.7 Inline AI Editing | Done | Structured block ops (shared discriminated union), DocumentEditService staging full assembled PM docs via StagedChanges/Approvals, revise-supersede via requester cancel (new cancelByStaged pipeline path), bubble Ask AI + review panel (accept/reject/regenerate/edit) in DocumentEditor | API Subphase 3.4.7 test (anchored ops, stale 409, approve applies one block, revise/cancel, authz) + E2E document-inline-ai-edit green | plans/stage-3-feature-development/38-inline-ai-editing-3.4.7.md | Accept follows approver rules (owner/admin, self-approval setting); fake provider only |
 
+| 3.4.8 AI Agent Document Operations | Done | 10 document.* tools in registry/permissions/definitions delegating to Documents/Generation/Edit/Templates services (staged-only edits, DRAFT creation w/ provenance, request_review workflow, coded export stub to 3.4.17), forwardRef module wiring | API Subphase 3.4.8 test (ASK rejection, AGENT workflow, staged-only on APPROVED, step bound, export error, authz) + full suite 45/45 + all 5 document E2E specs green | plans/stage-3-feature-development/39-agent-document-operations-3.4.8.md | document.search is title-only; export stubbed until 3.4.17; fake provider only |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

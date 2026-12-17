@@ -27,6 +27,11 @@ test("document editor: rich text editing, autosave recovery, conflict banner", a
   await page.getByRole("button", { name: /create workspace/i }).click();
   await page.getByRole("link", { name: /doced workspace/i }).click();
   await page.getByLabel(/new project name/i).fill("StudyLoop");
+  // Guard the hydration race: controlled input must hold the value
+  // in React state before submit, or the POST never fires.
+  await expect(page.getByLabel(/new project name/i)).toHaveValue("StudyLoop", {
+    timeout: 15_000,
+  });
   await Promise.all([
     page.waitForResponse(
       (res) => res.url().includes("/projects") && res.request().method() === "POST",
