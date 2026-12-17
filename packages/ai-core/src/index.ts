@@ -112,6 +112,8 @@ export class TestAiProvider implements AiProvider {
         displayName: "Test model (fake)",
         capabilities: ["text", "streaming", "structured-output", "tool-calling"],
         contextLimit: 8192,
+        configured: true,
+        pricing: null,
       },
     ];
   }
@@ -272,8 +274,17 @@ export class OpenAiCompatibleProvider implements AiProvider {
           provider: "openai-compatible",
           id: m.id as string,
           displayName: m.id as string,
-          capabilities: ["text" as const],
+          // This adapter implements generate/stream/structured/tool-calling
+          // for every model it serves; per-model limits stay unknown (null).
+          capabilities: [
+            "text" as const,
+            "streaming" as const,
+            "structured-output" as const,
+            "tool-calling" as const,
+          ],
           contextLimit: null,
+          configured: this.isConfigured(),
+          pricing: null,
         }));
     } catch {
       return [];
@@ -508,6 +519,12 @@ export class ModelRegistry {
   async listAllModels(): Promise<ModelInfo[]> {
     const groups = await Promise.all(this.providers.map((p) => p.listModels().catch(() => [])));
     return groups.flat();
+  }
+
+  /** 3.2.13: every registered provider with its configured status, in
+   *  registration order — including stubs with no models to list. */
+  providerStatus(): Array<{ id: AiProviderId; configured: boolean }> {
+    return this.providers.map((p) => ({ id: p.id, configured: p.isConfigured() }));
   }
 }
 

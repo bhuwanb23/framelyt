@@ -27,7 +27,9 @@ import {
   type ChatStreamCancelDto,
   type ChatMessageDto,
   type ConversationDetail,
+  type ConversationMemoryDto,
   type CreateConversationInput,
+  type DeleteConversationMemoryDto,
   type InspectContextRequestInput,
   type SendChatRequestInput,
   type SendChatResponse,
@@ -138,6 +140,30 @@ export class ChatController {
   @ApiOperation({ summary: "Load one conversation with its messages (resume path) " })
   detail(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ConversationDetail> {
     return this.chat.getConversation(req.user?.id ?? "", id);
+  }
+
+  @Get("conversations/:id/memory")
+  @ApiOperation({ summary: "Conversation memory diagnostics (3.2.12, member only)" })
+  memory(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ConversationMemoryDto> {
+    return this.chat.getConversationMemory(req.user?.id ?? "", id);
+  }
+
+  @Post("conversations/:id/memory/refresh")
+  @ApiOperation({ summary: "Recompute the conversation summary from stored messages" })
+  refreshMemory(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ConversationMemoryDto> {
+    return this.chat.refreshConversationMemory(req.user?.id ?? "", id);
+  }
+
+  @Delete("conversations/:id/memory")
+  @ApiOperation({ summary: "Delete conversation memory (recent-history-only context)" })
+  deleteMemory(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<DeleteConversationMemoryDto> {
+    return this.chat.deleteConversationMemory(req.user?.id ?? "", id);
   }
 
   @Get("conversations/:id/messages")

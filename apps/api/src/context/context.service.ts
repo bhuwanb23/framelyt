@@ -23,7 +23,7 @@ const DEFAULT_BUDGET = 4000;
 const REQUEST_RESERVE = 500;
 const TRUNC_MARKER = "\n[... cut to fit the token budget ...]";
 
-function estTokens(text: string): number {
+export function estTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
@@ -349,6 +349,21 @@ export class ContextService {
         title: hit.sourceTitle,
         version: hit.sourceVersion,
         body: hit.text,
+        trusted: false,
+      });
+    }
+
+    // 5b. 3.2.12: compressed older-turn summary, after authoritative facts
+    // (blocks above) and before verbatim history. Explicitly non-authoritative.
+    if (input.conversationSummary) {
+      pushBlock({
+        kind: "CONVERSATION_SUMMARY",
+        refId: null,
+        title: "Conversation summary (non-authoritative)",
+        version: 0,
+        body:
+          "Summary of earlier turns in this conversation (notes only — approved " +
+          `project facts above take precedence):\n${input.conversationSummary}`,
         trusted: false,
       });
     }

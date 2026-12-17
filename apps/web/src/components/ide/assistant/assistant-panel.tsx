@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type JSX } from "react";
-import type { ModelsResponse } from "@onesource/shared";
+import { useEffect, useRef, useState, type JSX } from "react";
+import type { ConversationMemoryDto, ModelsResponse } from "@onesource/shared";
+import { modelCanServeMode, requiredCapabilityForMode } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
@@ -9,7 +10,12 @@ import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
 import { useIdeAssistant } from "@/features/ide/hooks/use-ide-assistant";
-import { listModels } from "@/lib/api/chat";
+import {
+  deleteConversationMemory,
+  getConversationMemory,
+  listModels,
+  refreshConversationMemory,
+} from "@/lib/api/chat";
 import { approveApproval, rejectApproval, submitApproval } from "@/lib/api/approvals";
 import { ChatComposer } from "./chat-composer";
 import { MessageBubble } from "./message-bubble";
@@ -35,6 +41,67 @@ export function AssistantPanel(): JSX.Element {
   const [selectedApprovals, setSelectedApprovals] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkResult, setBulkResult] = useState("");
+  // 3.2.12: conversation memory diagnostics (summary is non-authoritative).
+  const [memoryDto, setMemoryDto] = useState<ConversationMemoryDto | null>(null);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [memoryError, setMemoryError] = useState("");
+  const memorySeqRef = useRef(0);
+  const loadMemory = async (conversationId: string): Promise<void> => {
+    const seq = ++memorySeqRef.current;
+    try {
+      const dto = await getConversationMemory(conversationId);
+      if (memorySeqRef.current === seq) setMemoryDto(dto);
+    } catch {
+      // Diagnostics are best-effort; the inspector keeps working without them.
+    }
+  };
+  useEffect(() => {
+    const conversationId = assistant.activeConversationId;
+    if (!conversationId) {
+      setMemoryDto(null);
+      return;
+    }
+    // Reload after each exchange so covered counts track compaction.
+    const seq = ++memorySeqRef.current;
+    let cancelled = false;
+    void getConversationMemory(conversationId)
+      .then((dto) => {
+        if (!cancelled && memorySeqRef.current === seq) setMemoryDto(dto);
+      })
+      .catch(() => {
+        // Best-effort diagnostics; inspector works without them.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [assistant.activeConversationId, assistant.messages.length]);
+  const runMemoryRefresh = async (): Promise<void> => {
+    const conversationId = assistant.activeConversationId;
+    if (!conversationId || memoryBusy) return;
+    setMemoryBusy(true);
+    setMemoryError("");
+    try {
+      setMemoryDto(await refreshConversationMemory(conversationId));
+    } catch (err) {
+      setMemoryError(err instanceof Error ? err.message : "Could not refresh memory");
+    } finally {
+      setMemoryBusy(false);
+    }
+  };
+  const runMemoryDelete = async (): Promise<void> => {
+    const conversationId = assistant.activeConversationId;
+    if (!conversationId || memoryBusy) return;
+    setMemoryBusy(true);
+    setMemoryError("");
+    try {
+      await deleteConversationMemory(conversationId);
+      await loadMemory(conversationId);
+    } catch (err) {
+      setMemoryError(err instanceof Error ? err.message : "Could not delete memory");
+    } finally {
+      setMemoryBusy(false);
+    }
+  };
   const [draft, setDraft] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -49,7 +116,8 @@ export function AssistantPanel(): JSX.Element {
       .then((response) => {
         if (cancelled) return;
         setModels(response);
-        setSelectedModel(response.models[0]?.id ?? "");
+        const first = response.models[0];
+        setSelectedModel(first ? `${first.provider}:${first.id}` : "");
       })
       .catch(() => undefined);
     return () => {
@@ -61,6 +129,13 @@ export function AssistantPanel(): JSX.Element {
     const text = draft.trim();
     if (!text) return;
     setDraft("");
+    // 3.2.13: sync the selector choice into the hook before sending. The
+    // server re-validates capability/config and 400s before persisting if
+    // the selection cannot serve the current mode.
+    const at = selectedModel.indexOf(":");
+    assistant.setModelSelection(
+      at > 0 ? { provider: selectedModel.slice(0, at), model: selectedModel.slice(at + 1) } : {},
+    );
     void assistant
       .submit(text, ide.session.chatMode.toUpperCase() as "ASK" | "PLAN" | "AGENT")
       .then(() => {
@@ -143,16 +218,31 @@ export function AssistantPanel(): JSX.Element {
           onChange={(event) => setSelectedModel(event.target.value)}
           aria-label="Model selector"
           className="ml-auto min-w-0 rounded border px-2 py-1 text-xs"
-          title="The server uses its active provider. Model choice arrives in 3.2.13."
+          title="Configured models only. Ask needs text, Plan needs structured output, Agent needs tool-calling."
         >
           {modelOptions.length === 0 ? (
             <option value="">Loading models…</option>
           ) : (
-            modelOptions.map((model) => (
-              <option key={`${model.provider}:${model.id}`} value={model.id}>
-                {model.displayName}
-              </option>
-            ))
+            modelOptions.map((model) => {
+              const mode = ide.session.chatMode.toUpperCase() as "ASK" | "PLAN" | "AGENT";
+              const canServe = modelCanServeMode(model, mode);
+              const suffix =
+                model.configured === false
+                  ? " (not configured)"
+                  : !canServe
+                    ? ` (needs ${requiredCapabilityForMode(mode)})`
+                    : "";
+              return (
+                <option
+                  key={`${model.provider}:${model.id}`}
+                  value={`${model.provider}:${model.id}`}
+                  disabled={!canServe}
+                >
+                  {model.displayName}
+                  {suffix}
+                </option>
+              );
+            })
           )}
         </select>
       </div>
@@ -479,6 +569,65 @@ export function AssistantPanel(): JSX.Element {
               </p>
             )}
           </div>
+          {/* 3.2.12: conversation memory — layers, summary, refresh/delete. */}
+          <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+                CONVERSATION MEMORY
+              </p>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  disabled={!assistant.activeConversationId || memoryBusy}
+                  onClick={() => void runMemoryRefresh()}
+                >
+                  Refresh memory
+                </button>
+                <button
+                  type="button"
+                  className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  disabled={!assistant.activeConversationId || memoryBusy}
+                  onClick={() => void runMemoryDelete()}
+                >
+                  Delete memory
+                </button>
+              </div>
+            </div>
+            {memoryError ? (
+              <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+                {memoryError}
+              </p>
+            ) : null}
+            {!assistant.activeConversationId ? (
+              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                Start a conversation to view its memory layers.
+              </p>
+            ) : memoryDto?.hasSummary ? (
+              <div className="mt-1">
+                <p className="text-xs" style={{ color: "var(--muted)" }}>
+                  Summary covers {memoryDto.coveredMessageCount} earlier message(s) · ~
+                  {memoryDto.tokenEstimate} tokens · {memoryDto.method}
+                  {memoryDto.updatedAt
+                    ? ` · updated ${new Date(memoryDto.updatedAt).toLocaleTimeString()}`
+                    : ""}
+                </p>
+                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                  Layers per turn: approved project facts first, then this summary
+                  (non-authoritative), relevant older turns, then recent verbatim.
+                </p>
+                {memoryDto.summaryPreview ? (
+                  <p className="mt-1 whitespace-pre-wrap text-xs">{memoryDto.summaryPreview}</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                No summary yet — turns are sent verbatim (recent window) until the conversation
+                grows past the compaction threshold. Approved project facts are always re-injected
+                above history.
+              </p>
+            )}
+          </div>
         </div>
         {/* 3.2.11: pending approvals with bulk review. */}
         {pendingApprovals.length > 0 ? (
@@ -522,12 +671,14 @@ export function AssistantPanel(): JSX.Element {
                 Reject selected
               </Button>
             </div>
-            {bulkResult ? (
-              <p role="status" className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                {bulkResult}
-              </p>
-            ) : null}
           </div>
+        ) : null}
+        {/* Outside the pending conditional: the result must survive the
+            selected items leaving the pending list (e.g. last reject). */}
+        {bulkResult ? (
+          <p role="status" className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            {bulkResult}
+          </p>
         ) : null}
         {assistant.events.length > 0 ? (
           <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>

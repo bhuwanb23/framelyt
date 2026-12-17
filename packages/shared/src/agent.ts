@@ -71,6 +71,9 @@ export const createAgentRunSchema = z
   .object({
     mode: agentModeSchema,
     prompt: z.string().trim().min(1).max(8000),
+    // 3.2.13: explicit provider selection (validated for tool-calling
+    // capability when either field is provided).
+    provider: z.string().trim().min(1).max(60).optional(),
     model: z.string().trim().min(1).max(120).optional(),
     steps: z.array(agentStepSchema).min(1).max(10),
   })
@@ -98,6 +101,7 @@ export const agentRunDtoSchema = z.object({
   mode: agentModeSchema,
   state: agentRunStateSchema,
   prompt: z.string(),
+  provider: z.string().nullable(),
   model: z.string(),
   toolCallCount: z.number().int().min(0),
   error: z.string().nullable(),

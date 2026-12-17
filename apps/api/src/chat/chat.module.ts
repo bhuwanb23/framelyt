@@ -5,11 +5,12 @@ import { ContextModule } from "../context/context.module.js";
 import { AgentModule } from "../agent/agent.module.js";
 import { ChatController } from "./chat.controller.js";
 import { ChatService } from "./chat.service.js";
+import { ConversationMemoryService } from "./conversation-memory.service.js";
 
 @Module({
   imports: [AuthModule, ContextModule, AiModule, AgentModule],
   controllers: [ChatController],
-  providers: [ChatService],
+  providers: [ChatService, ConversationMemoryService],
   exports: [ChatService],
 })
 export class ChatModule {}

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idSchema, timestampSchema } from "./schemas.js";
 import { agentModeSchema } from "./agent.js";
 import { contextHistoryMessageSchema, contextSourceSchema } from "./context.js";
-import { usageSchema } from "./ai.js";
+import { providerFallbackSchema, usageCostSchema, usageSchema } from "./ai.js";
 
 // Phase 3.2.1: AI chat contracts. One endpoint, three modes.
 // ASK is built in 3.2.1. PLAN and AGENT extend this shape in 3.2.5/3.2.6.
@@ -31,6 +31,10 @@ export const sendChatRequestSchema = z
     // 3.2.9: retry/reconnect safety. Replaying a send with the same key
     // returns the original turn pair instead of creating duplicates.
     idempotencyKey: z.string().trim().min(8).max(120).optional(),
+    // 3.2.13: explicit provider/model selection. Validated for capability
+    // and configuration BEFORE any message is persisted (400 on mismatch).
+    provider: z.string().trim().min(1).max(60).optional(),
+    model: z.string().trim().min(1).max(120).optional(),
     history: z.array(contextHistoryMessageSchema).max(50).optional(),
   })
   .strict();
@@ -38,6 +42,39 @@ export type SendChatRequestInput = z.infer<typeof sendChatRequestSchema>;
 
 // 3.2.7: what the context engine actually kept for one turn. Returned on
 // every send and by the preview endpoint, and stored on the assistant row.
+// 3.2.12: per-turn memory layer diagnostics carried on the context summary.
+export const chatMemoryDiagnosticsSchema = z.object({
+  hasSummary: z.boolean(),
+  summaryTokens: z.number().int().min(0),
+  retrievedCount: z.number().int().min(0),
+  droppedHistoryCount: z.number().int().min(0),
+  recentCount: z.number().int().min(0),
+});
+export type ChatMemoryDiagnosticsDto = z.infer<typeof chatMemoryDiagnosticsSchema>;
+
+// 3.2.12: stored conversation memory state for the inspector/endpoints.
+// summaryPreview is truncated for display; the full text is only ever sent
+// to the model as a non-authoritative context block.
+export const conversationMemorySchema = z.object({
+  conversationId: idSchema,
+  projectId: idSchema,
+  hasSummary: z.boolean(),
+  summaryPreview: z.string().nullable(),
+  method: z.enum(["provider", "extractive"]).nullable(),
+  coveredMessageCount: z.number().int().min(0),
+  coveredFromMessageId: idSchema.nullable(),
+  coveredThroughMessageId: idSchema.nullable(),
+  tokenEstimate: z.number().int().min(0),
+  updatedAt: timestampSchema.nullable(),
+});
+export type ConversationMemoryDto = z.infer<typeof conversationMemorySchema>;
+
+export const deleteConversationMemorySchema = z.object({
+  deleted: z.literal(true),
+  conversationId: idSchema,
+});
+export type DeleteConversationMemoryDto = z.infer<typeof deleteConversationMemorySchema>;
+
 export const chatContextSummarySchema = z.object({
   projectId: idSchema,
   builtAt: z.string(),
@@ -50,6 +87,8 @@ export const chatContextSummarySchema = z.object({
   truncatedBlockCount: z.number().int().min(0),
   uncertainty: uncertaintyLevelSchema,
   matchedSourceCount: z.number().int().min(0).optional(),
+  // 3.2.12: memory layers for this turn (absent on legacy turns).
+  memory: chatMemoryDiagnosticsSchema.optional(),
 });
 export type ChatContextSummaryDto = z.infer<typeof chatContextSummarySchema>;
 
@@ -144,6 +183,11 @@ export const sendChatResponseSchema = z.object({
   provider: z.string(),
   model: z.string(),
   usage: usageSchema,
+  // 3.2.13: priced cost when server pricing exists for this provider:model;
+  // null means unknown (never estimated). fallbackFrom records a
+  // capability-matched fallback serving this turn after a provider failure.
+  cost: usageCostSchema.nullable().optional(),
+  fallbackFrom: providerFallbackSchema.optional(),
   // 3.2.7: the context snapshot used for this turn.
   context: chatContextSummarySchema,
 });

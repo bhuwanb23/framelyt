@@ -18,6 +18,7 @@ import {
   type ToolName,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { AiGatewayService } from "../ai/ai.service.js";
 import { ToolsService, WRITE_TOOL_NAMES } from "./tools.service.js";
 
 /**
@@ -61,7 +62,20 @@ export class AgentService {
   constructor(
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ToolsService) private readonly tools: ToolsService,
+    @Inject(AiGatewayService) private readonly ai: AiGatewayService,
   ) {}
+
+  /** 3.2.13: explicit provider/model selections on runs are capability-
+   *  validated (mode-aware) before any run row exists. Caller-steps runs
+   *  without a selection keep the historical no-model behavior. */
+  private async assertRunModelSelection(input: CreateAgentRunInput): Promise<void> {
+    if (!input.provider && !input.model) return;
+    await this.ai.assertCompatible({
+      provider: input.provider,
+      model: input.model,
+      mode: input.mode,
+    });
+  }
 
   private toEventDto(row: {
     id: string;
@@ -110,6 +124,7 @@ export class AgentService {
       mode: run.mode as AgentMode,
       state: run.state as AgentRunState,
       prompt: run.prompt,
+      provider: run.provider,
       model: run.model,
       toolCallCount: run.toolCallCount,
       error: run.error,
@@ -128,6 +143,7 @@ export class AgentService {
     mode: string;
     state: string;
     prompt: string;
+    provider: string | null;
     model: string;
     toolCallCount: number;
     error: string | null;
@@ -143,6 +159,7 @@ export class AgentService {
       mode: run.mode as AgentMode,
       state: run.state as AgentRunState,
       prompt: run.prompt,
+      provider: run.provider,
       model: run.model,
       toolCallCount: run.toolCallCount,
       error: run.error,
@@ -302,12 +319,14 @@ export class AgentService {
     if (project.status === "ARCHIVED") {
       throw new ForbiddenException("This project is archived. Agent runs are blocked.");
     }
+    await this.assertRunModelSelection(input);
     const run = await prisma.agentRun.create({
       data: {
         projectId: project.id,
         workspaceId: project.workspaceId,
         mode: input.mode,
         prompt: input.prompt,
+        provider: input.provider ?? null,
         model: input.model ?? "caller-steps",
         state: "CREATED",
         createdBy: userId,
@@ -350,6 +369,7 @@ export class AgentService {
     if (project.status === "ARCHIVED") {
       throw new ForbiddenException("This project is archived. Agent runs are blocked.");
     }
+    await this.assertRunModelSelection(input);
 
     const run = existingRunId
       ? await prisma.agentRun.findUnique({ where: { id: existingRunId } })
@@ -359,6 +379,7 @@ export class AgentService {
             workspaceId: project.workspaceId,
             mode: input.mode,
             prompt: input.prompt,
+            provider: input.provider ?? null,
             model: input.model ?? "caller-steps",
             state: "CREATED",
             createdBy: userId,

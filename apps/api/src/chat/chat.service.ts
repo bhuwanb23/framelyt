@@ -20,6 +20,9 @@ import {
   type ConversationDetail,
   type CreateConversationInput,
   type ChatContextSummaryDto,
+  type ChatMemoryDiagnosticsDto,
+  type ConversationMemoryDto,
+  type DeleteConversationMemoryDto,
   type ChatMessageDto,
   type ChatStreamCancelDto,
   type ChatStreamEventDto,
@@ -27,8 +30,10 @@ import {
   type ContextHistoryMessage,
   type ContextSourceDto,
   type InspectContextRequestInput,
+  type ProviderFallback,
   type SendChatRequestInput,
   type SendChatResponse,
+  type UsageCost,
   type UncertaintyLevel,
   type UpdateConversationInput,
   type UpdatePlanRequestInput,
@@ -39,6 +44,7 @@ import { AuthorizationService } from "../common/authorization.service.js";
 import { ContextService } from "../context/context.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AgentService } from "../agent/agent.service.js";
+import { ConversationMemoryService } from "./conversation-memory.service.js";
 
 /**
  * Phase 3.2.1: unified chat architecture. Phase 3.2.4: Ask hardened.
@@ -49,7 +55,18 @@ import { AgentService } from "../agent/agent.service.js";
  * No second agent engine: AGENT will reuse the Stage 2 AgentService unchanged.
  */
 
-const HISTORY_LIMIT = 40;
+// 3.2.12: stored-history loads for memory layering cap at 1000 messages.
+
+/** 3.2.13: stable AI_* code from a gateway BadRequestException, if any. */
+function providerErrorCode(error: unknown): string | null {
+  if (!(error instanceof BadRequestException)) return null;
+  const res = error.getResponse();
+  if (res && typeof res === "object" && typeof (res as { code?: unknown }).code === "string") {
+    const code = (res as { code: string }).code;
+    return code.startsWith("AI_") ? code : null;
+  }
+  return null;
+}
 
 // 3.2.5: Plan Mode prompt. The model returns JSON only. The server checks
 // every field, tool name, dependency, and cycle before it stores the plan.
@@ -178,6 +195,7 @@ export class ChatService {
     @Inject(ContextService) private readonly context: ContextService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
     @Inject(AgentService) private readonly agents: AgentService,
+    @Inject(ConversationMemoryService) private readonly memory: ConversationMemoryService,
   ) {}
 
   // 3.2.5: plan validation before storage. Plain messages for people.
@@ -297,18 +315,27 @@ export class ChatService {
     }
 
     let history: ContextHistoryMessage[] = input.history ?? [];
+    let summaryText: string | undefined;
+    let memoryDiagnostics: ChatMemoryDiagnosticsDto | undefined;
     if (input.conversationId) {
+      // 3.2.12: load the full stored history and layer it (summary of older
+      // turns + keyword-relevant older turns + recent window verbatim).
+      // Below the compaction threshold this is exactly the old behavior.
       const rows = await prisma.chatMessage.findMany({
         where: { conversationId: conversation.id },
-        orderBy: { createdAt: "asc" },
-        take: HISTORY_LIMIT,
-        select: { role: true, content: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 1000,
+        select: { id: true, role: true, content: true },
       });
       if (rows.length > 0) {
-        history = rows.map((row) => ({
-          role: row.role === "assistant" ? "assistant" : "user",
-          content: row.content,
-        }));
+        const layered = await this.memory.prepareHistory(
+          { id: conversation.id, projectId: project.id },
+          rows,
+          input.prompt,
+        );
+        history = layered.history;
+        summaryText = layered.summaryText;
+        memoryDiagnostics = layered.diagnostics;
       }
     }
 
@@ -317,13 +344,14 @@ export class ChatService {
       selectedEntityIds: input.selectedEntityIds,
       selectedArtifactId: input.selectedArtifactId,
       selectedText: input.selectedText,
+      conversationSummary: summaryText,
       tokenBudget: input.tokenBudget,
       history,
     });
     return {
       conversation,
       built,
-      contextSummary: this.toContextSummary(built),
+      contextSummary: this.toContextSummary(built, memoryDiagnostics),
       uncertainty: built.diagnostics.uncertaintyLevel,
     };
   }
@@ -365,6 +393,16 @@ export class ChatService {
         metadata.usage && typeof metadata.usage === "object" && !Array.isArray(metadata.usage)
           ? metadata.usage
           : { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      // 3.2.13: replaying a turn preserves its priced cost / fallback record.
+      cost:
+        metadata.cost && typeof metadata.cost === "object" && !Array.isArray(metadata.cost)
+          ? (metadata.cost as UsageCost)
+          : null,
+      ...(metadata.fallbackFrom &&
+      typeof metadata.fallbackFrom === "object" &&
+      !Array.isArray(metadata.fallbackFrom)
+        ? { fallbackFrom: metadata.fallbackFrom as ProviderFallback }
+        : {}),
       context: this.contextSummaryFromMetadata(metadata, projectId),
     });
   }
@@ -392,6 +430,85 @@ export class ChatService {
     };
   }
 
+  /**
+   * 3.2.13: a provider failure mid-turn persists both turns (user message +
+   * recoverable failed assistant message) so history is never corrupted or
+   * silently dropped. The caller rethrows the stable-coded error.
+   */
+  private async persistProviderFailure(args: {
+    userId: string;
+    project: { id: string; workspaceId: string };
+    conversation: { id: string };
+    input: SendChatRequestInput;
+    errorCode: string;
+    uncertainty: UncertaintyLevel;
+    contextSummary: ChatContextSummaryDto;
+    sources: ContextSourceDto[];
+  }): Promise<void> {
+    const info = this.ai.activeInfo();
+    const provider = args.input.provider ?? info.provider;
+    const model = args.input.model ?? info.model;
+    const failureText =
+      `The model provider could not complete this turn (${args.errorCode}). ` +
+      `Your message is saved — use Regenerate to retry.`;
+    await prisma.$transaction(async (tx) => {
+      await tx.chatMessage.create({
+        data: {
+          conversationId: args.conversation.id,
+          role: "user",
+          mode: args.input.mode,
+          content: args.input.prompt,
+          sourcesJson: "[]",
+          uncertainty: args.uncertainty,
+          blocksJson: JSON.stringify([{ type: "text", text: args.input.prompt }]),
+          metadataJson: JSON.stringify({ provider, model }),
+          idempotencyKey: args.input.idempotencyKey ?? null,
+        },
+      });
+      await tx.chatMessage.create({
+        data: {
+          conversationId: args.conversation.id,
+          role: "assistant",
+          mode: args.input.mode,
+          content: failureText,
+          sourcesJson: JSON.stringify(args.sources),
+          uncertainty: args.uncertainty,
+          blocksJson: JSON.stringify([{ type: "text", text: failureText }]),
+          metadataJson: JSON.stringify({
+            provider,
+            model,
+            uncertainty: args.uncertainty,
+            usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+            cost: null,
+            failed: true,
+            errorCode: args.errorCode,
+            context: args.contextSummary,
+          }),
+        },
+      });
+      await tx.chatConversation.update({
+        where: { id: args.conversation.id },
+        data: { updatedAt: new Date(), mode: args.input.mode },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: args.userId,
+          action: "chat.provider_failed",
+          entity: "project",
+          entityId: args.project.id,
+          workspaceId: args.project.workspaceId,
+          metadata: JSON.stringify({
+            mode: args.input.mode,
+            conversationId: args.conversation.id,
+            errorCode: args.errorCode,
+            provider,
+            model,
+          }),
+        },
+      });
+    });
+  }
+
   async send(
     userId: string,
     projectId: string,
@@ -412,6 +529,16 @@ export class ChatService {
     const existing = await this.findIdempotentTurn(project.id, input.idempotencyKey);
     if (existing) return existing;
 
+    // 3.2.13: capability/config validation BEFORE any persistence. An
+    // incompatible or unconfigured selection fails 400 with zero side effects.
+    const resolved = await this.ai.assertCompatible({
+      provider: input.provider,
+      model: input.model,
+      mode: input.mode,
+    });
+    const callProvider = resolved.provider;
+    const callModel = resolved.model || undefined;
+
     const { conversation, built, contextSummary, uncertainty } = await this.prepareSend(
       userId,
       project,
@@ -419,40 +546,70 @@ export class ChatService {
     );
 
     // 3.2.5: ASK uses generate; PLAN uses structured JSON plan output.
+    // 3.2.13: provider failures persist a recoverable failed turn (history
+    // stays intact) and rethrow with the stable AI_* code.
     let provider = "";
     let model = "";
     let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     let assistantText = "";
     let plan: ChatPlan | null = null;
-    if (input.mode === "PLAN") {
-      const structured = await this.ai.generateStructured({
-        messages: [
-          { role: "system", content: PLAN_SYSTEM_PROMPT },
-          { role: "user", content: `${built.userPrompt}\n\nPLAN_JSON_REQUEST` },
-        ],
-      });
-      const candidate = structured.data ?? parseJsonSafe<unknown>(structured.rawText, null);
-      const parsed = chatPlanSchema.safeParse(candidate);
-      if (!parsed.success) {
-        throw new BadRequestException("The model did not return a valid plan. Try again.");
+    let cost: UsageCost | null = null;
+    let fallbackFrom: ProviderFallback | undefined;
+    let latencyMs: number | undefined;
+    try {
+      if (input.mode === "PLAN") {
+        const structured = await this.ai.generateStructured({
+          provider: callProvider,
+          model: callModel,
+          messages: [
+            { role: "system", content: PLAN_SYSTEM_PROMPT },
+            { role: "user", content: `${built.userPrompt}\n\nPLAN_JSON_REQUEST` },
+          ],
+        });
+        const candidate = structured.data ?? parseJsonSafe<unknown>(structured.rawText, null);
+        const parsed = chatPlanSchema.safeParse(candidate);
+        if (!parsed.success) {
+          throw new BadRequestException("The model did not return a valid plan. Try again.");
+        }
+        this.validatePlan(parsed.data);
+        plan = parsed.data;
+        provider = structured.provider;
+        model = structured.model;
+        usage = structured.usage;
+        cost = structured.cost;
+        fallbackFrom = structured.fallbackFrom;
+        assistantText = plan.summary?.trim() || `Plan with ${plan.steps.length} steps.`;
+      } else {
+        const generated = await this.ai.generate({
+          provider: callProvider,
+          model: callModel,
+          messages: [
+            { role: "system", content: built.systemPrompt },
+            { role: "user", content: built.userPrompt },
+          ],
+        });
+        provider = generated.provider;
+        model = generated.model;
+        usage = generated.usage;
+        cost = generated.cost ?? null;
+        fallbackFrom = generated.fallbackFrom;
+        latencyMs = generated.latencyMs;
+        assistantText = generated.text;
       }
-      this.validatePlan(parsed.data);
-      plan = parsed.data;
-      provider = structured.provider;
-      model = structured.model;
-      usage = structured.usage;
-      assistantText = plan.summary?.trim() || `Plan with ${plan.steps.length} steps.`;
-    } else {
-      const generated = await this.ai.generate({
-        messages: [
-          { role: "system", content: built.systemPrompt },
-          { role: "user", content: built.userPrompt },
-        ],
+    } catch (error) {
+      const errorCode = providerErrorCode(error);
+      if (!errorCode) throw error;
+      await this.persistProviderFailure({
+        userId,
+        project,
+        conversation,
+        input,
+        errorCode,
+        uncertainty,
+        contextSummary,
+        sources: built.sources,
       });
-      provider = generated.provider;
-      model = generated.model;
-      usage = generated.usage;
-      assistantText = generated.text;
+      throw error;
     }
 
     // Persist both turns in one transaction. Sources and uncertainty ride on the assistant row.
@@ -493,6 +650,11 @@ export class ChatService {
               model,
               uncertainty,
               usage,
+              // 3.2.13: priced cost (null = unknown, never estimated) and
+              // fallback provenance when a fallback served this turn.
+              cost,
+              ...(latencyMs !== undefined ? { latencyMs } : {}),
+              ...(fallbackFrom ? { fallbackFrom } : {}),
               // 3.2.7: the exact context snapshot used for this answer.
               context: contextSummary,
               ...(plan ? { planStepCount: plan.steps.length } : {}),
@@ -543,6 +705,8 @@ export class ChatService {
       provider,
       model,
       usage,
+      cost,
+      ...(fallbackFrom ? { fallbackFrom } : {}),
       context: contextSummary,
     };
     // Validated response: the acceptance gate for 3.2.1.
@@ -644,6 +808,15 @@ export class ChatService {
     }
     const existing = await this.findIdempotentTurn(project.id, input.idempotencyKey);
     if (existing) return existing;
+
+    // 3.2.13: streaming selection must be configured + streaming-capable
+    // before any row is persisted.
+    await this.ai.assertCompatible({
+      provider: input.provider,
+      model: input.model,
+      mode: input.mode,
+      streaming: true,
+    });
 
     const { conversation, built, contextSummary, uncertainty } = await this.prepareSend(
       userId,
@@ -770,12 +943,18 @@ export class ChatService {
     let model = "";
     let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     let plan: ChatPlan | null = null;
+    // 3.2.13: structured PLAN streams carry real usage/cost; ASK streams do
+    // not report usage, so their cost stays null (unknown, not zero).
+    let streamCost: UsageCost | null = null;
+    let streamFallbackFrom: ProviderFallback | undefined;
     try {
       if (args.input.mode === "PLAN") {
         await this.emitStreamEvent(mid, projectId, conversationId, mid, "agent.status", {
           state: "planning",
         });
         const structured = await this.ai.generateStructured({
+          provider: args.input.provider,
+          model: args.input.model,
           messages: [
             { role: "system", content: PLAN_SYSTEM_PROMPT },
             { role: "user", content: `${args.built.userPrompt}\n\nPLAN_JSON_REQUEST` },
@@ -792,11 +971,15 @@ export class ChatService {
         provider = structured.provider;
         model = structured.model;
         usage = structured.usage;
+        streamCost = structured.cost;
+        streamFallbackFrom = structured.fallbackFrom;
         buffer = plan.summary?.trim() || `Plan with ${plan.steps.length} steps.`;
       } else {
         let lastPersistAt = 0;
         let lastPersistLen = 0;
         for await (const chunk of this.ai.streamGenerate({
+          provider: args.input.provider,
+          model: args.input.model,
           messages: [
             { role: "system", content: args.built.systemPrompt },
             { role: "user", content: args.built.userPrompt },
@@ -806,8 +989,8 @@ export class ChatService {
           if (args.signal.aborted) throw new Error("cancelled");
           if (!provider) {
             const info = this.ai.activeInfo();
-            provider = info.provider;
-            model = info.model;
+            provider = args.input.provider ?? info.provider;
+            model = args.input.model ?? info.model;
           }
           buffer += chunk;
           await this.emitStreamEvent(mid, projectId, conversationId, mid, "message.delta", {
@@ -842,6 +1025,10 @@ export class ChatService {
               model,
               uncertainty: args.uncertainty,
               usage,
+              // 3.2.13: PLAN streams carry priced cost; ASK streams report
+              // null (usage unmeasured) rather than a fabricated zero.
+              cost: streamCost,
+              ...(streamFallbackFrom ? { fallbackFrom: streamFallbackFrom } : {}),
               context: args.contextSummary,
               ...(plan ? { planStepCount: plan.steps.length } : {}),
             }),
@@ -1237,6 +1424,7 @@ export class ChatService {
   // 3.2.7: one summary shape for send responses, stored metadata, and preview.
   private toContextSummary(
     built: Awaited<ReturnType<ContextService["buildContext"]>>,
+    memory?: ChatMemoryDiagnosticsDto,
   ): ChatContextSummaryDto {
     return {
       projectId: built.projectId,
@@ -1250,6 +1438,7 @@ export class ChatService {
       truncatedBlockCount: built.diagnostics.truncatedBlockCount,
       uncertainty: built.diagnostics.uncertaintyLevel,
       matchedSourceCount: built.diagnostics.matchedSourceCount ?? 0,
+      ...(memory ? { memory } : {}),
     };
   }
 
@@ -1276,6 +1465,68 @@ export class ChatService {
   }
 
   // ---- 3.2.2 conversation management ----
+
+  // ---- 3.2.12 conversation memory endpoints ----
+
+  async getConversationMemory(
+    userId: string,
+    conversationId: string,
+  ): Promise<ConversationMemoryDto> {
+    const { conversation } = await this.loadConversationForProject(userId, conversationId);
+    const row = await this.memory.getMemory(conversation.id);
+    return this.memory.toDto(conversation.id, conversation.projectId, row);
+  }
+
+  async refreshConversationMemory(
+    userId: string,
+    conversationId: string,
+  ): Promise<ConversationMemoryDto> {
+    const { conversation } = await this.loadConversationForProject(userId, conversationId);
+    const rows = await prisma.chatMessage.findMany({
+      where: { conversationId: conversation.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 1000,
+      select: { id: true, role: true, content: true },
+    });
+    const row = await this.memory.refresh(
+      { id: conversation.id, projectId: conversation.projectId },
+      rows,
+    );
+    await prisma.auditEvent.create({
+      data: {
+        actorId: userId,
+        action: "chat.memory_refreshed",
+        entity: "chat_conversation",
+        entityId: conversation.id,
+        workspaceId: conversation.workspaceId,
+        metadata: JSON.stringify({
+          hasSummary: row !== null,
+          coveredMessageCount: row?.coveredMessageCount ?? 0,
+          method: row?.method ?? null,
+        }),
+      },
+    });
+    return this.memory.toDto(conversation.id, conversation.projectId, row);
+  }
+
+  async deleteConversationMemory(
+    userId: string,
+    conversationId: string,
+  ): Promise<DeleteConversationMemoryDto> {
+    const { conversation } = await this.loadConversationForProject(userId, conversationId);
+    await this.memory.deleteMemory({ id: conversation.id, projectId: conversation.projectId });
+    await prisma.auditEvent.create({
+      data: {
+        actorId: userId,
+        action: "chat.memory_deleted",
+        entity: "chat_conversation",
+        entityId: conversation.id,
+        workspaceId: conversation.workspaceId,
+        metadata: JSON.stringify({ recentOnly: true }),
+      },
+    });
+    return { deleted: true, conversationId: conversation.id };
+  }
 
   private async loadConversationForProject(userId: string, conversationId: string) {
     const conversation = await prisma.chatConversation.findUnique({

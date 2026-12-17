@@ -146,6 +146,7 @@ model Project {
   outboxEvents OutboxEvent[]
   changeRecords ChangeRecord[]
   chatConversations ChatConversation[]
+  chatMemories    ChatConversationMemory[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -282,6 +283,7 @@ model AgentRun {
   mode          String // ASK | PLAN | AGENT
   state         String   @default("CREATED") // CREATED | QUEUED | RUNNING | WAITING_FOR_APPROVAL | COMPLETED | FAILED | CANCELLED
   prompt        String
+  provider      String?
   model         String   @default("caller-steps")
   toolCallCount Int      @default(0)
   error         String?
@@ -483,6 +485,7 @@ model ChatConversation {
   updatedAt   DateTime @updatedAt
 
   messages ChatMessage[]
+  memory   ChatConversationMemory?
 
   @@index([projectId, updatedAt])
   @@index([projectId, archivedAt])
@@ -532,4 +535,31 @@ model ChatStreamEvent {
   @@unique([streamKey, seq])
   @@index([streamKey, createdAt])
   @@map("chat_stream_events")
+}
+
+// 3.2.12: per-conversation summarized memory. Explicitly non-authoritative:
+// approved Product Brain facts always win over this text. One row per
+// conversation; deleting the row returns the conversation to recent-only
+// context. covered* fields record exactly which stored messages the summary
+// was built from; tokenEstimate is a chars/4 estimate, same as context.
+model ChatConversationMemory {
+  id                      String   @id @default(cuid())
+  conversationId          String   @unique
+  conversation            ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  projectId               String
+  project                 Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  summaryText             String
+  method                  String   @default("extractive") // provider | extractive
+  coveredFromMessageId    String?
+  coveredThroughMessageId String?
+  coveredMessageCount     Int      @default(0)
+  tokenEstimate           Int      @default(0)
+  // 3.2.12: explicit deletion tombstone. While true the conversation runs
+  // recent-history-only; only a refresh clears it and rebuilds the summary.
+  suppressed              Boolean  @default(false)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([projectId])
+  @@map("chat_conversation_memories")
 }

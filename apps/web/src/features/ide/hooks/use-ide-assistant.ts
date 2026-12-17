@@ -227,6 +227,12 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
   // restored text from failedPromptRef after the abort lands.
   const askAbortRef = useRef<AbortController | null>(null);
   const failedPromptRef = useRef<string>("");
+  // 3.2.13: panel model selection, applied to every send/run payload. Empty
+  // means "server default" (no provider/model sent).
+  const modelSelectionRef = useRef<{ provider?: string; model?: string }>({});
+  const setModelSelection = useCallback((selection: { provider?: string; model?: string }) => {
+    modelSelectionRef.current = selection;
+  }, []);
   // 3.2.9: assistant message currently generating (for cancel + resume).
   const streamingMessageIdRef = useRef<string | null>(null);
   const resumingRef = useRef<Set<string>>(new Set());
@@ -513,6 +519,9 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
             selectedArtifactId: artifactId,
             selectedText: selectionText || undefined,
             idempotencyKey,
+            // 3.2.13: explicit selection when the panel chose one.
+            provider: modelSelectionRef.current.provider,
+            model: modelSelectionRef.current.model,
           },
           askController.signal,
         );
@@ -662,7 +671,11 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
         const run = await startAgentRun(projectId, {
           mode,
           prompt: text,
-          model: "test-provider",
+          // 3.2.13: only send a model/provider when the user selected one;
+          // the legacy "test-provider" label is gone (server validates any
+          // explicit selection for the mode's capability before creating).
+          provider: modelSelectionRef.current.provider,
+          model: modelSelectionRef.current.model,
           steps: stepsFor(text, requestRefs, requestActive),
         });
         if (runTokenRef.current !== runToken) return;
@@ -1038,6 +1051,7 @@ export function useIdeAssistant(workspaceId: string, projectId: string, activeTa
     approvePlan,
     discardPlan,
     runPlan,
+    setModelSelection,
     conversations: filterConversations(conversations),
     activeConversationId,
     activeConversationArchived,

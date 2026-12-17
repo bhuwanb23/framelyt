@@ -31,6 +31,11 @@ export class ApiExceptionFilter implements ExceptionFilter {
         typeof res === "string"
           ? res
           : ((res as { message?: string }).message ?? exception.message);
+      // 3.2.13: stable domain codes (AI_MODEL_INCOMPATIBLE, AI_PROVIDER_*)
+      // ride through HttpException response objects when provided.
+      if (typeof res === "object" && typeof (res as { code?: unknown }).code === "string") {
+        code = (res as { code: string }).code;
+      }
     } else if (
       exception instanceof Error &&
       (exception.name === "PayloadTooLargeError" ||

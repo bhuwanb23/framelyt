@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AiModule } from "../ai/ai.module.js";
 import { AuthModule } from "../auth/auth.module.js";
 import { ArtifactsModule } from "../artifacts/artifacts.module.js";
 import { KnowledgeModule } from "../knowledge/knowledge.module.js";
@@ -14,7 +15,14 @@ import { ApprovalsService } from "./approvals.service.js";
 import { WebResearchService } from "./web-research.service.js";
 
 @Module({
-  imports: [AuthModule, ArtifactsModule, KnowledgeModule, RelationshipsModule, ProductBrainModule],
+  imports: [
+    AuthModule,
+    AiModule,
+    ArtifactsModule,
+    KnowledgeModule,
+    RelationshipsModule,
+    ProductBrainModule,
+  ],
   controllers: [AgentController, StagedChangesController, ApprovalsController],
   providers: [
     AgentService,

@@ -7,6 +7,8 @@ import type {
   ChatMessageDto,
   ChatPlan,
   ConversationDetail,
+  ConversationMemoryDto,
+  DeleteConversationMemoryDto,
   InspectContextRequestInput,
   ModelsResponse,
   SendChatRequestInput,
@@ -167,6 +169,26 @@ export async function streamChatEvents(
 }
 
 /** 3.2.7: pre-send context inspection. No model call, nothing persisted. */
+// 3.2.12: conversation memory diagnostics + controls (non-authoritative summary).
+export function getConversationMemory(conversationId: string): Promise<ConversationMemoryDto> {
+  return apiFetch<ConversationMemoryDto>(`/conversations/${conversationId}/memory`);
+}
+
+export function refreshConversationMemory(conversationId: string): Promise<ConversationMemoryDto> {
+  return apiFetch<ConversationMemoryDto>(`/conversations/${conversationId}/memory/refresh`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function deleteConversationMemory(
+  conversationId: string,
+): Promise<DeleteConversationMemoryDto> {
+  return apiFetch<DeleteConversationMemoryDto>(`/conversations/${conversationId}/memory`, {
+    method: "DELETE",
+  });
+}
+
 export function previewContext(
   projectId: string,
   input: InspectContextRequestInput,

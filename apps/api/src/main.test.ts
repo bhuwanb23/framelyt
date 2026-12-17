@@ -2826,6 +2826,291 @@ describe("API integration", () => {
     expect(assistantRow.metadata.context.droppedRefs).toContain(entityB);
   });
 
+  it("Subphase 3.2.12: long conversation compacts with summary + decision retention, memory endpoints work, deletion suppresses, no cross-project leak", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`mem-owner-${stamp}@example.com`, "Memory Owner");
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Memory WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+
+    async function makeProject(name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/workspaces/${workspaceId}/projects`)
+        .set("Cookie", ownerCookie)
+        .send({ name, status: "ACTIVE" })
+        .expect(201);
+      return res.body.id as string;
+    }
+    const projectA = await makeProject("Memory Project A");
+    const projectB = await makeProject("Memory Project B");
+
+    // Authoritative decision that must survive compaction (Product Brain,
+    // re-injected every turn — never dependent on the summary).
+    const decision = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectA}/entities`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DECISION",
+        title: "Falcon launch decision",
+        payload: {
+          question: "When do we launch Falcon?",
+          choice: "Launch Falcon in March",
+          rationale: "Student planning cycles",
+          decisionStatus: "ACCEPTED",
+        },
+      })
+      .expect(201);
+    const decisionId = decision.body.id as string;
+
+    async function sendAsk(projectId: string, prompt: string, conversationId?: string) {
+      const res = await request(app.getHttpServer())
+        .post(`/api/v1/projects/${projectId}/chat`)
+        .set("Cookie", ownerCookie)
+        .send({ mode: "ASK", prompt, ...(conversationId ? { conversationId } : {}) })
+        .expect(201);
+      return res.body;
+    }
+
+    // 8 turns: compaction engages when stored history exceeds recent(8)+min(4).
+    let conversationId = "";
+    let lastBody: {
+      context: {
+        memory?: { hasSummary: boolean; recentCount: number };
+        sources: { kind: string; refId: string | null }[];
+      };
+    } | null = null;
+    for (let turn = 1; turn <= 8; turn += 1) {
+      const body = await sendAsk(
+        projectA,
+        `Falcon planning turn ${turn}: when do we launch Falcon?`,
+        conversationId || undefined,
+      );
+      conversationId = conversationId || (body.conversation.id as string);
+      lastBody = body;
+    }
+    expect(conversationId).toBeTruthy();
+    expect(lastBody?.context.memory?.hasSummary).toBe(true);
+    expect(lastBody?.context.memory?.recentCount).toBe(8);
+    const kinds = (lastBody?.context.sources ?? []).map((s) => s.kind);
+    expect(kinds).toContain("CONVERSATION_SUMMARY");
+    // The approved decision is still injected as an authoritative source.
+    const decisionSource = (lastBody?.context.sources ?? []).find((s) => s.kind === "DECISION");
+    expect(decisionSource?.refId).toBe(decisionId);
+
+    // Memory diagnostics endpoint.
+    const mem = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}/memory`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(mem.body.hasSummary).toBe(true);
+    expect(mem.body.projectId).toBe(projectA);
+    expect(mem.body.coveredMessageCount).toBeGreaterThanOrEqual(4);
+    expect(mem.body.coveredThroughMessageId).toBeTruthy();
+    expect(mem.body.tokenEstimate).toBeGreaterThan(0);
+    expect(["provider", "extractive"]).toContain(mem.body.method);
+
+    // Refresh recomputes (covers more now that history grew).
+    const refreshed = await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${conversationId}/memory/refresh`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    expect(refreshed.body.hasSummary).toBe(true);
+    expect(refreshed.body.coveredMessageCount).toBeGreaterThanOrEqual(mem.body.coveredMessageCount);
+
+    // Deletion suppresses: diagnostics empty, next send is recent-only.
+    await request(app.getHttpServer())
+      .delete(`/api/v1/conversations/${conversationId}/memory`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const afterDelete = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}/memory`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(afterDelete.body.hasSummary).toBe(false);
+    expect(afterDelete.body.summaryPreview).toBeNull();
+
+    const suppressedSend = await sendAsk(
+      projectA,
+      "Falcon planning turn 9: still March?",
+      conversationId,
+    );
+    expect(suppressedSend.context.memory?.hasSummary).toBe(false);
+    const suppressedKinds = (suppressedSend.context.sources as { kind: string }[]).map(
+      (s) => s.kind,
+    );
+    expect(suppressedKinds).not.toContain("CONVERSATION_SUMMARY");
+
+    // Refresh after deletion restores memory.
+    const restored = await request(app.getHttpServer())
+      .post(`/api/v1/conversations/${conversationId}/memory/refresh`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    expect(restored.body.hasSummary).toBe(true);
+
+    // Another project's conversation has no memory influenced by project A.
+    const bSend = await sendAsk(projectB, "Any Falcon news here?");
+    const bConversationId = bSend.conversation.id as string;
+    const bMem = await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${bConversationId}/memory`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(bMem.body.hasSummary).toBe(false);
+    expect(bMem.body.summaryPreview).toBeNull();
+
+    // Outsiders get 404 on memory endpoints.
+    const outsiderCookie = await register(`mem-outsider-${stamp}@example.com`, "Outsider");
+    await request(app.getHttpServer())
+      .get(`/api/v1/conversations/${conversationId}/memory`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/conversations/${conversationId}/memory`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+  });
+
+  it("Subphase 3.2.11: approval history endpoint reports ordered audit events and rejection leaves canonical content unchanged", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+
+    async function register(email: string, name: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerCookie = await register(`hist-owner-${stamp}@example.com`, "History Owner");
+    const ws = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `History WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "History Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const artifact = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/artifacts`)
+      .set("Cookie", ownerCookie)
+      .send({
+        type: "DOCUMENT",
+        title: `History spec ${stamp}`,
+        status: "ACTIVE",
+        contentFormat: "TEXT",
+        content: "locked v1",
+      })
+      .expect(201);
+    const artifactId = artifact.body.id as string;
+
+    // change.propose stages a change + approval without touching the artifact.
+    const run = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", ownerCookie)
+      .send({
+        mode: "AGENT",
+        prompt: "3.2.11 history check",
+        steps: [
+          {
+            tool: "change.propose",
+            input: { artifactId, expectedVersion: 1, content: "locked v2" },
+          },
+        ],
+      })
+      .expect(201);
+    expect(run.body.state).toBe("COMPLETED");
+    const output = run.body.result.steps[0].output;
+    const approvalId = output.approvalId as string;
+    expect(approvalId).toBeTruthy();
+
+    const approval = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(approval.body.state).toBe("DRAFT");
+    expect(approval.body.targetTitle).toBeTruthy();
+
+    // History contains creation + staging events in audit order.
+    const history1 = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}/history`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const actions1 = (history1.body as { action: string }[]).map((e) => e.action);
+    expect(actions1).toContain("approval.created");
+    expect(actions1).toContain("change.staged");
+
+    // Submit, then history gains approval.submitted.
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${approvalId}/submit`)
+      .set("Cookie", ownerCookie)
+      .send({})
+      .expect(201);
+    const history2 = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}/history`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const actions2 = (history2.body as { action: string }[]).map((e) => e.action);
+    expect(actions2).toContain("approval.submitted");
+    expect(actions2.indexOf("approval.submitted")).toBeGreaterThan(
+      actions2.indexOf("approval.created"),
+    );
+
+    // Outsiders get 404 for both the approval and its history.
+    const outsiderCookie = await register(`hist-outsider-${stamp}@example.com`, "Outsider");
+    await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}/history`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+
+    // Rejection leaves the canonical artifact untouched.
+    await request(app.getHttpServer())
+      .post(`/api/v1/approvals/${approvalId}/reject`)
+      .set("Cookie", ownerCookie)
+      .send({ note: "Not now" })
+      .expect(201);
+    const after = await request(app.getHttpServer())
+      .get(`/api/v1/artifacts/${artifactId}`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    expect(after.body.content).toBe("locked v1");
+    const history3 = await request(app.getHttpServer())
+      .get(`/api/v1/approvals/${approvalId}/history`)
+      .set("Cookie", ownerCookie)
+      .expect(200);
+    const actions3 = (history3.body as { action: string }[]).map((e) => e.action);
+    expect(actions3).toContain("approval.rejected");
+  });
+
   it("Subphase 3.2.8: registry tools relationship/change/submit_review/web guards execute with audit-safe semantics", async () => {
     const stamp = Date.now();
     const password = "TestPass123!";

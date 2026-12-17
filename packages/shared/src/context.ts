@@ -17,6 +17,8 @@ export const buildContextRequestSchema = z
     selectedArtifactId: idSchema.optional(),
     // 3.2.7: user-selected text as a first-class context block, never prompt glue.
     selectedText: z.string().trim().min(1).max(8000).optional(),
+    // 3.2.12: compressed older-turn summary (server-built; non-authoritative).
+    conversationSummary: z.string().max(4000).optional(),
     history: z.array(contextHistoryMessageSchema).max(50).optional(),
     tokenBudget: z.number().int().min(500).max(16000).optional(),
   })
@@ -33,6 +35,9 @@ export const contextSourceKindSchema = z.enum([
   "EVIDENCE",
   "HISTORY",
   "SELECTED_TEXT",
+  // 3.2.12: compressed older-turn summary. Non-authoritative by contract:
+  // approved project facts injected above it always take precedence.
+  "CONVERSATION_SUMMARY",
 ]);
 export type ContextSourceKind = z.infer<typeof contextSourceKindSchema>;
 
