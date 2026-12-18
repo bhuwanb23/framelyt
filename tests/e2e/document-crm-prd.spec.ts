@@ -1,4 +1,10 @@
-import { expect, test, type Page, type APIRequestContext } from "@playwright/test";
+import {
+  expect,
+  request as pwRequest,
+  test,
+  type Page,
+  type APIRequestContext,
+} from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 /**
@@ -261,10 +267,9 @@ test("3.4.20 CRM PRD scenario: template → generate → edit → inline AI → 
   await expect(page.locator("[data-reference-chip]")).toContainText("SSO login");
   await savedAfterLink;
 
-  // Place the cursor in the trailing paragraph first — inserting right
-  // after the link chip would replace the node-selected atom.
-  await editorBody.click();
-  await page.keyboard.press("Control+End");
+  // Insert the citation WITHOUT moving the caret: the previous chip is
+  // still node-selected, and the editor must compose the inserts
+  // instead of replacing the requirement chip (3.4.20 audit fix).
   dialogAnswers(page, ["latency", "1"]);
   const savedAfterCite = page.waitForResponse(
     (res) => res.url().includes("/documents/") && res.request().method() === "PATCH",
@@ -304,14 +309,16 @@ test("3.4.20 CRM PRD scenario: template → generate → edit → inline AI → 
   const updates = page.getByRole("region", { name: /document updates/i });
   await expect(updates).toBeVisible({ timeout: 15_000 });
   await expect(updates).toContainText(/SSO login/);
-  await expect(updates).toContainText(/stale/i);
+  // Strict: the header count must show the stale requirement (a bare
+  // /stale/i would also match "(0 stale)").
+  await expect(updates).toContainText("(1 stale)");
 
   const blocksBefore = await getBlocks();
   const problemBlockBefore = blocksBefore.find((b) => blockText(b).includes("Problem"));
   expect(problemBlockBefore).toBeTruthy();
   const problemJsonBefore = JSON.stringify(problemBlockBefore);
 
-  await updates.getByRole("button", { name: /draft corrections/i }).click();
+  await updates.getByRole("button", { name: /draft corrections/i }).click({ timeout: 15_000 });
   await expect(aiPanel).toBeVisible({ timeout: 30_000 });
   await expect(aiPanel).toContainText(/change/i);
   const revisionBeforeAccept = (await (
@@ -365,19 +372,21 @@ test("3.4.20 CRM PRD scenario: template → generate → edit → inline AI → 
   await expect(page.getByRole("dialog", { name: /document history/i })).toBeVisible({
     timeout: 15_000,
   });
+  // "Version 1 ·" (with separator) — bare "Version 1" would also match
+  // "Version 10" rows in this many-revision document.
   await page
-    .locator("li", { hasText: "Version 1" })
+    .locator("li", { hasText: "Version 1 ·" })
     .first()
     .getByRole("button", { name: /restore/i })
-    .click();
+    .click({ timeout: 15_000 });
   await expect(editorBody).toContainText("Problem", { timeout: 30_000 });
-  await expect(editorBody).not.toContainText("Onboarding improvements");
+  await expect(editorBody).not.toContainText("Onboarding improvements", { timeout: 30_000 });
   await expect
     .poll(async () => getRevisionCount(), { timeout: 20_000 })
     .toBeGreaterThan(revisionsBeforeRestore);
 
   // ---- Step 10: outsider access denied, no content exposed. ----
-  const outsiderCtx = await request.newContext();
+  const outsiderCtx = await pwRequest.newContext();
   const outSignup = await outsiderCtx.post(`${api}/auth/sign-up/email`, {
     headers: { Origin: "http://localhost:4000" },
     data: {
@@ -387,15 +396,13 @@ test("3.4.20 CRM PRD scenario: template → generate → edit → inline AI → 
     },
   });
   expect(outSignup.ok()).toBeTruthy();
-  const setCookie = outSignup.headersArray().find((h) => h.name === "set-cookie")?.value ?? "";
-  const outHeaders = { Cookie: setCookie.split(";")[0] ?? "" };
-  const denied = await outsiderCtx.get(`${api}/documents/${docId}`, { headers: outHeaders });
+  // The isolated context's own cookie jar carries the outsider session;
+  // a manual Cookie header on top of it does not authenticate reliably.
+  const denied = await outsiderCtx.get(`${api}/documents/${docId}`);
   expect(denied.status()).toBe(404);
   const deniedText = await denied.text();
   expect(deniedText).not.toContain("CRM PRD");
-  const deniedVersions = await outsiderCtx.get(`${api}/artifacts/${docId}/versions`, {
-    headers: outHeaders,
-  });
+  const deniedVersions = await outsiderCtx.get(`${api}/artifacts/${docId}/versions`);
   expect(deniedVersions.status()).toBe(404);
   await outsiderCtx.dispose();
 });

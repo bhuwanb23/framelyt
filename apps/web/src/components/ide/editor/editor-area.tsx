@@ -8,6 +8,7 @@ import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { TabBar } from "./tab-bar";
 import { GenericArtifactEditor } from "./generic-artifact-editor";
 import { DocumentEditor } from "../document/document-editor";
+import { ResearchWorkspace } from "../research/research-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { EntityPreview } from "../preview/entity-preview";
@@ -80,11 +81,20 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
       }
       return <EntityPreview key={tab.id + keySuffix} entity={entity} />;
     }
+    if (tab.kind === "research") {
+      return (
+        <div key={tab.id + keySuffix} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <ResearchWorkspace sessionId={tab.id.replace("research:", "")} />
+        </div>
+      );
+    }
     return (
-      <div key={tab.id + keySuffix} className="min-h-0 flex-1 overflow-y-auto p-6">
+      <div key={tab.id + keySuffix} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-6">
         <h2 className="text-xl font-semibold">{tab.title}</h2>
         {tab.title === "Overview" ? (
           children
+        ) : tab.title === "Research" ? (
+          <ResearchWorkspace />
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
             This section arrives with its own feature phase. The shell proves layout, tabs, and

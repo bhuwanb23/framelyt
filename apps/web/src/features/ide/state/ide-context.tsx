@@ -79,7 +79,9 @@ function parseStoredTabs(value: unknown): StoredTab[] {
     const item = raw as Record<string, unknown>;
     const kind = item.kind;
     const id = item.id;
-    if (kind !== "artifact" && kind !== "entity" && kind !== "section") continue;
+    if (kind !== "artifact" && kind !== "entity" && kind !== "section" && kind !== "research") {
+      continue;
+    }
     if (typeof id !== "string" || id.length === 0 || id.length > 300) continue;
     // Ids keep the kind prefix (artifact:<id>). Sections keep their name.
     if (kind !== "section" && !id.startsWith(`${kind}:`)) continue;

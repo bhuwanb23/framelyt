@@ -46,6 +46,11 @@ model User {
   approvalRequests ApprovalRequest[] @relation("ApprovalRequester")
   decidedApprovals ApprovalRequest[] @relation("ApprovalReviewer")
   chatConversations ChatConversation[] @relation("ChatCreator")
+  researchSessions ResearchSession[] @relation("ResearchSessionCreator")
+  researchPlans ResearchPlan[] @relation("ResearchPlanCreator")
+  researchRuns ResearchRun[] @relation("ResearchRunCreator")
+  researchSources ResearchSource[] @relation("ResearchSourceCreator")
+  researchFindings ResearchFinding[] @relation("ResearchFindingCreator")
 
   @@map("users")
 }
@@ -112,6 +117,7 @@ model Workspace {
   productEntities ProductEntity[]
   outboxEvents OutboxEvent[]
   documentTemplates DocumentTemplate[]
+  researchSessions ResearchSession[]
 
   @@map("workspaces")
 }
@@ -151,6 +157,7 @@ model Project {
   changeRecords ChangeRecord[]
   chatConversations ChatConversation[]
   chatMemories    ChatConversationMemory[]
+  researchSessions ResearchSession[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -656,4 +663,134 @@ model ChatConversationMemory {
 
   @@index([projectId])
   @@map("chat_conversation_memories")
+}
+
+
+// Stage 3.5.3: AI Research Studio persistence. Research owns sessions,
+// plans, runs, sources, findings, and the evidence link table only. Model
+// calls, tools, entities, reports, approvals, and jobs belong to existing
+// platform services (docs/03-architecture/research-studio-architecture.md).
+model ResearchSession {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title           String
+  question        String
+  capability      String // MARKET | COMPETITOR | CUSTOMER | PRODUCT_DISCOVERY | TECHNICAL | BUSINESS | INDUSTRY | VALIDATION
+  depth           String   @default("standard") // quick | standard | deep
+  scope           String?
+  geographicScope String?
+  industryScope   String?
+  timeScope       String?
+  status          String   @default("DRAFT") // DRAFT | PLANNED | APPROVED | RUNNING | PAUSED | COMPLETED | FAILED | CANCELLED
+  limitsJson      String   @default("{}")
+  createdBy       String
+  creator         User     @relation("ResearchSessionCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  plans    ResearchPlan[]
+  runs     ResearchRun[]
+  sources  ResearchSource[]
+  findings ResearchFinding[]
+
+  @@index([projectId, updatedAt])
+  @@index([workspaceId])
+  @@map("research_sessions")
+}
+
+model ResearchPlan {
+  id        String   @id @default(cuid())
+  sessionId String
+  session   ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  version   Int      @default(1)
+  summary   String
+  planJson  String   @default("{}")
+  createdBy String
+  creator   User     @relation("ResearchPlanCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([sessionId, version])
+  @@index([sessionId])
+  @@map("research_plans")
+}
+
+model ResearchRun {
+  id          String   @id @default(cuid())
+  sessionId   String
+  session     ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  planId      String?
+  status      String   @default("QUEUED") // QUEUED | RUNNING | COMPLETED | FAILED | CANCELLED
+  limitsJson  String   @default("{}")
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdBy   String
+  creator     User     @relation("ResearchRunCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@index([sessionId, createdAt])
+  @@map("research_runs")
+}
+
+model ResearchSource {
+  id                String   @id @default(cuid())
+  sessionId         String
+  session           ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  kind              String   @default("UPLOAD") // EXTERNAL_URL | KNOWLEDGE | PRODUCT_BRAIN | UPLOAD
+  url               String?
+  title             String
+  publisher         String?
+  author            String?
+  publishedAt       DateTime?
+  retrievedAt       DateTime @default(now())
+  contentHash       String
+  trust             String   @default("UNVERIFIED") // PRIMARY | SECONDARY | UNVERIFIED
+  excerpt           String?
+  knowledgeSourceId String?
+  createdBy         String
+  creator           User     @relation("ResearchSourceCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  evidence ResearchEvidence[]
+
+  @@index([sessionId, createdAt])
+  @@map("research_sources")
+}
+
+model ResearchFinding {
+  id            String   @id @default(cuid())
+  sessionId     String
+  session       ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  capability    String
+  statement     String
+  status        String   @default("UNVERIFIED") // SUPPORTED | UNVERIFIED | CONTRADICTED | ASSUMPTION
+  notes         String?
+  brainEntityId String?
+  createdBy     String
+  creator       User     @relation("ResearchFindingCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  evidence ResearchEvidence[]
+
+  @@index([sessionId, createdAt])
+  @@map("research_findings")
+}
+
+// Claim-to-source relationship. An evidence row links one finding to one
+// captured source; deleting either side removes the link.
+model ResearchEvidence {
+  id        String   @id @default(cuid())
+  findingId String
+  finding   ResearchFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  sourceId  String
+  source    ResearchSource  @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([findingId, sourceId])
+  @@index([sourceId])
+  @@map("research_evidence")
 }

@@ -3,6 +3,7 @@
 import { useEffect, useReducer, useRef, useState, type JSX } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { Table } from "@tiptap/extension-table";
 import { TableRow } from "@tiptap/extension-table-row";
@@ -426,6 +427,19 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     }
   };
 
+  // 3.4.20 audit fix: inserting a chip while a previous chip is still
+  // node-selected would replace it (PM insertContent replaces the
+  // selection). Collapse an atom node-selection to a caret right after
+  // the node so consecutive inserts compose instead of destroying the
+  // earlier chip (found via the CRM scenario: link → cite replaced
+  // the requirement chip).
+  const caretAfterAtomSelection = (ed: Editor): void => {
+    const { selection } = ed.state;
+    if (selection instanceof NodeSelection) {
+      ed.chain().focus().setTextSelection(selection.to).run();
+    }
+  };
+
   // 3.4.9: link a Product Brain entity (prompt picker; rich picker is
   // 3.4.18 polish). Inserts a `reference` chip block at the cursor.
   const insertReferenceNode = async (): Promise<void> => {
@@ -450,6 +464,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     );
     const entity = matches[Number(pick) - 1];
     if (!entity) return;
+    caretAfterAtomSelection(ed);
     ed.chain()
       .focus()
       .insertContent({
@@ -482,6 +497,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     );
     const hit = hits[Number(pick) - 1];
     if (!hit?.sourceId) return;
+    caretAfterAtomSelection(ed);
     ed.chain()
       .focus()
       .insertContent({
@@ -525,6 +541,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     const pinNumber = pinAnswer?.trim() ? Number(pinAnswer) : null;
     const pinnedVersion =
       pinNumber !== null && Number.isInteger(pinNumber) && pinNumber >= 1 ? pinNumber : null;
+    caretAfterAtomSelection(ed);
     ed.chain()
       .focus()
       .insertContent({

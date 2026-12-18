@@ -1,0 +1,225 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+/**
+ * 3.5.2 + 3.5.3: Research Workspace end-to-end.
+ * Register -> workspace -> project -> IDE -> Research feature nav ->
+ * create investigation -> plan -> approve -> queue run -> add source ->
+ * filter sources -> add finding with evidence -> save finding to Product
+ * Brain (DRAFT) -> second investigation -> compare -> export JSON ->
+ * reload and resume persisted session with its sources and findings.
+ */
+
+async function fillSettled(locator: ReturnType<Page["getByLabel"]>, value: string): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await locator.fill(value);
+    try {
+      await expect(locator).toHaveValue(value, { timeout: 5_000 });
+      return;
+    } catch {
+      // Hydration reset the value; refill.
+    }
+  }
+  await expect(locator).toHaveValue(value, { timeout: 15_000 });
+}
+
+test("research workspace: create, plan, approve, queue, sources, findings, brain, compare, export, resume", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(300_000);
+  const stamp = Date.now();
+  const email = `research-${stamp}@example.com`;
+  const wsName = `Research WS ${stamp}`;
+
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await fillSettled(page.getByLabel(/name/i), "Research User");
+  await fillSettled(page.getByLabel(/email/i), email);
+  await fillSettled(page.getByLabel(/password/i), "TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/);
+
+  await fillSettled(page.getByLabel(/new workspace name/i), wsName);
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: new RegExp(wsName, "i") }).click();
+  await fillSettled(page.getByLabel(/new project name/i), "CRM Project");
+  await Promise.all([
+    page.waitForResponse(
+      (res) => res.url().includes("/projects") && res.request().method() === "POST",
+    ),
+    page.getByRole("button", { name: /create project/i }).click(),
+  ]);
+  await expect(page.getByText("CRM Project").first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible();
+  const projectId = /\/projects\/([^/]+)/.exec(page.url())?.[1] ?? "";
+  expect(projectId).toBeTruthy();
+
+  // Open the Research feature from the IDE sidebar.
+  const featureNav = page.getByRole("navigation", { name: /feature navigation/i });
+  await featureNav.getByRole("button", { name: "Research", exact: true }).click();
+  const workspace = page.getByLabel(/research workspace/i);
+  await expect(workspace).toBeVisible({ timeout: 15_000 });
+
+  const navigator = workspace.getByLabel(/research navigator/i);
+  const workbench = workspace.getByLabel(/research workbench/i);
+  const agentPanel = workspace.getByLabel(/research agent/i);
+  const activity = workspace.getByLabel(/execution activity/i);
+
+  // ---- Create investigation ----
+  await fillSettled(navigator.getByLabel(/research title/i), "India CRM market");
+  await fillSettled(
+    navigator.getByLabel(/research question/i),
+    "Which CRM segments are underserved in India?",
+  );
+  await navigator.getByLabel(/research capability/i).selectOption("MARKET");
+  await fillSettled(navigator.getByLabel(/geographic scope/i), "India");
+  await fillSettled(navigator.getByLabel(/industry scope/i), "CRM");
+  await navigator.getByRole("button", { name: /create investigation/i }).click();
+  await expect(workbench).toContainText("India CRM market", { timeout: 15_000 });
+  await expect(workbench).toContainText("Which CRM segments are underserved in India?");
+  await expect(workbench.getByText("DRAFT", { exact: true })).toBeVisible();
+  await expect(navigator).toContainText("INVESTIGATION SESSIONS (1)");
+
+  // ---- Plan -> approve -> queue run ----
+  await workbench.getByRole("button", { name: /generate plan/i }).click();
+  await expect(workbench).toContainText(/Plan v1:/, { timeout: 15_000 });
+  await expect(workbench).toContainText(
+    "Collect existing project context and Product Brain evidence",
+  );
+  await expect(workbench).toContainText(
+    "Tools: knowledge.search, product_entity.search, artifact.read",
+  );
+  await expect(workbench).toContainText("Geography: India");
+  await expect(workbench.getByText("PLANNED", { exact: true })).toBeVisible();
+
+  await workbench.getByRole("button", { name: /approve plan/i }).click();
+  await expect(workbench.getByText("APPROVED", { exact: true })).toBeVisible({ timeout: 15_000 });
+  await workbench.getByRole("button", { name: /queue run/i }).click();
+  await expect(workspace).toContainText(/Run queued/i, { timeout: 15_000 });
+  await expect(activity).toContainText(/RUN|QUEUED/i);
+  await expect(activity).toContainText(/30 sources/);
+
+  // ---- Sources + filter ----
+  await fillSettled(workbench.getByLabel(/source title/i), "CRM pricing page");
+  await fillSettled(workbench.getByLabel(/source url/i), "https://example.com/pricing");
+  await workbench.getByLabel(/source trust/i).selectOption("PRIMARY");
+  await fillSettled(workbench.getByLabel(/source excerpt/i), "Free tier for up to 3 users.");
+  await workbench.getByRole("button", { name: /^add source$/i }).click();
+  await expect(workbench).toContainText("CRM pricing page · PRIMARY · EXTERNAL_URL", {
+    timeout: 15_000,
+  });
+
+  await workbench.getByLabel(/source kind/i).selectOption("UPLOAD");
+  await fillSettled(workbench.getByLabel(/source title/i), "Second interview note");
+  await workbench.getByRole("button", { name: /^add source$/i }).click();
+  await expect(workbench).toContainText("Second interview note · UNVERIFIED · UPLOAD", {
+    timeout: 15_000,
+  });
+
+  await fillSettled(workbench.getByLabel(/filter sources/i), "pricing");
+  await expect(workbench).toContainText("CRM pricing page");
+  await expect(workbench.getByText("Second interview note · UNVERIFIED · UPLOAD")).toHaveCount(0);
+  await fillSettled(workbench.getByLabel(/filter sources/i), "");
+  await expect(workbench).toContainText("Second interview note · UNVERIFIED · UPLOAD");
+
+  // ---- Finding with evidence + save to Product Brain ----
+  await fillSettled(
+    workbench.getByLabel(/finding statement/i),
+    "A free entry tier appears common among the investigated competitors",
+  );
+  await workbench.getByLabel(/finding status/i).selectOption("SUPPORTED");
+  await workbench.getByLabel("Link source CRM pricing page").check();
+  await workbench.getByRole("button", { name: /^add finding$/i }).click();
+  await expect(workbench).toContainText("A free entry tier appears common", { timeout: 15_000 });
+  await expect(workbench).toContainText("Evidence: CRM pricing page");
+
+  await workbench.getByRole("button", { name: /save to product brain/i }).click();
+  await expect(workbench).toContainText("Saved to Product Brain (DRAFT)", { timeout: 15_000 });
+
+  // API check: the DRAFT insight exists in the project with its evidence summary.
+  const cookies = await page.context().cookies("http://localhost:4000");
+  const headers = { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; ") };
+  const entitiesRes = await request.get(
+    `http://localhost:4000/api/v1/projects/${projectId}/entities?type=INSIGHT`,
+    { headers },
+  );
+  expect(entitiesRes.ok()).toBeTruthy();
+  const entities = (await entitiesRes.json()) as Array<{
+    title: string;
+    status: string;
+    payload: { evidenceSummary?: string };
+  }>;
+  const insight = entities.find((e) => e.title.includes("free entry tier"));
+  expect(insight).toBeTruthy();
+  expect(insight!.status).toBe("DRAFT");
+  expect(insight!.payload.evidenceSummary).toContain("CRM pricing page");
+
+  // ---- Second investigation for compare + multiple research tabs ----
+  await fillSettled(navigator.getByLabel(/research title/i), "Competitor pricing");
+  await fillSettled(navigator.getByLabel(/research question/i), "Compare competitor pricing pages");
+  await navigator.getByLabel(/research capability/i).selectOption("COMPETITOR");
+  await navigator.getByRole("button", { name: /create investigation/i }).click();
+  await expect(workbench).toContainText("Competitor pricing", { timeout: 15_000 });
+  await expect(workbench).toContainText("Compare competitor pricing pages");
+
+  // Both investigations stay open as research tabs.
+  const tablist = page.getByRole("tablist", { name: /open tabs/i });
+  await expect(tablist.getByRole("tab", { name: "India CRM market" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(tablist.getByRole("tab", { name: "Competitor pricing" })).toBeVisible();
+
+  // ---- Compare investigations ----
+  await workspace.getByRole("button", { name: /compare investigations/i }).click();
+  const compare = workspace.getByLabel(/compare investigations/i);
+  await expect(compare).toBeVisible();
+  await compare.getByLabel(/compare session a/i).selectOption({ label: "India CRM market" });
+  await compare.getByLabel(/compare session b/i).selectOption({ label: "Competitor pricing" });
+  await compare.getByRole("button", { name: /^compare$/i }).click();
+  const columnA = compare.locator('[data-compare-column="0"]');
+  const columnB = compare.locator('[data-compare-column="1"]');
+  await expect(columnA).toContainText("India CRM market", { timeout: 15_000 });
+  await expect(columnA).toContainText("Sources: 2");
+  await expect(columnA).toContainText("Findings: 1");
+  await expect(columnB).toContainText("Competitor pricing");
+  await expect(columnB).toContainText("Sources: 0");
+  await workspace.getByRole("button", { name: /close compare/i }).click();
+
+  // ---- Export JSON results ----
+  const downloadPromise = page.waitForEvent("download", { timeout: 20_000 });
+  await workbench.getByRole("button", { name: /export results/i }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.json$/);
+  const filePath = await download.path();
+  expect(filePath).toBeTruthy();
+  const exported = JSON.parse(readFileSync(filePath!, "utf-8")) as {
+    session: { title: string };
+    sources: unknown[];
+    findings: unknown[];
+  };
+  expect(exported.session.title).toBe("Competitor pricing");
+  expect(Array.isArray(exported.sources)).toBe(true);
+
+  // ---- Reload and resume: persisted session, sources, and findings ----
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 30_000 });
+  // Restored research tab keeps the last active investigation.
+  await expect(page.getByLabel(/research workspace/i)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel(/research workbench/i)).toContainText("Competitor pricing");
+  const restoredNavigator = page.getByLabel(/research navigator/i);
+  await expect(restoredNavigator).toContainText("India CRM market", { timeout: 15_000 });
+  await expect(restoredNavigator).toContainText("INVESTIGATION SESSIONS (2)");
+
+  // Switch to the first investigation tab and confirm evidence survived the reload.
+  await tablist.getByRole("tab", { name: "India CRM market" }).click();
+  const restoredWorkbench = page.getByLabel(/research workbench/i);
+  await expect(restoredWorkbench).toContainText("India CRM market", { timeout: 20_000 });
+  await expect(restoredWorkbench).toContainText("CRM pricing page · PRIMARY · EXTERNAL_URL", {
+    timeout: 15_000,
+  });
+  await expect(restoredWorkbench).toContainText("A free entry tier appears common");
+  await expect(restoredWorkbench).toContainText("Saved to Product Brain (DRAFT)");
+  await expect(page.getByLabel(/research agent/i)).toContainText(/Sources 2\//);
+});

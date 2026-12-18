@@ -3061,7 +3061,7 @@ describe("API integration", () => {
       .expect(404);
   });
 
-  it("Subphase 3.4.8: agent document tools — bounded workflow on drafts, staged-only edits, honest export stub, authz", async () => {
+  it("Subphase 3.4.8: agent document tools — bounded workflow on drafts, staged-only edits, wired export, authz", async () => {
     const stamp = Date.now() + 19;
     const password = "TestPass123!";
 
@@ -3251,12 +3251,19 @@ describe("API integration", () => {
     expect(afterPropose.currentRevision).toBe(approvedSnapshot.currentRevision);
     expect(afterPropose.content).toBe(approvedSnapshot.content);
 
-    // Export is an honest stub until 3.4.17.
+    // 3.4.17 wired the export tool (stub in 3.4.8): a valid format on an
+    // existing document completes with export metadata; an invalid
+    // format fails validation cleanly.
     const exportRun = await run("AGENT", [
+      { tool: "document.export", input: { artifactId: draftId, format: "markdown" } },
+    ]);
+    expect(exportRun.body.state).toBe("COMPLETED");
+    expect(exportRun.body.result.steps[0].output.export?.format).toBe("markdown");
+    const badExportRun = await run("AGENT", [
       { tool: "document.export", input: { artifactId: draftId, format: "PDF" } },
     ]);
-    expect(exportRun.body.state).toBe("FAILED");
-    expect(String(exportRun.body.error)).toContain("3.4.17");
+    expect(badExportRun.body.state).toBe("FAILED");
+    expect(String(badExportRun.body.error)).toContain("format must be one of");
 
     // Bounded limits: >10 steps rejected at creation; outsider refused.
     const tooMany = await run(
@@ -8648,7 +8655,7 @@ describe("API integration", () => {
 
     const owner = await register(`sub3419-owner-${stamp}@example.com`);
     const memberEmail = `sub3419-member-${stamp}@example.com`;
-    const member = await register(memberEmail);
+    await register(memberEmail);
     const viewerEmail = `sub3419-viewer-${stamp}@example.com`;
     const viewer = await register(viewerEmail);
     const outsider = await register(`sub3419-out-${stamp}@example.com`);
@@ -8921,4 +8928,350 @@ describe("API integration", () => {
     expect(viewerRun.status === 403 || viewerRun.body?.state === "FAILED").toBe(true);
     expect(viewerRun.body?.state).not.toBe("COMPLETED");
   });
+  it("Subphase 3.5.3: research sessions persist plans, runs, sources, findings, evidence, brain save, and stay isolated", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const ownerEmail = `res-owner-${stamp}@example.com`;
+    const viewerEmail = `res-viewer-${stamp}@example.com`;
+    const outsiderEmail = `res-outsider-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Research Owner");
+    await register(viewerEmail, "Research Viewer");
+    await register(outsiderEmail, "Research Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Research WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Research Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+    const otherProj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Other Project", status: "ACTIVE" })
+      .expect(201);
+    const otherProjectId = otherProj.body.id as string;
+
+    // Strict input validation: missing objective, unknown capability.
+    await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({ capability: "MARKET" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({ question: "Q", capability: "SEMANTIC" })
+      .expect(400);
+
+    // Create with full metadata.
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "India CRM market",
+        question: "Which CRM segments are underserved in India?",
+        capability: "MARKET",
+        depth: "deep",
+        geographicScope: "India",
+        industryScope: "CRM",
+        timeScope: "2024-2026",
+        scope: "Small businesses only",
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+    expect(created.body.workspaceId).toBe(workspaceId);
+    expect(created.body.projectId).toBe(projectId);
+    expect(created.body.status).toBe("DRAFT");
+    expect(created.body.geographicScope).toBe("India");
+    expect(created.body.industryScope).toBe("CRM");
+    expect(created.body.timeScope).toBe("2024-2026");
+    expect(created.body.createdBy).toBeTruthy();
+    expect(created.body.limits.allowExternalActions).toBe(false);
+    expect(created.body.limits.maxSources).toBe(30);
+    expect(created.body.latestPlan).toBeNull();
+    expect(created.body.counts).toEqual({ sources: 0, findings: 0, runs: 0 });
+
+    // Project isolation: list only shows its own project sessions.
+    const list = await api()
+      .get(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((list.body as { id: string }[]).some((s) => s.id === sessionId)).toBe(true);
+    const otherList = await api()
+      .get(`/api/v1/projects/${otherProjectId}/research`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((otherList.body as { id: string }[]).some((s) => s.id === sessionId)).toBe(false);
+
+    // Read one session.
+    const got = await api().get(`/api/v1/research/${sessionId}`).set("Cookie", owner).expect(200);
+    expect(got.body.question).toContain("underserved");
+    expect(got.body.title).toBe("India CRM market");
+
+    // Invalid lifecycle jumps: DRAFT -> APPROVED and DRAFT -> RUNNING are 400.
+    await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .send({ status: "APPROVED" })
+      .expect(400);
+    await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .send({ status: "RUNNING" })
+      .expect(400);
+
+    // Viewer reads 200, writes 403.
+    await api().get(`/api/v1/research/${sessionId}`).set("Cookie", viewer).expect(200);
+    await api().get(`/api/v1/research/${sessionId}/sources`).set("Cookie", viewer).expect(200);
+    await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", viewer)
+      .send({ title: "Nope" })
+      .expect(403);
+    await api().post(`/api/v1/research/${sessionId}/plan`).set("Cookie", viewer).expect(403);
+    await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", viewer)
+      .send({ question: "Q", capability: "MARKET" })
+      .expect(403);
+
+    // Outsider 404 on every route, anonymous 401.
+    const outsiderGets = [
+      `/api/v1/research/${sessionId}`,
+      `/api/v1/research/${sessionId}/sources`,
+      `/api/v1/research/${sessionId}/findings`,
+      `/api/v1/research/${sessionId}/runs`,
+    ];
+    for (const path of outsiderGets) {
+      await api().get(path).set("Cookie", outsider).expect(404);
+    }
+    await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", outsider)
+      .send({ title: "Hack" })
+      .expect(404);
+    await api().post(`/api/v1/research/${sessionId}/plan`).set("Cookie", outsider).expect(404);
+    await api().post(`/api/v1/research/${sessionId}/runs`).set("Cookie", outsider).expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", outsider)
+      .send({ title: "Bad" })
+      .expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", outsider)
+      .send({ statement: "Bad" })
+      .expect(404);
+    await api().get(`/api/v1/research/${sessionId}`).expect(401);
+
+    // Plan: baseline plan with registered tools only, status becomes PLANNED.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    expect(planned.body.version).toBe(1);
+    expect(planned.body.steps.length).toBeGreaterThan(0);
+    expect(planned.body.inScope.some((x: string) => x.includes("Geography: India"))).toBe(true);
+    for (const step of planned.body.steps as { requiredTools: string[] }[]) {
+      for (const tool of step.requiredTools) expect(typeof tool).toBe("string");
+    }
+    const afterPlan = await api()
+      .get(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(afterPlan.body.status).toBe("PLANNED");
+    expect(afterPlan.body.latestPlan.version).toBe(1);
+    expect(afterPlan.body.latestPlan.steps.length).toBe(planned.body.steps.length);
+
+    // Runs: blocked before approval, queued after approval.
+    await api().post(`/api/v1/research/${sessionId}/runs`).set("Cookie", owner).expect(400);
+    const approved = await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .send({ status: "APPROVED" })
+      .expect(200);
+    expect(approved.body.status).toBe("APPROVED");
+    const run = await api()
+      .post(`/api/v1/research/${sessionId}/runs`)
+      .set("Cookie", owner)
+      .expect(201);
+    expect(run.body.status).toBe("QUEUED");
+    expect(run.body.limits.maxToolCalls).toBe(60);
+    const runs = await api()
+      .get(`/api/v1/research/${sessionId}/runs`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((runs.body as { id: string }[]).some((r) => r.id === run.body.id)).toBe(true);
+
+    // Sources: EXTERNAL_URL needs a url; valid source gets a content hash.
+    await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({ kind: "EXTERNAL_URL", title: "No link" })
+      .expect(400);
+    const source = await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({
+        kind: "EXTERNAL_URL",
+        url: "https://example.com/pricing",
+        title: "CRM pricing page",
+        publisher: "ExampleCRM",
+        trust: "PRIMARY",
+        excerpt: "Free tier for up to 3 users.",
+      })
+      .expect(201);
+    expect(source.body.contentHash.length).toBeGreaterThanOrEqual(16);
+    expect(source.body.trust).toBe("PRIMARY");
+    const sources = await api()
+      .get(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((sources.body as { id: string }[]).some((s) => s.id === source.body.id)).toBe(true);
+
+    // A second session in the same project; its source must not be usable here.
+    const second = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({ question: "Compare competitor pricing", capability: "COMPETITOR" })
+      .expect(201);
+    const secondSource = await api()
+      .post(`/api/v1/research/${second.body.id}/sources`)
+      .set("Cookie", owner)
+      .send({ title: "Second session note", excerpt: "Other source text" })
+      .expect(201);
+
+    // Findings: supported needs evidence; foreign-session source is rejected.
+    await api()
+      .post(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", owner)
+      .send({ statement: "Free tier is common", status: "SUPPORTED" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", owner)
+      .send({ statement: "Leak attempt", status: "SUPPORTED", sourceIds: [secondSource.body.id] })
+      .expect(400);
+    const finding = await api()
+      .post(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", owner)
+      .send({
+        statement: "A free entry tier appears common among the investigated competitors",
+        status: "SUPPORTED",
+        sourceIds: [source.body.id],
+        notes: "Observed on the pricing page",
+      })
+      .expect(201);
+    expect(finding.body.sourceIds).toEqual([source.body.id]);
+    expect(finding.body.brainEntityId).toBeNull();
+    const assumption = await api()
+      .post(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", owner)
+      .send({ statement: "Buyers may prefer annual billing", status: "ASSUMPTION" })
+      .expect(201);
+    expect(assumption.body.sourceIds).toEqual([]);
+    const findings = await api()
+      .get(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((findings.body as { id: string }[]).length).toBe(2);
+
+    // Save finding to Product Brain as a DRAFT insight (idempotent).
+    const saved = await api()
+      .post(`/api/v1/research/${sessionId}/findings/${finding.body.id}/save-to-brain`)
+      .set("Cookie", owner)
+      .expect(201);
+    const entityId = saved.body.brainEntityId as string;
+    expect(entityId).toBeTruthy();
+    const again = await api()
+      .post(`/api/v1/research/${sessionId}/findings/${finding.body.id}/save-to-brain`)
+      .set("Cookie", owner)
+      .expect(201);
+    expect(again.body.brainEntityId).toBe(entityId);
+    const entity = await api().get(`/api/v1/entities/${entityId}`).set("Cookie", owner).expect(200);
+    expect(entity.body.type).toBe("INSIGHT");
+    expect(entity.body.status).toBe("DRAFT");
+    expect(entity.body.payload.evidenceSummary).toContain("free entry tier");
+
+    // Persistence: rows are stored in SQLite and survive a fresh read.
+    const dbSession = await prisma.researchSession.findUnique({ where: { id: sessionId } });
+    expect(dbSession?.status).toBe("APPROVED");
+    expect(dbSession?.geographicScope).toBe("India");
+    const dbEvidence = await prisma.researchEvidence.findMany({
+      where: { findingId: finding.body.id },
+    });
+    expect(dbEvidence.length).toBe(1);
+    expect(dbEvidence[0]?.sourceId).toBe(source.body.id);
+    const reloaded = await api()
+      .get(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(reloaded.body.counts).toEqual({ sources: 1, findings: 2, runs: 1 });
+    const reloadedSources = await api()
+      .get(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(reloadedSources.body[0].title).toBe("CRM pricing page");
+    const reloadedFindings = await api()
+      .get(`/api/v1/research/${sessionId}/findings`)
+      .set("Cookie", owner)
+      .expect(200);
+    const reloadedFinding = (
+      reloadedFindings.body as { id: string; brainEntityId: string | null }[]
+    ).find((f) => f.id === finding.body.id);
+    expect(reloadedFinding?.brainEntityId).toBe(entityId);
+
+    // Cancel is allowed from any non-terminal state, then edits are refused.
+    const secondPlan = await api()
+      .post(`/api/v1/research/${second.body.id}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    expect(secondPlan.body.version).toBe(1);
+    await api()
+      .patch(`/api/v1/research/${second.body.id}`)
+      .set("Cookie", owner)
+      .send({ status: "CANCELLED" })
+      .expect(200);
+    await api()
+      .patch(`/api/v1/research/${second.body.id}`)
+      .set("Cookie", owner)
+      .send({ status: "APPROVED" })
+      .expect(400);
+    await api().post(`/api/v1/research/${second.body.id}/plan`).set("Cookie", owner).expect(400);
+  }, 30000);
 });

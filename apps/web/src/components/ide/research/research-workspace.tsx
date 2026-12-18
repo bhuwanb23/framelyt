@@ -1,0 +1,1214 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
+import type {
+  ResearchCapability,
+  ResearchFinding,
+  ResearchFindingStatus,
+  ResearchRunDto,
+  ResearchSessionDetail,
+  ResearchSessionStatus,
+  ResearchSource,
+  ResearchSourceKind,
+  ResearchTrust,
+} from "@onesource/shared";
+import { useIde } from "@/features/ide/state/ide-context";
+import { cn } from "@/lib/utils";
+import {
+  addResearchFinding,
+  addResearchSource,
+  createResearchRun,
+  createResearchSession,
+  getResearchSession,
+  listResearchFindings,
+  listResearchRuns,
+  listResearchSessions,
+  listResearchSources,
+  planResearchSession,
+  saveFindingToBrain,
+  updateResearchSession,
+} from "@/lib/api/research";
+
+const CAPABILITIES: ResearchCapability[] = [
+  "MARKET",
+  "COMPETITOR",
+  "CUSTOMER",
+  "PRODUCT_DISCOVERY",
+  "TECHNICAL",
+  "BUSINESS",
+  "INDUSTRY",
+  "VALIDATION",
+];
+const CAPABILITY_LABELS: Record<ResearchCapability, string> = {
+  MARKET: "Market",
+  COMPETITOR: "Competitor",
+  CUSTOMER: "Customer",
+  PRODUCT_DISCOVERY: "Product discovery",
+  TECHNICAL: "Technical",
+  BUSINESS: "Business",
+  INDUSTRY: "Industry",
+  VALIDATION: "Validation",
+};
+const SOURCE_KINDS: ResearchSourceKind[] = ["UPLOAD", "EXTERNAL_URL", "KNOWLEDGE", "PRODUCT_BRAIN"];
+const TRUST_LEVELS: ResearchTrust[] = ["UNVERIFIED", "SECONDARY", "PRIMARY"];
+const FINDING_STATUSES: ResearchFindingStatus[] = [
+  "UNVERIFIED",
+  "SUPPORTED",
+  "CONTRADICTED",
+  "ASSUMPTION",
+];
+
+const STATUS_STYLE: Record<ResearchSessionStatus, string> = {
+  DRAFT: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
+  PLANNED: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100",
+  APPROVED: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100",
+  RUNNING: "bg-violet-100 text-violet-900 dark:bg-violet-900/40 dark:text-violet-100",
+  PAUSED: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/40 dark:text-yellow-100",
+  COMPLETED: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100",
+  FAILED: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100",
+  CANCELLED: "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400",
+};
+
+const TERMINAL: ResearchSessionStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];
+
+type SessionBundle = {
+  detail: ResearchSessionDetail;
+  sources: ResearchSource[];
+  findings: ResearchFinding[];
+};
+
+function StatusChip({ status }: { status: ResearchSessionStatus }): JSX.Element {
+  return (
+    <span
+      className={cn("rounded px-1.5 py-0.5 text-xs font-medium", STATUS_STYLE[status])}
+      data-research-status={status}
+    >
+      {status.replace("_", " ")}
+    </span>
+  );
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/**
+ * 3.5.2 + 3.5.3: Research Workspace inside the IDE.
+ * Left: Research Navigator. Center: Research Workbench. Right: Research
+ * Agent. Bottom: Execution Activity. All data is server-persisted research
+ * (sessions, plans, runs, sources, findings). The autonomous research agent
+ * runtime lands in 3.5.8; the AI planning engine lands in 3.5.4.
+ */
+export function ResearchWorkspace({
+  sessionId: tabSessionId,
+}: {
+  sessionId?: string;
+}): JSX.Element {
+  const ide = useIde();
+  const projectId = ide.projectId;
+
+  const [sessions, setSessions] = useState<ResearchSessionDetail[]>([]);
+  const [selectedId, setSelectedId] = useState<string>(tabSessionId ?? "");
+  const [detail, setDetail] = useState<ResearchSessionDetail | null>(null);
+  const [sources, setSources] = useState<ResearchSource[]>([]);
+  const [findings, setFindings] = useState<ResearchFinding[]>([]);
+  const [runs, setRuns] = useState<ResearchRunDto[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Create form.
+  const [title, setTitle] = useState("");
+  const [question, setQuestion] = useState("");
+  const [capability, setCapability] = useState<ResearchCapability>("MARKET");
+  const [geographicScope, setGeographicScope] = useState("");
+  const [industryScope, setIndustryScope] = useState("");
+  const [timeScope, setTimeScope] = useState("");
+  const [scopeNotes, setScopeNotes] = useState("");
+
+  // Source form + filter.
+  const [sourceKind, setSourceKind] = useState<ResearchSourceKind>("EXTERNAL_URL");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [sourceTitle, setSourceTitle] = useState("");
+  const [sourcePublisher, setSourcePublisher] = useState("");
+  const [sourceExcerpt, setSourceExcerpt] = useState("");
+  const [sourceTrust, setSourceTrust] = useState<ResearchTrust>("UNVERIFIED");
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [trustFilter, setTrustFilter] = useState("");
+
+  // Finding form.
+  const [findingStatement, setFindingStatement] = useState("");
+  const [findingStatus, setFindingStatus] = useState<ResearchFindingStatus>("UNVERIFIED");
+  const [findingNotes, setFindingNotes] = useState("");
+  const [findingSourceIds, setFindingSourceIds] = useState<string[]>([]);
+
+  // Compare view.
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareA, setCompareA] = useState("");
+  const [compareB, setCompareB] = useState("");
+  const [compareData, setCompareData] = useState<{
+    a: SessionBundle | null;
+    b: SessionBundle | null;
+  }>({ a: null, b: null });
+
+  const activeId = tabSessionId ?? selectedId;
+  const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
+  const active = detail && detail.id === activeId ? detail : activeFromList;
+
+  const reloadSessions = useCallback(async (): Promise<ResearchSessionDetail[]> => {
+    if (!projectId) return [];
+    try {
+      const rows = await listResearchSessions(projectId);
+      setSessions(rows ?? []);
+      return rows ?? [];
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load research sessions");
+      return [];
+    }
+  }, [projectId]);
+
+  const loadActive = useCallback(async (id: string): Promise<void> => {
+    if (!id) {
+      setDetail(null);
+      setSources([]);
+      setFindings([]);
+      setRuns([]);
+      return;
+    }
+    try {
+      const [sessionDetail, sourceRows, findingRows, runRows] = await Promise.all([
+        getResearchSession(id),
+        listResearchSources(id),
+        listResearchFindings(id),
+        listResearchRuns(id),
+      ]);
+      setDetail(sessionDetail);
+      setSources(sourceRows ?? []);
+      setFindings(findingRows ?? []);
+      setRuns(runRows ?? []);
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load the investigation");
+    }
+  }, []);
+
+  useEffect(() => {
+    void reloadSessions();
+  }, [reloadSessions, ide.dataVersion]);
+
+  useEffect(() => {
+    void loadActive(activeId);
+  }, [activeId, loadActive]);
+
+  useEffect(() => {
+    if (tabSessionId) return;
+    if (selectedId && sessions.some((s) => s.id === selectedId)) return;
+    if (sessions.length > 0) setSelectedId(sessions[0]?.id ?? "");
+  }, [sessions, selectedId, tabSessionId]);
+
+  const refresh = async (id: string): Promise<void> => {
+    await Promise.all([reloadSessions(), loadActive(id)]);
+  };
+
+  const run = async (action: () => Promise<void>): Promise<void> => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The action failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openSessionTab = (id: string, sessionTitle: string): void => {
+    ide.openTab({
+      kind: "research",
+      id: `research:${id}`,
+      title: sessionTitle || "Research",
+      projectId,
+    });
+  };
+
+  const createSession = async (): Promise<void> => {
+    if (!projectId || !question.trim()) return;
+    await run(async () => {
+      const created = await createResearchSession(projectId, {
+        title: title.trim() || undefined,
+        question: question.trim(),
+        capability,
+        geographicScope: geographicScope.trim() || undefined,
+        industryScope: industryScope.trim() || undefined,
+        timeScope: timeScope.trim() || undefined,
+        scope: scopeNotes.trim() || undefined,
+      });
+      setTitle("");
+      setQuestion("");
+      setGeographicScope("");
+      setIndustryScope("");
+      setTimeScope("");
+      setScopeNotes("");
+      await reloadSessions();
+      setSelectedId(created.id);
+      openSessionTab(created.id, created.title);
+      setNotice(`Investigation created: ${created.title}`);
+    });
+  };
+
+  const generatePlan = async (id: string): Promise<void> => {
+    await run(async () => {
+      const plan = await planResearchSession(id);
+      await refresh(id);
+      setNotice(`Plan v${plan.version} generated with ${plan.steps.length} steps.`);
+    });
+  };
+
+  const approvePlan = async (id: string): Promise<void> => {
+    await run(async () => {
+      await updateResearchSession(id, { status: "APPROVED" });
+      await refresh(id);
+      setNotice("Plan approved. A run can now be queued.");
+    });
+  };
+
+  const queueRun = async (id: string): Promise<void> => {
+    await run(async () => {
+      await createResearchRun(id);
+      await refresh(id);
+      setNotice("Run queued. Autonomous execution arrives in 3.5.8.");
+    });
+  };
+
+  const cancelSession = async (id: string): Promise<void> => {
+    await run(async () => {
+      await updateResearchSession(id, { status: "CANCELLED" });
+      await refresh(id);
+      setNotice("Investigation cancelled.");
+    });
+  };
+
+  const addSource = async (id: string): Promise<void> => {
+    if (!sourceTitle.trim()) return;
+    await run(async () => {
+      await addResearchSource(id, {
+        kind: sourceKind,
+        url: sourceUrl.trim() || undefined,
+        title: sourceTitle.trim(),
+        publisher: sourcePublisher.trim() || undefined,
+        excerpt: sourceExcerpt.trim() || undefined,
+        trust: sourceTrust,
+      });
+      setSourceUrl("");
+      setSourceTitle("");
+      setSourcePublisher("");
+      setSourceExcerpt("");
+      await refresh(id);
+      setNotice("Source saved with a content hash.");
+    });
+  };
+
+  const addFinding = async (id: string): Promise<void> => {
+    if (!findingStatement.trim()) return;
+    await run(async () => {
+      await addResearchFinding(id, {
+        statement: findingStatement.trim(),
+        status: findingStatus,
+        notes: findingNotes.trim() || undefined,
+        sourceIds: findingSourceIds,
+      });
+      setFindingStatement("");
+      setFindingNotes("");
+      setFindingSourceIds([]);
+      await refresh(id);
+      setNotice("Finding saved.");
+    });
+  };
+
+  const saveToBrain = async (id: string, findingId: string): Promise<void> => {
+    await run(async () => {
+      const updated = await saveFindingToBrain(id, findingId);
+      await loadActive(id);
+      setNotice(
+        updated.brainEntityId
+          ? "Finding saved to Product Brain as a DRAFT insight."
+          : "Finding saved.",
+      );
+    });
+  };
+
+  const filteredSources = useMemo(() => {
+    const q = sourceFilter.trim().toLowerCase();
+    return sources.filter((source) => {
+      if (trustFilter && source.trust !== trustFilter) return false;
+      if (!q) return true;
+      return (
+        source.title.toLowerCase().includes(q) ||
+        (source.url ?? "").toLowerCase().includes(q) ||
+        (source.publisher ?? "").toLowerCase().includes(q) ||
+        (source.excerpt ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [sources, sourceFilter, trustFilter]);
+
+  const loadCompare = async (aId: string, bId: string): Promise<void> => {
+    await run(async () => {
+      const loadBundle = async (id: string): Promise<SessionBundle | null> => {
+        if (!id) return null;
+        const [sessionDetail, sourceRows, findingRows] = await Promise.all([
+          getResearchSession(id),
+          listResearchSources(id),
+          listResearchFindings(id),
+        ]);
+        return { detail: sessionDetail, sources: sourceRows ?? [], findings: findingRows ?? [] };
+      };
+      const [a, b] = await Promise.all([loadBundle(aId), loadBundle(bId)]);
+      setCompareData({ a, b });
+    });
+  };
+
+  const exportResults = (): void => {
+    if (!active) return;
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      session: active,
+      plan: detail?.latestPlan ?? active.latestPlan ?? null,
+      sources,
+      findings,
+      runs,
+    };
+    try {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `research-${active.title.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setNotice("Research results exported as JSON.");
+    } catch {
+      setError("Could not export results.");
+    }
+  };
+
+  const sourceTitleById = useMemo(
+    () => new Map(sources.map((source) => [source.id, source.title])),
+    [sources],
+  );
+
+  const followUps = useMemo(() => {
+    if (!active) return [];
+    const items: string[] = [];
+    const plan = detail?.latestPlan ?? active.latestPlan;
+    for (const missing of plan?.missingInformation ?? []) {
+      items.push(`Clarify: ${missing}`);
+    }
+    for (const finding of findings) {
+      if (finding.status === "UNVERIFIED" || finding.status === "ASSUMPTION") {
+        items.push(`Find evidence for: ${finding.statement.slice(0, 80)}`);
+      }
+    }
+    return items.slice(0, 5);
+  }, [active, detail, findings]);
+
+  return (
+    <section
+      aria-label="Research workspace"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold">Research Studio</h2>
+          <p className="text-xs" style={{ color: "var(--muted)" }}>
+            Persistent investigations with explicit sources, evidence status, and human approval.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="rounded border px-2 py-1 text-xs"
+          style={{ borderColor: "var(--border)" }}
+          onClick={() => setCompareOpen((open) => !open)}
+        >
+          {compareOpen ? "Close compare" : "Compare investigations"}
+        </button>
+      </div>
+
+      {error ? (
+        <p role="alert" className="mt-2 rounded border border-red-300 p-2 text-sm text-red-600">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p
+          role="status"
+          className="mt-2 rounded border p-2 text-sm"
+          style={{ borderColor: "var(--border)" }}
+        >
+          {notice}
+        </p>
+      ) : null}
+
+      {compareOpen ? (
+        <section
+          aria-label="Compare investigations"
+          className="mt-3 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-sm font-semibold">Compare investigations</h3>
+          <div className="mt-2 flex flex-wrap items-end gap-2 text-xs">
+            <label className="flex flex-col gap-1">
+              Compare session A
+              <select
+                aria-label="Compare session A"
+                value={compareA}
+                onChange={(event) => setCompareA(event.target.value)}
+                className="rounded border px-2 py-1"
+              >
+                <option value="">Choose</option>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              Compare session B
+              <select
+                aria-label="Compare session B"
+                value={compareB}
+                onChange={(event) => setCompareB(event.target.value)}
+                className="rounded border px-2 py-1"
+              >
+                <option value="">Choose</option>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={busy || !compareA || !compareB}
+              className="rounded border px-2 py-1"
+              style={{ borderColor: "var(--border)" }}
+              onClick={() => void loadCompare(compareA, compareB)}
+            >
+              Compare
+            </button>
+          </div>
+          {compareData.a || compareData.b ? (
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {[compareData.a, compareData.b].map((bundle, index) =>
+                bundle ? (
+                  <div
+                    key={bundle.detail.id}
+                    className="rounded border p-2 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                    data-compare-column={index}
+                  >
+                    <p className="font-semibold">{bundle.detail.title}</p>
+                    <p className="mt-1">Status: {bundle.detail.status}</p>
+                    <p>Type: {CAPABILITY_LABELS[bundle.detail.capability]}</p>
+                    <p>Plan steps: {bundle.detail.latestPlan?.steps.length ?? 0}</p>
+                    <p>Sources: {bundle.sources.length}</p>
+                    <p>Findings: {bundle.findings.length}</p>
+                    <p className="mt-2 font-medium">Question</p>
+                    <p>{bundle.detail.question}</p>
+                    <p className="mt-2 font-medium">Findings</p>
+                    <ul className="mt-1 list-disc pl-4">
+                      {bundle.findings.map((f) => (
+                        <li key={f.id}>
+                          [{f.status}] {f.statement}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null,
+              )}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div className="mt-3 grid min-h-0 flex-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_240px]">
+        {/* Left: Research Navigator */}
+        <aside
+          aria-label="Research navigator"
+          className="min-h-0 overflow-y-auto rounded border p-2"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-xs font-semibold tracking-wide">RESEARCH NAVIGATOR</h3>
+          <form
+            className="mt-2 flex flex-col gap-1 text-xs"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createSession();
+            }}
+          >
+            <input
+              aria-label="Research title"
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="Title (optional)"
+              className="rounded border px-2 py-1"
+            />
+            <textarea
+              aria-label="Research question"
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="Research question or objective"
+              rows={2}
+              className="rounded border px-2 py-1"
+            />
+            <select
+              aria-label="Research capability"
+              value={capability}
+              onChange={(event) => setCapability(event.target.value as ResearchCapability)}
+              className="rounded border px-2 py-1"
+            >
+              {CAPABILITIES.map((item) => (
+                <option key={item} value={item}>
+                  {CAPABILITY_LABELS[item]}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="Geographic scope"
+              value={geographicScope}
+              onChange={(event) => setGeographicScope(event.target.value)}
+              placeholder="Geographic scope"
+              className="rounded border px-2 py-1"
+            />
+            <input
+              aria-label="Industry scope"
+              value={industryScope}
+              onChange={(event) => setIndustryScope(event.target.value)}
+              placeholder="Industry scope"
+              className="rounded border px-2 py-1"
+            />
+            <input
+              aria-label="Time scope"
+              value={timeScope}
+              onChange={(event) => setTimeScope(event.target.value)}
+              placeholder="Time scope"
+              className="rounded border px-2 py-1"
+            />
+            <input
+              aria-label="Research scope boundaries"
+              value={scopeNotes}
+              onChange={(event) => setScopeNotes(event.target.value)}
+              placeholder="Boundaries (optional)"
+              className="rounded border px-2 py-1"
+            />
+            <button
+              type="submit"
+              disabled={busy || !question.trim()}
+              className="rounded bg-neutral-900 px-2 py-1 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+            >
+              Create investigation
+            </button>
+          </form>
+
+          <h4 className="mt-3 text-xs font-semibold">INVESTIGATION SESSIONS ({sessions.length})</h4>
+          {sessions.length === 0 ? (
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              No research sessions yet.
+            </p>
+          ) : (
+            <ul className="mt-1 space-y-1">
+              {sessions.map((session) => (
+                <li key={session.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!tabSessionId) setSelectedId(session.id);
+                    }}
+                    onDoubleClick={() => openSessionTab(session.id, session.title)}
+                    aria-current={session.id === activeId ? "true" : undefined}
+                    className={cn(
+                      "w-full rounded border px-2 py-1 text-left text-xs",
+                      session.id === activeId
+                        ? "bg-neutral-200 dark:bg-neutral-800"
+                        : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                    )}
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    <span className="block font-medium">{session.title}</span>
+                    <span className="mt-0.5 flex items-center gap-1">
+                      <StatusChip status={session.status} />
+                      <span style={{ color: "var(--muted)" }}>
+                        {CAPABILITY_LABELS[session.capability]}
+                      </span>
+                    </span>
+                    <span className="block" style={{ color: "var(--muted)" }}>
+                      S{session.counts.sources} · F{session.counts.findings} · R
+                      {session.counts.runs}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
+            Double-click a session to open it in its own tab. Collections, competitor profiles, and
+            saved reports arrive with 3.5.16/3.5.19.
+          </p>
+        </aside>
+
+        {/* Center: Research Workbench */}
+        <section
+          aria-label="Research workbench"
+          className="min-h-0 min-w-0 overflow-y-auto rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          {!active ? (
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              Create an investigation in the Research Navigator to begin. Saved sessions stay in
+              this project and reopen after a reload.
+            </p>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold">{active.title}</h3>
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    {CAPABILITY_LABELS[active.capability]} · depth {active.depth}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusChip status={active.status} />
+                  <button
+                    type="button"
+                    className="rounded border px-2 py-1 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                    onClick={() => openSessionTab(active.id, active.title)}
+                  >
+                    Open in tab
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded border px-2 py-1 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                    onClick={exportResults}
+                  >
+                    Export results
+                  </button>
+                </div>
+              </div>
+
+              <p className="mt-2 text-sm">{active.question}</p>
+              <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+                {active.geographicScope ? (
+                  <>
+                    <dt className="font-medium">Geographic scope</dt>
+                    <dd>{active.geographicScope}</dd>
+                  </>
+                ) : null}
+                {active.industryScope ? (
+                  <>
+                    <dt className="font-medium">Industry scope</dt>
+                    <dd>{active.industryScope}</dd>
+                  </>
+                ) : null}
+                {active.timeScope ? (
+                  <>
+                    <dt className="font-medium">Time scope</dt>
+                    <dd>{active.timeScope}</dd>
+                  </>
+                ) : null}
+                {active.scope ? (
+                  <>
+                    <dt className="font-medium">Boundaries</dt>
+                    <dd>{active.scope}</dd>
+                  </>
+                ) : null}
+              </dl>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {active.status === "DRAFT" || active.status === "PLANNED" ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void generatePlan(active.id)}
+                  >
+                    {active.latestPlan ? "Regenerate plan" : "Generate plan"}
+                  </button>
+                ) : null}
+                {active.status === "PLANNED" ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded border px-2 py-1 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                    onClick={() => void approvePlan(active.id)}
+                  >
+                    Approve plan
+                  </button>
+                ) : null}
+                {active.status === "APPROVED" ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void queueRun(active.id)}
+                  >
+                    Queue run
+                  </button>
+                ) : null}
+                {!TERMINAL.includes(active.status) ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="rounded border px-2 py-1 text-xs text-red-600"
+                    style={{ borderColor: "var(--border)" }}
+                    onClick={() => void cancelSession(active.id)}
+                  >
+                    Cancel investigation
+                  </button>
+                ) : null}
+              </div>
+
+              {/* Plan */}
+              <div className="mt-4">
+                <h4 className="text-sm font-semibold">Investigation plan</h4>
+                {active.latestPlan ? (
+                  <div className="mt-2 text-xs">
+                    <p style={{ color: "var(--muted)" }}>
+                      Plan v{active.latestPlan.version}: {active.latestPlan.summary}
+                    </p>
+                    <p className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
+                      Baseline plan generated from the session scopes. The AI planning engine
+                      arrives in 3.5.4.
+                    </p>
+                    {active.latestPlan.inScope.length > 0 ? (
+                      <p className="mt-2">
+                        <span className="font-medium">In scope:</span>{" "}
+                        {active.latestPlan.inScope.join("; ")}
+                      </p>
+                    ) : null}
+                    {active.latestPlan.outOfScope.length > 0 ? (
+                      <p className="mt-1">
+                        <span className="font-medium">Out of scope:</span>{" "}
+                        {active.latestPlan.outOfScope.join("; ")}
+                      </p>
+                    ) : null}
+                    {active.latestPlan.missingInformation.length > 0 ? (
+                      <p className="mt-1">
+                        <span className="font-medium">Missing information:</span>{" "}
+                        {active.latestPlan.missingInformation.join("; ")}
+                      </p>
+                    ) : null}
+                    <ol className="mt-2 space-y-1">
+                      {active.latestPlan.steps.map((step) => (
+                        <li
+                          key={step.id}
+                          className="rounded border p-2"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          <p className="font-medium">{step.objective}</p>
+                          <p>Tools: {step.requiredTools.join(", ")}</p>
+                          <p>Output: {step.expectedOutput}</p>
+                          <p style={{ color: "var(--muted)" }}>
+                            Done when: {step.completionCondition}
+                          </p>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    No plan yet. Generate a plan to make this investigation reviewable.
+                  </p>
+                )}
+              </div>
+
+              {/* Sources */}
+              <div className="mt-4">
+                <h4 className="text-sm font-semibold">Sources ({sources.length})</h4>
+                <form
+                  className="mt-2 grid gap-1 text-xs sm:grid-cols-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void addSource(active.id);
+                  }}
+                >
+                  <select
+                    aria-label="Source kind"
+                    value={sourceKind}
+                    onChange={(event) => setSourceKind(event.target.value as ResearchSourceKind)}
+                    className="rounded border px-2 py-1"
+                  >
+                    {SOURCE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {kind}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Source trust"
+                    value={sourceTrust}
+                    onChange={(event) => setSourceTrust(event.target.value as ResearchTrust)}
+                    className="rounded border px-2 py-1"
+                  >
+                    {TRUST_LEVELS.map((trust) => (
+                      <option key={trust} value={trust}>
+                        {trust}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Source title"
+                    value={sourceTitle}
+                    onChange={(event) => setSourceTitle(event.target.value)}
+                    placeholder="Source title"
+                    className="rounded border px-2 py-1"
+                  />
+                  <input
+                    aria-label="Source URL"
+                    value={sourceUrl}
+                    onChange={(event) => setSourceUrl(event.target.value)}
+                    placeholder="https://..."
+                    className="rounded border px-2 py-1"
+                  />
+                  <input
+                    aria-label="Source publisher"
+                    value={sourcePublisher}
+                    onChange={(event) => setSourcePublisher(event.target.value)}
+                    placeholder="Publisher (optional)"
+                    className="rounded border px-2 py-1"
+                  />
+                  <input
+                    aria-label="Source excerpt"
+                    value={sourceExcerpt}
+                    onChange={(event) => setSourceExcerpt(event.target.value)}
+                    placeholder="Captured excerpt (optional)"
+                    className="rounded border px-2 py-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !sourceTitle.trim()}
+                    className="rounded border px-2 py-1 text-xs sm:col-span-2"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    Add source
+                  </button>
+                </form>
+
+                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  <input
+                    aria-label="Filter sources"
+                    value={sourceFilter}
+                    onChange={(event) => setSourceFilter(event.target.value)}
+                    placeholder="Filter sources"
+                    className="rounded border px-2 py-1"
+                  />
+                  <select
+                    aria-label="Filter by trust"
+                    value={trustFilter}
+                    onChange={(event) => setTrustFilter(event.target.value)}
+                    className="rounded border px-2 py-1"
+                  >
+                    <option value="">All trust levels</option>
+                    {TRUST_LEVELS.map((trust) => (
+                      <option key={trust} value={trust}>
+                        {trust}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {filteredSources.length === 0 ? (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    {sources.length === 0
+                      ? "No sources captured yet."
+                      : "No sources match this filter."}
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1">
+                    {filteredSources.map((source) => (
+                      <li
+                        key={source.id}
+                        className="rounded border p-2 text-xs"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <p className="font-medium">
+                          {source.title} · {source.trust} · {source.kind}
+                        </p>
+                        {source.url ? (
+                          <a
+                            href={source.url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="underline"
+                          >
+                            {source.url}
+                          </a>
+                        ) : null}
+                        {source.excerpt ? <p className="mt-1">{source.excerpt}</p> : null}
+                        <p className="mt-1" style={{ color: "var(--muted)" }}>
+                          Captured {formatTime(source.retrievedAt)} · hash{" "}
+                          {source.contentHash.slice(0, 12)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Findings */}
+              <div className="mt-4">
+                <h4 className="text-sm font-semibold">Findings ({findings.length})</h4>
+                <form
+                  className="mt-2 grid gap-1 text-xs"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void addFinding(active.id);
+                  }}
+                >
+                  <textarea
+                    aria-label="Finding statement"
+                    value={findingStatement}
+                    onChange={(event) => setFindingStatement(event.target.value)}
+                    placeholder="Finding statement"
+                    rows={2}
+                    className="rounded border px-2 py-1"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      aria-label="Finding status"
+                      value={findingStatus}
+                      onChange={(event) =>
+                        setFindingStatus(event.target.value as ResearchFindingStatus)
+                      }
+                      className="rounded border px-2 py-1"
+                    >
+                      {FINDING_STATUSES.map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      aria-label="Finding notes"
+                      value={findingNotes}
+                      onChange={(event) => setFindingNotes(event.target.value)}
+                      placeholder="Notes (optional)"
+                      className="flex-1 rounded border px-2 py-1"
+                    />
+                  </div>
+                  {sources.length > 0 ? (
+                    <fieldset
+                      className="rounded border p-2"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      <legend className="px-1 text-[11px]">Evidence sources</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {sources.map((source) => (
+                          <label key={source.id} className="flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              aria-label={`Link source ${source.title}`}
+                              checked={findingSourceIds.includes(source.id)}
+                              onChange={(event) =>
+                                setFindingSourceIds((prev) =>
+                                  event.target.checked
+                                    ? [...prev, source.id]
+                                    : prev.filter((id) => id !== source.id),
+                                )
+                              }
+                            />
+                            <span>{source.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ) : null}
+                  <button
+                    type="submit"
+                    disabled={busy || !findingStatement.trim()}
+                    className="rounded border px-2 py-1 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    Add finding
+                  </button>
+                </form>
+
+                {findings.length === 0 ? (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    No findings yet. Supported findings need at least one linked source.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1">
+                    {findings.map((finding) => (
+                      <li
+                        key={finding.id}
+                        className="rounded border p-2 text-xs"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <p>
+                          <span className="rounded bg-neutral-200 px-1 py-0.5 text-[11px] font-medium dark:bg-neutral-800">
+                            {finding.status}
+                          </span>{" "}
+                          {finding.statement}
+                        </p>
+                        {finding.notes ? (
+                          <p className="mt-1" style={{ color: "var(--muted)" }}>
+                            {finding.notes}
+                          </p>
+                        ) : null}
+                        {finding.sourceIds.length > 0 ? (
+                          <p className="mt-1" style={{ color: "var(--muted)" }}>
+                            Evidence:{" "}
+                            {finding.sourceIds
+                              .map((id) => sourceTitleById.get(id) ?? "Source in another session")
+                              .join("; ")}
+                          </p>
+                        ) : (
+                          <p className="mt-1" style={{ color: "var(--muted)" }}>
+                            No linked sources.
+                          </p>
+                        )}
+                        <div className="mt-1 flex items-center gap-2">
+                          {finding.brainEntityId ? (
+                            <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                              Saved to Product Brain (DRAFT)
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="rounded border px-2 py-0.5 text-[11px]"
+                              style={{ borderColor: "var(--border)" }}
+                              onClick={() => void saveToBrain(active.id, finding.id)}
+                            >
+                              Save to Product Brain
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* Right: Research Agent */}
+        <aside
+          aria-label="Research agent"
+          className="min-h-0 overflow-y-auto rounded border p-2 xl:col-auto"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-xs font-semibold tracking-wide">RESEARCH AGENT</h3>
+          {!active ? (
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              The research agent panel shows the active investigation, progress, and follow-up
+              questions.
+            </p>
+          ) : (
+            <div className="mt-1 space-y-2 text-xs">
+              <div className="rounded border p-2" style={{ borderColor: "var(--border)" }}>
+                <p className="font-medium">Active investigation</p>
+                <p className="mt-1">{active.title}</p>
+                <p className="mt-1" style={{ color: "var(--muted)" }}>
+                  Status: {active.status}
+                </p>
+                <p style={{ color: "var(--muted)" }}>
+                  Sources {sources.length}/{active.limits.maxSources} · Findings {findings.length}/
+                  {active.limits.maxFindings} · Runs {runs.length}
+                </p>
+              </div>
+              <div className="rounded border p-2" style={{ borderColor: "var(--border)" }}>
+                <p className="font-medium">Tool activity</p>
+                <p className="mt-1" style={{ color: "var(--muted)" }}>
+                  Autonomous research execution arrives in 3.5.8. Plans name the registered tools
+                  each step needs.
+                </p>
+                {active.latestPlan ? (
+                  <ul className="mt-1 list-disc pl-4">
+                    {active.latestPlan.steps.map((step) => (
+                      <li key={step.id}>
+                        {step.objective} — {step.requiredTools.join(", ")}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+              <div className="rounded border p-2" style={{ borderColor: "var(--border)" }}>
+                <p className="font-medium">Follow-up questions (suggested)</p>
+                {followUps.length === 0 ? (
+                  <p className="mt-1" style={{ color: "var(--muted)" }}>
+                    No open follow-ups yet. Missing scopes and unverified findings appear here.
+                  </p>
+                ) : (
+                  <ul className="mt-1 list-disc pl-4">
+                    {followUps.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* Bottom: Execution Activity */}
+      <section
+        aria-label="Execution activity"
+        className="mt-3 rounded border p-2"
+        style={{ borderColor: "var(--border)" }}
+      >
+        <h3 className="text-xs font-semibold tracking-wide">EXECUTION ACTIVITY</h3>
+        {active ? (
+          <div className="mt-1 grid gap-2 text-xs md:grid-cols-2">
+            <div>
+              <p className="font-medium">Runs ({runs.length})</p>
+              {runs.length === 0 ? (
+                <p style={{ color: "var(--muted)" }}>
+                  No runs yet. Approve a plan, then queue a run.
+                </p>
+              ) : (
+                <ul className="mt-1 space-y-1">
+                  {runs.map((run) => (
+                    <li
+                      key={run.id}
+                      className="rounded border p-1"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      Run {run.id.slice(0, 8)} · {run.status} · limits {run.limits.maxSources}{" "}
+                      sources / {run.limits.maxToolCalls} calls · queued {formatTime(run.createdAt)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div>
+              <p className="font-medium">Source extraction and usage</p>
+              <p style={{ color: "var(--muted)" }}>
+                Captured sources: {sources.length}. Findings: {findings.length}. Errors:{" "}
+                {error ? 1 : 0}.
+              </p>
+              <p style={{ color: "var(--muted)" }}>
+                Usage and cost: not measured yet (test provider only). Automated source extraction
+                arrives in 3.5.6.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            Select or create an investigation to see run activity.
+          </p>
+        )}
+      </section>
+    </section>
+  );
+}

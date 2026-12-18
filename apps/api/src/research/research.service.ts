@@ -1,0 +1,726 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { prisma } from "@onesource/database";
+import {
+  parseJsonSafe,
+  researchLimitsSchema,
+  type CreateResearchFindingInput,
+  type CreateResearchRequestInput,
+  type CreateResearchSourceInput,
+  type ResearchCapability,
+  type ResearchFinding,
+  type ResearchLimits,
+  type ResearchPlan,
+  type ResearchPlanDto,
+  type ResearchRunDto,
+  type ResearchSessionDetail,
+  type ResearchSessionDto,
+  type ResearchSessionStatus,
+  type ResearchSource,
+  type UpdateResearchRequestInput,
+} from "@onesource/shared";
+import { AuthorizationService } from "../common/authorization.service.js";
+import { ProductBrainService } from "../product-brain/product-brain.service.js";
+
+type SessionRow = {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  title: string;
+  question: string;
+  capability: string;
+  depth: string;
+  scope: string | null;
+  geographicScope: string | null;
+  industryScope: string | null;
+  timeScope: string | null;
+  status: string;
+  limitsJson: string;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type PlanRow = {
+  id: string;
+  sessionId: string;
+  version: number;
+  summary: string;
+  planJson: string;
+  createdBy: string;
+  createdAt: Date;
+};
+
+type RunRow = {
+  id: string;
+  sessionId: string;
+  planId: string | null;
+  status: string;
+  limitsJson: string;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  createdBy: string;
+  createdAt: Date;
+};
+
+type SourceRow = {
+  id: string;
+  sessionId: string;
+  kind: string;
+  url: string | null;
+  title: string;
+  publisher: string | null;
+  author: string | null;
+  publishedAt: Date | null;
+  retrievedAt: Date;
+  contentHash: string;
+  trust: string;
+  excerpt: string | null;
+  knowledgeSourceId: string | null;
+  createdBy: string;
+  createdAt: Date;
+};
+
+type FindingRow = {
+  id: string;
+  sessionId: string;
+  capability: string;
+  statement: string;
+  status: string;
+  notes: string | null;
+  brainEntityId: string | null;
+  createdBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+  evidence?: { sourceId: string }[];
+};
+
+const TERMINAL: ResearchSessionStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];
+
+/** Allowed status changes through PATCH (everything else is a 400). */
+const STATUS_TRANSITIONS: Partial<Record<ResearchSessionStatus, ResearchSessionStatus[]>> = {
+  DRAFT: ["CANCELLED"],
+  PLANNED: ["APPROVED", "CANCELLED"],
+  APPROVED: ["CANCELLED"],
+  RUNNING: ["PAUSED", "CANCELLED"],
+  PAUSED: ["RUNNING", "CANCELLED"],
+};
+
+function toLimits(json: string): ResearchLimits {
+  return researchLimitsSchema.parse(parseJsonSafe<Record<string, unknown>>(json, {}));
+}
+
+function toSessionDto(row: SessionRow): ResearchSessionDto {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    projectId: row.projectId,
+    title: row.title,
+    question: row.question,
+    capability: row.capability as ResearchCapability,
+    depth: row.depth as ResearchSessionDto["depth"],
+    scope: row.scope,
+    geographicScope: row.geographicScope,
+    industryScope: row.industryScope,
+    timeScope: row.timeScope,
+    status: row.status as ResearchSessionStatus,
+    limits: toLimits(row.limitsJson),
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toPlanDto(row: PlanRow): ResearchPlanDto {
+  const content = parseJsonSafe<Partial<ResearchPlan>>(row.planJson, {});
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    version: row.version,
+    summary: content.summary ?? row.summary,
+    inScope: content.inScope ?? [],
+    outOfScope: content.outOfScope ?? [],
+    missingInformation: content.missingInformation ?? [],
+    steps: content.steps ?? [],
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toRunDto(row: RunRow): ResearchRunDto {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    status: row.status as ResearchRunDto["status"],
+    limits: toLimits(row.limitsJson),
+    startedAt: row.startedAt?.toISOString() ?? null,
+    completedAt: row.completedAt?.toISOString() ?? null,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toSourceDto(row: SourceRow): ResearchSource {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    kind: row.kind as ResearchSource["kind"],
+    url: row.url,
+    title: row.title,
+    publisher: row.publisher,
+    author: row.author,
+    publishedAt: row.publishedAt?.toISOString() ?? null,
+    retrievedAt: row.retrievedAt.toISOString(),
+    contentHash: row.contentHash,
+    trust: row.trust as ResearchSource["trust"],
+    excerpt: row.excerpt,
+    knowledgeSourceId: row.knowledgeSourceId,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toFindingDto(row: FindingRow): ResearchFinding {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    capability: row.capability as ResearchCapability,
+    statement: row.statement,
+    status: row.status as ResearchFinding["status"],
+    sourceIds: (row.evidence ?? []).map((e) => e.sourceId),
+    notes: row.notes,
+    brainEntityId: row.brainEntityId,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function truncate(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+}
+
+/**
+ * Baseline plan for 3.5.3. Deterministic, no model call: it only restates
+ * the session scopes and names registered tools. The AI planning engine
+ * with question generation and dependency mapping arrives in 3.5.4.
+ */
+function buildBaselinePlan(session: SessionRow): ResearchPlan {
+  const capability = session.capability as ResearchCapability;
+  const focus: Record<ResearchCapability, { objective: string; output: string }> = {
+    MARKET: {
+      objective: "Map market segments, demand signals, and trends",
+      output: "Segment notes",
+    },
+    COMPETITOR: {
+      objective: "Compare competitors, positioning, and pricing",
+      output: "Competitor comparison table",
+    },
+    CUSTOMER: {
+      objective: "Synthesize customer pains, behaviors, and quotes from evidence",
+      output: "Customer evidence list",
+    },
+    PRODUCT_DISCOVERY: {
+      objective: "Identify unmet needs and product opportunities",
+      output: "Opportunity hypotheses",
+    },
+    TECHNICAL: {
+      objective: "Evaluate technologies, APIs, and feasibility constraints",
+      output: "Feasibility notes",
+    },
+    BUSINESS: {
+      objective: "Examine business models, pricing, and economics",
+      output: "Business model notes",
+    },
+    INDUSTRY: {
+      objective: "Review regulations, standards, and industry developments",
+      output: "Industry constraint list",
+    },
+    VALIDATION: {
+      objective: "Test hypotheses against contradicting evidence",
+      output: "Validation matrix",
+    },
+  };
+  const inScope = [truncate(session.question, 300)];
+  if (session.geographicScope) inScope.push(`Geography: ${session.geographicScope}`);
+  if (session.industryScope) inScope.push(`Industry: ${session.industryScope}`);
+  if (session.timeScope) inScope.push(`Time frame: ${session.timeScope}`);
+  if (session.scope) inScope.push(truncate(session.scope, 300));
+  const missingInformation: string[] = [];
+  if (!session.geographicScope) missingInformation.push("Geographic scope not stated");
+  if (!session.industryScope) missingInformation.push("Industry scope not stated");
+  if (!session.timeScope) missingInformation.push("Time scope not stated");
+
+  const steps: ResearchPlan["steps"] = [
+    {
+      id: "step-1",
+      objective: "Collect existing project context and Product Brain evidence",
+      capability,
+      requiredTools: ["knowledge.search", "product_entity.search", "artifact.read"],
+      expectedOutput: "Relevant internal evidence list",
+      completionCondition: "Known project context is listed with source ids",
+    },
+    {
+      id: "step-2",
+      objective: focus[capability].objective,
+      capability,
+      requiredTools: ["web.search", "web.fetch_page"],
+      expectedOutput: focus[capability].output,
+      completionCondition: "At least two captured sources support this step",
+    },
+    {
+      id: "step-3",
+      objective: "Record findings with an explicit evidence status and source links",
+      capability,
+      requiredTools: ["research_summary.create_draft"],
+      expectedOutput: "Findings with evidence status",
+      completionCondition: "Every supported finding names its sources",
+    },
+  ];
+  return {
+    summary: `Baseline investigation plan for: ${truncate(session.question, 240)}`,
+    inScope: inScope.slice(0, 20),
+    outOfScope: [
+      "External actions such as purchases, outreach, or messages",
+      "Figures presented as measured facts without a captured source",
+    ],
+    missingInformation: missingInformation.slice(0, 20),
+    steps,
+  };
+}
+
+async function writeAudit(
+  actorId: string,
+  action: string,
+  entity: string,
+  entityId: string,
+  workspaceId: string,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
+  await prisma.auditEvent.create({
+    data: {
+      action,
+      entity,
+      entityId,
+      workspaceId,
+      actorId,
+      metadata: JSON.stringify(metadata),
+    },
+  });
+}
+
+/**
+ * Stage 3.5.3: research session persistence. The service owns sessions,
+ * plans, runs, sources, findings, and evidence links only. Model calls,
+ * tool execution, entities, reports, approvals, and jobs belong to
+ * existing platform services (docs/03-architecture/research-studio-architecture.md).
+ */
+@Injectable()
+export class ResearchService {
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(ProductBrainService) private readonly brain: ProductBrainService,
+  ) {}
+
+  private async loadSessionForRead(userId: string, sessionId: string) {
+    const session = await prisma.researchSession.findUnique({ where: { id: sessionId } });
+    if (!session) throw new NotFoundException("Research session not found");
+    const { project, role } = await this.authz.assertProjectAccess(userId, session.projectId);
+    if (project.workspaceId !== session.workspaceId) {
+      throw new NotFoundException("Research session not found");
+    }
+    return { session: session as SessionRow, role, project };
+  }
+
+  private async loadSessionForWrite(userId: string, sessionId: string) {
+    const loaded = await this.loadSessionForRead(userId, sessionId);
+    this.authz.assertRole(loaded.role, "member", "modify research sessions");
+    return loaded;
+  }
+
+  private async detailFor(session: SessionRow): Promise<ResearchSessionDetail> {
+    const [plan, sources, findings, runs] = await Promise.all([
+      prisma.researchPlan.findFirst({
+        where: { sessionId: session.id },
+        orderBy: { version: "desc" },
+      }),
+      prisma.researchSource.count({ where: { sessionId: session.id } }),
+      prisma.researchFinding.count({ where: { sessionId: session.id } }),
+      prisma.researchRun.count({ where: { sessionId: session.id } }),
+    ]);
+    return {
+      ...toSessionDto(session),
+      latestPlan: plan ? toPlanDto(plan as PlanRow) : null,
+      counts: { sources, findings, runs },
+    };
+  }
+
+  async createSession(
+    userId: string,
+    projectId: string,
+    input: CreateResearchRequestInput,
+  ): Promise<ResearchSessionDetail> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create research sessions");
+    if (project.status === "ARCHIVED") {
+      throw new BadRequestException(
+        "This project is archived. Restore it before creating research.",
+      );
+    }
+    const limits = researchLimitsSchema.parse(input.limits ?? {});
+    const title = input.title ?? truncate(input.question, 80);
+    const created = await prisma.researchSession.create({
+      data: {
+        workspaceId: project.workspaceId,
+        projectId: project.id,
+        title,
+        question: input.question,
+        capability: input.capability,
+        depth: input.depth ?? "standard",
+        scope: input.scope ?? null,
+        geographicScope: input.geographicScope ?? null,
+        industryScope: input.industryScope ?? null,
+        timeScope: input.timeScope ?? null,
+        status: "DRAFT",
+        limitsJson: JSON.stringify(limits),
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.session.created",
+      "research_session",
+      created.id,
+      project.workspaceId,
+      {
+        projectId: project.id,
+        capability: created.capability,
+      },
+    );
+    return this.detailFor(created as SessionRow);
+  }
+
+  async listSessions(userId: string, projectId: string): Promise<ResearchSessionDetail[]> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.researchSession.findMany({
+      where: { projectId, workspaceId: project.workspaceId },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    });
+    return Promise.all(rows.map((row) => this.detailFor(row as SessionRow)));
+  }
+
+  async getSession(userId: string, sessionId: string): Promise<ResearchSessionDetail> {
+    const { session } = await this.loadSessionForRead(userId, sessionId);
+    return this.detailFor(session);
+  }
+
+  async updateSession(
+    userId: string,
+    sessionId: string,
+    input: UpdateResearchRequestInput,
+  ): Promise<ResearchSessionDetail> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const currentStatus = session.status as ResearchSessionStatus;
+    if (input.status !== undefined && input.status !== currentStatus) {
+      if (TERMINAL.includes(currentStatus)) {
+        throw new BadRequestException("This research session is already finished.");
+      }
+      const allowed = STATUS_TRANSITIONS[currentStatus] ?? [];
+      if (!allowed.includes(input.status)) {
+        throw new BadRequestException(
+          `Cannot move a research session from ${currentStatus} to ${input.status}.`,
+        );
+      }
+    }
+    const data: Record<string, unknown> = {};
+    if (input.title !== undefined) data.title = input.title;
+    if (input.question !== undefined) data.question = input.question;
+    if (input.capability !== undefined) data.capability = input.capability;
+    if (input.depth !== undefined) data.depth = input.depth;
+    if (input.scope !== undefined) data.scope = input.scope;
+    if (input.geographicScope !== undefined) data.geographicScope = input.geographicScope;
+    if (input.industryScope !== undefined) data.industryScope = input.industryScope;
+    if (input.timeScope !== undefined) data.timeScope = input.timeScope;
+    if (input.status !== undefined) data.status = input.status;
+    const updated = await prisma.researchSession.update({ where: { id: session.id }, data });
+    await writeAudit(
+      userId,
+      "research.session.updated",
+      "research_session",
+      session.id,
+      project.workspaceId,
+      {
+        fields: Object.keys(data),
+      },
+    );
+    if (input.status === "APPROVED" && input.status !== currentStatus) {
+      await writeAudit(
+        userId,
+        "research.plan.approved",
+        "research_session",
+        session.id,
+        project.workspaceId,
+      );
+    }
+    return this.detailFor(updated as SessionRow);
+  }
+
+  async planSession(userId: string, sessionId: string): Promise<ResearchPlanDto> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const status = session.status as ResearchSessionStatus;
+    if (status !== "DRAFT" && status !== "PLANNED") {
+      throw new BadRequestException(
+        "A plan can only be generated while the session is DRAFT or PLANNED.",
+      );
+    }
+    const plan = buildBaselinePlan(session);
+    const latest = await prisma.researchPlan.findFirst({
+      where: { sessionId: session.id },
+      orderBy: { version: "desc" },
+      select: { version: true },
+    });
+    const version = (latest?.version ?? 0) + 1;
+    const created = await prisma.researchPlan.create({
+      data: {
+        sessionId: session.id,
+        version,
+        summary: plan.summary,
+        planJson: JSON.stringify(plan),
+        createdBy: userId,
+      },
+    });
+    await prisma.researchSession.update({
+      where: { id: session.id },
+      data: { status: "PLANNED" },
+    });
+    await writeAudit(
+      userId,
+      "research.plan.created",
+      "research_session",
+      session.id,
+      project.workspaceId,
+      {
+        version,
+        stepCount: plan.steps.length,
+      },
+    );
+    return toPlanDto(created as PlanRow);
+  }
+
+  async createRun(userId: string, sessionId: string): Promise<ResearchRunDto> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const plan = await prisma.researchPlan.findFirst({
+      where: { sessionId: session.id },
+      orderBy: { version: "desc" },
+    });
+    if (!plan) {
+      throw new BadRequestException("Generate a plan before creating a run.");
+    }
+    if (session.status !== "APPROVED") {
+      throw new BadRequestException("Approve the plan before creating a run.");
+    }
+    // 3.5.3 persists the execution instance only. The autonomous research
+    // agent runtime that picks up queued runs arrives in 3.5.8.
+    const run = await prisma.researchRun.create({
+      data: {
+        sessionId: session.id,
+        planId: plan.id,
+        status: "QUEUED",
+        limitsJson: session.limitsJson,
+        createdBy: userId,
+      },
+    });
+    await writeAudit(userId, "research.run.queued", "research_run", run.id, project.workspaceId, {
+      sessionId: session.id,
+      planId: plan.id,
+    });
+    return toRunDto(run as RunRow);
+  }
+
+  async listRuns(userId: string, sessionId: string): Promise<ResearchRunDto[]> {
+    const { session } = await this.loadSessionForRead(userId, sessionId);
+    const rows = await prisma.researchRun.findMany({
+      where: { sessionId: session.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    return rows.map((row) => toRunDto(row as RunRow));
+  }
+
+  async listSources(userId: string, sessionId: string): Promise<ResearchSource[]> {
+    const { session } = await this.loadSessionForRead(userId, sessionId);
+    const rows = await prisma.researchSource.findMany({
+      where: { sessionId: session.id },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    });
+    return rows.map((row) => toSourceDto(row as SourceRow));
+  }
+
+  async addSource(
+    userId: string,
+    sessionId: string,
+    input: CreateResearchSourceInput,
+  ): Promise<ResearchSource> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const limits = toLimits(session.limitsJson);
+    const count = await prisma.researchSource.count({ where: { sessionId: session.id } });
+    if (count >= limits.maxSources) {
+      throw new BadRequestException(`Source limit reached (${limits.maxSources}).`);
+    }
+    const kind = input.kind ?? "UPLOAD";
+    if (kind === "EXTERNAL_URL" && !input.url) {
+      throw new BadRequestException("An EXTERNAL_URL source needs a url.");
+    }
+    const hashInput = `${input.title}\n${input.url ?? ""}\n${input.excerpt ?? ""}`;
+    const contentHash = createHash("sha256").update(hashInput, "utf8").digest("hex");
+    const created = await prisma.researchSource.create({
+      data: {
+        sessionId: session.id,
+        kind,
+        url: input.url ?? null,
+        title: input.title,
+        publisher: input.publisher ?? null,
+        author: input.author ?? null,
+        contentHash,
+        trust: input.trust ?? "UNVERIFIED",
+        excerpt: input.excerpt ?? null,
+        knowledgeSourceId: input.knowledgeSourceId ?? null,
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.source.captured",
+      "research_source",
+      created.id,
+      project.workspaceId,
+      {
+        sessionId: session.id,
+        kind,
+        trust: created.trust,
+      },
+    );
+    return toSourceDto(created as SourceRow);
+  }
+
+  async listFindings(userId: string, sessionId: string): Promise<ResearchFinding[]> {
+    const { session } = await this.loadSessionForRead(userId, sessionId);
+    const rows = await prisma.researchFinding.findMany({
+      where: { sessionId: session.id },
+      include: { evidence: { select: { sourceId: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 500,
+    });
+    return rows.map((row) => toFindingDto(row as FindingRow));
+  }
+
+  async addFinding(
+    userId: string,
+    sessionId: string,
+    input: CreateResearchFindingInput,
+  ): Promise<ResearchFinding> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const limits = toLimits(session.limitsJson);
+    const count = await prisma.researchFinding.count({ where: { sessionId: session.id } });
+    if (count >= limits.maxFindings) {
+      throw new BadRequestException(`Finding limit reached (${limits.maxFindings}).`);
+    }
+    const sourceIds = [...new Set(input.sourceIds ?? [])];
+    if (sourceIds.length > 0) {
+      const found = await prisma.researchSource.findMany({
+        where: { id: { in: sourceIds }, sessionId: session.id },
+        select: { id: true },
+      });
+      if (found.length !== sourceIds.length) {
+        throw new BadRequestException("Every evidence source must belong to this session.");
+      }
+    }
+    const status = input.status ?? "UNVERIFIED";
+    if ((status === "SUPPORTED" || status === "CONTRADICTED") && sourceIds.length === 0) {
+      throw new BadRequestException(
+        "A supported or contradicted finding needs at least one evidence source.",
+      );
+    }
+    const created = await prisma.researchFinding.create({
+      data: {
+        sessionId: session.id,
+        capability: session.capability,
+        statement: input.statement,
+        status,
+        notes: input.notes ?? null,
+        createdBy: userId,
+        evidence: { create: sourceIds.map((sourceId) => ({ sourceId })) },
+      },
+      include: { evidence: { select: { sourceId: true } } },
+    });
+    await writeAudit(
+      userId,
+      "research.finding.created",
+      "research_finding",
+      created.id,
+      project.workspaceId,
+      {
+        sessionId: session.id,
+        status,
+        sourceCount: sourceIds.length,
+      },
+    );
+    return toFindingDto(created as FindingRow);
+  }
+
+  async saveFindingToBrain(
+    userId: string,
+    sessionId: string,
+    findingId: string,
+  ): Promise<ResearchFinding> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const finding = await prisma.researchFinding.findUnique({
+      where: { id: findingId },
+      include: { evidence: { include: { source: { select: { title: true, url: true } } } } },
+    });
+    if (!finding || finding.sessionId !== session.id) {
+      throw new NotFoundException("Finding not found");
+    }
+    if (finding.brainEntityId) {
+      return toFindingDto(finding as FindingRow);
+    }
+    const sourceLines = finding.evidence.map(
+      (e) => `- ${e.source.title}${e.source.url ? ` (${e.source.url})` : ""}`,
+    );
+    const evidenceSummary = truncate(
+      [
+        finding.statement,
+        finding.notes ? `Notes: ${finding.notes}` : "",
+        `From research session "${session.title}" (${session.capability}, status ${finding.status}).`,
+        sourceLines.length > 0 ? `Sources:\n${sourceLines.join("\n")}` : "No sources linked.",
+      ]
+        .filter((part) => part.length > 0)
+        .join("\n\n"),
+      4000,
+    );
+    // Product Brain writes are DRAFT proposals; nothing becomes ACTIVE here.
+    const entity = await this.brain.createEntity(userId, session.projectId, {
+      type: "INSIGHT",
+      title: truncate(finding.statement, 140),
+      status: "DRAFT",
+      payload: { evidenceSummary },
+    });
+    const updated = await prisma.researchFinding.update({
+      where: { id: finding.id },
+      data: { brainEntityId: entity.id },
+      include: { evidence: { select: { sourceId: true } } },
+    });
+    await writeAudit(
+      userId,
+      "research.finding.saved_to_brain",
+      "research_finding",
+      finding.id,
+      project.workspaceId,
+      { sessionId: session.id, entityId: entity.id },
+    );
+    return toFindingDto(updated as FindingRow);
+  }
+}

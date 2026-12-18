@@ -24,7 +24,7 @@ export type { ProductEntityType, ProjectStatus } from "@onesource/shared";
 
 // 3.1.2: tab ids are real. section tabs use the section name; artifact and
 // entity tabs use the record id. The prefix keeps the three kinds apart.
-export type IdeTabKind = "artifact" | "entity" | "section";
+export type IdeTabKind = "artifact" | "entity" | "section" | "research";
 export type IdeTab = {
   kind: IdeTabKind;
   id: string;

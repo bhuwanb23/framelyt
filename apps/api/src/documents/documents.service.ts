@@ -147,7 +147,12 @@ export class DocumentsService {
     const walk = (node: ProseMirrorNodeLike): void => {
       if (
         node.type === "reference" &&
-        node.attrs?.sourceVersion === undefined &&
+        // Plain references (not citations) carry no sourceVersion; the
+        // editor schema materializes it as null on UI-inserted nodes, so
+        // accept both null and undefined (3.4.20 CRM scenario exposed
+        // UI-linked references otherwise never stamping → impact
+        // reported them "unknown" instead of stale/current).
+        node.attrs?.sourceVersion == null &&
         typeof node.attrs?.entityId === "string" &&
         node.attrs.entityId
       ) {

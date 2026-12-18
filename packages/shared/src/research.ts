@@ -3,6 +3,8 @@ import { idSchema, timestampSchema } from "./schemas.js";
 import { toolNameSchema } from "./agent.js";
 
 // Stage 3.5.1: AI Research Studio contracts (architecture gate).
+// 3.5.2/3.5.3: research workspace + persistent sessions, plans, runs,
+// sources, findings, and evidence links.
 // Research owns sessions, plans, sources, and findings only. Model calls,
 // tool execution, evidence indexing, product entities, reports, approvals,
 // and background jobs stay with existing platform services.
@@ -24,12 +26,16 @@ export type ResearchCapability = z.infer<typeof researchCapabilitySchema>;
 export const researchDepthSchema = z.enum(["quick", "standard", "deep"]);
 export type ResearchDepth = z.infer<typeof researchDepthSchema>;
 
-/** Session lifecycle. A plan needs human approval before any run starts. */
+/**
+ * Session lifecycle (3.5.3). A plan needs human approval before a run is
+ * queued. Terminal states: COMPLETED, FAILED, CANCELLED.
+ */
 export const researchSessionStatusSchema = z.enum([
   "DRAFT",
-  "PLAN_READY",
+  "PLANNED",
   "APPROVED",
   "RUNNING",
+  "PAUSED",
   "COMPLETED",
   "FAILED",
   "CANCELLED",
@@ -56,15 +62,38 @@ export const createResearchInputSchema = z
   .object({
     projectId: idSchema,
     title: z.string().trim().min(1).max(160).optional(),
+    /** The research objective, written as a question or goal. */
     question: z.string().trim().min(1).max(4000),
     capability: researchCapabilitySchema,
     depth: researchDepthSchema.default("standard"),
     /** Stated research boundaries the user gives (what is in or out of scope). */
     scope: z.string().trim().max(2000).optional(),
+    geographicScope: z.string().trim().max(200).optional(),
+    industryScope: z.string().trim().max(200).optional(),
+    timeScope: z.string().trim().max(200).optional(),
     limits: researchLimitsSchema.partial().optional(),
   })
   .strict();
 export type CreateResearchInput = z.infer<typeof createResearchInputSchema>;
+
+/** Request body for POST /projects/:id/research (project id comes from the path). */
+export const createResearchRequestSchema = createResearchInputSchema.omit({ projectId: true });
+export type CreateResearchRequestInput = z.input<typeof createResearchRequestSchema>;
+
+export const updateResearchRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160).optional(),
+    question: z.string().trim().min(1).max(4000).optional(),
+    capability: researchCapabilitySchema.optional(),
+    depth: researchDepthSchema.optional(),
+    scope: z.string().trim().max(2000).nullable().optional(),
+    geographicScope: z.string().trim().max(200).nullable().optional(),
+    industryScope: z.string().trim().max(200).nullable().optional(),
+    timeScope: z.string().trim().max(200).nullable().optional(),
+    status: researchSessionStatusSchema.optional(),
+  })
+  .strict();
+export type UpdateResearchRequestInput = z.infer<typeof updateResearchRequestSchema>;
 
 export const researchPlanStepSchema = z
   .object({
@@ -91,6 +120,16 @@ export const researchPlanSchema = z
   .strict();
 export type ResearchPlan = z.infer<typeof researchPlanSchema>;
 
+/** Persisted plan row: the plan content plus identity and version. */
+export const researchPlanDtoSchema = researchPlanSchema.extend({
+  id: idSchema,
+  sessionId: idSchema,
+  version: z.number().int().min(1),
+  createdBy: idSchema,
+  createdAt: timestampSchema,
+});
+export type ResearchPlanDto = z.infer<typeof researchPlanDtoSchema>;
+
 /** Where a captured source came from. External sources stay untrusted input. */
 export const researchSourceKindSchema = z.enum([
   "EXTERNAL_URL",
@@ -110,15 +149,34 @@ export const researchSourceSchema = z.object({
   url: z.string().url().nullable(),
   title: z.string().min(1).max(300),
   publisher: z.string().max(200).nullable(),
+  author: z.string().max(200).nullable(),
   publishedAt: timestampSchema.nullable(),
   retrievedAt: timestampSchema,
   /** SHA-256 of the captured text; proves what was stored was reviewed. */
   contentHash: z.string().min(16).max(128),
   trust: researchTrustSchema,
+  /** Short captured excerpt shown in the UI. */
+  excerpt: z.string().max(4000).nullable(),
   /** Knowledge chunk/source row id when the source is indexed evidence. */
   knowledgeSourceId: z.string().nullable(),
+  createdBy: idSchema,
+  createdAt: timestampSchema,
 });
 export type ResearchSource = z.infer<typeof researchSourceSchema>;
+
+export const createResearchSourceInputSchema = z
+  .object({
+    kind: researchSourceKindSchema.default("UPLOAD"),
+    url: z.string().trim().url().max(2000).optional(),
+    title: z.string().trim().min(1).max(300),
+    publisher: z.string().trim().max(200).optional(),
+    author: z.string().trim().max(200).optional(),
+    excerpt: z.string().trim().max(4000).optional(),
+    trust: researchTrustSchema.default("UNVERIFIED"),
+    knowledgeSourceId: z.string().trim().max(200).optional(),
+  })
+  .strict();
+export type CreateResearchSourceInput = z.infer<typeof createResearchSourceInputSchema>;
 
 /**
  * A finding is never plain "fact". It carries its evidence state so the UI
@@ -141,9 +199,23 @@ export const researchFindingSchema = z.object({
   /** Captured source ids that back (or contradict) this finding. */
   sourceIds: z.array(idSchema).max(50),
   notes: z.string().max(2000).nullable(),
+  /** Set after the finding is saved to Product Brain as a DRAFT entity. */
+  brainEntityId: z.string().nullable(),
+  createdBy: idSchema,
   createdAt: timestampSchema,
+  updatedAt: timestampSchema,
 });
 export type ResearchFinding = z.infer<typeof researchFindingSchema>;
+
+export const createResearchFindingInputSchema = z
+  .object({
+    statement: z.string().trim().min(1).max(2000),
+    status: researchFindingStatusSchema.default("UNVERIFIED"),
+    notes: z.string().trim().max(2000).optional(),
+    sourceIds: z.array(idSchema).max(20).default([]),
+  })
+  .strict();
+export type CreateResearchFindingInput = z.infer<typeof createResearchFindingInputSchema>;
 
 export const researchSessionDtoSchema = z.object({
   id: idSchema,
@@ -153,20 +225,47 @@ export const researchSessionDtoSchema = z.object({
   question: z.string().min(1),
   capability: researchCapabilitySchema,
   depth: researchDepthSchema,
+  scope: z.string().nullable(),
+  geographicScope: z.string().nullable(),
+  industryScope: z.string().nullable(),
+  timeScope: z.string().nullable(),
   status: researchSessionStatusSchema,
+  limits: researchLimitsSchema,
   createdBy: idSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });
 export type ResearchSessionDto = z.infer<typeof researchSessionDtoSchema>;
 
+/** GET /research/:id: session plus its latest plan and row counts. */
+export const researchSessionDetailSchema = researchSessionDtoSchema.extend({
+  latestPlan: researchPlanDtoSchema.nullable(),
+  counts: z.object({
+    sources: z.number().int().min(0),
+    findings: z.number().int().min(0),
+    runs: z.number().int().min(0),
+  }),
+});
+export type ResearchSessionDetail = z.infer<typeof researchSessionDetailSchema>;
+
+export const researchRunStatusSchema = z.enum([
+  "QUEUED",
+  "RUNNING",
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+]);
+export type ResearchRunStatus = z.infer<typeof researchRunStatusSchema>;
+
 export const researchRunDtoSchema = z.object({
   id: idSchema,
   sessionId: idSchema,
-  status: z.enum(["QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED"]),
+  status: researchRunStatusSchema,
   limits: researchLimitsSchema,
   startedAt: timestampSchema.nullable(),
   completedAt: timestampSchema.nullable(),
+  createdBy: idSchema,
+  createdAt: timestampSchema,
 });
 export type ResearchRunDto = z.infer<typeof researchRunDtoSchema>;
 
@@ -202,12 +301,12 @@ export interface ResearchExecutionOptions {
 }
 
 /**
- * 3.5.1.2 service contract. Implementation lands in later subphases and
- * delegates to existing services; no parallel agent runtime is built.
+ * 3.5.1.2 service contract. Implementation delegates to existing services;
+ * no parallel agent runtime is built.
  * - create -> ResearchSession row (3.5.3)
- * - plan -> AiGateway structured call, stores a reviewable plan (3.5.4)
+ * - plan -> baseline plan now; AI planning engine arrives in 3.5.4
  * - execute -> Agent Runtime run from an APPROVED plan (3.5.8)
- * - getSources / getFindings -> stored repository rows (3.5.7)
+ * - getSources / getFindings -> stored rows (3.5.3/3.5.7)
  * - generateReport -> Document Studio via DocumentsService (3.5.16/3.5.18)
  * - cancel -> AgentService.cancelRun with run limits respected
  */
