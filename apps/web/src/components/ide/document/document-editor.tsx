@@ -57,11 +57,13 @@ import {
 } from "@/lib/api/documents";
 import { useIde } from "@/features/ide/state/ide-context";
 import {
+  AiBlockTintExtension,
   BlockIdExtension,
   EmbeddedArtifactNode,
   ReferenceNode,
   SlashMenu,
   ensureBlockIds,
+  type AiBlockTintMap,
 } from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
 import { SelectionToolbar } from "./selection-toolbar";
@@ -113,23 +115,21 @@ function patchResolutionStyles(
 }
 
 /**
- * 3.4.13: tint blocks a pending AI suggestion would change (amber =
- * modified/insert anchor, red = delete) so reviewers see impact
- * inline. DOM patch with retries, same pattern as chip styling;
- * decorations are re-applied when the suggestion loads.
+ * 3.4.13: block-id -> tint class map for the AiBlockTint PM decorations
+ * (amber = modified/insert anchor, red = delete). Decorations render
+ * from editor state, so they survive the view recreating block DOM
+ * nodes — unlike the earlier DOM class patch, which the view wiped
+ * within milliseconds (and whose MutationObserver re-apply loop
+ * starved the main thread; see tiptap-extensions.ts).
  */
-function patchAiBlockStyles(ops: SuggestEditResultDto["ops"]): void {
+function aiTintMapFor(ops: SuggestEditResultDto["ops"]): AiBlockTintMap {
+  const tints: AiBlockTintMap = {};
   for (const op of ops) {
-    if (!op.blockId || typeof CSS === "undefined") continue;
-    const el = document.querySelector(`[data-block-id="${CSS.escape(op.blockId)}"]`);
-    el?.classList.add(op.type === "delete_block" ? "doc-ai-delete" : "doc-ai-modified");
+    if (op.blockId) {
+      tints[op.blockId] = op.type === "delete_block" ? "doc-ai-delete" : "doc-ai-modified";
+    }
   }
-}
-
-function clearAiBlockStyles(): void {
-  document
-    .querySelectorAll(".doc-ai-modified, .doc-ai-delete")
-    .forEach((el) => el.classList.remove("doc-ai-modified", "doc-ai-delete"));
+  return tints;
 }
 
 /** 3.4.13: reconstruct proposed block texts for the side-by-side view. */
@@ -270,6 +270,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       Image,
       BlockIdExtension,
       SlashMenu,
+      AiBlockTintExtension,
       ReferenceNode,
       EmbeddedArtifactNode,
     ],
@@ -931,16 +932,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     }
   };
 
-  // 3.4.13: inline tint for blocks the pending suggestion would change.
+  // 3.4.13: inline tint for blocks the pending suggestion would
+  // change, via PM decorations (see AiBlockTintExtension). Re-applied
+  // whenever the suggestion or the editor instance changes.
   useEffect(() => {
-    clearAiBlockStyles();
-    if (!suggestion) return;
-    const ops = suggestion.ops;
-    const timers = [100, 500, 1200].map((delay) =>
-      setTimeout(() => patchAiBlockStyles(ops), delay),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [suggestion]);
+    if (!editor) return;
+    editor.commands.setAiBlockTint(suggestion ? aiTintMapFor(suggestion.ops) : {});
+  }, [editor, suggestion]);
 
   const withdrawSuggestion = async (): Promise<void> => {
     if (!suggestion) return;

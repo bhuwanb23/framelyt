@@ -8,6 +8,9 @@ import {
   type SuggestionProps,
 } from "@tiptap/suggestion";
 import { DOCUMENT_BLOCK_NODE_TYPES } from "@onesource/shared";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 /**
  * 3.4.3: Tiptap extensions for the Document Studio editor.
@@ -330,6 +333,87 @@ export const ReferenceNode = Node.create({
         class: isCitation ? "doc-citation-chip" : "doc-reference-chip",
       },
       isCitation ? `❝ ${text}` : text,
+    ];
+  },
+});
+
+// --- 3.4.13: AI suggestion block tints (PM decorations) ---------------------
+// DOM class patching proved unreliable in this editor: the view
+// recreates block nodes during autosave setContent/reconciliation,
+// wiping foreign classes within milliseconds (and a
+// MutationObserver re-apply loop starved the main thread). PM node
+// decorations are rendered by the view itself, so they survive
+// transactions; positions are mapped through edits and recomputed
+// when the tint map changes.
+
+/** blockId -> CSS class ("doc-ai-modified" | "doc-ai-delete"). */
+export type AiBlockTintMap = Record<string, string>;
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    aiBlockTint: {
+      setAiBlockTint: (tints: AiBlockTintMap) => ReturnType;
+    };
+  }
+}
+
+interface AiTintState {
+  tints: AiBlockTintMap;
+  decos: DecorationSet;
+}
+
+const aiTintPluginKey = new PluginKey<AiTintState>("aiBlockTint");
+
+function buildTintDecos(doc: PMNode, tints: AiBlockTintMap): DecorationSet {
+  const decos: Decoration[] = [];
+  const ranges: Array<{ from: number; to: number }> = [];
+  doc.descendants((node, pos) => {
+    const id = node.attrs?.id;
+    if (typeof id !== "string" || !tints[id]) return true;
+    const from = pos;
+    const to = pos + node.nodeSize;
+    // PM rejects overlapping node decorations; keep the outermost/first.
+    if (ranges.some((r) => from < r.to && to > r.from)) return true;
+    ranges.push({ from, to });
+    decos.push(Decoration.node(from, to, { class: tints[id] as string }));
+    return false;
+  });
+  return DecorationSet.create(doc, decos);
+}
+
+export const AiBlockTintExtension = Extension.create({
+  name: "aiBlockTint",
+  addCommands() {
+    return {
+      setAiBlockTint:
+        (tints: AiBlockTintMap) =>
+        ({ tr, dispatch }) => {
+          if (dispatch) dispatch(tr.setMeta(aiTintPluginKey, tints));
+          return true;
+        },
+    };
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<AiTintState>({
+        key: aiTintPluginKey,
+        state: {
+          init: (_config, state) => ({
+            tints: {},
+            decos: buildTintDecos(state.doc, {}),
+          }),
+          apply: (tr, old, _oldState, newState) => {
+            const meta = tr.getMeta(aiTintPluginKey) as AiBlockTintMap | undefined;
+            if (meta) {
+              return { tints: meta, decos: buildTintDecos(newState.doc, meta) };
+            }
+            return { tints: old.tints, decos: old.decos.map(tr.mapping, newState.doc) };
+          },
+        },
+        props: {
+          decorations: (state) => aiTintPluginKey.getState(state)?.decos ?? DecorationSet.empty,
+        },
+      }),
     ];
   },
 });

@@ -35,8 +35,12 @@ describe("API integration", () => {
     });
     app.use(requestIdMiddleware());
     app.use(secureHeadersMiddleware());
+    // 3.4.16 close: the 53-test suite now exceeds 1000 req/min from
+    // loopback when warm, self-429ing late tests. Raise harness limits
+    // (production limits live in main.ts; the 429 assertions in 3.2.14
+    // exercise app-level limiters, not this middleware).
     app.use(
-      rateLimitMiddleware({ windowMs: 60000, max: 1000, authMax: 100, authPaths: ["/auth/"] }),
+      rateLimitMiddleware({ windowMs: 60000, max: 100000, authMax: 100000, authPaths: ["/auth/"] }),
     );
     app.useGlobalFilters(new ApiExceptionFilter());
     await app.init();
@@ -7804,6 +7808,23 @@ describe("API integration", () => {
       .get(`/api/v1/documents/${docId}/impact`)
       .set("Cookie", outsider)
       .expect(404);
+
+    // Draft-corrections path: suggest-edit anchored on the stale reference
+    // block stages a suggestion (response body shown on failure).
+    const draft = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/suggest-edit`)
+      .set("Cookie", owner)
+      .send({
+        blockIds: ["ref-login"],
+        baseRevision: 1,
+        action: "REWRITE",
+        instruction: "Update to reflect changed requirement",
+      });
+    expect({ status: draft.status, body: draft.body }).toEqual({
+      status: 201,
+      body: expect.anything(),
+    });
+    expect(draft.body.stagedChangeId).toBeTruthy();
   });
 
   it("Subphase 3.4.15: deterministic findings on seeded defects, AI critique labeled, resolve persists, authz", async () => {

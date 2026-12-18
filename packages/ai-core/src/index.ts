@@ -87,7 +87,15 @@ function estimateText(messages: ChatMessage[]): string {
       .trim();
   const marker = "User request:\n";
   const at = lastUser.content.lastIndexOf(marker);
-  const source = at >= 0 ? lastUser.content.slice(at + marker.length) : lastUser.content;
+  // 3.4.14: structured edit/quality prompts list block ids BEFORE any
+  // grounded-context "User request:" tail (buildContext userPrompt), so
+  // tail-extraction would drop the anchoring lines. Keep the full turn
+  // for those marker prompts.
+  const hasStructuredMarker =
+    lastUser.content.includes("DOCUMENT_EDIT_JSON_REQUEST") ||
+    lastUser.content.includes("QUALITY_JSON_REQUEST");
+  const source =
+    at >= 0 && !hasStructuredMarker ? lastUser.content.slice(at + marker.length) : lastUser.content;
   return source.trim();
 }
 

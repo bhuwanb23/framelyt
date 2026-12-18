@@ -132,10 +132,8 @@ Subphase Name Primary deliverable
 3.4.17 Document Export & Import PDF, DOCX, Markdown
 3.4.18 Advanced Editing Experience High-end editor UX
 3.4.19 Security, Performance & Reliability Production hardening
-3.4.20 End-to-End Integration & Validation Verified complete feature
-
-5. Subphase 3.4.1: Document Studio Architecture
-   Objective
+3.4.20 End-to-End Integration & Validation Verified complete feature 5. Subphase 3.4.1: Document Studio Architecture
+Objective
 
 Design a reusable document architecture that integrates with all existing OneSource systems.
 
@@ -247,12 +245,14 @@ RELEASE_PLAN
 MEETING_NOTES
 EXECUTIVE_SUMMARY
 CUSTOM
+
 3.4.2.3 Document status
 DRAFT
 IN_REVIEW
 APPROVED
 PUBLISHED
 ARCHIVED
+
 3.4.2.4 Content schema
 
 Use ProseMirror-compatible JSON.
@@ -337,6 +337,7 @@ DocumentEditor
 ├── ReferenceRenderer
 ├── SaveStatus
 └── EditorStatus
+
 Important behavior
 
 Autosave must use revision-aware updates.
@@ -381,6 +382,7 @@ document.save
 document.export
 document.showHistory
 document.askAI
+
 Acceptance gate
 
 Users can open, edit, save, and navigate documents without leaving the OneSource IDE.
@@ -524,6 +526,7 @@ document.add_reference
 document.validate
 document.request_review
 document.export
+
 Example workflow
 
 User:
@@ -553,7 +556,8 @@ An agent completes a document workflow without bypassing the existing approval a
 
 13. Subphase 3.4.9: Product Brain Integration
     Objective
-    Make documents context-aware and connected to product knowledge.
+
+Make documents context-aware and connected to product knowledge.
 
 Features
 Link requirements.
@@ -566,6 +570,7 @@ Retrieve related context.
 Detect missing references.
 Navigate connected entities.
 Example
+
 A PRD requirement references:
 
 REQ-014: Support passwordless authentication
@@ -573,6 +578,7 @@ REQ-014: Support passwordless authentication
 Clicking the reference opens the canonical requirement.
 
 Context-aware AI
+
 When editing the PRD, AI can retrieve:
 
 Relevant customer feedback.
@@ -580,11 +586,13 @@ Existing decisions.
 Related requirements.
 Product constraints.
 Acceptance gate
+
 Document references resolve to the correct Product Brain entities, and AI uses authorized project context.
 
 14. Subphase 3.4.10: Evidence & Citation System
     Objective
-    Make document claims traceable.
+
+Make document claims traceable.
 
 Features
 Inline citations.
@@ -596,6 +604,7 @@ Unsupported-claim warnings.
 Citation validity checks.
 Source version awareness.
 Citation model
+
 Each citation should reference:
 
 Source ID.
@@ -605,6 +614,7 @@ Relevant excerpt.
 Referencing document block.
 Verification status.
 Example
+
 Document statement:
 
 "Three interviewed customers reported difficulty finding the restart button."
@@ -614,11 +624,13 @@ The citation should link to the actual interview excerpts.
 If the evidence does not support the count, OneSource must flag the statement.
 
 Acceptance gate
+
 Users can inspect the source supporting a claim and identify unsupported statements.
 
 15. Subphase 3.4.11: Embedded Product Artifacts
     Objective
-    Support rich product documents beyond plain text.
+
+Support rich product documents beyond plain text.
 
 Supported blocks
 Tables.
@@ -633,9 +645,11 @@ Metric cards.
 Code snippets.
 Callouts.
 Integration model
+
 Use references to canonical artifacts rather than copying their data into documents.
 
 Example
+
 A PRD embeds a user-flow diagram.
 
 When the diagram changes, the document can display the updated version or indicate that the pinned version is outdated.
@@ -648,11 +662,13 @@ Broken-reference detection.
 Embed permissions.
 Export fallbacks.
 Acceptance gate
+
 An embedded artifact remains connected to its source and handles updates, deletion, and permission changes correctly.
 
 16. Subphase 3.4.12: Document Versioning & History
     Objective
-    Provide reliable document history.
+
+Provide reliable document history.
 
 Features
 Automatic revisions.
@@ -664,11 +680,13 @@ Change attribution.
 AI-generated change tracking.
 Revision notes.
 Important architecture
+
 Use the Stage 2 Artifact Versioning Engine.
 
 Do not maintain a second independent revision system.
 
 Concurrency
+
 Implement optimistic concurrency.
 
 Every write includes the expected base revision.
@@ -676,11 +694,13 @@ Every write includes the expected base revision.
 If the revision has changed, OneSource must offer a safe conflict-resolution path.
 
 Acceptance gate
+
 Users can restore previous document content without deleting historical revisions.
 
 17. Subphase 3.4.13: AI Diff & Review System
     Objective
-    Let users inspect AI modifications before applying them.
+
+Let users inspect AI modifications before applying them.
 
 Features
 Inline diff.
@@ -693,6 +713,7 @@ Reject individual changes.
 Accept all compatible changes.
 Review history.
 Example
+
 User:
 
 "Update this PRD to reflect our revised MVP scope."
@@ -702,16 +723,19 @@ OneSource identifies affected sections and proposes modifications.
 The user reviews each change.
 
 Critical rule
+
 An AI-generated change must reference the document revision against which it was created.
 
 If the document changes before approval, the proposal must be revalidated or regenerated.
 
 Acceptance gate
+
 AI changes can be reviewed and applied without overwriting unrelated edits.
 
 18. Subphase 3.4.14: Living Documents Engine
     Objective
-    Keep documents aligned with evolving product information.
+
+Keep documents aligned with evolving product information.
 
 This is the signature feature of Document Studio.
 
@@ -727,6 +751,7 @@ Apply approved changes.
 Record document revisions.
 Update reference metadata.
 Example
+
 An approved requirement changes:
 
 "Support Google and Microsoft login."
@@ -740,6 +765,7 @@ OneSource detects the PRD section referencing Google login.
 It proposes an update and explains which approved requirement triggered it.
 
 Important distinction
+
 Not every related change should trigger automatic rewriting.
 
 Use:
@@ -749,6 +775,7 @@ Dependency analysis.
 Semantic impact suggestions.
 Human review.
 Acceptance gate
+
 A changed requirement triggers a relevant document review suggestion, while unrelated sections remain untouched.
 
 19. Subphase 3.4.15: Document Quality Intelligence
@@ -809,6 +836,7 @@ IN_REVIEW
 CHANGES_REQUESTED
 APPROVED
 PUBLISHED
+
 Integration
 
 Reuse the Stage 2 Workflow and Approval Engine.
@@ -1219,3 +1247,5 @@ Initial architecture tests.
 Our completion goal: A user should be able to create a professional product document, collaborate with AI to develop it, connect it to actual product knowledge, safely manage changes, and export it without leaving OneSource.
 
 This is how we make Document Studio a first-class part of the Cursor for Product Managers, rather than just another AI writing tool.
+
+Stage 3.4 is fully planned. Implementation and validation remain pending.

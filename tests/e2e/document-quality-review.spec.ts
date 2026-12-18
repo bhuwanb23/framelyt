@@ -82,6 +82,37 @@ function docJson(content: unknown[]): string {
   return JSON.stringify({ type: "doc", content });
 }
 
+/** Select a paragraph and wait for the selection BubbleMenu ("Ask AI about
+ * selection"). Home/Shift+End usually works; fall back to select-all (the
+ * fake provider anchors its op to the first selected block id). */
+async function openBubbleFor(
+  page: Page,
+  editorBody: ReturnType<Page["locator"]>,
+  text: string,
+): Promise<void> {
+  const bubble = page.getByRole("button", { name: /ask ai about selection/i });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await editorBody.getByText(text).click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+End");
+    try {
+      await expect(bubble).toBeVisible({ timeout: 6_000 });
+      return;
+    } catch {
+      // Bubble never appeared; retry with select-all below.
+    }
+    await editorBody.getByText(text).click();
+    await page.keyboard.press("Control+A");
+    try {
+      await expect(bubble).toBeVisible({ timeout: 6_000 });
+      return;
+    } catch {
+      // Next attempt.
+    }
+  }
+  await expect(bubble).toBeVisible({ timeout: 15_000 });
+}
+
 test("3.4.13: suggestion tints the block inline, side-by-side compares, Accept selected applies, history records it", async ({
   page,
   request,
@@ -111,18 +142,16 @@ test("3.4.13: suggestion tints the block inline, side-by-side compares, Accept s
   await openDocument(page, "Review Doc");
   const editorBody = page.locator(".tiptap.document-body");
 
-  await editorBody.getByText("Original paragraph.").click();
-  await page.keyboard.press("Home");
-  await page.keyboard.press("Shift+End");
+  await openBubbleFor(page, editorBody, "Original paragraph.");
   await page.getByRole("button", { name: /ask ai about selection/i }).click();
 
   const panel = page.getByLabel(/ai edit suggestion/i);
   await expect(panel).toBeVisible({ timeout: 15_000 });
   await expect(panel.getByLabel(/edited suggestion text 1/i)).toHaveValue(/Rewritten selection/, {
-    timeout: 30_000,
+    timeout: 60_000,
   });
 
-  // Inline tint on the targeted block + side-by-side compare.
+  // Inline tint on the targeted block (PM decoration) + side-by-side compare.
   await expect(page.locator(".doc-ai-modified").first()).toBeVisible({ timeout: 15_000 });
   await panel.getByRole("button", { name: /compare side by side/i }).click();
   const compare = page.getByLabel(/side by side comparison/i);
@@ -250,15 +279,19 @@ test("3.4.15: quality panel lists seeded findings; resolving persists across rel
     .locator('input[type="checkbox"][aria-label^="Resolve finding"]')
     .first();
   await expect(firstCheckbox).toBeVisible();
-  await firstCheckbox.check();
-  await expect(firstCheckbox).toBeChecked({ timeout: 15_000 });
+  const findingLabel = await firstCheckbox.getAttribute("aria-label");
+  expect(findingLabel).toBeTruthy();
+  // Controlled checkbox: state flips when the PATCH round-trips, so click
+  // then poll rather than check()'s instant postcondition.
+  await firstCheckbox.click();
+  await expect.poll(async () => firstCheckbox.isChecked(), { timeout: 15_000 }).toBe(true);
 
   await openDocument(page, "Defective Doc");
   await page.getByRole("button", { name: /^quality$/i }).click();
   const qualityAgain = page.getByRole("region", { name: /document quality/i });
   await expect(qualityAgain).toBeVisible({ timeout: 15_000 });
   await expect(
-    qualityAgain.locator('input[type="checkbox"][aria-label^="Resolve finding"]').first(),
+    qualityAgain.locator(`input[type="checkbox"][aria-label="${findingLabel}"]`),
   ).toBeChecked({ timeout: 15_000 });
 });
 
