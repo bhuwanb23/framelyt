@@ -111,6 +111,7 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
     timeout: 15_000,
   });
 
+  await workbench.getByLabel(/source trust/i).selectOption("UNVERIFIED");
   await workbench.getByLabel(/source kind/i).selectOption("UPLOAD");
   await fillSettled(workbench.getByLabel(/source title/i), "Second interview note");
   await workbench.getByRole("button", { name: /^add source$/i }).click();

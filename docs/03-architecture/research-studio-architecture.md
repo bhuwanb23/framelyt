@@ -1,8 +1,9 @@
 # Research Studio Architecture (Stage 3.5)
 
-Status: 3.5.1 architecture gate (Dec 18, 2026). Implementation follows in
-3.5.2–3.5.22 per `docs/plans/stage_3.5.md`. Contracts live in
-`packages/shared/src/research.ts`.
+Status: 3.5.1 architecture gate (Dec 18, 2026). 3.5.2 (Research Workspace)
+and 3.5.3 (persistent sessions, plans, runs, sources, findings) are
+implemented Dec 18, 2026. Next: 3.5.4 (AI planning engine) per
+`docs/plans/stage_3.5.md`. Contracts live in `packages/shared/src/research.ts`.
 
 Guiding rule: **extend, don't duplicate.** Research uses the existing Agent
 Runtime, Tool Registry, AI Context Engine, Knowledge Engine, Product Brain,
@@ -91,7 +92,7 @@ subphase (3.5.3), not in this architecture gate.
 ## 5. Domain shapes
 
 - **Session** — project-scoped investigation with capability, depth, status
-  (`DRAFT → PLAN_READY → APPROVED → RUNNING → COMPLETED/FAILED/CANCELLED`).
+  (`DRAFT → PLANNED → APPROVED → RUNNING → PAUSED → COMPLETED/FAILED/CANCELLED`).
 - **Plan** — summary, in-scope, out-of-scope, missing information, and up to
   20 steps. Each step names a capability, registered tools, expected output,
   and a completion condition.
@@ -181,3 +182,29 @@ flowchart LR
   subphases depend on the existing Stage 2 Product Brain.
 - Semantic search is still 400 by design (keyword only).
 - Research events are typed but not yet dispatched to the outbox.
+
+## 11. Implemented in 3.5.2–3.5.3 (Dec 18, 2026)
+
+- **Persistence** (migration `20261218120000_stage353_research`):
+  `research_sessions`, `research_plans`, `research_runs`,
+  `research_sources`, `research_findings`, `research_evidence`. Remaining
+  blueprint entities arrive with their owning subphases: claim extraction
+  and review (3.5.7), report rows (3.5.16/3.5.18), monitors (3.5.19).
+- **API** (`apps/api/src/research/`): project-scoped create/list, get,
+  patch (guarded lifecycle transitions), baseline plan generation,
+  run queueing (QUEUED only; execution is 3.5.8), source add/list with
+  SHA-256 content hash and source limit, finding add/list with explicit
+  evidence status and same-session source links, finding-to-Product-Brain
+  DRAFT insight save (idempotent, audited). Outsider 404, viewer 403 on
+  writes, anonymous 401 on every route.
+- **Web** (`apps/web/src/components/ide/research/`): Research Workspace
+  rendered from the "Research" feature section and from
+  `research:<sessionId>` tabs (multiple tabs, restored with the session).
+  Navigator, workbench, agent panel, and execution activity regions.
+- **Deliberate boundaries kept:** `allowExternalActions: false`; plans
+  name registered tools only; supported/contradicted findings require
+  evidence; manual source entry only until 3.5.5/3.5.6; baseline plan text
+  states that AI planning is 3.5.4; agent panel states execution is 3.5.8;
+  usage/cost shown as not measured (test provider).
+- **Events:** audit rows written for session/plan/run/source/finding
+  actions. Outbox `EventType` widening is still pending (3.5.8+).
