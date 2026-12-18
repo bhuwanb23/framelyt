@@ -5,13 +5,18 @@ import {
   customerReportSchema,
   marketReportSchema,
   opportunityReportSchema,
+  criticReportSchema,
   parseJsonSafe,
   technicalReportSchema,
+  verificationReportSchema,
   type CompetitorAnalysisDto,
   type CompetitorCapability,
   type CompetitorCompare,
   type CompetitorProfile,
   type CompetitorReport,
+  type CriticAnalysisDto,
+  type CriticChallenge,
+  type CriticReport,
   type CustomerAnalysisDto,
   type CustomerReport,
   type MarketAnalysisDto,
@@ -21,8 +26,13 @@ import {
   type OpportunityReport,
   type OpportunityScoreFramework,
   type OpportunityScoreInput,
+  type ResearchVerificationStatus,
   type TechnicalAnalysisDto,
   type TechnicalReport,
+  type VerificationAnalysisDto,
+  type VerificationCheck,
+  type VerificationReport,
+  type VerificationResult,
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
@@ -652,6 +662,476 @@ export function validateTechnicalReport(
     }
   }
   return { workloadAssumptions, options, uncertainties, benchmarks, recommendation, generatedAt };
+}
+
+// ---------------------------------------------------------------------------
+// 3.5.14: deterministic verification. No model is involved — every claim is
+// re-checked against the evidence substrate (citation, quote, numerics,
+// freshness, contradiction), and findings aggregate their linked claims.
+// Fabricated citations, wrong quotations, and unsupported numbers fail here
+// by construction.
+// ---------------------------------------------------------------------------
+
+export type VerifiableClaim = {
+  id: string;
+  text: string;
+  quote: string | null;
+  sourceId: string;
+  status: string;
+};
+
+export type VerifiableSource = {
+  id: string;
+  snapshot: string | null;
+  excerpt: string | null;
+  publishedAt: Date | string | null;
+  retrievedAt: Date | string | null;
+};
+
+export type VerifiableFinding = { id: string; claimIds: string[] };
+
+function normalizeForMatch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function numericTokens(value: string): Set<number> {
+  const tokens = new Set<number>();
+  for (const match of value.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+    const parsed = Number(match[0].replace(/,/g, ""));
+    if (Number.isFinite(parsed)) tokens.add(parsed);
+  }
+  return tokens;
+}
+
+function parseSourceDate(value: Date | string | null): Date | null {
+  if (value === null) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+const TWO_YEARS_MS = 2 * 365.25 * 24 * 60 * 60 * 1000;
+
+export function verifySessionEvidence(
+  claims: VerifiableClaim[],
+  sources: VerifiableSource[],
+  findings: VerifiableFinding[],
+  now: Date = new Date(),
+): VerificationReport {
+  const sourcesById = new Map(sources.map((source) => [source.id, source]));
+  const results: VerificationResult[] = [];
+  const resultByClaimId = new Map<string, VerificationResult>();
+
+  for (const claim of claims) {
+    const source = sourcesById.get(claim.sourceId) ?? null;
+    const sourceText = source ? (source.snapshot ?? source.excerpt ?? "") : "";
+    const checks: VerificationCheck[] = [];
+
+    checks.push({
+      kind: "CITATION_EXISTS",
+      outcome: source ? "PASS" : "FAIL",
+      detail: source
+        ? "Cited source exists in this session."
+        : `Cited source ${claim.sourceId} is not in this session.`,
+      claimId: claim.id,
+      sourceId: claim.sourceId,
+    });
+
+    const quote = claim.quote?.trim() ?? "";
+    if (!source) {
+      checks.push({
+        kind: "QUOTE_MATCH",
+        outcome: "FAIL",
+        detail: "Cannot match the quote: the cited source is missing.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else if (quote.length === 0) {
+      checks.push({
+        kind: "QUOTE_MATCH",
+        outcome: "WARN",
+        detail: "Claim carries no quote to verify against its source.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else if (sourceText.trim().length === 0) {
+      checks.push({
+        kind: "QUOTE_MATCH",
+        outcome: "FAIL",
+        detail: "Cited source carries no captured text to match the quote against.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else {
+      const matched = normalizeForMatch(sourceText).includes(normalizeForMatch(quote));
+      checks.push({
+        kind: "QUOTE_MATCH",
+        outcome: matched ? "PASS" : "FAIL",
+        detail: matched
+          ? "Quote appears in the cited source text."
+          : "Quote does not appear in the cited source text.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    }
+
+    const claimNumbers = numericTokens(claim.text);
+    if (claimNumbers.size === 0) {
+      checks.push({
+        kind: "NUMERIC_MATCH",
+        outcome: "PASS",
+        detail: "No numeric tokens in the claim text.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else if (!source) {
+      checks.push({
+        kind: "NUMERIC_MATCH",
+        outcome: "FAIL",
+        detail: "Cannot verify numbers: the cited source is missing.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else {
+      const sourceNumbers = numericTokens(sourceText);
+      const missing = [...claimNumbers].filter((token) => !sourceNumbers.has(token));
+      checks.push({
+        kind: "NUMERIC_MATCH",
+        outcome: missing.length === 0 ? "PASS" : "FAIL",
+        detail:
+          missing.length === 0
+            ? "Every numeric token in the claim appears in the cited source."
+            : `Numeric token(s) not in the cited source: ${missing.join(", ")}`,
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    }
+
+    const sourceDate = source
+      ? (parseSourceDate(source.publishedAt) ?? parseSourceDate(source.retrievedAt))
+      : null;
+    if (!source) {
+      checks.push({
+        kind: "FRESHNESS",
+        outcome: "WARN",
+        detail: "Freshness unknown: the cited source is missing.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else if (!sourceDate) {
+      checks.push({
+        kind: "FRESHNESS",
+        outcome: "WARN",
+        detail: "Cited source has no recorded date.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else if (now.getTime() - sourceDate.getTime() > TWO_YEARS_MS) {
+      checks.push({
+        kind: "FRESHNESS",
+        outcome: "WARN",
+        detail: `Cited source dates from ${sourceDate.toISOString().slice(0, 10)}, more than 2 years ago.`,
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    } else {
+      checks.push({
+        kind: "FRESHNESS",
+        outcome: "PASS",
+        detail: "Cited source is within the 2-year freshness window.",
+        claimId: claim.id,
+        sourceId: claim.sourceId,
+      });
+    }
+
+    const contradicted = claim.status === "CONTRADICTED";
+    checks.push({
+      kind: "CONTRADICTION",
+      outcome: contradicted ? "FAIL" : "PASS",
+      detail: contradicted ? "Claim is marked CONTRADICTED." : "Claim is not marked contradicted.",
+      claimId: claim.id,
+      sourceId: claim.sourceId,
+    });
+
+    const failed = checks.filter((check) => check.outcome === "FAIL");
+    const warned = checks.filter((check) => check.outcome === "WARN");
+    const groundingFailed = failed.some(
+      (check) =>
+        check.kind === "CITATION_EXISTS" ||
+        check.kind === "QUOTE_MATCH" ||
+        check.kind === "NUMERIC_MATCH",
+    );
+    let status: ResearchVerificationStatus;
+    let summary: string;
+    if (contradicted) {
+      status = "CONFLICTING";
+      summary = "Claim is marked contradicted; its evidence conflicts with the record.";
+    } else if (groundingFailed) {
+      status = "UNSUPPORTED";
+      summary = `Grounding failed (${failed.map((check) => check.kind).join(", ")}); treat as unsupported.`;
+    } else if (warned.length > 0) {
+      status = "PARTIALLY_SUPPORTED";
+      summary = `Grounded, with warnings (${warned.map((check) => check.kind).join(", ")}).`;
+    } else {
+      status = "VERIFIED";
+      summary = "Citation, quote, numerics, and freshness all check out.";
+    }
+    const result: VerificationResult = {
+      subjectType: "CLAIM",
+      subjectId: claim.id,
+      status,
+      checks,
+      summary,
+    };
+    results.push(result);
+    resultByClaimId.set(claim.id, result);
+  }
+
+  for (const finding of findings) {
+    const linked = finding.claimIds
+      .map((claimId) => resultByClaimId.get(claimId))
+      .filter((result): result is VerificationResult => result !== undefined);
+    const checks = linked.flatMap((result) => result.checks);
+    let status: ResearchVerificationStatus;
+    let summary: string;
+    if (linked.length === 0) {
+      status = "REQUIRES_REVIEW";
+      summary = "Finding links no claims; its evidence cannot be checked.";
+    } else if (linked.some((result) => result.status === "CONFLICTING")) {
+      status = "CONFLICTING";
+      summary = "At least one linked claim is contradicted.";
+    } else if (linked.some((result) => result.status === "UNSUPPORTED")) {
+      status = "UNSUPPORTED";
+      summary = "At least one linked claim failed grounding checks.";
+    } else if (linked.every((result) => result.status === "VERIFIED")) {
+      status = "VERIFIED";
+      summary = `All ${linked.length} linked claim(s) verified.`;
+    } else {
+      status = "PARTIALLY_SUPPORTED";
+      summary = `Linked claims are partially supported (${linked.map((result) => result.status).join(", ")}).`;
+    }
+    results.push({ subjectType: "FINDING", subjectId: finding.id, status, checks, summary });
+  }
+
+  const counts: Record<ResearchVerificationStatus, number> = {
+    VERIFIED: 0,
+    PARTIALLY_SUPPORTED: 0,
+    CONFLICTING: 0,
+    UNSUPPORTED: 0,
+    REQUIRES_REVIEW: 0,
+  };
+  for (const result of results) counts[result.status] += 1;
+
+  return {
+    scope: { claimsChecked: claims.length, findingsChecked: findings.length },
+    results,
+    counts,
+    generatedAt: now.toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3.5.15: deterministic critic detectors. Weaknesses are seeded from the
+// evidence substrate itself — thin samples, unverified linked claims,
+// contradictions, missing competitor coverage, weak top-ranked opportunities,
+// and unsupported market figures. A gateway pass may phrase additional
+// challenges, but validation keeps only grounded ones.
+// ---------------------------------------------------------------------------
+
+export type CriticDetectorInput = {
+  capability: string;
+  claims: Array<{ id: string; status: string }>;
+  findings: Array<{ id: string; statement: string; claimIds: string[] }>;
+  hasCompetitorAnalysis: boolean;
+  marketAnalysisId: string | null;
+  marketFigures: Array<{ label: string; tier: string; type: string; claimId: string | null }>;
+  topOpportunity: { title: string; evidenceStrengthScore: number } | null;
+  verificationByClaimId?: ReadonlyMap<string, string>;
+  verificationByFindingId?: ReadonlyMap<string, string>;
+};
+
+function isWeakClaim(
+  claim: { id: string; status: string },
+  verificationByClaimId?: ReadonlyMap<string, string>,
+): boolean {
+  const verified = verificationByClaimId?.get(claim.id);
+  if (verified !== undefined) return verified === "UNSUPPORTED";
+  return claim.status === "UNVERIFIED" || claim.status === "OUTDATED";
+}
+
+const MARKET_WIDE_PATTERN =
+  /\b(market|industry|all|every|universally|globally|always|never|customers generally)\b/i;
+
+export function detectCriticChallenges(input: CriticDetectorInput): CriticChallenge[] {
+  const challenges: CriticChallenge[] = [];
+  const claimsById = new Map(input.claims.map((claim) => [claim.id, claim]));
+  const smallSample = input.claims.length < 5;
+
+  if (smallSample) {
+    challenges.push({
+      kind: "SELECTION_BIAS",
+      targetType: "SESSION",
+      targetId: null,
+      statement: `Only ${input.claims.length} claim(s) examined — below the 5-claim floor for generalizing. Treat conclusions as anecdotal.`,
+      evidenceClaimIds: input.claims.map((claim) => claim.id),
+      severity: input.claims.length < 3 ? "HIGH" : "MEDIUM",
+      recommendedExperiment:
+        "Capture at least five claims from independent sources before generalizing.",
+    });
+  }
+
+  for (const claim of input.claims) {
+    if (claim.status === "CONTRADICTED") {
+      challenges.push({
+        kind: "CONTRADICTORY_EVIDENCE",
+        targetType: "CLAIM",
+        targetId: claim.id,
+        statement: "This claim is marked CONTRADICTED in the evidence repository.",
+        evidenceClaimIds: [claim.id],
+        severity: "HIGH",
+        recommendedExperiment:
+          "Re-examine the contradicting sources and reconcile, qualify, or retract the claim.",
+      });
+    }
+  }
+
+  for (const finding of input.findings) {
+    const linked = finding.claimIds
+      .map((claimId) => claimsById.get(claimId))
+      .filter((claim): claim is { id: string; status: string } => claim !== undefined);
+    const weak = linked.filter((claim) => isWeakClaim(claim, input.verificationByClaimId));
+    const verificationStatus = input.verificationByFindingId?.get(finding.id);
+    const mostlyWeak = linked.length > 0 && weak.length / linked.length > 0.5;
+    const verificationFailed =
+      verificationStatus === "UNSUPPORTED" || verificationStatus === "CONFLICTING";
+    if (mostlyWeak || verificationFailed) {
+      challenges.push({
+        kind: "UNSUPPORTED_ASSUMPTION",
+        targetType: "FINDING",
+        targetId: finding.id,
+        statement:
+          linked.length === 0
+            ? "Finding has no verifiable linked claims."
+            : `Finding rests mostly on unverified claims (${weak.length} of ${linked.length} linked claim(s) weak).`,
+        evidenceClaimIds: (weak.length > 0 ? weak : linked).map((claim) => claim.id),
+        severity: weak.length === linked.length && linked.length > 0 ? "HIGH" : "MEDIUM",
+        recommendedExperiment:
+          "Gather direct evidence for the weak linked claims or downgrade the finding.",
+      });
+    }
+    if (smallSample && MARKET_WIDE_PATTERN.test(finding.statement)) {
+      challenges.push({
+        kind: "OVERGENERALIZATION",
+        targetType: "FINDING",
+        targetId: finding.id,
+        statement:
+          "Finding asserts market-wide scope on a sample below 5 claims — scope exceeds the evidence.",
+        evidenceClaimIds: linked.map((claim) => claim.id),
+        severity: "HIGH",
+        recommendedExperiment:
+          "Narrow the claim to the observed segment or expand the evidence sample.",
+      });
+    }
+  }
+
+  if (input.capability === "MARKET" && !input.hasCompetitorAnalysis) {
+    challenges.push({
+      kind: "MISSING_COMPETITOR",
+      targetType: "SESSION",
+      targetId: null,
+      statement:
+        "Market session has no competitor analysis snapshot — competitive claims are unchallenged.",
+      evidenceClaimIds: [],
+      severity: "MEDIUM",
+      recommendedExperiment: "Run a competitor analysis against the same evidence base.",
+    });
+  }
+
+  for (const figure of input.marketFigures) {
+    if (figure.type === "ASSUMPTION" || figure.claimId === null) {
+      challenges.push({
+        kind: "WEAK_MARKET_GAP",
+        targetType: "MARKET_ANALYSIS",
+        targetId: input.marketAnalysisId,
+        statement: `Market figure "${figure.label}" (${figure.tier}) is an assumption without a supporting claim.`,
+        evidenceClaimIds: figure.claimId ? [figure.claimId] : [],
+        severity: figure.tier === "TAM" ? "HIGH" : "MEDIUM",
+        recommendedExperiment:
+          "Ground the figure in a cited source or present it explicitly as a scenario assumption.",
+      });
+    }
+  }
+
+  if (input.topOpportunity && input.topOpportunity.evidenceStrengthScore < 40) {
+    challenges.push({
+      kind: "RANKING_CHALLENGE",
+      targetType: "OPPORTUNITY",
+      targetId: input.topOpportunity.title,
+      statement: `Top-ranked opportunity "${input.topOpportunity.title}" has weak evidence strength (${input.topOpportunity.evidenceStrengthScore}/100) — its #1 rank outruns its evidence.`,
+      evidenceClaimIds: [],
+      severity: "MEDIUM",
+      recommendedExperiment:
+        "Strengthen the evidence for the top opportunity or demote it below better-supported options.",
+    });
+  }
+
+  return challenges;
+}
+
+export function validateCriticChallenges(
+  challenges: CriticChallenge[],
+  validClaimIds: ReadonlySet<string>,
+  existingTargetIds: ReadonlySet<string>,
+): CriticChallenge[] {
+  const kept: CriticChallenge[] = [];
+  const seen = new Set<string>();
+  for (const challenge of challenges) {
+    if (!challenge.evidenceClaimIds.every((claimId) => validClaimIds.has(claimId))) continue;
+    if (challenge.targetId !== null && !existingTargetIds.has(challenge.targetId)) continue;
+    const key = `${challenge.kind}|${challenge.targetId ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(challenge);
+  }
+  return kept;
+}
+
+function toCriticDto(row: AnalysisRow): CriticAnalysisDto {
+  const parsed = criticReportSchema.safeParse(
+    parseJsonSafe<Record<string, unknown>>(row.reportJson, {}),
+  );
+  if (!parsed.success) {
+    throw new BadRequestException("Stored critic snapshot is unreadable.");
+  }
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    kind: "CRITIC",
+    runId: row.runId,
+    report: parsed.data,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toVerificationDto(row: AnalysisRow): VerificationAnalysisDto {
+  const parsed = verificationReportSchema.safeParse(
+    parseJsonSafe<Record<string, unknown>>(row.reportJson, {}),
+  );
+  if (!parsed.success) {
+    throw new BadRequestException("Stored verification snapshot is unreadable.");
+  }
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    kind: "VERIFICATION",
+    runId: row.runId,
+    report: parsed.data,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
 function toTechnicalDto(row: AnalysisRow): TechnicalAnalysisDto {
@@ -1355,5 +1835,348 @@ export class ResearchEnginesService {
       throw new NotFoundException("Technical analysis not found in this session.");
     }
     return toTechnicalDto(row as AnalysisRow);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.5.14: deterministic verification — no gateway involved.
+  // -------------------------------------------------------------------------
+
+  async runVerification(
+    userId: string,
+    sessionId: string,
+    runId: string | null,
+  ): Promise<VerificationAnalysisDto> {
+    const { session, project } = await this.loadSession(userId, sessionId, true);
+    if (runId) {
+      const run = await prisma.researchRun.findUnique({ where: { id: runId } });
+      if (!run || run.sessionId !== session.id) {
+        throw new BadRequestException("runId does not belong to this session.");
+      }
+    }
+    const [claims, sources, findings, links] = await Promise.all([
+      prisma.researchClaim.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: "asc" },
+        take: 250,
+        select: { id: true, text: true, quote: true, sourceId: true, status: true },
+      }),
+      prisma.researchSource.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: "asc" },
+        take: 250,
+        select: { id: true, snapshot: true, excerpt: true, publishedAt: true, retrievedAt: true },
+      }),
+      prisma.researchFinding.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: "asc" },
+        take: 250,
+        select: { id: true },
+      }),
+      prisma.researchEvidence.findMany({
+        where: { finding: { sessionId: session.id }, claimId: { not: null } },
+        select: { findingId: true, claimId: true },
+      }),
+    ]);
+    const claimIdsByFinding = new Map<string, string[]>();
+    for (const link of links) {
+      if (!link.claimId) continue;
+      const existing = claimIdsByFinding.get(link.findingId) ?? [];
+      existing.push(link.claimId);
+      claimIdsByFinding.set(link.findingId, existing);
+    }
+    const report = verifySessionEvidence(
+      claims,
+      sources,
+      findings.map((finding) => ({
+        id: finding.id,
+        claimIds: claimIdsByFinding.get(finding.id) ?? [],
+      })),
+    );
+    const row = await prisma.researchAnalysis.create({
+      data: {
+        sessionId: session.id,
+        kind: "VERIFICATION",
+        runId,
+        reportJson: JSON.stringify(report),
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.verification.created",
+      "research_analysis",
+      row.id,
+      project.workspaceId,
+      { sessionId: session.id, runId, claimsChecked: report.scope.claimsChecked },
+    );
+    return toVerificationDto(row as AnalysisRow);
+  }
+
+  async listVerifications(userId: string, sessionId: string): Promise<VerificationAnalysisDto[]> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const rows = await prisma.researchAnalysis.findMany({
+      where: { sessionId: session.id, kind: "VERIFICATION" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return rows.map((row) => toVerificationDto(row as AnalysisRow));
+  }
+
+  async getVerification(
+    userId: string,
+    sessionId: string,
+    analysisId: string,
+  ): Promise<VerificationAnalysisDto> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const row = await prisma.researchAnalysis.findUnique({ where: { id: analysisId } });
+    if (!row || row.sessionId !== session.id || row.kind !== "VERIFICATION") {
+      throw new NotFoundException("Verification snapshot not found in this session.");
+    }
+    return toVerificationDto(row as AnalysisRow);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.5.15: critic & challenge agent — deterministic detectors first, then a
+  // validated gateway pass. Mutates nothing in the evidence repository.
+  // -------------------------------------------------------------------------
+
+  async generateCriticAnalysis(
+    userId: string,
+    sessionId: string,
+    runId: string | null,
+  ): Promise<CriticAnalysisDto> {
+    const { session, project } = await this.loadSession(userId, sessionId, true);
+    if (runId) {
+      const run = await prisma.researchRun.findUnique({ where: { id: runId } });
+      if (!run || run.sessionId !== session.id) {
+        throw new BadRequestException("runId does not belong to this session.");
+      }
+    }
+    const [claims, findings, links, marketRows, competitorRows, opportunityRows, verificationRows] =
+      await Promise.all([
+        prisma.researchClaim.findMany({
+          where: { sessionId: session.id },
+          orderBy: { createdAt: "asc" },
+          take: 250,
+          select: { id: true, text: true, status: true },
+        }),
+        prisma.researchFinding.findMany({
+          where: { sessionId: session.id },
+          orderBy: { createdAt: "asc" },
+          take: 250,
+          select: { id: true, statement: true },
+        }),
+        prisma.researchEvidence.findMany({
+          where: { finding: { sessionId: session.id }, claimId: { not: null } },
+          select: { findingId: true, claimId: true },
+        }),
+        prisma.researchAnalysis.findMany({
+          where: { sessionId: session.id, kind: "MARKET" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { id: true, reportJson: true },
+        }),
+        prisma.researchAnalysis.findMany({
+          where: { sessionId: session.id, kind: "COMPETITOR" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { id: true },
+        }),
+        prisma.researchAnalysis.findMany({
+          where: { sessionId: session.id, kind: "OPPORTUNITY" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { id: true, reportJson: true },
+        }),
+        prisma.researchAnalysis.findMany({
+          where: { sessionId: session.id, kind: "VERIFICATION" },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+          select: { id: true, reportJson: true },
+        }),
+      ]);
+
+    const claimIdsByFinding = new Map<string, string[]>();
+    for (const link of links) {
+      if (!link.claimId) continue;
+      const existing = claimIdsByFinding.get(link.findingId) ?? [];
+      existing.push(link.claimId);
+      claimIdsByFinding.set(link.findingId, existing);
+    }
+
+    const marketParsed = marketRows[0]
+      ? marketReportSchema.safeParse(
+          parseJsonSafe<Record<string, unknown>>(marketRows[0].reportJson, {}),
+        )
+      : null;
+    const marketFigures =
+      marketParsed?.success === true
+        ? [marketParsed.data.sizing.tam, marketParsed.data.sizing.sam, marketParsed.data.sizing.som]
+            .filter((figure) => figure !== null)
+            .map((figure) => ({
+              label: figure!.label,
+              tier: figure!.tier,
+              type: figure!.type,
+              claimId: figure!.claimId,
+            }))
+        : [];
+
+    const opportunityParsed = opportunityRows[0]
+      ? opportunityReportSchema.safeParse(
+          parseJsonSafe<Record<string, unknown>>(opportunityRows[0].reportJson, {}),
+        )
+      : null;
+    const topOpportunity =
+      opportunityParsed?.success === true && opportunityParsed.data.opportunities.length > 0
+        ? {
+            title: opportunityParsed.data.opportunities[0]!.title,
+            evidenceStrengthScore: opportunityParsed.data.opportunities[0]!.evidenceStrength.score,
+          }
+        : null;
+
+    const verificationParsed = verificationRows[0]
+      ? verificationReportSchema.safeParse(
+          parseJsonSafe<Record<string, unknown>>(verificationRows[0].reportJson, {}),
+        )
+      : null;
+    const verificationByClaimId = new Map<string, string>();
+    const verificationByFindingId = new Map<string, string>();
+    if (verificationParsed?.success === true) {
+      for (const result of verificationParsed.data.results) {
+        if (result.subjectType === "CLAIM")
+          verificationByClaimId.set(result.subjectId, result.status);
+        else verificationByFindingId.set(result.subjectId, result.status);
+      }
+    }
+
+    const detectorInput: CriticDetectorInput = {
+      capability: session.capability,
+      claims,
+      findings: findings.map((finding) => ({
+        id: finding.id,
+        statement: finding.statement,
+        claimIds: claimIdsByFinding.get(finding.id) ?? [],
+      })),
+      hasCompetitorAnalysis: competitorRows.length > 0,
+      marketAnalysisId: marketRows[0]?.id ?? null,
+      marketFigures,
+      topOpportunity,
+      verificationByClaimId: verificationRows[0] ? verificationByClaimId : undefined,
+      verificationByFindingId: verificationRows[0] ? verificationByFindingId : undefined,
+    };
+    const deterministic = detectCriticChallenges(detectorInput);
+
+    let gatewayChallenges: CriticChallenge[] = [];
+    if (claims.length > 0) {
+      const result = await this.ai.generateStructured({
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a research critic. Propose challenges to the session's claims and findings. " +
+              'Return ONLY JSON: {"coverage":{"claimsExamined":0,"findingsExamined":0,"analysesExamined":0,' +
+              '"unsupportedShare":0,"smallSample":false},"challenges":[{"kind":"UNSUPPORTED_ASSUMPTION|' +
+              "CONTRADICTORY_EVIDENCE|ALTERNATIVE_EXPLANATION|WEAK_MARKET_GAP|SELECTION_BIAS|" +
+              'MISSING_COMPETITOR|RANKING_CHALLENGE|OVERGENERALIZATION","targetType":"FINDING|CLAIM|' +
+              'OPPORTUNITY|MARKET_ANALYSIS|COMPETITOR_ANALYSIS|SESSION","targetId":null,' +
+              '"statement":"...","evidenceClaimIds":["..."],"severity":"HIGH|MEDIUM|LOW",' +
+              '"recommendedExperiment":null}],"summary":"...","generatedAt":"..."}. ' +
+              "Every challenge must cite evidenceClaimIds from the catalog and name an existing " +
+              "target, or it will be discarded. Be specific; do not approve the research.",
+          },
+          {
+            role: "user",
+            content: [
+              "RESEARCH_CRITIC_JSON_REQUEST",
+              `Research question: ${session.question}`,
+              ...claims.map((claim) => `CLAIM ${claim.id}: ${claim.text}`),
+              ...findings.map((finding) => `FINDING ${finding.id}: ${finding.statement}`),
+            ].join("\n"),
+          },
+        ],
+      });
+      const parsed = criticReportSchema.safeParse(result.data);
+      if (parsed.success) gatewayChallenges = parsed.data.challenges;
+    }
+
+    const existingTargetIds = new Set<string>([
+      ...claims.map((claim) => claim.id),
+      ...findings.map((finding) => finding.id),
+      ...(marketRows[0] ? [marketRows[0].id] : []),
+      ...(competitorRows[0] ? [competitorRows[0].id] : []),
+      ...(topOpportunity ? [topOpportunity.title] : []),
+    ]);
+    const challenges = validateCriticChallenges(
+      [...deterministic, ...gatewayChallenges],
+      new Set(claims.map((claim) => claim.id)),
+      existingTargetIds,
+    );
+
+    const weakCount = claims.filter((claim) =>
+      isWeakClaim(claim, verificationRows[0] ? verificationByClaimId : undefined),
+    ).length;
+    const analysesExamined =
+      (marketRows[0] ? 1 : 0) +
+      (competitorRows[0] ? 1 : 0) +
+      (opportunityRows[0] ? 1 : 0) +
+      (verificationRows[0] ? 1 : 0);
+    const report: CriticReport = {
+      coverage: {
+        claimsExamined: claims.length,
+        findingsExamined: findings.length,
+        analysesExamined,
+        unsupportedShare:
+          claims.length === 0 ? 0 : Math.round((weakCount / claims.length) * 1000) / 1000,
+        smallSample: claims.length < 5,
+      },
+      challenges,
+      summary:
+        challenges.length === 0
+          ? `No challenges above threshold across ${claims.length} claim(s) and ${findings.length} finding(s). This is not an approval — it only means the detectors found nothing to flag in the current evidence.`
+          : `${challenges.length} challenge(s) found against ${claims.length} claim(s) and ${findings.length} finding(s). Review them before relying on this research — this is not an approval of the unchallenged remainder.`,
+      generatedAt: new Date().toISOString(),
+    };
+
+    const row = await prisma.researchAnalysis.create({
+      data: {
+        sessionId: session.id,
+        kind: "CRITIC",
+        runId,
+        reportJson: JSON.stringify(report),
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.critic.created",
+      "research_analysis",
+      row.id,
+      project.workspaceId,
+      { sessionId: session.id, runId, challenges: challenges.length },
+    );
+    return toCriticDto(row as AnalysisRow);
+  }
+
+  async listCriticAnalyses(userId: string, sessionId: string): Promise<CriticAnalysisDto[]> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const rows = await prisma.researchAnalysis.findMany({
+      where: { sessionId: session.id, kind: "CRITIC" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return rows.map((row) => toCriticDto(row as AnalysisRow));
+  }
+
+  async getCriticAnalysis(
+    userId: string,
+    sessionId: string,
+    analysisId: string,
+  ): Promise<CriticAnalysisDto> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const row = await prisma.researchAnalysis.findUnique({ where: { id: analysisId } });
+    if (!row || row.sessionId !== session.id || row.kind !== "CRITIC") {
+      throw new NotFoundException("Critic analysis not found in this session.");
+    }
+    return toCriticDto(row as AnalysisRow);
   }
 }

@@ -8,7 +8,9 @@ import type {
   CustomerAnalysisDto,
   CompetitorCompare,
   OpportunityAnalysisDto,
+  CriticAnalysisDto,
   TechnicalAnalysisDto,
+  VerificationAnalysisDto,
   ExtractResearchClaimsResult,
   MarketAnalysisDto,
   ResearchClaim,
@@ -290,6 +292,30 @@ export function generateTechnicalAnalysis(sessionId: string): Promise<TechnicalA
 
 export function listTechnicalAnalyses(sessionId: string): Promise<TechnicalAnalysisDto[]> {
   return apiFetch<TechnicalAnalysisDto[]>(`/research/${sessionId}/technical-analysis`);
+}
+
+/** 3.5.14: deterministic verification snapshots (no model involved). */
+export function runVerification(sessionId: string): Promise<VerificationAnalysisDto> {
+  return apiFetch<VerificationAnalysisDto>(`/research/${sessionId}/verification`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listVerifications(sessionId: string): Promise<VerificationAnalysisDto[]> {
+  return apiFetch<VerificationAnalysisDto[]>(`/research/${sessionId}/verification`);
+}
+
+/** 3.5.15: critic challenge snapshots. */
+export function generateCriticAnalysis(sessionId: string): Promise<CriticAnalysisDto> {
+  return apiFetch<CriticAnalysisDto>(`/research/${sessionId}/critic`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listCriticAnalyses(sessionId: string): Promise<CriticAnalysisDto[]> {
+  return apiFetch<CriticAnalysisDto[]>(`/research/${sessionId}/critic`);
 }
 
 export function compareCompetitorAnalyses(

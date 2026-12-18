@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   CompetitorProfile,
   CompetitorReport,
+  CriticChallenge,
   CustomerReport,
   MarketReport,
   MarketSizingFigure,
@@ -9,16 +10,24 @@ import type {
   OpportunityReport,
   OpportunityScoreInput,
   TechnicalReport,
+  VerificationCheck,
 } from "@onesource/shared";
 import {
   computeOpportunityScore,
+  detectCriticChallenges,
   diffCompetitorReports,
   validateCompetitorProfile,
   validateCustomerReport,
   validateMarketFigure,
   validateMarketReport,
+  validateCriticChallenges,
   validateOpportunityReport,
   validateTechnicalReport,
+  verifySessionEvidence,
+  type CriticDetectorInput,
+  type VerifiableClaim,
+  type VerifiableFinding,
+  type VerifiableSource,
 } from "./research-engines.service.js";
 
 /**
@@ -922,183 +931,570 @@ describe("validateOpportunityReport (3.5.12)", () => {
       "Unscored",
     ]);
     expect(out.opportunities[3]?.score).toBeNull();
+  });
+});
 
-    /**
-     * 3.5.13: technical validation — claim filtering everywhere, benchmark
-     * forcing for unevidenced uncertainties, workload demotion, and the
-     * recommendation gate (real option + valid claim support).
-     */
+/**
+ * 3.5.13: technical validation — claim filtering everywhere, benchmark
+ * forcing for unevidenced uncertainties, workload demotion, and the
+ * recommendation gate (real option + valid claim support).
+ */
 
-    const techClaimIds = new Set(["claim-1", "claim-2"]);
+const techClaimIds = new Set(["claim-1", "claim-2"]);
 
-    function technicalReport(overrides: Partial<TechnicalReport>): TechnicalReport {
-      return {
-        workloadAssumptions: [
-          { statement: "500 concurrent sessions.", origin: "CLAIM", claimId: "claim-1" },
-          { statement: "Traffic grows tenfold.", origin: "CLAIM", claimId: "claim-bogus" },
-          { statement: "Team has two DBAs.", origin: "ASSUMPTION", claimId: null },
-        ],
-        options: [
+function technicalReport(overrides: Partial<TechnicalReport>): TechnicalReport {
+  return {
+    workloadAssumptions: [
+      { statement: "500 concurrent sessions.", origin: "CLAIM", claimId: "claim-1" },
+      { statement: "Traffic grows tenfold.", origin: "CLAIM", claimId: "claim-bogus" },
+      { statement: "Team has two DBAs.", origin: "ASSUMPTION", claimId: null },
+    ],
+    options: [
+      {
+        name: "PostgreSQL",
+        summary: "Relational database.",
+        criteria: [
           {
-            name: "PostgreSQL",
-            summary: "Relational database.",
-            criteria: [
-              {
-                criterion: "Relational fit",
-                assessment: "Strong fit.",
-                operationalComplexity: "Low",
-                licensingNotes: "Permissive license.",
-                securityNotes: "Role-based access.",
-                claimIds: ["claim-1", "claim-bogus"],
-              },
-            ],
-            costEstimates: [
-              { label: "Managed PG", amount: 250, currency: "USD", basis: "List pricing." },
-            ],
-          },
-          {
-            name: "Graph database",
-            summary: "Connected-data store.",
-            criteria: [
-              {
-                criterion: "Traversal",
-                assessment: "Strong traversal.",
-                operationalComplexity: "Medium",
-                licensingNotes: "Commercial license.",
-                securityNotes: "Fine-grained access control.",
-                claimIds: ["claim-2"],
-              },
-            ],
-            costEstimates: [],
-          },
-        ],
-        uncertainties: [
-          { statement: "Peak write throughput unproven.", requiresBenchmark: false, claimIds: [] },
-          {
-            statement: "Migration effort uncertain.",
-            requiresBenchmark: false,
+            criterion: "Relational fit",
+            assessment: "Strong fit.",
+            operationalComplexity: "Low",
+            licensingNotes: "Permissive license.",
+            securityNotes: "Role-based access.",
             claimIds: ["claim-1", "claim-bogus"],
           },
         ],
-        benchmarks: [
+        costEstimates: [
+          { label: "Managed PG", amount: 250, currency: "USD", basis: "List pricing." },
+        ],
+      },
+      {
+        name: "Graph database",
+        summary: "Connected-data store.",
+        criteria: [
           {
-            name: "Load test",
-            setup: "Replay production patterns.",
-            measures: "p95 latency",
-            claimIds: ["claim-bogus", "claim-2"],
+            criterion: "Traversal",
+            assessment: "Strong traversal.",
+            operationalComplexity: "Medium",
+            licensingNotes: "Commercial license.",
+            securityNotes: "Fine-grained access control.",
+            claimIds: ["claim-2"],
           },
         ],
+        costEstimates: [],
+      },
+    ],
+    uncertainties: [
+      { statement: "Peak write throughput unproven.", requiresBenchmark: false, claimIds: [] },
+      {
+        statement: "Migration effort uncertain.",
+        requiresBenchmark: false,
+        claimIds: ["claim-1", "claim-bogus"],
+      },
+    ],
+    benchmarks: [
+      {
+        name: "Load test",
+        setup: "Replay production patterns.",
+        measures: "p95 latency",
+        claimIds: ["claim-bogus", "claim-2"],
+      },
+    ],
+    recommendation: {
+      optionName: "PostgreSQL",
+      rationale: "Matches the relational workload.",
+      claimIds: ["claim-1"],
+    },
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("validateTechnicalReport (3.5.13)", () => {
+  it("filters invalid claimIds in criteria, uncertainties, and benchmarks", () => {
+    const out = validateTechnicalReport(
+      technicalReport({}),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.options[0]?.criteria[0]?.claimIds).toEqual(["claim-1"]);
+    expect(out.uncertainties[1]?.claimIds).toEqual(["claim-1"]);
+    expect(out.benchmarks[0]?.claimIds).toEqual(["claim-2"]);
+    expect(out.generatedAt).toBe("2026-02-02T00:00:00.000Z");
+  });
+
+  it("forces requiresBenchmark for uncertainties with no valid supporting claim", () => {
+    const out = validateTechnicalReport(
+      technicalReport({
+        uncertainties: [
+          {
+            statement: "Fabricated backing.",
+            requiresBenchmark: false,
+            claimIds: ["claim-bogus"],
+          },
+          {
+            statement: "Grounded uncertainty.",
+            requiresBenchmark: false,
+            claimIds: ["claim-2"],
+          },
+        ],
+      }),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.uncertainties[0]).toEqual({
+      statement: "Fabricated backing.",
+      requiresBenchmark: true,
+      claimIds: [],
+    });
+    expect(out.uncertainties[1]?.requiresBenchmark).toBe(false);
+  });
+
+  it("demotes CLAIM workload assumptions without a valid claim to ASSUMPTION", () => {
+    const out = validateTechnicalReport(
+      technicalReport({}),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.workloadAssumptions).toEqual([
+      { statement: "500 concurrent sessions.", origin: "CLAIM", claimId: "claim-1" },
+      { statement: "Traffic grows tenfold.", origin: "ASSUMPTION", claimId: null },
+      { statement: "Team has two DBAs.", origin: "ASSUMPTION", claimId: null },
+    ]);
+  });
+
+  it("keeps a recommendation naming a real option with valid claim support", () => {
+    const out = validateTechnicalReport(
+      technicalReport({}),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.recommendation).toEqual({
+      optionName: "PostgreSQL",
+      rationale: "Matches the relational workload.",
+      claimIds: ["claim-1"],
+    });
+  });
+
+  it("nulls a recommendation naming an option that is not in the matrix", () => {
+    const out = validateTechnicalReport(
+      technicalReport({
         recommendation: {
-          optionName: "PostgreSQL",
-          rationale: "Matches the relational workload.",
+          optionName: "Oracle",
+          rationale: "Enterprise-grade.",
           claimIds: ["claim-1"],
         },
-        generatedAt: "2026-01-01T00:00:00.000Z",
-        ...overrides,
-      };
-    }
+      }),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.recommendation).toBeNull();
+  });
 
-    describe("validateTechnicalReport (3.5.13)", () => {
-      it("filters invalid claimIds in criteria, uncertainties, and benchmarks", () => {
-        const out = validateTechnicalReport(
-          technicalReport({}),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(out.options[0]?.criteria[0]?.claimIds).toEqual(["claim-1"]);
-        expect(out.uncertainties[1]?.claimIds).toEqual(["claim-1"]);
-        expect(out.benchmarks[0]?.claimIds).toEqual(["claim-2"]);
-        expect(out.generatedAt).toBe("2026-02-02T00:00:00.000Z");
-      });
-
-      it("forces requiresBenchmark for uncertainties with no valid supporting claim", () => {
-        const out = validateTechnicalReport(
-          technicalReport({
-            uncertainties: [
-              {
-                statement: "Fabricated backing.",
-                requiresBenchmark: false,
-                claimIds: ["claim-bogus"],
-              },
-              {
-                statement: "Grounded uncertainty.",
-                requiresBenchmark: false,
-                claimIds: ["claim-2"],
-              },
-            ],
-          }),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(out.uncertainties[0]).toEqual({
-          statement: "Fabricated backing.",
-          requiresBenchmark: true,
-          claimIds: [],
-        });
-        expect(out.uncertainties[1]?.requiresBenchmark).toBe(false);
-      });
-
-      it("demotes CLAIM workload assumptions without a valid claim to ASSUMPTION", () => {
-        const out = validateTechnicalReport(
-          technicalReport({}),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(out.workloadAssumptions).toEqual([
-          { statement: "500 concurrent sessions.", origin: "CLAIM", claimId: "claim-1" },
-          { statement: "Traffic grows tenfold.", origin: "ASSUMPTION", claimId: null },
-          { statement: "Team has two DBAs.", origin: "ASSUMPTION", claimId: null },
-        ]);
-      });
-
-      it("keeps a recommendation naming a real option with valid claim support", () => {
-        const out = validateTechnicalReport(
-          technicalReport({}),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(out.recommendation).toEqual({
+  it("nulls a recommendation whose rationale cites no valid claim, and keeps null null", () => {
+    const unsupported = validateTechnicalReport(
+      technicalReport({
+        recommendation: {
           optionName: "PostgreSQL",
-          rationale: "Matches the relational workload.",
-          claimIds: ["claim-1"],
-        });
-      });
+          rationale: "Just a feeling.",
+          claimIds: ["claim-bogus"],
+        },
+      }),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(unsupported.recommendation).toBeNull();
+    const none = validateTechnicalReport(
+      technicalReport({ recommendation: null }),
+      techClaimIds,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(none.recommendation).toBeNull();
+  });
+});
 
-      it("nulls a recommendation naming an option that is not in the matrix", () => {
-        const out = validateTechnicalReport(
-          technicalReport({
-            recommendation: {
-              optionName: "Oracle",
-              rationale: "Enterprise-grade.",
-              claimIds: ["claim-1"],
-            },
-          }),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(out.recommendation).toBeNull();
-      });
+/**
+ * 3.5.14: seeded-fabrication suite for the deterministic checker. Fabricated
+ * citations, wrong quotations, and unsupported numbers must be detected by
+ * construction — no model is involved.
+ */
 
-      it("nulls a recommendation whose rationale cites no valid claim, and keeps null null", () => {
-        const unsupported = validateTechnicalReport(
-          technicalReport({
-            recommendation: {
-              optionName: "PostgreSQL",
-              rationale: "Just a feeling.",
-              claimIds: ["claim-bogus"],
-            },
-          }),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(unsupported.recommendation).toBeNull();
-        const none = validateTechnicalReport(
-          technicalReport({ recommendation: null }),
-          techClaimIds,
-          "2026-02-02T00:00:00.000Z",
-        );
-        expect(none.recommendation).toBeNull();
-      });
+const verifyNow = new Date("2026-06-01T00:00:00.000Z");
+
+const pricingSource: VerifiableSource = {
+  id: "source-1",
+  snapshot:
+    "Paid pricing starts at 24 dollars per user each month. A rival offers a free plan for teams of up to 5 people.",
+  excerpt: null,
+  publishedAt: new Date("2026-01-15T00:00:00.000Z"),
+  retrievedAt: new Date("2026-01-16T00:00:00.000Z"),
+};
+
+const staleSource: VerifiableSource = {
+  ...pricingSource,
+  id: "source-stale",
+  publishedAt: new Date("2020-01-01T00:00:00.000Z"),
+  retrievedAt: null,
+};
+
+function verifiableClaim(overrides: Partial<VerifiableClaim>): VerifiableClaim {
+  return {
+    id: "claim-1",
+    text: "Paid pricing starts at 24 dollars per user each month.",
+    quote: "Paid pricing starts at 24 dollars per user each month.",
+    sourceId: "source-1",
+    status: "UNVERIFIED",
+    ...overrides,
+  };
+}
+
+function checkOf(
+  result: { checks: VerificationCheck[] },
+  kind: string,
+): VerificationCheck | undefined {
+  return result.checks.find((check) => check.kind === kind);
+}
+
+describe("verifySessionEvidence (3.5.14)", () => {
+  it("verifies a clean claim and a finding that links only clean claims", () => {
+    const finding: VerifiableFinding = { id: "finding-1", claimIds: ["claim-1"] };
+    const out = verifySessionEvidence([verifiableClaim({})], [pricingSource], [finding], verifyNow);
+    expect(out.scope).toEqual({ claimsChecked: 1, findingsChecked: 1 });
+    const claim = out.results.find((r) => r.subjectType === "CLAIM");
+    const found = out.results.find((r) => r.subjectType === "FINDING");
+    expect(claim?.status).toBe("VERIFIED");
+    expect(claim?.checks.every((c) => c.outcome === "PASS")).toBe(true);
+    expect(found?.status).toBe("VERIFIED");
+    expect(out.counts.VERIFIED).toBe(2);
+  });
+
+  it("detects a fabricated citation (source not in session)", () => {
+    const out = verifySessionEvidence(
+      [
+        verifiableClaim({
+          text: "Buyers love the free plan.",
+          quote: "Buyers love the free plan.",
+          sourceId: "source-ghost",
+        }),
+      ],
+      [pricingSource],
+      [],
+      verifyNow,
+    );
+    const claim = out.results[0];
+    expect(checkOf(claim!, "CITATION_EXISTS")?.outcome).toBe("FAIL");
+    expect(checkOf(claim!, "QUOTE_MATCH")?.outcome).toBe("FAIL");
+    expect(claim?.status).toBe("UNSUPPORTED");
+  });
+
+  it("detects a wrong quotation that never appears in the source", () => {
+    const out = verifySessionEvidence(
+      [
+        verifiableClaim({
+          text: "Rival pricing is described in glowing terms.",
+          quote: "Prose that never appears anywhere in the captured source text.",
+        }),
+      ],
+      [pricingSource],
+      [],
+      verifyNow,
+    );
+    const claim = out.results[0];
+    expect(checkOf(claim!, "QUOTE_MATCH")?.outcome).toBe("FAIL");
+    expect(claim?.status).toBe("UNSUPPORTED");
+  });
+
+  it("detects an unsupported number absent from the cited source", () => {
+    const out = verifySessionEvidence(
+      [
+        verifiableClaim({
+          text: "Pricing starts at 99 dollars per user each month.",
+          quote: "Paid pricing starts at 24 dollars per user each month.",
+        }),
+      ],
+      [pricingSource],
+      [],
+      verifyNow,
+    );
+    const claim = out.results[0];
+    const numeric = checkOf(claim!, "NUMERIC_MATCH");
+    expect(numeric?.outcome).toBe("FAIL");
+    expect(numeric?.detail).toContain("99");
+    expect(claim?.status).toBe("UNSUPPORTED");
+  });
+
+  it("warns on stale sources and downgrades the claim to partially supported", () => {
+    const finding: VerifiableFinding = { id: "finding-1", claimIds: ["claim-1"] };
+    const out = verifySessionEvidence(
+      [verifiableClaim({ sourceId: "source-stale" })],
+      [staleSource],
+      [finding],
+      verifyNow,
+    );
+    const claim = out.results.find((r) => r.subjectType === "CLAIM");
+    expect(checkOf(claim!, "FRESHNESS")?.outcome).toBe("WARN");
+    expect(claim?.status).toBe("PARTIALLY_SUPPORTED");
+    expect(out.results.find((r) => r.subjectType === "FINDING")?.status).toBe(
+      "PARTIALLY_SUPPORTED",
+    );
+  });
+
+  it("marks contradicted claims and their findings as conflicting", () => {
+    const finding: VerifiableFinding = { id: "finding-1", claimIds: ["claim-1"] };
+    const out = verifySessionEvidence(
+      [verifiableClaim({ status: "CONTRADICTED" })],
+      [pricingSource],
+      [finding],
+      verifyNow,
+    );
+    const claim = out.results.find((r) => r.subjectType === "CLAIM");
+    expect(checkOf(claim!, "CONTRADICTION")?.outcome).toBe("FAIL");
+    expect(claim?.status).toBe("CONFLICTING");
+    expect(out.results.find((r) => r.subjectType === "FINDING")?.status).toBe("CONFLICTING");
+    expect(out.counts.CONFLICTING).toBe(2);
+  });
+
+  it("requires review for findings that link no claims", () => {
+    const out = verifySessionEvidence(
+      [],
+      [pricingSource],
+      [{ id: "finding-orphan", claimIds: [] }],
+      verifyNow,
+    );
+    expect(out.scope).toEqual({ claimsChecked: 0, findingsChecked: 1 });
+    expect(out.results[0]?.status).toBe("REQUIRES_REVIEW");
+    expect(out.counts.REQUIRES_REVIEW).toBe(1);
+  });
+
+  it("aggregates mixed linked claims: any unsupported finding claim sinks the finding", () => {
+    const claims = [
+      verifiableClaim({ id: "claim-1" }),
+      verifiableClaim({
+        id: "claim-2",
+        text: "Pricing starts at 99 dollars per user each month.",
+        quote: "Paid pricing starts at 24 dollars per user each month.",
+      }),
+    ];
+    const finding: VerifiableFinding = { id: "finding-1", claimIds: ["claim-1", "claim-2"] };
+    const out = verifySessionEvidence(claims, [pricingSource], [finding], verifyNow);
+    expect(out.results.find((r) => r.subjectType === "FINDING")?.status).toBe("UNSUPPORTED");
+    expect(out.counts).toEqual({
+      VERIFIED: 1,
+      PARTIALLY_SUPPORTED: 0,
+      CONFLICTING: 0,
+      UNSUPPORTED: 2,
+      REQUIRES_REVIEW: 0,
     });
+  });
+});
+
+/**
+ * 3.5.15: deterministic critic detectors. Seeded weak evidence (thin sample,
+ * overclaimed finding, missing competitor snapshot) must produce the
+ * specific challenge kinds; healthy evidence produces none.
+ */
+
+function criticInput(overrides: Partial<CriticDetectorInput>): CriticDetectorInput {
+  return {
+    capability: "MARKET",
+    claims: [
+      { id: "claim-1", status: "UNVERIFIED" },
+      { id: "claim-2", status: "UNVERIFIED" },
+    ],
+    findings: [
+      {
+        id: "finding-1",
+        statement: "The whole market prefers annual billing",
+        claimIds: ["claim-1", "claim-2"],
+      },
+    ],
+    hasCompetitorAnalysis: false,
+    marketAnalysisId: "market-1",
+    marketFigures: [],
+    topOpportunity: null,
+    ...overrides,
+  };
+}
+
+describe("detectCriticChallenges (3.5.15)", () => {
+  it("names the seeded overclaim: selection bias, overgeneralization, unsupported assumption, missing competitor", () => {
+    const out = detectCriticChallenges(criticInput({}));
+    const kinds = out.map((challenge) => challenge.kind);
+    expect(kinds).toContain("SELECTION_BIAS");
+    expect(kinds).toContain("OVERGENERALIZATION");
+    expect(kinds).toContain("UNSUPPORTED_ASSUMPTION");
+    expect(kinds).toContain("MISSING_COMPETITOR");
+    const unsupported = out.find((challenge) => challenge.kind === "UNSUPPORTED_ASSUMPTION");
+    expect(unsupported?.targetType).toBe("FINDING");
+    expect(unsupported?.targetId).toBe("finding-1");
+    expect(unsupported?.severity).toBe("HIGH");
+    expect(unsupported?.evidenceClaimIds.sort()).toEqual(["claim-1", "claim-2"]);
+    const over = out.find((challenge) => challenge.kind === "OVERGENERALIZATION");
+    expect(over?.targetId).toBe("finding-1");
+  });
+
+  it("flags contradicted claims as contradictory evidence", () => {
+    const out = detectCriticChallenges(
+      criticInput({
+        claims: [{ id: "claim-1", status: "CONTRADICTED" }],
+        findings: [],
+      }),
+    );
+    const challenge = out.find((c) => c.kind === "CONTRADICTORY_EVIDENCE");
+    expect(challenge?.targetType).toBe("CLAIM");
+    expect(challenge?.targetId).toBe("claim-1");
+    expect(challenge?.severity).toBe("HIGH");
+  });
+
+  it("produces no challenges for healthy evidence", () => {
+    const claims = Array.from({ length: 6 }, (_, i) => ({
+      id: `claim-${i + 1}`,
+      status: "SUPPORTED",
+    }));
+    const out = detectCriticChallenges(
+      criticInput({
+        claims,
+        findings: [
+          {
+            id: "finding-1",
+            statement: "Observed segment prefers annual billing",
+            claimIds: ["claim-1", "claim-2"],
+          },
+        ],
+        hasCompetitorAnalysis: true,
+        marketFigures: [{ label: "TAM", tier: "TAM", type: "PUBLISHED", claimId: "claim-1" }],
+        topOpportunity: { title: "Annual billing", evidenceStrengthScore: 80 },
+      }),
+    );
+    expect(out).toEqual([]);
+  });
+
+  it("flags assumption figures as weak market gaps, TAM at high severity", () => {
+    const out = detectCriticChallenges(
+      criticInput({
+        findings: [],
+        marketFigures: [
+          { label: "TAM", tier: "TAM", type: "ASSUMPTION", claimId: null },
+          { label: "SAM", tier: "SAM", type: "PUBLISHED", claimId: null },
+          { label: "SOM", tier: "SOM", type: "PUBLISHED", claimId: "claim-1" },
+        ],
+      }),
+    );
+    const gaps = out.filter((c) => c.kind === "WEAK_MARKET_GAP");
+    expect(gaps).toHaveLength(2);
+    expect(gaps.find((g) => g.statement.includes("TAM"))?.severity).toBe("HIGH");
+    expect(gaps.find((g) => g.statement.includes("SAM"))?.severity).toBe("MEDIUM");
+    expect(gaps.every((g) => g.targetId === "market-1")).toBe(true);
+  });
+
+  it("challenges a top-ranked opportunity whose evidence strength is weak", () => {
+    const weak = detectCriticChallenges(
+      criticInput({ topOpportunity: { title: "Teleport teams", evidenceStrengthScore: 25 } }),
+    );
+    const challenge = weak.find((c) => c.kind === "RANKING_CHALLENGE");
+    expect(challenge?.targetType).toBe("OPPORTUNITY");
+    expect(challenge?.targetId).toBe("Teleport teams");
+
+    const strong = detectCriticChallenges(
+      criticInput({ topOpportunity: { title: "Teleport teams", evidenceStrengthScore: 40 } }),
+    );
+    expect(strong.some((c) => c.kind === "RANKING_CHALLENGE")).toBe(false);
+  });
+
+  it("uses verification outcomes when present: unsupported verification sinks supported-looking claims", () => {
+    const out = detectCriticChallenges(
+      criticInput({
+        claims: [
+          { id: "claim-1", status: "SUPPORTED" },
+          { id: "claim-2", status: "SUPPORTED" },
+        ],
+        verificationByClaimId: new Map([
+          ["claim-1", "UNSUPPORTED"],
+          ["claim-2", "UNSUPPORTED"],
+        ]),
+      }),
+    );
+    expect(out.some((c) => c.kind === "UNSUPPORTED_ASSUMPTION")).toBe(true);
+  });
+
+  it("challenges findings the verification snapshot marked unsupported even without weak statuses", () => {
+    const out = detectCriticChallenges(
+      criticInput({
+        claims: [
+          { id: "claim-1", status: "SUPPORTED" },
+          { id: "claim-2", status: "SUPPORTED" },
+        ],
+        verificationByFindingId: new Map([["finding-1", "UNSUPPORTED"]]),
+      }),
+    );
+    const challenge = out.find((c) => c.kind === "UNSUPPORTED_ASSUMPTION");
+    expect(challenge?.targetId).toBe("finding-1");
+    expect(challenge?.evidenceClaimIds.sort()).toEqual(["claim-1", "claim-2"]);
+  });
+
+  it("does not overgeneralize-flag market-wide findings on adequate samples", () => {
+    const claims = Array.from({ length: 6 }, (_, i) => ({
+      id: `claim-${i + 1}`,
+      status: "SUPPORTED",
+    }));
+    const out = detectCriticChallenges(criticInput({ claims }));
+    expect(out.some((c) => c.kind === "OVERGENERALIZATION")).toBe(false);
+    expect(out.some((c) => c.kind === "SELECTION_BIAS")).toBe(false);
+  });
+});
+
+describe("validateCriticChallenges (3.5.15)", () => {
+  const validClaims = new Set(["claim-1", "claim-2"]);
+  const targets = new Set(["finding-1", "claim-1"]);
+
+  function challenge(overrides: Partial<CriticChallenge>): CriticChallenge {
+    return {
+      kind: "ALTERNATIVE_EXPLANATION",
+      targetType: "SESSION",
+      targetId: null,
+      statement: "A challenge.",
+      evidenceClaimIds: ["claim-1"],
+      severity: "LOW",
+      recommendedExperiment: null,
+      ...overrides,
+    };
+  }
+
+  it("keeps grounded challenges and drops fabricated evidence or targets", () => {
+    const out = validateCriticChallenges(
+      [
+        challenge({ statement: "Kept." }),
+        challenge({
+          kind: "SELECTION_BIAS",
+          evidenceClaimIds: ["claim-fabricated"],
+          statement: "Dropped: fabricated evidence.",
+        }),
+        challenge({
+          targetType: "FINDING",
+          targetId: "finding-ghost",
+          statement: "Dropped: fabricated target.",
+        }),
+        challenge({
+          targetType: "FINDING",
+          targetId: "finding-1",
+          statement: "Kept: real target.",
+        }),
+      ],
+      validClaims,
+      targets,
+    );
+    expect(out.map((c) => c.statement)).toEqual(["Kept.", "Kept: real target."]);
+  });
+
+  it("dedupes by (kind, targetId) keeping the first", () => {
+    const out = validateCriticChallenges(
+      [
+        challenge({ statement: "First." }),
+        challenge({ statement: "Duplicate kind+target." }),
+        challenge({ kind: "SELECTION_BIAS", statement: "Different kind." }),
+      ],
+      validClaims,
+      targets,
+    );
+    expect(out.map((c) => c.statement)).toEqual(["First.", "Different kind."]);
   });
 });

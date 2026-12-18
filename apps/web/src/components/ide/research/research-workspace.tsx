@@ -15,7 +15,9 @@ import type {
   CustomerAnalysisDto,
   CompetitorCompare,
   OpportunityAnalysisDto,
+  CriticAnalysisDto,
   TechnicalAnalysisDto,
+  VerificationAnalysisDto,
   MarketAnalysisDto,
   MarketSizingFigure,
   ResearchRunStep,
@@ -46,7 +48,11 @@ import {
   generateCustomerAnalysis,
   generateMarketAnalysis,
   generateOpportunityAnalysis,
+  generateCriticAnalysis,
   generateTechnicalAnalysis,
+  listCriticAnalyses,
+  listVerifications,
+  runVerification,
   getClaimHistory,
   getResearchEvidence,
   getResearchSession,
@@ -282,6 +288,14 @@ export function ResearchWorkspace({
   const [technicalAnalyses, setTechnicalAnalyses] = useState<TechnicalAnalysisDto[]>([]);
   const [technicalAnalysisId, setTechnicalAnalysisId] = useState("");
 
+  // 3.5.14 deterministic verification snapshots.
+  const [verificationAnalyses, setVerificationAnalyses] = useState<VerificationAnalysisDto[]>([]);
+  const [verificationAnalysisId, setVerificationAnalysisId] = useState("");
+
+  // 3.5.15 critic challenge snapshots.
+  const [criticAnalyses, setCriticAnalyses] = useState<CriticAnalysisDto[]>([]);
+  const [criticAnalysisId, setCriticAnalysisId] = useState("");
+
   const activeId = tabSessionId ?? selectedId;
   const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
   const active = detail && detail.id === activeId ? detail : activeFromList;
@@ -299,6 +313,12 @@ export function ResearchWorkspace({
     null;
   const selectedTechnical =
     technicalAnalyses.find((t) => t.id === technicalAnalysisId) ?? technicalAnalyses[0] ?? null;
+  const selectedVerification =
+    verificationAnalyses.find((v) => v.id === verificationAnalysisId) ??
+    verificationAnalyses[0] ??
+    null;
+  const selectedCritic =
+    criticAnalyses.find((c) => c.id === criticAnalysisId) ?? criticAnalyses[0] ?? null;
   const claimTextById = new Map((evidence?.claims ?? []).map((c) => [c.id, c.text]));
 
   const reloadSessions = useCallback(async (): Promise<ResearchSessionDetail[]> => {
@@ -325,6 +345,8 @@ export function ResearchWorkspace({
       setCustomerAnalyses([]);
       setOpportunityAnalyses([]);
       setTechnicalAnalyses([]);
+      setVerificationAnalyses([]);
+      setCriticAnalyses([]);
       return;
     }
     try {
@@ -339,6 +361,8 @@ export function ResearchWorkspace({
         customerRows,
         opportunityRows,
         technicalRows,
+        verificationRows,
+        criticRows,
       ] = await Promise.all([
         getResearchSession(id),
         listResearchSources(id),
@@ -350,6 +374,8 @@ export function ResearchWorkspace({
         listCustomerAnalyses(id).catch(() => []),
         listOpportunityAnalyses(id).catch(() => []),
         listTechnicalAnalyses(id).catch(() => []),
+        listVerifications(id).catch(() => []),
+        listCriticAnalyses(id).catch(() => []),
       ]);
       setDetail(sessionDetail);
       setSources(sourceRows ?? []);
@@ -361,6 +387,8 @@ export function ResearchWorkspace({
       setCustomerAnalyses(customerRows ?? []);
       setOpportunityAnalyses(opportunityRows ?? []);
       setTechnicalAnalyses(technicalRows ?? []);
+      setVerificationAnalyses(verificationRows ?? []);
+      setCriticAnalyses(criticRows ?? []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the investigation");
@@ -556,6 +584,28 @@ export function ResearchWorkspace({
       setTechnicalAnalysisId(created.id);
       setNotice(
         "Technical feasibility generated. Uncertainties without evidence are flagged as requiring benchmarks; recommendations must cite evidence.",
+      );
+    });
+  };
+
+  const runVerificationNow = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await runVerification(sessionId);
+      setVerificationAnalyses((prev) => [created, ...prev]);
+      setVerificationAnalysisId(created.id);
+      setNotice(
+        "Verification complete. Every claim and finding was re-checked deterministically against its cited source — no model involved.",
+      );
+    });
+  };
+
+  const generateCritic = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await generateCriticAnalysis(sessionId);
+      setCriticAnalyses((prev) => [created, ...prev]);
+      setCriticAnalysisId(created.id);
+      setNotice(
+        "Critic challenges generated. Deterministic detectors seed them from the evidence; ungrounded challenges are discarded.",
       );
     });
   };
@@ -2641,161 +2691,361 @@ export function ResearchWorkspace({
                     <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
                       No opportunity analysis yet. Capture evidence sources and extract claims
                       first.
-                      {active.capability === "TECHNICAL" ? (
-                        <div className="mt-4" aria-label="Technical feasibility analysis">
-                          <h4 className="text-sm font-semibold">
-                            Technical feasibility ({technicalAnalyses.length})
-                          </h4>
-                          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                            Options compared across the same criteria with claim-linked assessments.
-                            Uncertainties without supporting evidence require a benchmark; workload
-                            facts without a real claim are demoted to assumptions server-side.
-                          </p>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-                            onClick={() => void generateTechnical(active.id)}
-                          >
-                            Generate technical analysis
-                          </button>
-                          {technicalAnalyses.length > 1 ? (
-                            <div className="mt-2 flex flex-wrap gap-1 text-xs">
-                              {technicalAnalyses.map((analysis) => (
-                                <button
-                                  key={analysis.id}
-                                  type="button"
-                                  className="rounded border px-2 py-0.5"
-                                  style={{
-                                    borderColor: "var(--border)",
-                                    fontWeight: selectedTechnical?.id === analysis.id ? 600 : 400,
-                                  }}
-                                  onClick={() => setTechnicalAnalysisId(analysis.id)}
-                                >
-                                  {new Date(analysis.createdAt).toLocaleTimeString()}
-                                </button>
-                              ))}
-                            </div>
-                          ) : null}
-                          {selectedTechnical ? (
-                            <div className="mt-2 text-xs">
-                              {selectedTechnical.report.recommendation ? (
-                                <p className="font-medium" role="status">
-                                  Recommendation:{" "}
-                                  {selectedTechnical.report.recommendation.optionName} —{" "}
-                                  {selectedTechnical.report.recommendation.rationale} (
-                                  {selectedTechnical.report.recommendation.claimIds.length} evidence
-                                  claim(s))
-                                </p>
-                              ) : (
-                                <p className="font-medium text-amber-600" role="status">
-                                  No recommendation — the evidence did not support one yet.
-                                </p>
-                              )}
-                              {selectedTechnical.report.workloadAssumptions.length > 0 ? (
-                                <div className="mt-2">
-                                  <p className="font-medium">Workload assumptions</p>
-                                  <ul className="mt-0.5 list-disc pl-4">
-                                    {selectedTechnical.report.workloadAssumptions.map((w) => (
-                                      <li key={w.statement}>
-                                        {w.statement}{" "}
-                                        <span style={{ color: "var(--muted)" }}>
-                                          · {w.origin === "CLAIM" ? "from evidence" : "assumption"}
-                                        </span>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              ) : null}
-                              {selectedTechnical.report.options.length > 0 ? (
-                                <div className="mt-2 space-y-2">
-                                  {selectedTechnical.report.options.map((option) => (
-                                    <div
-                                      key={option.name}
-                                      className="rounded border p-2"
-                                      style={{ borderColor: "var(--border)" }}
-                                    >
-                                      <p className="font-medium">{option.name}</p>
-                                      <p className="mt-0.5" style={{ color: "var(--muted)" }}>
-                                        {option.summary}
-                                      </p>
-                                      {option.criteria.length > 0 ? (
-                                        <div className="mt-1 space-y-1">
-                                          {option.criteria.map((criterion) => (
-                                            <div key={criterion.criterion}>
-                                              <p className="font-medium">{criterion.criterion}</p>
-                                              <p>{criterion.assessment}</p>
-                                              <p style={{ color: "var(--muted)" }}>
-                                                Complexity: {criterion.operationalComplexity} ·
-                                                Licensing: {criterion.licensingNotes} · Security:{" "}
-                                                {criterion.securityNotes} · Evidence:{" "}
-                                                {criterion.claimIds.length} claim(s)
-                                              </p>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      ) : null}
-                                      {option.costEstimates.length > 0 ? (
-                                        <ul className="mt-1 list-disc pl-4">
-                                          {option.costEstimates.map((cost) => (
-                                            <li key={cost.label}>
-                                              {cost.label}: {cost.amount} {cost.currency} —{" "}
-                                              {cost.basis}
-                                            </li>
-                                          ))}
-                                        </ul>
-                                      ) : null}
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                                  No options compared yet.
-                                </p>
-                              )}
-                              {selectedTechnical.report.uncertainties.length > 0 ? (
-                                <div className="mt-2">
-                                  <p className="font-medium">Uncertainties</p>
-                                  <ul className="mt-0.5 list-disc pl-4">
-                                    {selectedTechnical.report.uncertainties.map((u) => (
-                                      <li key={u.statement}>
-                                        {u.statement}
-                                        {u.requiresBenchmark ? (
-                                          <span className="font-medium text-amber-600">
-                                            {" "}
-                                            · requires benchmark
-                                          </span>
-                                        ) : null}
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              ) : null}
-                              {selectedTechnical.report.benchmarks.length > 0 ? (
-                                <div className="mt-2">
-                                  <p className="font-medium">Benchmarks</p>
-                                  <ul className="mt-0.5 list-disc pl-4">
-                                    {selectedTechnical.report.benchmarks.map((b) => (
-                                      <li key={b.name}>
-                                        {b.name}: {b.setup} (measures: {b.measures})
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              ) : null}
-                            </div>
-                          ) : (
-                            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                              No technical analysis yet. Capture capability/documentation sources
-                              and extract claims first.
-                            </p>
-                          )}
-                        </div>
-                      ) : null}
                     </p>
                   )}
                 </div>
               ) : null}
+
+              {active.capability === "TECHNICAL" ? (
+                <div className="mt-4" aria-label="Technical feasibility analysis">
+                  <h4 className="text-sm font-semibold">
+                    Technical feasibility ({technicalAnalyses.length})
+                  </h4>
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    Options compared across the same criteria with claim-linked assessments.
+                    Uncertainties without supporting evidence require a benchmark; workload facts
+                    without a real claim are demoted to assumptions server-side.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void generateTechnical(active.id)}
+                  >
+                    Generate technical analysis
+                  </button>
+                  {technicalAnalyses.length > 1 ? (
+                    <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                      {technicalAnalyses.map((analysis) => (
+                        <button
+                          key={analysis.id}
+                          type="button"
+                          className="rounded border px-2 py-0.5"
+                          style={{
+                            borderColor: "var(--border)",
+                            fontWeight: selectedTechnical?.id === analysis.id ? 600 : 400,
+                          }}
+                          onClick={() => setTechnicalAnalysisId(analysis.id)}
+                        >
+                          {new Date(analysis.createdAt).toLocaleTimeString()}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {selectedTechnical ? (
+                    <div className="mt-2 text-xs">
+                      {selectedTechnical.report.recommendation ? (
+                        <p className="font-medium" role="status">
+                          Recommendation: {selectedTechnical.report.recommendation.optionName} —{" "}
+                          {selectedTechnical.report.recommendation.rationale} (
+                          {selectedTechnical.report.recommendation.claimIds.length} evidence
+                          claim(s))
+                        </p>
+                      ) : (
+                        <p className="font-medium text-amber-600" role="status">
+                          No recommendation — the evidence did not support one yet.
+                        </p>
+                      )}
+                      {selectedTechnical.report.workloadAssumptions.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Workload assumptions</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedTechnical.report.workloadAssumptions.map((w) => (
+                              <li key={w.statement}>
+                                {w.statement}{" "}
+                                <span style={{ color: "var(--muted)" }}>
+                                  · {w.origin === "CLAIM" ? "from evidence" : "assumption"}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                      {selectedTechnical.report.options.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {selectedTechnical.report.options.map((option) => (
+                            <div
+                              key={option.name}
+                              className="rounded border p-2"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              <p className="font-medium">{option.name}</p>
+                              <p className="mt-0.5" style={{ color: "var(--muted)" }}>
+                                {option.summary}
+                              </p>
+                              {option.criteria.length > 0 ? (
+                                <div className="mt-1 space-y-1">
+                                  {option.criteria.map((criterion) => (
+                                    <div key={criterion.criterion}>
+                                      <p className="font-medium">{criterion.criterion}</p>
+                                      <p>{criterion.assessment}</p>
+                                      <p style={{ color: "var(--muted)" }}>
+                                        Complexity: {criterion.operationalComplexity} · Licensing:{" "}
+                                        {criterion.licensingNotes} · Security:{" "}
+                                        {criterion.securityNotes} · Evidence:{" "}
+                                        {criterion.claimIds.length} claim(s)
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+                              {option.costEstimates.length > 0 ? (
+                                <ul className="mt-1 list-disc pl-4">
+                                  {option.costEstimates.map((cost) => (
+                                    <li key={cost.label}>
+                                      {cost.label}: {cost.amount} {cost.currency} — {cost.basis}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                          No options compared yet.
+                        </p>
+                      )}
+                      {selectedTechnical.report.uncertainties.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Uncertainties</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedTechnical.report.uncertainties.map((u) => (
+                              <li key={u.statement}>
+                                {u.statement}
+                                {u.requiresBenchmark ? (
+                                  <span className="font-medium text-amber-600">
+                                    {" "}
+                                    · requires benchmark
+                                  </span>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                      {selectedTechnical.report.benchmarks.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Benchmarks</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedTechnical.report.benchmarks.map((b) => (
+                              <li key={b.name}>
+                                {b.name}: {b.setup} (measures: {b.measures})
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      No technical analysis yet. Capture capability/documentation sources and
+                      extract claims first.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {/* 3.5.14: deterministic verification panel (all sessions). */}
+              <div className="mt-4" aria-label="Verification">
+                <h4 className="text-sm font-semibold">
+                  Verification ({verificationAnalyses.length})
+                </h4>
+                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                  Deterministic re-check of every claim and finding against its cited source:
+                  citation exists, quote matches, numbers appear in the source, source freshness,
+                  contradictions. No model is involved.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                  onClick={() => void runVerificationNow(active.id)}
+                >
+                  Run verification
+                </button>
+                {verificationAnalyses.length > 1 ? (
+                  <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                    {verificationAnalyses.map((analysis) => (
+                      <button
+                        key={analysis.id}
+                        type="button"
+                        className="rounded border px-2 py-0.5"
+                        style={{
+                          borderColor: "var(--border)",
+                          fontWeight: selectedVerification?.id === analysis.id ? 600 : 400,
+                        }}
+                        onClick={() => setVerificationAnalysisId(analysis.id)}
+                      >
+                        {new Date(analysis.createdAt).toLocaleTimeString()}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {selectedVerification ? (
+                  <div className="mt-2 text-xs">
+                    <p style={{ color: "var(--muted)" }}>
+                      Checked {selectedVerification.report.scope.claimsChecked} claim(s) ·{" "}
+                      {selectedVerification.report.scope.findingsChecked} finding(s) · Verified{" "}
+                      {selectedVerification.report.counts.VERIFIED} · Partial{" "}
+                      {selectedVerification.report.counts.PARTIALLY_SUPPORTED} · Conflicting{" "}
+                      {selectedVerification.report.counts.CONFLICTING} · Unsupported{" "}
+                      {selectedVerification.report.counts.UNSUPPORTED} · Needs review{" "}
+                      {selectedVerification.report.counts.REQUIRES_REVIEW}
+                    </p>
+                    {(
+                      [
+                        ["FINDING", "Findings"],
+                        ["CLAIM", "Claims"],
+                      ] as const
+                    ).map(([subjectType, title]) => {
+                      const rows = selectedVerification.report.results.filter(
+                        (result) => result.subjectType === subjectType,
+                      );
+                      return rows.length > 0 ? (
+                        <div className="mt-2" key={subjectType}>
+                          <p className="font-medium">{title}</p>
+                          <ul className="mt-0.5 space-y-1">
+                            {rows.map((result) => (
+                              <li
+                                key={`${result.subjectType}-${result.subjectId}`}
+                                className="rounded border p-2"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                <p>
+                                  <span className="font-medium">{result.status}</span>{" "}
+                                  <span style={{ color: "var(--muted)" }}>{result.summary}</span>
+                                </p>
+                                {result.checks
+                                  .filter((check) => check.outcome !== "PASS")
+                                  .map((check, index) => (
+                                    <p
+                                      key={`${check.kind}-${check.claimId ?? ""}-${index}`}
+                                      className={
+                                        check.outcome === "FAIL"
+                                          ? "font-medium text-red-600"
+                                          : "text-amber-600"
+                                      }
+                                    >
+                                      {check.kind} ({check.outcome}): {check.detail}
+                                    </p>
+                                  ))}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null;
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    No verification run yet. Run one after capturing sources and claims.
+                  </p>
+                )}
+              </div>
+
+              {/* 3.5.15: critic & challenge panel (all sessions). */}
+              <div className="mt-4" aria-label="Critic challenges">
+                <h4 className="text-sm font-semibold">
+                  Critic challenges ({criticAnalyses.length})
+                </h4>
+                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                  An independent challenge pass over the same evidence: thin samples, unsupported
+                  assumptions, contradictions, missing competitor coverage, and overreach are
+                  flagged with severity and a recommended experiment. It mutates nothing, and an
+                  empty result is not an approval.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                  onClick={() => void generateCritic(active.id)}
+                >
+                  Run critic
+                </button>
+                {criticAnalyses.length > 1 ? (
+                  <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                    {criticAnalyses.map((analysis) => (
+                      <button
+                        key={analysis.id}
+                        type="button"
+                        className="rounded border px-2 py-0.5"
+                        style={{
+                          borderColor: "var(--border)",
+                          fontWeight: selectedCritic?.id === analysis.id ? 600 : 400,
+                        }}
+                        onClick={() => setCriticAnalysisId(analysis.id)}
+                      >
+                        {new Date(analysis.createdAt).toLocaleTimeString()}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {selectedCritic ? (
+                  <div className="mt-2 text-xs">
+                    <p style={{ color: "var(--muted)" }}>
+                      Examined {selectedCritic.report.coverage.claimsExamined} claim(s) ·{" "}
+                      {selectedCritic.report.coverage.findingsExamined} finding(s) ·{" "}
+                      {selectedCritic.report.coverage.analysesExamined} analysis snapshot(s) ·
+                      unsupported share{" "}
+                      {Math.round(selectedCritic.report.coverage.unsupportedShare * 100)}%
+                      {selectedCritic.report.coverage.smallSample ? (
+                        <span className="font-medium text-amber-600"> · small sample</span>
+                      ) : null}
+                    </p>
+                    <p className="mt-1 font-medium" role="status">
+                      {selectedCritic.report.summary}
+                    </p>
+                    {[...new Set(selectedCritic.report.challenges.map((c) => c.kind))].map(
+                      (kind) => (
+                        <div className="mt-2" key={kind}>
+                          <p className="font-medium">{kind}</p>
+                          <ul className="mt-0.5 space-y-1">
+                            {selectedCritic.report.challenges
+                              .filter((challenge) => challenge.kind === kind)
+                              .map((challenge, index) => (
+                                <li
+                                  key={`${challenge.targetType}-${challenge.targetId ?? "session"}-${index}`}
+                                  className="rounded border p-2"
+                                  style={{ borderColor: "var(--border)" }}
+                                >
+                                  <p>
+                                    <span
+                                      className={
+                                        challenge.severity === "HIGH"
+                                          ? "font-medium text-red-600"
+                                          : challenge.severity === "MEDIUM"
+                                            ? "font-medium text-amber-600"
+                                            : "font-medium"
+                                      }
+                                    >
+                                      {challenge.severity}
+                                    </span>{" "}
+                                    <span style={{ color: "var(--muted)" }}>
+                                      {challenge.targetType}
+                                      {challenge.targetId ? ` · ${challenge.targetId}` : ""} ·
+                                      evidence {challenge.evidenceClaimIds.length} claim(s)
+                                    </span>
+                                  </p>
+                                  <p className="mt-0.5">{challenge.statement}</p>
+                                  {challenge.recommendedExperiment ? (
+                                    <p className="mt-0.5" style={{ color: "var(--muted)" }}>
+                                      Experiment: {challenge.recommendedExperiment}
+                                    </p>
+                                  ) : null}
+                                </li>
+                              ))}
+                          </ul>
+                        </div>
+                      ),
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    No critic run yet. Run one after capturing evidence and drafting findings.
+                  </p>
+                )}
+              </div>
 
               {/* Findings */}
               <div className="mt-4">

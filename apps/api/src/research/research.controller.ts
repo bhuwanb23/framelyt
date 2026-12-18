@@ -22,6 +22,8 @@ import {
   generateCustomerAnalysisRequestSchema,
   generateOpportunityAnalysisRequestSchema,
   generateTechnicalAnalysisRequestSchema,
+  generateVerificationRequestSchema,
+  generateCriticRequestSchema,
   generateMarketAnalysisRequestSchema,
   researchConnectorFetchRequestSchema,
   researchConnectorSearchRequestSchema,
@@ -42,8 +44,12 @@ import {
   type GenerateCustomerAnalysisRequestInput,
   type GenerateOpportunityAnalysisRequestInput,
   type GenerateTechnicalAnalysisRequestInput,
+  type GenerateVerificationRequestInput,
+  type GenerateCriticRequestInput,
+  type CriticAnalysisDto,
   type OpportunityAnalysisDto,
   type TechnicalAnalysisDto,
+  type VerificationAnalysisDto,
   type CompetitorCompare,
   type GenerateCompetitorAnalysisRequestInput,
   type GenerateMarketAnalysisRequestInput,
@@ -433,6 +439,68 @@ export class ResearchController {
     @Param("analysisId") analysisId: string,
   ): Promise<TechnicalAnalysisDto> {
     return this.engines.getTechnicalAnalysis(req.user?.id ?? "", id, analysisId);
+  }
+
+  // 3.5.14: deterministic verification — no gateway, evidence re-checked.
+  @Post("research/:id/verification")
+  @ApiOperation({ summary: "Run deterministic evidence verification (member+)" })
+  runVerification(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateVerificationRequestSchema))
+    body: GenerateVerificationRequestInput,
+  ): Promise<VerificationAnalysisDto> {
+    return this.engines.runVerification(req.user?.id ?? "", id, body.runId ?? null);
+  }
+
+  @Get("research/:id/verification")
+  @ApiOperation({ summary: "List verification snapshots for a session" })
+  listVerifications(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<VerificationAnalysisDto[]> {
+    return this.engines.listVerifications(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/verification/:analysisId")
+  @ApiOperation({ summary: "Get one verification snapshot" })
+  getVerification(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<VerificationAnalysisDto> {
+    return this.engines.getVerification(req.user?.id ?? "", id, analysisId);
+  }
+
+  // 3.5.15: critic & challenge agent — detectors + validated gateway phrasing.
+  @Post("research/:id/critic")
+  @ApiOperation({ summary: "Generate critic challenges for a session (member+)" })
+  generateCriticAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateCriticRequestSchema))
+    body: GenerateCriticRequestInput,
+  ): Promise<CriticAnalysisDto> {
+    return this.engines.generateCriticAnalysis(req.user?.id ?? "", id, body.runId ?? null);
+  }
+
+  @Get("research/:id/critic")
+  @ApiOperation({ summary: "List critic snapshots for a session" })
+  listCriticAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<CriticAnalysisDto[]> {
+    return this.engines.listCriticAnalyses(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/critic/:analysisId")
+  @ApiOperation({ summary: "Get one critic snapshot" })
+  getCriticAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<CriticAnalysisDto> {
+    return this.engines.getCriticAnalysis(req.user?.id ?? "", id, analysisId);
   }
 
   @Get("research/:id/sources")

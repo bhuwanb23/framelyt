@@ -666,6 +666,63 @@ export class TestAiProvider implements AiProvider {
         generatedAt: placeholder,
       };
     }
+    // 3.5.15: deterministic fake critic pass. One grounded challenge (kept),
+    // one targeting a fabricated finding (dropped), one citing a fabricated
+    // claim (dropped). Deterministic detectors run server-side regardless.
+    if (source.includes("RESEARCH_CRITIC_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        text: m[2]!.trim(),
+      }));
+      const first = claims[0];
+      const placeholder = "2026-01-01T00:00:00.000Z";
+      payload = {
+        coverage: {
+          claimsExamined: 0,
+          findingsExamined: 0,
+          analysesExamined: 0,
+          unsupportedShare: 0,
+          smallSample: false,
+        },
+        challenges: [
+          ...(first
+            ? [
+                {
+                  kind: "ALTERNATIVE_EXPLANATION",
+                  targetType: "SESSION",
+                  targetId: null,
+                  statement:
+                    "An alternative explanation fits the same evidence and has not been ruled out.",
+                  evidenceClaimIds: [first.id],
+                  severity: "LOW",
+                  recommendedExperiment:
+                    "Design a test that distinguishes the leading explanation from the alternative.",
+                },
+              ]
+            : []),
+          {
+            kind: "UNSUPPORTED_ASSUMPTION",
+            targetType: "FINDING",
+            targetId: "finding-fabricated",
+            statement: "This finding is fabricated and must be dropped by validation.",
+            evidenceClaimIds: first ? [first.id] : [],
+            severity: "HIGH",
+            recommendedExperiment: null,
+          },
+          {
+            kind: "SELECTION_BIAS",
+            targetType: "SESSION",
+            targetId: null,
+            statement: "This challenge cites a claim that does not exist.",
+            evidenceClaimIds: ["claim-fabricated"],
+            severity: "HIGH",
+            recommendedExperiment: null,
+          },
+        ],
+        summary: "Fake critic pass.",
+        generatedAt: placeholder,
+      };
+    }
     // 3.5.11: deterministic fake customer report from the catalog. Counts
     // and sampleSize are deliberately wrong (server recomputes), the quote
     // participant is fabricated (server must strip it), and the gap claims

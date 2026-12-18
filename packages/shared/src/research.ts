@@ -1309,14 +1309,14 @@ export type TechnicalAnalysisDto = z.infer<typeof technicalAnalysisDtoSchema>;
 // numeric tokens appear in the source, source freshness, contradiction.
 // ---------------------------------------------------------------------------
 
-export const verificationStatusSchema = z.enum([
+export const researchVerificationStatusSchema = z.enum([
   "VERIFIED",
   "PARTIALLY_SUPPORTED",
   "CONFLICTING",
   "UNSUPPORTED",
   "REQUIRES_REVIEW",
 ]);
-export type VerificationStatus = z.infer<typeof verificationStatusSchema>;
+export type ResearchVerificationStatus = z.infer<typeof researchVerificationStatusSchema>;
 
 export const verificationCheckKindSchema = z.enum([
   "CITATION_EXISTS",
@@ -1348,7 +1348,7 @@ export const verificationResultSchema = z
   .object({
     subjectType: verificationSubjectTypeSchema,
     subjectId: idSchema,
-    status: verificationStatusSchema,
+    status: researchVerificationStatusSchema,
     checks: z.array(verificationCheckSchema).max(50).default([]),
     summary: z.string().trim().min(1).max(1000),
   })
@@ -1398,6 +1398,93 @@ export const verificationAnalysisDtoSchema = z
   })
   .strict();
 export type VerificationAnalysisDto = z.infer<typeof verificationAnalysisDtoSchema>;
+
+// ---------------------------------------------------------------------------
+// 3.5.15: Research Critic & Challenge Agent contracts. Deterministic
+// detectors seed the challenges; a gateway pass may phrase additional ones,
+// but validation keeps only challenges whose evidence claims exist in the
+// session and whose target exists. Zero challenges is never an approval —
+// coverage stats and an explicit summary are always carried.
+// ---------------------------------------------------------------------------
+
+export const criticChallengeKindSchema = z.enum([
+  "UNSUPPORTED_ASSUMPTION",
+  "CONTRADICTORY_EVIDENCE",
+  "ALTERNATIVE_EXPLANATION",
+  "WEAK_MARKET_GAP",
+  "SELECTION_BIAS",
+  "MISSING_COMPETITOR",
+  "RANKING_CHALLENGE",
+  "OVERGENERALIZATION",
+]);
+export type CriticChallengeKind = z.infer<typeof criticChallengeKindSchema>;
+
+export const criticTargetTypeSchema = z.enum([
+  "FINDING",
+  "CLAIM",
+  "OPPORTUNITY",
+  "MARKET_ANALYSIS",
+  "COMPETITOR_ANALYSIS",
+  "SESSION",
+]);
+export type CriticTargetType = z.infer<typeof criticTargetTypeSchema>;
+
+export const criticSeveritySchema = z.enum(["HIGH", "MEDIUM", "LOW"]);
+export type CriticSeverity = z.infer<typeof criticSeveritySchema>;
+
+export const criticChallengeSchema = z
+  .object({
+    kind: criticChallengeKindSchema,
+    targetType: criticTargetTypeSchema,
+    targetId: idSchema.nullable().default(null),
+    statement: z.string().trim().min(1).max(1500),
+    evidenceClaimIds: z.array(idSchema).max(20).default([]),
+    severity: criticSeveritySchema,
+    recommendedExperiment: z.string().trim().min(1).max(1000).nullable().default(null),
+  })
+  .strict();
+export type CriticChallenge = z.infer<typeof criticChallengeSchema>;
+
+export const criticReportSchema = z
+  .object({
+    coverage: z
+      .object({
+        claimsExamined: z.number().int().min(0),
+        findingsExamined: z.number().int().min(0),
+        analysesExamined: z.number().int().min(0),
+        /** Share (0-1) of examined claims that are UNVERIFIED or OUTDATED. */
+        unsupportedShare: z.number().min(0).max(1),
+        smallSample: z.boolean(),
+      })
+      .strict(),
+    challenges: z.array(criticChallengeSchema).max(100).default([]),
+    /** Explicit reading of the result; never an approval stamp. */
+    summary: z.string().trim().min(1).max(1000),
+    generatedAt: timestampSchema,
+  })
+  .strict();
+export type CriticReport = z.infer<typeof criticReportSchema>;
+
+export const generateCriticRequestSchema = z
+  .object({
+    runId: idSchema.nullable().optional(),
+  })
+  .strict();
+export type GenerateCriticRequestInput = z.infer<typeof generateCriticRequestSchema>;
+
+/** Persisted critic snapshot (3.5.15 `research_analyses` row). */
+export const criticAnalysisDtoSchema = z
+  .object({
+    id: idSchema,
+    sessionId: idSchema,
+    kind: z.literal("CRITIC"),
+    runId: idSchema.nullable(),
+    report: criticReportSchema,
+    createdBy: idSchema,
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type CriticAnalysisDto = z.infer<typeof criticAnalysisDtoSchema>;
 
 export interface ResearchService {
   create(context: ResearchActorContext, input: CreateResearchInput): Promise<ResearchSessionDto>;

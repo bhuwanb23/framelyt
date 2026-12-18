@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
  * Register -> workspace -> project -> IDE -> Research feature nav ->
  * create investigation -> plan -> approve -> queue run -> add source ->
  * filter sources -> add finding with evidence -> save finding to Product
- * Brain (DRAFT) -> second investigation -> compare -> export JSON ->
+ * Brain (DRAFT) -> verification + critic panels (3.5.14/3.5.15) ->
+ * second investigation -> compare -> export JSON ->
  * reload and resume persisted session with its sources and findings.
  */
 
@@ -190,6 +191,21 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(market).toContainText("PUBLISHED");
   await expect(market).toContainText(/1,?200,?000/);
   await expect(market).toContainText("UNSUPPORTED");
+
+  // 3.5.14: deterministic verification re-checks the two grounded claims
+  // (manual + extracted) against their cited source — both verify clean.
+  await workbench.getByRole("button", { name: /run verification/i }).click();
+  const verification = workbench.getByLabel(/verification/i);
+  await expect(verification).toContainText("Checked 2 claim(s)", { timeout: 15_000 });
+  await expect(verification).toContainText("Verified 2");
+
+  // 3.5.15: the critic challenges this thin MARKET evidence — small sample
+  // and no competitor snapshot — instead of approving it.
+  await workbench.getByRole("button", { name: /run critic/i }).click();
+  const critic = workbench.getByLabel(/critic challenges/i);
+  await expect(critic).toContainText("SELECTION_BIAS", { timeout: 15_000 });
+  await expect(critic).toContainText("MISSING_COMPETITOR");
+  await expect(critic).toContainText(/challenge\(s\) found/);
 
   // Compare two captured sources side by side (3.5.7).
   await workbench.getByLabel("Compare source CRM pricing page").check();
