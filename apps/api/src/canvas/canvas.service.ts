@@ -50,6 +50,7 @@ type CanvasRow = {
 
 type ArtifactRow = {
   id: string;
+  type: string;
   projectId: string;
   title: string;
   status: string;
@@ -189,7 +190,6 @@ export class CanvasService {
           type: this.artifactTypeFor(input.canvasType),
           title: input.title,
           status: "DRAFT",
-          contentFormat: "JSON",
           currentVersion: 1,
           createdBy: userId,
           updatedBy: userId,
@@ -362,7 +362,6 @@ export class CanvasService {
           type: artifact.type,
           title,
           status: "DRAFT",
-          contentFormat: "JSON",
           currentVersion: 1,
           createdBy: userId,
           updatedBy: userId,

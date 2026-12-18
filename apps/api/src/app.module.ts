@@ -20,6 +20,7 @@ import { ChangesModule } from "./changes/changes.module.js";
 import { ChatModule } from "./chat/chat.module.js";
 import { DocumentsModule } from "./documents/documents.module.js";
 import { ResearchModule } from "./research/research.module.js";
+import { CanvasModule } from "./canvas/canvas.module.js";
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { ResearchModule } from "./research/research.module.js";
     ChatModule,
     DocumentsModule,
     ResearchModule,
+    CanvasModule,
   ],
 })
 export class AppModule {}

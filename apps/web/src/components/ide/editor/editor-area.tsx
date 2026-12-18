@@ -8,6 +8,7 @@ import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { TabBar } from "./tab-bar";
 import { GenericArtifactEditor } from "./generic-artifact-editor";
 import { DocumentEditor } from "../document/document-editor";
+import { CanvasStudio } from "../canvas/canvas-studio";
 import { ResearchWorkspace } from "../research/research-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
@@ -61,6 +62,13 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
       // 3.4.3: artifacts with a Document row use the rich-text editor;
       // everything else keeps the generic text editor.
       const isDocument = documents.some((d) => d.artifactId === artifactId);
+      if (kind === "canvas") {
+        return (
+          <div key={tab.id + keySuffix} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <CanvasStudio artifactId={artifactId} projectId={ide.projectId} />
+          </div>
+        );
+      }
       if (isDocument || kind === "document") {
         return <DocumentEditor key={tab.id + keySuffix} artifactId={artifactId} />;
       }
