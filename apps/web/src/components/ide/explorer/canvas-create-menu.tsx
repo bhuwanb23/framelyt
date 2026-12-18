@@ -3,6 +3,7 @@
 import { useState, type JSX } from "react";
 import { canvasTypeSchema, type CanvasType } from "@onesource/shared";
 import { createCanvas } from "@/lib/api/canvas";
+import { TemplateGallery } from "@/components/ide/canvas/template-gallery";
 
 /**
  * 3.6.5: Explorer "New canvas" / "New diagram" actions beside
@@ -24,6 +25,7 @@ export function CanvasCreateMenu({
   const [canvasType, setCanvasType] = useState<CanvasType>("FREEFORM");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
 
   const openForm = (preset: CanvasType) => {
     setCanvasType(preset);
@@ -65,6 +67,14 @@ export function CanvasCreateMenu({
           className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
         >
           New diagram
+        </button>
+        <button
+          type="button"
+          aria-label="From template"
+          onClick={() => setGalleryOpen(true)}
+          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+        >
+          From template
         </button>
       </div>
       {open ? (
@@ -121,6 +131,13 @@ export function CanvasCreateMenu({
             </button>
           </div>
         </form>
+      ) : null}
+      {galleryOpen ? (
+        <TemplateGallery
+          projectId={projectId}
+          onCreated={(dto) => onCreated(dto)}
+          onClose={() => setGalleryOpen(false)}
+        />
       ) : null}
     </div>
   );

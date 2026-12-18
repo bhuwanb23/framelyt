@@ -28,6 +28,7 @@ export function CanvasToolbar({
   statusText,
   paletteOpen,
   onTogglePalette,
+  onOpenTemplates,
 }: {
   title: string;
   canvasType: string;
@@ -45,6 +46,7 @@ export function CanvasToolbar({
   statusText: string;
   paletteOpen?: boolean;
   onTogglePalette?: () => void;
+  onOpenTemplates?: () => void;
 }): JSX.Element {
   const toolButton = (value: CanvasTool, label: string) => (
     <button
@@ -133,6 +135,7 @@ export function CanvasToolbar({
       <span className="mx-1" style={{ color: "var(--border)" }}>
         |
       </span>
+      {onOpenTemplates ? plainButton("Templates", "Open templates", onOpenTemplates) : null}
       {plainButton("Sticky", "Add sticky note", () => onSpawn("sticky"))}
       {plainButton("Text", "Add text", () => onSpawn("text"))}
       {plainButton("Shape", "Add shape", () => onSpawn("shape"))}

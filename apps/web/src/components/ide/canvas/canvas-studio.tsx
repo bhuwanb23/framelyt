@@ -19,6 +19,8 @@ import { CanvasInspector } from "./canvas-inspector";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { ElementsPalette, type PaletteSpec } from "./elements-palette";
 import { buildCanvasElement } from "./spawn-element";
+import { TemplateGallery } from "./template-gallery";
+import { useIde } from "@/features/ide/state/ide-context";
 import { DEFAULT_ELEMENT_SIZES } from "./canvas-elements";
 
 /**
@@ -52,6 +54,8 @@ export function CanvasStudio({
   const [tool, setTool] = useState<CanvasTool>("select");
   const [viewMode, setViewMode] = useState<"freeform" | "structured">("freeform");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const ide = useIde();
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [undoStack, setUndoStack] = useState<string[]>([]);
@@ -282,6 +286,7 @@ export function CanvasStudio({
         statusText={statusText}
         paletteOpen={paletteOpen}
         onTogglePalette={() => setPaletteOpen((open) => !open)}
+        onOpenTemplates={() => setTemplatesOpen(true)}
       />
       {notice ? (
         <p
@@ -360,6 +365,21 @@ export function CanvasStudio({
           }}
         />
       </div>
+      {templatesOpen ? (
+        <TemplateGallery
+          projectId={projectId}
+          onCreated={(dto) => {
+            ide.bumpDataVersion();
+            ide.openTab({
+              kind: "artifact",
+              id: `artifact:${dto.artifactId}`,
+              title: dto.title,
+              projectId,
+            });
+          }}
+          onClose={() => setTemplatesOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }

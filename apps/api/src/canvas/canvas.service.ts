@@ -7,13 +7,10 @@ import {
 } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
-  canvasDocumentSchema,
   canvasTemplateSummaries,
   defaultRendererForCanvasType,
   getCanvasTemplate,
   emptyCanvasDocument,
-  parseJsonSafe,
-  validateCanvasDocument,
   STRUCTURED_CANVAS_TYPES,
   type CanvasDocument,
   type CanvasDto,
