@@ -2641,6 +2641,157 @@ export function ResearchWorkspace({
                     <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
                       No opportunity analysis yet. Capture evidence sources and extract claims
                       first.
+                      {active.capability === "TECHNICAL" ? (
+                        <div className="mt-4" aria-label="Technical feasibility analysis">
+                          <h4 className="text-sm font-semibold">
+                            Technical feasibility ({technicalAnalyses.length})
+                          </h4>
+                          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                            Options compared across the same criteria with claim-linked assessments.
+                            Uncertainties without supporting evidence require a benchmark; workload
+                            facts without a real claim are demoted to assumptions server-side.
+                          </p>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                            onClick={() => void generateTechnical(active.id)}
+                          >
+                            Generate technical analysis
+                          </button>
+                          {technicalAnalyses.length > 1 ? (
+                            <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                              {technicalAnalyses.map((analysis) => (
+                                <button
+                                  key={analysis.id}
+                                  type="button"
+                                  className="rounded border px-2 py-0.5"
+                                  style={{
+                                    borderColor: "var(--border)",
+                                    fontWeight: selectedTechnical?.id === analysis.id ? 600 : 400,
+                                  }}
+                                  onClick={() => setTechnicalAnalysisId(analysis.id)}
+                                >
+                                  {new Date(analysis.createdAt).toLocaleTimeString()}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                          {selectedTechnical ? (
+                            <div className="mt-2 text-xs">
+                              {selectedTechnical.report.recommendation ? (
+                                <p className="font-medium" role="status">
+                                  Recommendation:{" "}
+                                  {selectedTechnical.report.recommendation.optionName} —{" "}
+                                  {selectedTechnical.report.recommendation.rationale} (
+                                  {selectedTechnical.report.recommendation.claimIds.length} evidence
+                                  claim(s))
+                                </p>
+                              ) : (
+                                <p className="font-medium text-amber-600" role="status">
+                                  No recommendation — the evidence did not support one yet.
+                                </p>
+                              )}
+                              {selectedTechnical.report.workloadAssumptions.length > 0 ? (
+                                <div className="mt-2">
+                                  <p className="font-medium">Workload assumptions</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {selectedTechnical.report.workloadAssumptions.map((w) => (
+                                      <li key={w.statement}>
+                                        {w.statement}{" "}
+                                        <span style={{ color: "var(--muted)" }}>
+                                          · {w.origin === "CLAIM" ? "from evidence" : "assumption"}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              {selectedTechnical.report.options.length > 0 ? (
+                                <div className="mt-2 space-y-2">
+                                  {selectedTechnical.report.options.map((option) => (
+                                    <div
+                                      key={option.name}
+                                      className="rounded border p-2"
+                                      style={{ borderColor: "var(--border)" }}
+                                    >
+                                      <p className="font-medium">{option.name}</p>
+                                      <p className="mt-0.5" style={{ color: "var(--muted)" }}>
+                                        {option.summary}
+                                      </p>
+                                      {option.criteria.length > 0 ? (
+                                        <div className="mt-1 space-y-1">
+                                          {option.criteria.map((criterion) => (
+                                            <div key={criterion.criterion}>
+                                              <p className="font-medium">{criterion.criterion}</p>
+                                              <p>{criterion.assessment}</p>
+                                              <p style={{ color: "var(--muted)" }}>
+                                                Complexity: {criterion.operationalComplexity} ·
+                                                Licensing: {criterion.licensingNotes} · Security:{" "}
+                                                {criterion.securityNotes} · Evidence:{" "}
+                                                {criterion.claimIds.length} claim(s)
+                                              </p>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ) : null}
+                                      {option.costEstimates.length > 0 ? (
+                                        <ul className="mt-1 list-disc pl-4">
+                                          {option.costEstimates.map((cost) => (
+                                            <li key={cost.label}>
+                                              {cost.label}: {cost.amount} {cost.currency} —{" "}
+                                              {cost.basis}
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                                  No options compared yet.
+                                </p>
+                              )}
+                              {selectedTechnical.report.uncertainties.length > 0 ? (
+                                <div className="mt-2">
+                                  <p className="font-medium">Uncertainties</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {selectedTechnical.report.uncertainties.map((u) => (
+                                      <li key={u.statement}>
+                                        {u.statement}
+                                        {u.requiresBenchmark ? (
+                                          <span className="font-medium text-amber-600">
+                                            {" "}
+                                            · requires benchmark
+                                          </span>
+                                        ) : null}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              {selectedTechnical.report.benchmarks.length > 0 ? (
+                                <div className="mt-2">
+                                  <p className="font-medium">Benchmarks</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {selectedTechnical.report.benchmarks.map((b) => (
+                                      <li key={b.name}>
+                                        {b.name}: {b.setup} (measures: {b.measures})
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                              No technical analysis yet. Capture capability/documentation sources
+                              and extract claims first.
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
                     </p>
                   )}
                 </div>

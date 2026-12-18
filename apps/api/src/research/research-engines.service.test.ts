@@ -8,6 +8,7 @@ import type {
   Opportunity,
   OpportunityReport,
   OpportunityScoreInput,
+  TechnicalReport,
 } from "@onesource/shared";
 import {
   computeOpportunityScore,
@@ -17,6 +18,7 @@ import {
   validateMarketFigure,
   validateMarketReport,
   validateOpportunityReport,
+  validateTechnicalReport,
 } from "./research-engines.service.js";
 
 /**
@@ -920,5 +922,183 @@ describe("validateOpportunityReport (3.5.12)", () => {
       "Unscored",
     ]);
     expect(out.opportunities[3]?.score).toBeNull();
+
+    /**
+     * 3.5.13: technical validation — claim filtering everywhere, benchmark
+     * forcing for unevidenced uncertainties, workload demotion, and the
+     * recommendation gate (real option + valid claim support).
+     */
+
+    const techClaimIds = new Set(["claim-1", "claim-2"]);
+
+    function technicalReport(overrides: Partial<TechnicalReport>): TechnicalReport {
+      return {
+        workloadAssumptions: [
+          { statement: "500 concurrent sessions.", origin: "CLAIM", claimId: "claim-1" },
+          { statement: "Traffic grows tenfold.", origin: "CLAIM", claimId: "claim-bogus" },
+          { statement: "Team has two DBAs.", origin: "ASSUMPTION", claimId: null },
+        ],
+        options: [
+          {
+            name: "PostgreSQL",
+            summary: "Relational database.",
+            criteria: [
+              {
+                criterion: "Relational fit",
+                assessment: "Strong fit.",
+                operationalComplexity: "Low",
+                licensingNotes: "Permissive license.",
+                securityNotes: "Role-based access.",
+                claimIds: ["claim-1", "claim-bogus"],
+              },
+            ],
+            costEstimates: [
+              { label: "Managed PG", amount: 250, currency: "USD", basis: "List pricing." },
+            ],
+          },
+          {
+            name: "Graph database",
+            summary: "Connected-data store.",
+            criteria: [
+              {
+                criterion: "Traversal",
+                assessment: "Strong traversal.",
+                operationalComplexity: "Medium",
+                licensingNotes: "Commercial license.",
+                securityNotes: "Fine-grained access control.",
+                claimIds: ["claim-2"],
+              },
+            ],
+            costEstimates: [],
+          },
+        ],
+        uncertainties: [
+          { statement: "Peak write throughput unproven.", requiresBenchmark: false, claimIds: [] },
+          {
+            statement: "Migration effort uncertain.",
+            requiresBenchmark: false,
+            claimIds: ["claim-1", "claim-bogus"],
+          },
+        ],
+        benchmarks: [
+          {
+            name: "Load test",
+            setup: "Replay production patterns.",
+            measures: "p95 latency",
+            claimIds: ["claim-bogus", "claim-2"],
+          },
+        ],
+        recommendation: {
+          optionName: "PostgreSQL",
+          rationale: "Matches the relational workload.",
+          claimIds: ["claim-1"],
+        },
+        generatedAt: "2026-01-01T00:00:00.000Z",
+        ...overrides,
+      };
+    }
+
+    describe("validateTechnicalReport (3.5.13)", () => {
+      it("filters invalid claimIds in criteria, uncertainties, and benchmarks", () => {
+        const out = validateTechnicalReport(
+          technicalReport({}),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(out.options[0]?.criteria[0]?.claimIds).toEqual(["claim-1"]);
+        expect(out.uncertainties[1]?.claimIds).toEqual(["claim-1"]);
+        expect(out.benchmarks[0]?.claimIds).toEqual(["claim-2"]);
+        expect(out.generatedAt).toBe("2026-02-02T00:00:00.000Z");
+      });
+
+      it("forces requiresBenchmark for uncertainties with no valid supporting claim", () => {
+        const out = validateTechnicalReport(
+          technicalReport({
+            uncertainties: [
+              {
+                statement: "Fabricated backing.",
+                requiresBenchmark: false,
+                claimIds: ["claim-bogus"],
+              },
+              {
+                statement: "Grounded uncertainty.",
+                requiresBenchmark: false,
+                claimIds: ["claim-2"],
+              },
+            ],
+          }),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(out.uncertainties[0]).toEqual({
+          statement: "Fabricated backing.",
+          requiresBenchmark: true,
+          claimIds: [],
+        });
+        expect(out.uncertainties[1]?.requiresBenchmark).toBe(false);
+      });
+
+      it("demotes CLAIM workload assumptions without a valid claim to ASSUMPTION", () => {
+        const out = validateTechnicalReport(
+          technicalReport({}),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(out.workloadAssumptions).toEqual([
+          { statement: "500 concurrent sessions.", origin: "CLAIM", claimId: "claim-1" },
+          { statement: "Traffic grows tenfold.", origin: "ASSUMPTION", claimId: null },
+          { statement: "Team has two DBAs.", origin: "ASSUMPTION", claimId: null },
+        ]);
+      });
+
+      it("keeps a recommendation naming a real option with valid claim support", () => {
+        const out = validateTechnicalReport(
+          technicalReport({}),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(out.recommendation).toEqual({
+          optionName: "PostgreSQL",
+          rationale: "Matches the relational workload.",
+          claimIds: ["claim-1"],
+        });
+      });
+
+      it("nulls a recommendation naming an option that is not in the matrix", () => {
+        const out = validateTechnicalReport(
+          technicalReport({
+            recommendation: {
+              optionName: "Oracle",
+              rationale: "Enterprise-grade.",
+              claimIds: ["claim-1"],
+            },
+          }),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(out.recommendation).toBeNull();
+      });
+
+      it("nulls a recommendation whose rationale cites no valid claim, and keeps null null", () => {
+        const unsupported = validateTechnicalReport(
+          technicalReport({
+            recommendation: {
+              optionName: "PostgreSQL",
+              rationale: "Just a feeling.",
+              claimIds: ["claim-bogus"],
+            },
+          }),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(unsupported.recommendation).toBeNull();
+        const none = validateTechnicalReport(
+          technicalReport({ recommendation: null }),
+          techClaimIds,
+          "2026-02-02T00:00:00.000Z",
+        );
+        expect(none.recommendation).toBeNull();
+      });
+    });
   });
 });

@@ -11302,4 +11302,183 @@ describe("API integration", () => {
       .send({ runId: null })
       .expect(404);
   }, 120000);
+  it("Subphase 3.5.13: technical engine filters fabricated claim links, forces benchmarks for unevidenced uncertainties, demotes unsupported workload facts, gates the recommendation, and enforces authz", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`tech-owner-${stamp}@example.com`, "Technical Owner");
+    const viewerEmail = `tech-viewer-${stamp}@example.com`;
+    const outsiderEmail = `tech-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Technical Viewer");
+    await register(outsiderEmail, "Technical Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Technical WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Technical Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "Primary datastore choice",
+        question: "PostgreSQL or a graph database for our workload?",
+        capability: "TECHNICAL",
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // TECHNICAL blueprint seeding.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    const objectives = (planned.body.steps as Array<{ objective: string }>).map((s) => s.objective);
+    expect(objectives).toContain("Build the options comparison matrix");
+    expect(objectives).toContain("Recommend benchmarks or proof-of-concept");
+    expect(planned.body.coverageCriteria).toContain(
+      "Uncertainties without evidence require benchmarks",
+    );
+
+    // No claims yet: refused.
+    await api()
+      .post(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(400);
+
+    const manual = await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({
+        kind: "EXTERNAL_URL",
+        url: "https://engineering.example/datastore",
+        title: "Datastore evaluation notes",
+        excerpt:
+          "PostgreSQL is our relational store and supports strong indexing for the workload. A graph database supports relationship traversal but costs more to operate.",
+        trust: "SECONDARY",
+      })
+      .expect(201);
+    const extracted = await api()
+      .post(`/api/v1/research/${sessionId}/sources/${manual.body.id}/extract-claims`)
+      .set("Cookie", owner)
+      .expect(201);
+    const claimIds = (extracted.body.claims as Array<{ id: string }>).map((c) => c.id);
+    expect(claimIds.length).toBe(2);
+
+    const generated = await api()
+      .post(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    expect(generated.body.kind).toBe("TECHNICAL");
+    const report = generated.body.report as {
+      workloadAssumptions: Array<{ statement: string; origin: string; claimId: string | null }>;
+      options: Array<{
+        name: string;
+        criteria: Array<{ criterion: string; claimIds: string[] }>;
+        costEstimates: Array<{ label: string; amount: number; currency: string }>;
+      }>;
+      uncertainties: Array<{ statement: string; requiresBenchmark: boolean; claimIds: string[] }>;
+      benchmarks: Array<{ name: string; claimIds: string[] }>;
+      recommendation: { optionName: string; claimIds: string[] } | null;
+    };
+    expect(report.options.map((o) => o.name)).toEqual(["PostgreSQL", "Graph database"]);
+    // Fabricated criterion link filtered out server-side; grounded link kept.
+    expect(report.options[0]?.criteria[0]?.claimIds.length).toBe(1);
+    expect(claimIds).toContain(report.options[0]?.criteria[0]?.claimIds[0]);
+    expect(report.options[0]?.criteria[1]?.claimIds).toEqual([]);
+    // Cost estimates keep provenance fields, labeled estimates.
+    expect(report.options[0]?.costEstimates[0]?.amount).toBe(250);
+    expect(report.options[0]?.costEstimates[0]?.currency).toBe("USD");
+    // Unevidenced uncertainty forced to require a benchmark; grounded one untouched.
+    expect(report.uncertainties[0]?.requiresBenchmark).toBe(true);
+    expect(report.uncertainties[0]?.claimIds).toEqual([]);
+    expect(report.uncertainties[1]?.requiresBenchmark).toBe(false);
+    expect(report.uncertainties[1]?.claimIds.length).toBe(1);
+    // Claim-backed workload fact kept; fabricated one demoted to an assumption.
+    expect(report.workloadAssumptions[0]?.origin).toBe("CLAIM");
+    expect(claimIds).toContain(report.workloadAssumptions[0]?.claimId);
+    expect(report.workloadAssumptions[1]?.origin).toBe("ASSUMPTION");
+    expect(report.workloadAssumptions[1]?.claimId).toBeNull();
+    // Benchmark links filtered to session claims.
+    expect(report.benchmarks.length).toBe(1);
+    expect(report.benchmarks[0]?.claimIds.length).toBe(1);
+    expect(claimIds).toContain(report.benchmarks[0]?.claimIds[0]);
+    // Recommendation names a compared option with valid claim support.
+    expect(report.recommendation?.optionName).toBe("PostgreSQL");
+    expect(report.recommendation?.claimIds.length).toBe(1);
+    expect(claimIds).toContain(report.recommendation?.claimIds[0]);
+
+    // Snapshot round-trip.
+    const list = await api()
+      .get(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.length).toBe(1);
+    const fetched = await api()
+      .get(`/api/v1/research/${sessionId}/technical-analysis/${generated.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(fetched.body.report.recommendation.optionName).toBe("PostgreSQL");
+    await api()
+      .get(`/api/v1/research/${sessionId}/technical-analysis/does-not-exist`)
+      .set("Cookie", owner)
+      .expect(404);
+
+    // Authz.
+    await api()
+      .post(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", viewer)
+      .send({ runId: null })
+      .expect(403);
+    await api()
+      .get(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", viewer)
+      .expect(200);
+    await api()
+      .get(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/technical-analysis`)
+      .set("Cookie", outsider)
+      .send({ runId: null })
+      .expect(404);
+  }, 120000);
 });
