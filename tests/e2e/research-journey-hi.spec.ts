@@ -118,7 +118,9 @@ test("journey H+I: report document with limitations, brain save dedupes, no deci
   const reportsPanel = workbench.getByLabel(/synthesis reports/i);
   await expect(reportsPanel).toBeVisible({ timeout: 15_000 });
   await reportsPanel.getByRole("button", { name: /generate report/i }).click();
-  await expect(reportsPanel).toContainText(/limitation/i, { timeout: 30_000 });
+  // Success notice only (the panel's static help text also mentions
+  // limitations, so match the "recorded" phrasing of a created report).
+  await expect(reportsPanel).toContainText(/limitation\(s\) recorded/i, { timeout: 30_000 });
 
   const reportsRes = await request.get(`${API}/research/${sessionId}/reports`, { headers });
   expect(reportsRes.ok()).toBeTruthy();

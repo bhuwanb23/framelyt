@@ -73,5 +73,27 @@ export function buildReportDocument(
     }
   }
   content.push(paragraph(`Methodology: ${report.methodology} Scope: ${report.scope}`));
-  return JSON.stringify({ type: "doc", content });
+  // Document Studio requires stable attrs.id on block nodes (heading/
+  // paragraph/...); assign sequential ids so comments/edits can address them.
+  const BLOCK_TYPES = new Set([
+    "paragraph",
+    "heading",
+    "bulletList",
+    "orderedList",
+    "taskList",
+    "blockquote",
+    "codeBlock",
+  ]);
+  const stamped = content.map((node, i) =>
+    BLOCK_TYPES.has(String(node["type"]))
+      ? {
+          ...node,
+          attrs: {
+            ...((node["attrs"] as Record<string, unknown> | undefined) ?? {}),
+            id: `block-${i + 1}`,
+          },
+        }
+      : node,
+  );
+  return JSON.stringify({ type: "doc", content: stamped });
 }
