@@ -51,6 +51,7 @@ model User {
   researchRuns ResearchRun[] @relation("ResearchRunCreator")
   researchSources ResearchSource[] @relation("ResearchSourceCreator")
   researchFindings ResearchFinding[] @relation("ResearchFindingCreator")
+  researchClaims ResearchClaim[] @relation("ResearchClaimCreator")
 
   @@map("users")
 }
@@ -695,6 +696,7 @@ model ResearchSession {
   runs     ResearchRun[]
   sources  ResearchSource[]
   findings ResearchFinding[]
+  claims   ResearchClaim[]
 
   @@index([projectId, updatedAt])
   @@index([workspaceId])
@@ -735,29 +737,81 @@ model ResearchRun {
 }
 
 model ResearchSource {
-  id                String   @id @default(cuid())
-  sessionId         String
-  session           ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  kind              String   @default("UPLOAD") // EXTERNAL_URL | KNOWLEDGE | PRODUCT_BRAIN | UPLOAD
-  url               String?
-  title             String
-  publisher         String?
-  author            String?
-  publishedAt       DateTime?
-  retrievedAt       DateTime @default(now())
-  contentHash       String
-  trust             String   @default("UNVERIFIED") // PRIMARY | SECONDARY | UNVERIFIED
-  excerpt           String?
-  knowledgeSourceId String?
-  createdBy         String
-  creator           User     @relation("ResearchSourceCreator", fields: [createdBy], references: [id], onDelete: Cascade)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  sessionId           String
+  session             ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  kind                String   @default("UPLOAD") // EXTERNAL_URL | KNOWLEDGE | PRODUCT_BRAIN | UPLOAD
+  url                 String?
+  title               String
+  publisher           String?
+  author              String?
+  publishedAt         DateTime?
+  retrievedAt         DateTime @default(now())
+  contentHash         String
+  trust               String   @default("UNVERIFIED") // PRIMARY | SECONDARY | UNVERIFIED
+  excerpt             String?
+  knowledgeSourceId   String?
+  // 3.5.6 source acquisition metadata.
+  originalUrl         String?
+  canonicalUrl        String?
+  contentType         String?
+  extractionStatus    String   @default("MANUAL") // MANUAL | EXTRACTED | TRUNCATED | FAILED | BLOCKED
+  sourceVersion       Int      @default(1)
+  snapshot            String?
+  knowledgeChunkCount Int      @default(0)
+  injectionFlagsJson  String   @default("[]")
+  createdBy           String
+  creator             User     @relation("ResearchSourceCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   evidence ResearchEvidence[]
+  claims   ResearchClaim[]
 
   @@index([sessionId, createdAt])
   @@map("research_sources")
+}
+
+// 3.5.7: a claim taken from a source. Origin separates AI extraction from
+// user writing. Review state lives in status; history is append-only.
+model ResearchClaim {
+  id             String   @id @default(cuid())
+  sessionId      String
+  session        ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sourceId       String
+  source         ResearchSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  text           String
+  quote          String?
+  status         String   @default("UNVERIFIED") // SUPPORTED | PARTIALLY_SUPPORTED | UNVERIFIED | CONTRADICTED | OUTDATED
+  origin         String   @default("USER") // USER | AI_EXTRACTED
+  normalizedText String
+  createdBy      String
+  creator        User     @relation("ResearchClaimCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  evidence ResearchEvidence[]
+  history  ResearchClaimHistory[]
+
+  @@index([sessionId, createdAt])
+  @@index([sourceId])
+  @@index([sessionId, normalizedText])
+  @@map("research_claims")
+}
+
+model ResearchClaimHistory {
+  id         String   @id @default(cuid())
+  claimId    String
+  claim      ResearchClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  action     String // CREATED | UPDATED | REVIEWED | LINKED | STATUS_CHANGED
+  fromStatus String?
+  toStatus   String?
+  note       String?
+  actorId    String
+  createdAt  DateTime @default(now())
+
+  @@index([claimId, createdAt])
+  @@map("research_claim_history")
 }
 
 model ResearchFinding {
@@ -788,9 +842,13 @@ model ResearchEvidence {
   finding   ResearchFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
   sourceId  String
   source    ResearchSource  @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  claimId   String?
+  claim     ResearchClaim?  @relation(fields: [claimId], references: [id], onDelete: SetNull)
+  excerpt   String?
   createdAt DateTime @default(now())
 
-  @@unique([findingId, sourceId])
+  @@index([findingId])
   @@index([sourceId])
+  @@index([claimId])
   @@map("research_evidence")
 }

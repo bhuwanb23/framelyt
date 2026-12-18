@@ -1,14 +1,23 @@
 import type {
+  AcquireResearchSourceRequestInput,
+  CreateResearchClaimInput,
   CreateResearchFindingInput,
   CreateResearchRequestInput,
   CreateResearchSourceInput,
-  ResearchFinding,
+  ExtractResearchClaimsResult,
+  ResearchClaim,
+  ResearchClaimHistoryEntry,
   ResearchConnectorInfo,
+  ResearchEvidenceRepository,
+  ResearchFinding,
   ResearchPlanDto,
   ResearchPlanEditRequestInput,
   ResearchRunDto,
   ResearchSessionDetail,
   ResearchSource,
+  ResearchSourceComparison,
+  ReviewResearchClaimInput,
+  UpdateResearchClaimInput,
   UpdateResearchRequestInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
@@ -101,4 +110,78 @@ export function saveFindingToBrain(sessionId: string, findingId: string): Promis
   return apiFetch<ResearchFinding>(`/research/${sessionId}/findings/${findingId}/save-to-brain`, {
     method: "POST",
   });
+}
+
+/** 3.5.6: source acquisition pipeline. */
+export function acquireResearchSource(
+  sessionId: string,
+  input: AcquireResearchSourceRequestInput,
+): Promise<{ source: ResearchSource; deduplicated: boolean }> {
+  return apiFetch<{ source: ResearchSource; deduplicated: boolean }>(
+    `/research/${sessionId}/sources/acquire`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+/** 3.5.7: evidence repository. */
+export function getResearchEvidence(sessionId: string): Promise<ResearchEvidenceRepository> {
+  return apiFetch<ResearchEvidenceRepository>(`/research/${sessionId}/evidence`);
+}
+
+export function extractSourceClaims(
+  sessionId: string,
+  sourceId: string,
+): Promise<ExtractResearchClaimsResult> {
+  return apiFetch<ExtractResearchClaimsResult>(
+    `/research/${sessionId}/sources/${sourceId}/extract-claims`,
+    { method: "POST" },
+  );
+}
+
+export function addResearchClaim(
+  sessionId: string,
+  input: CreateResearchClaimInput,
+): Promise<ResearchClaim> {
+  return apiFetch<ResearchClaim>(`/research/${sessionId}/claims`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateResearchClaim(
+  sessionId: string,
+  claimId: string,
+  input: UpdateResearchClaimInput,
+): Promise<ResearchClaim> {
+  return apiFetch<ResearchClaim>(`/research/${sessionId}/claims/${claimId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function reviewResearchClaim(
+  sessionId: string,
+  claimId: string,
+  input: ReviewResearchClaimInput,
+): Promise<ResearchClaim> {
+  return apiFetch<ResearchClaim>(`/research/${sessionId}/claims/${claimId}/review`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getClaimHistory(
+  sessionId: string,
+  claimId: string,
+): Promise<ResearchClaimHistoryEntry[]> {
+  return apiFetch<ResearchClaimHistoryEntry[]>(`/research/${sessionId}/claims/${claimId}/history`);
+}
+
+export function compareResearchSources(
+  sessionId: string,
+  sourceIds: string[],
+): Promise<ResearchSourceComparison> {
+  return apiFetch<ResearchSourceComparison>(
+    `/research/${sessionId}/sources/compare?ids=${encodeURIComponent(sourceIds.join(","))}`,
+  );
 }

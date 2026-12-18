@@ -156,6 +156,10 @@ describe("ResearchConnectorsService", () => {
           truncated: false,
           injectionFlags: ["ignore previous instructions"],
           untrusted: true as const,
+          canonicalUrl: null,
+          siteName: null,
+          author: null,
+          publishedAt: null,
         }),
       }),
     );

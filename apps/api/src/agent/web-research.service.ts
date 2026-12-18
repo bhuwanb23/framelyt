@@ -50,10 +50,17 @@ export interface WebPageResponse {
   truncated: boolean;
   injectionFlags: string[];
   untrusted: true;
+  // 3.5.6: metadata parsed from the page itself (null when absent).
+  canonicalUrl: string | null;
+  siteName: string | null;
+  author: string | null;
+  publishedAt: string | null;
 }
 
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_PAGE_CHARS = 200_000;
+const MAX_PAGE_BYTES = 512_000;
+const MAX_ROBOTS_BYTES = 64_000;
 const MAX_RETURN_CHARS = 12_000;
 const MAX_REDIRECTS = 3;
 const RATE_WINDOW_MS = 60_000;
@@ -68,6 +75,7 @@ function isPrivateIpv4(host: string): boolean {
     a === 10 ||
     a === 127 ||
     a === 0 ||
+    (a === 100 && b >= 64 && b <= 127) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
     (a === 169 && b === 254) ||
@@ -92,6 +100,16 @@ function isPrivateIpv6(host: string): boolean {
 function isPrivateHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  // 3.5.6: cloud metadata service names and internal-only suffixes.
+  if (
+    host === "metadata.google.internal" ||
+    host === "metadata" ||
+    host === "instance-data" ||
+    host.endsWith(".internal") ||
+    host.endsWith(".metadata")
+  ) {
+    return true;
+  }
   if (!host.includes(".") && !host.includes(":")) return true; // bare label: intranet name
   if (host.includes(":")) return isPrivateIpv6(host); // IPv6 literal (brackets stripped)
   return isPrivateIpv4(host);
@@ -122,6 +140,149 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+/** 3.5.6: read at most maxBytes from a response body; report if clipped. */
+async function readLimitedText(
+  res: Response,
+  maxBytes: number,
+): Promise<{ text: string; clipped: boolean }> {
+  const body = res.body;
+  if (!body) {
+    const raw = await res.text().catch(() => "");
+    return raw.length > maxBytes
+      ? { text: raw.slice(0, maxBytes), clipped: true }
+      : { text: raw, clipped: false };
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  let clipped = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      const remaining = maxBytes - bytes;
+      if (value.byteLength > remaining) {
+        text += decoder.decode(value.subarray(0, remaining), { stream: true });
+        bytes = maxBytes;
+        clipped = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      bytes += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  return { text, clipped };
+}
+
+function metaContent(html: string, name: string): string | null {
+  const re = new RegExp(
+    `<meta[^>]+(?:name|property)=["']${name}["'][^>]*content=["']([^"']*)["']`,
+    "i",
+  );
+  const alt = new RegExp(
+    `<meta[^>]+content=["']([^"']*)["'][^>]*(?:name|property)=["']${name}["']`,
+    "i",
+  );
+  const raw = html.match(re)?.[1] ?? html.match(alt)?.[1] ?? "";
+  const clean = decodeEntities(raw).replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, 300) : null;
+}
+
+/** 3.5.6: pull canonical URL, site name, author, and publish date from HTML. */
+function extractHtmlMetadata(
+  html: string,
+  baseUrl: URL,
+): {
+  canonicalUrl: string | null;
+  siteName: string | null;
+  author: string | null;
+  publishedAt: string | null;
+} {
+  let canonicalUrl: string | null = null;
+  const linkMatch =
+    html.match(/<link[^>]+rel=["']canonical["'][^>]*href=["']([^"']+)["']/i) ??
+    html.match(/<link[^>]+href=["']([^"']+)["'][^>]*rel=["']canonical["']/i);
+  if (linkMatch?.[1]) {
+    try {
+      const resolved = new URL(decodeEntities(linkMatch[1]).trim(), baseUrl);
+      if (resolved.protocol === "https:" || resolved.protocol === "http:") {
+        canonicalUrl = resolved.toString().slice(0, 2000);
+      }
+    } catch {
+      canonicalUrl = null;
+    }
+  }
+  const publishedRaw =
+    metaContent(html, "article:published_time") ??
+    metaContent(html, "date") ??
+    metaContent(html, "pubdate") ??
+    metaContent(html, "publish-date") ??
+    html.match(/<time[^>]+datetime=["']([^"']+)["']/i)?.[1] ??
+    null;
+  let publishedAt: string | null = null;
+  if (publishedRaw) {
+    const time = Date.parse(publishedRaw);
+    if (Number.isFinite(time)) publishedAt = new Date(time).toISOString();
+  }
+  return {
+    canonicalUrl,
+    siteName: metaContent(html, "og:site_name") ?? metaContent(html, "application-name"),
+    author: metaContent(html, "author"),
+    publishedAt,
+  };
+}
+
+interface RobotsRule {
+  allow: boolean;
+  path: string;
+}
+
+/** 3.5.6: minimal robots.txt parser for groups matching "*" or our agent. */
+function parseRobots(text: string): RobotsRule[] {
+  const rules: RobotsRule[] = [];
+  const lines = text.split(/\r?\n/);
+  let currentAgents: string[] = [];
+  let inRules = false;
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const idx = line.indexOf(":");
+    if (idx < 0) continue;
+    const field = line.slice(0, idx).trim().toLowerCase();
+    const value = line.slice(idx + 1).trim();
+    if (field === "user-agent") {
+      if (inRules) {
+        currentAgents = [];
+        inRules = false;
+      }
+      currentAgents.push(value.toLowerCase());
+      continue;
+    }
+    if (field === "allow" || field === "disallow") {
+      inRules = true;
+      const matches = currentAgents.some((a) => a === "*" || a.includes("framelyt"));
+      if (!matches) continue;
+      if (!value) continue; // empty Disallow means allow all
+      rules.push({ allow: field === "allow", path: value.slice(0, 500) });
+    }
+  }
+  return rules;
+}
+
+function robotsPathMatches(pattern: string, path: string): boolean {
+  const anchored = pattern.endsWith("$");
+  const body = anchored ? pattern.slice(0, -1) : pattern;
+  const parts = body.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`^${parts.join(".*")}${anchored ? "$" : ""}`);
+  return re.test(path);
+}
+
 @Injectable()
 export class WebResearchService {
   /** Overridable in tests; production uses the global fetch. */
@@ -129,6 +290,7 @@ export class WebResearchService {
   /** Tests with a fake fetch skip real DNS; production never does. */
   skipDnsCheck = false;
   private readonly buckets = new Map<string, { count: number; windowStart: number }>();
+  private readonly robotsCache = new Map<string, { rules: RobotsRule[]; expires: number }>();
 
   private rateLimitPerMin(): number {
     const parsed = Number(process.env.WEB_RESEARCH_RATE_PER_MIN ?? "");
@@ -199,6 +361,65 @@ export class WebResearchService {
       }
     }
     return url;
+  }
+
+  /**
+   * 3.5.6: robots.txt access-policy check. Returns false when the site's
+   * robots rules disallow our agent for this path. Missing robots.txt allows.
+   * Sites answering 401/403 to robots.txt are treated as disallow-all.
+   */
+  async checkRobots(rawUrl: string): Promise<boolean> {
+    if (process.env.WEB_RESEARCH_IGNORE_ROBOTS === "1") return true;
+    const url = await this.assertUrlSafe(rawUrl);
+    const key = url.origin;
+    const cached = this.robotsCache.get(key);
+    let rules: RobotsRule[];
+    if (cached && cached.expires > Date.now()) {
+      rules = cached.rules;
+    } else {
+      let text = "";
+      let disallowAll = false;
+      try {
+        let robotsUrl = new URL("/robots.txt", url.origin);
+        for (let hop = 0; hop <= 2; hop += 1) {
+          const res = await this.fetchImpl(robotsUrl.toString(), {
+            redirect: "manual",
+            signal: AbortSignal.timeout(5000),
+            headers: { "User-Agent": "FramelytPM-Research/1.0" },
+          });
+          if (res.status >= 300 && res.status < 400) {
+            const location = res.headers.get("location");
+            if (!location) break;
+            robotsUrl = await this.assertUrlSafe(new URL(location, robotsUrl).toString());
+            if (robotsUrl.origin !== url.origin) break;
+            continue;
+          }
+          if (res.status === 401 || res.status === 403) {
+            disallowAll = true;
+          } else if (res.ok) {
+            const limited = await readLimitedText(res, MAX_ROBOTS_BYTES);
+            text = limited.text;
+          }
+          break;
+        }
+      } catch {
+        // No reachable robots.txt: follow the common allow convention.
+        text = "";
+      }
+      rules = disallowAll ? [{ allow: false, path: "/" }] : parseRobots(text);
+      this.robotsCache.set(key, { rules, expires: Date.now() + 10 * 60_000 });
+    }
+    if (rules.length === 0) return true;
+    const path = `${url.pathname}${url.search}`;
+    let best: { allow: boolean; length: number } | null = null;
+    for (const rule of rules) {
+      if (!robotsPathMatches(rule.path, path)) continue;
+      const length = rule.path.length;
+      if (!best || length > best.length || (length === best.length && rule.allow)) {
+        best = { allow: rule.allow, length };
+      }
+    }
+    return best ? best.allow : true;
   }
 
   /** Like assertUrlSafe but options are filtered instead of failing the search. */
@@ -308,9 +529,17 @@ export class WebResearchService {
           `web.fetch_page does not read ${contentType.split(";")[0]} content.`,
         );
       }
-      const raw = await res.text().catch(() => "");
-      const truncated = raw.length > MAX_PAGE_CHARS;
-      const body = truncated ? raw.slice(0, MAX_PAGE_CHARS) : raw;
+      // 3.5.6: cap download size before reading the body.
+      const declared = Number(res.headers.get("content-length") ?? "");
+      if (Number.isFinite(declared) && declared > MAX_PAGE_BYTES) {
+        throw new BadRequestException(
+          `web.fetch_page refused a page larger than ${Math.floor(MAX_PAGE_BYTES / 1024)} KB.`,
+        );
+      }
+      const limited = await readLimitedText(res, MAX_PAGE_BYTES);
+      const raw = limited.text;
+      const truncated = limited.clipped || raw.length > MAX_PAGE_CHARS;
+      const body = raw.length > MAX_PAGE_CHARS ? raw.slice(0, MAX_PAGE_CHARS) : raw;
       const isHtml = contentType.includes("html") || /<\s*(html|head|body)[\s>]/i.test(body);
       const titleMatch = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       const title = titleMatch?.[1]
@@ -322,6 +551,9 @@ export class WebResearchService {
         0,
         MAX_RETURN_CHARS,
       );
+      const meta = isHtml
+        ? extractHtmlMetadata(body, url)
+        : { canonicalUrl: null, siteName: null, author: null, publishedAt: null };
       return {
         url: url.toString(),
         title: title || url.hostname,
@@ -331,6 +563,7 @@ export class WebResearchService {
         truncated,
         injectionFlags: scanInjection(text),
         untrusted: true,
+        ...meta,
       };
     }
     throw new BadGatewayException("web.fetch_page stopped after too many redirects.");

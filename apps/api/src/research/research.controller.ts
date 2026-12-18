@@ -1,16 +1,43 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  acquireResearchSourceRequestSchema,
+  createResearchClaimInputSchema,
   createResearchFindingInputSchema,
   createResearchRequestSchema,
   createResearchSourceInputSchema,
+  discoverResearchSourcesRequestSchema,
   researchConnectorFetchRequestSchema,
   researchConnectorSearchRequestSchema,
   researchPlanEditRequestSchema,
+  reviewResearchClaimInputSchema,
+  updateResearchClaimInputSchema,
   updateResearchRequestSchema,
+  type AcquireResearchSourceRequestInput,
+  type CreateResearchClaimInput,
   type CreateResearchFindingInput,
   type CreateResearchRequestInput,
   type CreateResearchSourceInput,
+  type DiscoveredResearchSource,
+  type DiscoverResearchSourcesRequestInput,
+  type ExtractResearchClaimsResult,
+  type ResearchClaim,
+  type ResearchClaimHistoryEntry,
+  type ResearchEvidenceRepository,
+  type ResearchSourceComparison,
+  type ReviewResearchClaimInput,
+  type UpdateResearchClaimInput,
   type ResearchConnectorFetchRequestInput,
   type ResearchConnectorHealth,
   type ResearchConnectorInfo,
@@ -25,11 +52,13 @@ import {
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { ResearchAcquisitionService, type AcquireResult } from "./research-acquisition.service.js";
 import {
   ResearchConnectorsService,
   type ConnectorFetchResponse,
   type ConnectorSearchResponse,
 } from "./research-connectors.service.js";
+import { ResearchEvidenceService } from "./research-evidence.service.js";
 import { ResearchService } from "./research.service.js";
 
 /**
@@ -46,6 +75,8 @@ export class ResearchController {
   constructor(
     @Inject(ResearchService) private readonly research: ResearchService,
     @Inject(ResearchConnectorsService) private readonly connectors: ResearchConnectorsService,
+    @Inject(ResearchAcquisitionService) private readonly acquisition: ResearchAcquisitionService,
+    @Inject(ResearchEvidenceService) private readonly evidence: ResearchEvidenceService,
   ) {}
 
   @Post("projects/:id/research")
@@ -161,6 +192,113 @@ export class ResearchController {
     @Body(new ZodValidationPipe(createResearchSourceInputSchema)) body: CreateResearchSourceInput,
   ): Promise<ResearchSource> {
     return this.research.addSource(req.user?.id ?? "", id, body);
+  }
+
+  // 3.5.6: discover candidate URLs and capture a URL through the pipeline.
+  @Post("research/:id/sources/discover")
+  @ApiOperation({ summary: "Discover candidate sources through the web-search connector" })
+  discoverSources(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(discoverResearchSourcesRequestSchema))
+    body: DiscoverResearchSourcesRequestInput,
+  ): Promise<DiscoveredResearchSource[]> {
+    return this.acquisition.discover(req.user?.id ?? "", id, body.query, body.limit ?? 5);
+  }
+
+  @Post("research/:id/sources/acquire")
+  @ApiOperation({ summary: "Capture, extract, hash, deduplicate, and index a URL source" })
+  acquireSource(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(acquireResearchSourceRequestSchema))
+    body: AcquireResearchSourceRequestInput,
+  ): Promise<AcquireResult> {
+    return this.acquisition.acquireUrl(req.user?.id ?? "", id, body);
+  }
+
+  @Get("research/:id/sources/compare")
+  @ApiOperation({ summary: "Compare 2-5 captured sources and their claims" })
+  compareSources(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Query("ids") ids?: string,
+  ): Promise<ResearchSourceComparison> {
+    const list = (ids ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    return this.evidence.compareSources(req.user?.id ?? "", id, list);
+  }
+
+  // 3.5.7: evidence repository routes.
+  @Get("research/:id/claims")
+  @ApiOperation({ summary: "List claims extracted or written for this session" })
+  listClaims(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ResearchClaim[]> {
+    return this.evidence.listClaims(req.user?.id ?? "", id);
+  }
+
+  @Post("research/:id/claims")
+  @ApiOperation({ summary: "Add a claim linked to a captured source (member+)" })
+  addClaim(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createResearchClaimInputSchema)) body: CreateResearchClaimInput,
+  ): Promise<ResearchClaim> {
+    return this.evidence.addClaim(req.user?.id ?? "", id, body);
+  }
+
+  @Post("research/:id/sources/:sourceId/extract-claims")
+  @ApiOperation({ summary: "Extract grounded claims from a captured source (member+)" })
+  extractClaims(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("sourceId") sourceId: string,
+  ): Promise<ExtractResearchClaimsResult> {
+    return this.evidence.extractClaims(req.user?.id ?? "", id, sourceId);
+  }
+
+  @Patch("research/:id/claims/:claimId")
+  @ApiOperation({ summary: "Edit a claim (text, quote, status) with history (member+)" })
+  updateClaim(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("claimId") claimId: string,
+    @Body(new ZodValidationPipe(updateResearchClaimInputSchema)) body: UpdateResearchClaimInput,
+  ): Promise<ResearchClaim> {
+    return this.evidence.updateClaim(req.user?.id ?? "", id, claimId, body);
+  }
+
+  @Post("research/:id/claims/:claimId/review")
+  @ApiOperation({ summary: "Review a claim with a note and optional status (member+)" })
+  reviewClaim(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("claimId") claimId: string,
+    @Body(new ZodValidationPipe(reviewResearchClaimInputSchema)) body: ReviewResearchClaimInput,
+  ): Promise<ResearchClaim> {
+    return this.evidence.reviewClaim(req.user?.id ?? "", id, claimId, body);
+  }
+
+  @Get("research/:id/claims/:claimId/history")
+  @ApiOperation({ summary: "List the evidence review history for a claim" })
+  claimHistory(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("claimId") claimId: string,
+  ): Promise<ResearchClaimHistoryEntry[]> {
+    return this.evidence.claimHistory(req.user?.id ?? "", id, claimId);
+  }
+
+  @Get("research/:id/evidence")
+  @ApiOperation({
+    summary: "Evidence repository: sources, claims, findings, duplicates, conflicts",
+  })
+  evidenceRepository(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ResearchEvidenceRepository> {
+    return this.evidence.repository(req.user?.id ?? "", id);
   }
 
   @Get("research/:id/findings")

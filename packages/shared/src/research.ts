@@ -176,6 +176,16 @@ export type ResearchSourceKind = z.infer<typeof researchSourceKindSchema>;
 export const researchTrustSchema = z.enum(["PRIMARY", "SECONDARY", "UNVERIFIED"]);
 export type ResearchTrust = z.infer<typeof researchTrustSchema>;
 
+/** 3.5.6: how the source content was obtained. FAILED/BLOCKED store no content. */
+export const researchSourceExtractionStatusSchema = z.enum([
+  "MANUAL",
+  "EXTRACTED",
+  "TRUNCATED",
+  "FAILED",
+  "BLOCKED",
+]);
+export type ResearchSourceExtractionStatus = z.infer<typeof researchSourceExtractionStatusSchema>;
+
 export const researchSourceSchema = z.object({
   id: idSchema,
   sessionId: idSchema,
@@ -193,6 +203,16 @@ export const researchSourceSchema = z.object({
   excerpt: z.string().max(4000).nullable(),
   /** Knowledge chunk/source row id when the source is indexed evidence. */
   knowledgeSourceId: z.string().nullable(),
+  // 3.5.6 source acquisition metadata (defaults keep older rows parsing).
+  originalUrl: z.string().url().nullable().default(null),
+  canonicalUrl: z.string().url().nullable().default(null),
+  contentType: z.string().max(160).nullable().default(null),
+  extractionStatus: researchSourceExtractionStatusSchema.default("MANUAL"),
+  sourceVersion: z.number().int().min(1).default(1),
+  /** Sanitized snapshot text, when retention policy permits storing it. */
+  snapshot: z.string().max(20000).nullable().default(null),
+  knowledgeChunkCount: z.number().int().min(0).default(0),
+  injectionFlags: z.array(z.string().max(120)).max(20).default([]),
   createdBy: idSchema,
   createdAt: timestampSchema,
 });
@@ -232,6 +252,8 @@ export const researchFindingSchema = z.object({
   status: researchFindingStatusSchema,
   /** Captured source ids that back (or contradict) this finding. */
   sourceIds: z.array(idSchema).max(50),
+  /** 3.5.7: claim ids linked as the specific supporting evidence. */
+  claimIds: z.array(idSchema).max(100).default([]),
   notes: z.string().max(2000).nullable(),
   /** Set after the finding is saved to Product Brain as a DRAFT entity. */
   brainEntityId: z.string().nullable(),
@@ -247,6 +269,8 @@ export const createResearchFindingInputSchema = z
     status: researchFindingStatusSchema.default("UNVERIFIED"),
     notes: z.string().trim().max(2000).optional(),
     sourceIds: z.array(idSchema).max(20).default([]),
+    /** 3.5.7: link specific claims; their source and quote become evidence rows. */
+    claimIds: z.array(idSchema).max(20).default([]),
   })
   .strict();
 export type CreateResearchFindingInput = z.infer<typeof createResearchFindingInputSchema>;
@@ -319,6 +343,186 @@ export const researchEventTypeSchema = z.enum([
 export type ResearchEventType = z.infer<typeof researchEventTypeSchema>;
 
 export const RESEARCH_EVENT_TYPES = researchEventTypeSchema.options;
+
+/* ------------------------------------------------------------------ */
+/* Stage 3.5.6: source acquisition pipeline contracts                  */
+/* ------------------------------------------------------------------ */
+
+export const acquireResearchSourceRequestSchema = z
+  .object({
+    url: z.string().trim().url().max(2000),
+    trust: researchTrustSchema.default("UNVERIFIED"),
+    title: z.string().trim().min(1).max(300).optional(),
+  })
+  .strict();
+export type AcquireResearchSourceRequestInput = z.input<typeof acquireResearchSourceRequestSchema>;
+
+export const discoverResearchSourcesRequestSchema = z
+  .object({
+    query: z.string().trim().min(1).max(500),
+    limit: z.number().int().min(1).max(10).default(5),
+  })
+  .strict();
+export type DiscoverResearchSourcesRequestInput = z.input<
+  typeof discoverResearchSourcesRequestSchema
+>;
+
+export const discoveredResearchSourceSchema = z.object({
+  title: z.string(),
+  url: z.string().url(),
+  snippet: z.string(),
+  retrievedAt: timestampSchema,
+  canonicalUrl: z.string().url(),
+  alreadyCaptured: z.boolean(),
+});
+export type DiscoveredResearchSource = z.infer<typeof discoveredResearchSourceSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Stage 3.5.7: evidence repository contracts                          */
+/* ------------------------------------------------------------------ */
+
+export const researchClaimStatusSchema = z.enum([
+  "SUPPORTED",
+  "PARTIALLY_SUPPORTED",
+  "UNVERIFIED",
+  "CONTRADICTED",
+  "OUTDATED",
+]);
+export type ResearchClaimStatus = z.infer<typeof researchClaimStatusSchema>;
+
+export const researchClaimOriginSchema = z.enum(["USER", "AI_EXTRACTED"]);
+export type ResearchClaimOrigin = z.infer<typeof researchClaimOriginSchema>;
+
+export const researchClaimSchema = z.object({
+  id: idSchema,
+  sessionId: idSchema,
+  sourceId: idSchema,
+  text: z.string().min(1).max(1000),
+  quote: z.string().max(2000).nullable(),
+  status: researchClaimStatusSchema,
+  origin: researchClaimOriginSchema,
+  createdBy: idSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type ResearchClaim = z.infer<typeof researchClaimSchema>;
+
+export const createResearchClaimInputSchema = z
+  .object({
+    sourceId: idSchema,
+    text: z.string().trim().min(1).max(1000),
+    quote: z.string().trim().min(1).max(2000).optional(),
+    status: researchClaimStatusSchema.default("UNVERIFIED"),
+  })
+  .strict();
+export type CreateResearchClaimInput = z.infer<typeof createResearchClaimInputSchema>;
+
+export const updateResearchClaimInputSchema = z
+  .object({
+    text: z.string().trim().min(1).max(1000).optional(),
+    quote: z.string().trim().min(1).max(2000).nullable().optional(),
+    status: researchClaimStatusSchema.optional(),
+  })
+  .strict();
+export type UpdateResearchClaimInput = z.infer<typeof updateResearchClaimInputSchema>;
+
+export const reviewResearchClaimInputSchema = z
+  .object({
+    status: researchClaimStatusSchema.optional(),
+    note: z.string().trim().min(1).max(1000),
+  })
+  .strict();
+export type ReviewResearchClaimInput = z.infer<typeof reviewResearchClaimInputSchema>;
+
+export const researchClaimHistoryActionSchema = z.enum([
+  "CREATED",
+  "UPDATED",
+  "STATUS_CHANGED",
+  "REVIEWED",
+  "LINKED",
+]);
+export type ResearchClaimHistoryAction = z.infer<typeof researchClaimHistoryActionSchema>;
+
+export const researchClaimHistoryEntrySchema = z.object({
+  id: idSchema,
+  claimId: idSchema,
+  action: researchClaimHistoryActionSchema,
+  fromStatus: researchClaimStatusSchema.nullable(),
+  toStatus: researchClaimStatusSchema.nullable(),
+  note: z.string().nullable(),
+  actorId: idSchema,
+  createdAt: timestampSchema,
+});
+export type ResearchClaimHistoryEntry = z.infer<typeof researchClaimHistoryEntrySchema>;
+
+/** AI claim extraction response contract (validated; quotes must be grounded). */
+export const researchClaimExtractionSchema = z
+  .object({
+    claims: z
+      .array(
+        z
+          .object({
+            text: z.string().trim().min(1).max(1000),
+            quote: z.string().trim().min(1).max(2000),
+          })
+          .strict(),
+      )
+      .max(10),
+  })
+  .strict();
+
+export const extractResearchClaimsResultSchema = z.object({
+  claims: z.array(researchClaimSchema),
+  /** Claims skipped because an identical claim already exists in the session. */
+  skipped: z.number().int().min(0),
+});
+export type ExtractResearchClaimsResult = z.infer<typeof extractResearchClaimsResultSchema>;
+
+export const researchFindingEvidenceSchema = z.object({
+  sourceId: idSchema,
+  claimId: idSchema.nullable(),
+  excerpt: z.string().nullable(),
+});
+export type ResearchFindingEvidence = z.infer<typeof researchFindingEvidenceSchema>;
+
+export const researchFindingDetailSchema = researchFindingSchema.extend({
+  evidence: z.array(researchFindingEvidenceSchema),
+});
+export type ResearchFindingDetail = z.infer<typeof researchFindingDetailSchema>;
+
+export const researchConflictSchema = z.object({
+  claimId: idSchema.nullable(),
+  findingId: idSchema.nullable(),
+  sourceIds: z.array(idSchema),
+  summary: z.string(),
+});
+export type ResearchConflict = z.infer<typeof researchConflictSchema>;
+
+export const researchDuplicateClaimsSchema = z.object({
+  normalizedText: z.string(),
+  claimIds: z.array(idSchema),
+  sourceIds: z.array(idSchema),
+});
+
+export const researchEvidenceRepositorySchema = z.object({
+  sessionId: idSchema,
+  sources: z.array(researchSourceSchema),
+  claims: z.array(researchClaimSchema),
+  findings: z.array(researchFindingDetailSchema),
+  duplicates: z.array(researchDuplicateClaimsSchema),
+  conflicts: z.array(researchConflictSchema),
+});
+export type ResearchEvidenceRepository = z.infer<typeof researchEvidenceRepositorySchema>;
+
+export const researchSourceComparisonSchema = z.object({
+  sources: z.array(
+    z.object({
+      source: researchSourceSchema,
+      claims: z.array(researchClaimSchema),
+    }),
+  ),
+});
+export type ResearchSourceComparison = z.infer<typeof researchSourceComparisonSchema>;
 
 /**
  * Actor context required on every ResearchService call. The service checks

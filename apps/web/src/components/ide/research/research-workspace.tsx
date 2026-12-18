@@ -3,24 +3,35 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
 import type {
   ResearchCapability,
+  ResearchClaim,
+  ResearchClaimHistoryEntry,
+  ResearchClaimStatus,
   ResearchConnectorInfo,
+  ResearchEvidenceRepository,
   ResearchFinding,
   ResearchFindingStatus,
   ResearchRunDto,
   ResearchSessionDetail,
   ResearchSessionStatus,
   ResearchSource,
+  ResearchSourceComparison,
   ResearchSourceKind,
   ResearchTrust,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { cn } from "@/lib/utils";
 import {
+  acquireResearchSource,
+  addResearchClaim,
   addResearchFinding,
   addResearchSource,
+  compareResearchSources,
   createResearchRun,
   createResearchSession,
   editResearchPlan,
+  extractSourceClaims,
+  getClaimHistory,
+  getResearchEvidence,
   getResearchSession,
   listResearchConnectors,
   listResearchFindings,
@@ -28,6 +39,7 @@ import {
   listResearchSessions,
   listResearchSources,
   planResearchSession,
+  reviewResearchClaim,
   saveFindingToBrain,
   updateResearchSession,
 } from "@/lib/api/research";
@@ -153,6 +165,25 @@ export function ResearchWorkspace({
   >({});
   const [connectors, setConnectors] = useState<ResearchConnectorInfo[]>([]);
 
+  // 3.5.6 acquisition + 3.5.7 evidence repository state.
+  const [acquireUrl, setAcquireUrl] = useState("");
+  const [acquireTrust, setAcquireTrust] = useState<ResearchTrust>("UNVERIFIED");
+  const [evidence, setEvidence] = useState<ResearchEvidenceRepository | null>(null);
+  const [claimSourceId, setClaimSourceId] = useState("");
+  const [claimText, setClaimText] = useState("");
+  const [claimQuote, setClaimQuote] = useState("");
+  const [findingClaimIds, setFindingClaimIds] = useState<string[]>([]);
+  const [inspectedSourceId, setInspectedSourceId] = useState("");
+  const [historyByClaim, setHistoryByClaim] = useState<Record<string, ResearchClaimHistoryEntry[]>>(
+    {},
+  );
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [reviewStatusByClaim, setReviewStatusByClaim] = useState<
+    Record<string, ResearchClaimStatus>
+  >({});
+  const [compareSourceIds, setCompareSourceIds] = useState<string[]>([]);
+  const [sourceCompare, setSourceCompare] = useState<ResearchSourceComparison | null>(null);
+
   // Compare view.
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareA, setCompareA] = useState("");
@@ -184,19 +215,22 @@ export function ResearchWorkspace({
       setSources([]);
       setFindings([]);
       setRuns([]);
+      setEvidence(null);
       return;
     }
     try {
-      const [sessionDetail, sourceRows, findingRows, runRows] = await Promise.all([
+      const [sessionDetail, sourceRows, findingRows, runRows, repo] = await Promise.all([
         getResearchSession(id),
         listResearchSources(id),
         listResearchFindings(id),
         listResearchRuns(id),
+        getResearchEvidence(id).catch(() => null),
       ]);
       setDetail(sessionDetail);
       setSources(sourceRows ?? []);
       setFindings(findingRows ?? []);
       setRuns(runRows ?? []);
+      setEvidence(repo);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the investigation");
@@ -384,6 +418,88 @@ export function ResearchWorkspace({
     });
   };
 
+  const acquireSource = async (id: string): Promise<void> => {
+    if (!acquireUrl.trim()) return;
+    await run(async () => {
+      const result = await acquireResearchSource(id, {
+        url: acquireUrl.trim(),
+        trust: acquireTrust,
+      });
+      setAcquireUrl("");
+      await refresh(id);
+      if (result.deduplicated) {
+        setNotice("Duplicate content: this source was already captured.");
+      } else if (
+        result.source.extractionStatus === "EXTRACTED" ||
+        result.source.extractionStatus === "TRUNCATED"
+      ) {
+        setNotice(
+          `Source captured (v${result.source.sourceVersion}, ${result.source.knowledgeChunkCount} chunks indexed).`,
+        );
+      } else {
+        setNotice(
+          `Source fetch ${result.source.extractionStatus.toLowerCase()}: saved with metadata only, no content.`,
+        );
+      }
+    });
+  };
+
+  const extractClaims = async (sessionId: string, sourceId: string): Promise<void> => {
+    await run(async () => {
+      const result = await extractSourceClaims(sessionId, sourceId);
+      await refresh(sessionId);
+      setNotice(
+        result.claims.length > 0
+          ? `Extracted ${result.claims.length} claim(s); ${result.skipped} skipped.`
+          : `No new grounded claims found (${result.skipped} skipped).`,
+      );
+    });
+  };
+
+  const addClaim = async (id: string): Promise<void> => {
+    if (!claimSourceId || !claimText.trim()) return;
+    await run(async () => {
+      await addResearchClaim(id, {
+        sourceId: claimSourceId,
+        text: claimText.trim(),
+        quote: claimQuote.trim() || undefined,
+      });
+      setClaimText("");
+      setClaimQuote("");
+      await refresh(id);
+      setNotice("Claim saved. It stays unverified until a person reviews it.");
+    });
+  };
+
+  const reviewClaim = async (sessionId: string, claim: ResearchClaim): Promise<void> => {
+    await run(async () => {
+      const note = (reviewNotes[claim.id] ?? "").trim() || "Reviewed";
+      const status = reviewStatusByClaim[claim.id] ?? claim.status;
+      const updated = await reviewResearchClaim(sessionId, claim.id, {
+        status: status ?? claim.status,
+        note,
+      });
+      setReviewNotes((prev) => ({ ...prev, [claim.id]: "" }));
+      setReviewStatusByClaim((prev) => ({ ...prev, [claim.id]: updated.status }));
+      await refresh(sessionId);
+      setNotice(`Claim reviewed: ${updated.status}.`);
+    });
+  };
+
+  const loadClaimHistory = async (sessionId: string, claimId: string): Promise<void> => {
+    await run(async () => {
+      const rows = await getClaimHistory(sessionId, claimId);
+      setHistoryByClaim((prev) => ({ ...prev, [claimId]: rows ?? [] }));
+    });
+  };
+
+  const compareSelectedSources = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const result = await compareResearchSources(sessionId, compareSourceIds);
+      setSourceCompare(result);
+    });
+  };
+
   const addFinding = async (id: string): Promise<void> => {
     if (!findingStatement.trim()) return;
     await run(async () => {
@@ -392,10 +508,12 @@ export function ResearchWorkspace({
         status: findingStatus,
         notes: findingNotes.trim() || undefined,
         sourceIds: findingSourceIds,
+        claimIds: findingClaimIds,
       });
       setFindingStatement("");
       setFindingNotes("");
       setFindingSourceIds([]);
+      setFindingClaimIds([]);
       await refresh(id);
       setNotice("Finding saved.");
     });

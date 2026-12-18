@@ -26,7 +26,10 @@ import {
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ProductBrainService } from "../product-brain/product-brain.service.js";
+import { toFindingDto, toSourceDto, type FindingRow, type SourceRow } from "./research.mappers.js";
+import { canonicalizeUrl, hashContent, normalizeSourceText, snapshotMode } from "./source-text.js";
 
 type SessionRow = {
   id: string;
@@ -67,38 +70,6 @@ type RunRow = {
   completedAt: Date | null;
   createdBy: string;
   createdAt: Date;
-};
-
-type SourceRow = {
-  id: string;
-  sessionId: string;
-  kind: string;
-  url: string | null;
-  title: string;
-  publisher: string | null;
-  author: string | null;
-  publishedAt: Date | null;
-  retrievedAt: Date;
-  contentHash: string;
-  trust: string;
-  excerpt: string | null;
-  knowledgeSourceId: string | null;
-  createdBy: string;
-  createdAt: Date;
-};
-
-type FindingRow = {
-  id: string;
-  sessionId: string;
-  capability: string;
-  statement: string;
-  status: string;
-  notes: string | null;
-  brainEntityId: string | null;
-  createdBy: string;
-  createdAt: Date;
-  updatedAt: Date;
-  evidence?: { sourceId: string }[];
 };
 
 const TERMINAL: ResearchSessionStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];
@@ -178,42 +149,6 @@ function toRunDto(row: RunRow): ResearchRunDto {
     completedAt: row.completedAt?.toISOString() ?? null,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
-  };
-}
-
-function toSourceDto(row: SourceRow): ResearchSource {
-  return {
-    id: row.id,
-    sessionId: row.sessionId,
-    kind: row.kind as ResearchSource["kind"],
-    url: row.url,
-    title: row.title,
-    publisher: row.publisher,
-    author: row.author,
-    publishedAt: row.publishedAt?.toISOString() ?? null,
-    retrievedAt: row.retrievedAt.toISOString(),
-    contentHash: row.contentHash,
-    trust: row.trust as ResearchSource["trust"],
-    excerpt: row.excerpt,
-    knowledgeSourceId: row.knowledgeSourceId,
-    createdBy: row.createdBy,
-    createdAt: row.createdAt.toISOString(),
-  };
-}
-
-function toFindingDto(row: FindingRow): ResearchFinding {
-  return {
-    id: row.id,
-    sessionId: row.sessionId,
-    capability: row.capability as ResearchCapability,
-    statement: row.statement,
-    status: row.status as ResearchFinding["status"],
-    sourceIds: (row.evidence ?? []).map((e) => e.sourceId),
-    notes: row.notes,
-    brainEntityId: row.brainEntityId,
-    createdBy: row.createdBy,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -338,6 +273,7 @@ export class ResearchService {
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ProductBrainService) private readonly brain: ProductBrainService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+    @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
   ) {}
 
   private async loadSessionForRead(userId: string, sessionId: string) {
@@ -675,19 +611,49 @@ export class ResearchService {
     if (kind === "EXTERNAL_URL" && !input.url) {
       throw new BadRequestException("An EXTERNAL_URL source needs a url.");
     }
-    const hashInput = `${input.title}\n${input.url ?? ""}\n${input.excerpt ?? ""}`;
-    const contentHash = createHash("sha256").update(hashInput, "utf8").digest("hex");
+    const normalizedExcerpt = normalizeSourceText(input.excerpt ?? "");
+    // 3.5.6: manual captures go through the same hash and snapshot rules.
+    const contentHash = normalizedExcerpt
+      ? hashContent(normalizedExcerpt)
+      : createHash("sha256")
+          .update(`${input.title}\n${input.url ?? ""}`, "utf8")
+          .digest("hex");
+    const snapshot =
+      snapshotMode() === "snapshot" && normalizedExcerpt
+        ? normalizedExcerpt.slice(0, 20_000)
+        : null;
+    let chunkCount = 0;
+    if (normalizedExcerpt.length > 0) {
+      try {
+        const ingested = await this.knowledge.ingest(userId, session.projectId, {
+          sourceKind: "TEXT",
+          title: input.title.slice(0, 300),
+          text: normalizedExcerpt,
+        });
+        chunkCount = ingested.chunkCount;
+      } catch {
+        // Indexing failure keeps the capture; the UI shows 0 indexed chunks.
+      }
+    }
     const created = await prisma.researchSource.create({
       data: {
         sessionId: session.id,
         kind,
         url: input.url ?? null,
+        originalUrl: input.url ?? null,
+        canonicalUrl: input.url ? canonicalizeUrl(input.url) : null,
         title: input.title,
         publisher: input.publisher ?? null,
         author: input.author ?? null,
+        contentType: null,
+        extractionStatus: "MANUAL",
+        sourceVersion: 1,
         contentHash,
         trust: input.trust ?? "UNVERIFIED",
         excerpt: input.excerpt ?? null,
+        snapshot,
+        knowledgeChunkCount: chunkCount,
+        injectionFlagsJson: "[]",
         knowledgeSourceId: input.knowledgeSourceId ?? null,
         createdBy: userId,
       },
@@ -711,7 +677,7 @@ export class ResearchService {
     const { session } = await this.loadSessionForRead(userId, sessionId);
     const rows = await prisma.researchFinding.findMany({
       where: { sessionId: session.id },
-      include: { evidence: { select: { sourceId: true } } },
+      include: { evidence: { select: { sourceId: true, claimId: true, excerpt: true } } },
       orderBy: { createdAt: "desc" },
       take: 500,
     });
@@ -739,8 +705,39 @@ export class ResearchService {
         throw new BadRequestException("Every evidence source must belong to this session.");
       }
     }
+    // 3.5.7: findings can link specific claims; the claim's source and quote
+    // become evidence so every finding navigates to its exact evidence.
+    const claimIds = [...new Set(input.claimIds ?? [])];
+    const claims =
+      claimIds.length > 0
+        ? await prisma.researchClaim.findMany({
+            where: { id: { in: claimIds }, sessionId: session.id },
+          })
+        : [];
+    if (claims.length !== claimIds.length) {
+      throw new BadRequestException("Every linked claim must belong to this session.");
+    }
+    const evidenceKeys = new Set<string>();
+    const evidenceData: { sourceId: string; claimId: string | null; excerpt: string | null }[] = [];
+    for (const sourceId of sourceIds) {
+      const key = `${sourceId}|`;
+      if (evidenceKeys.has(key)) continue;
+      evidenceKeys.add(key);
+      evidenceData.push({ sourceId, claimId: null, excerpt: null });
+    }
+    for (const claim of claims) {
+      const key = `${claim.sourceId}|${claim.id}`;
+      if (evidenceKeys.has(key)) continue;
+      evidenceKeys.add(key);
+      evidenceData.push({
+        sourceId: claim.sourceId,
+        claimId: claim.id,
+        excerpt: claim.quote ?? claim.text.slice(0, 500),
+      });
+    }
     const status = input.status ?? "UNVERIFIED";
-    if ((status === "SUPPORTED" || status === "CONTRADICTED") && sourceIds.length === 0) {
+    const evidenceSourceCount = new Set(evidenceData.map((e) => e.sourceId)).size;
+    if ((status === "SUPPORTED" || status === "CONTRADICTED") && evidenceSourceCount === 0) {
       throw new BadRequestException(
         "A supported or contradicted finding needs at least one evidence source.",
       );
@@ -753,10 +750,22 @@ export class ResearchService {
         status,
         notes: input.notes ?? null,
         createdBy: userId,
-        evidence: { create: sourceIds.map((sourceId) => ({ sourceId })) },
+        evidence: { create: evidenceData },
       },
-      include: { evidence: { select: { sourceId: true } } },
+      include: { evidence: { select: { sourceId: true, claimId: true, excerpt: true } } },
     });
+    for (const claim of claims) {
+      await prisma.researchClaimHistory.create({
+        data: {
+          claimId: claim.id,
+          actorId: userId,
+          action: "LINKED",
+          fromStatus: null,
+          toStatus: null,
+          note: `Linked to finding: ${truncate(input.statement, 80)}`,
+        },
+      });
+    }
     await writeAudit(
       userId,
       "research.finding.created",
@@ -766,7 +775,8 @@ export class ResearchService {
       {
         sessionId: session.id,
         status,
-        sourceCount: sourceIds.length,
+        sourceCount: evidenceSourceCount,
+        claimCount: claims.length,
       },
     );
     return toFindingDto(created as FindingRow);
@@ -780,7 +790,14 @@ export class ResearchService {
     const { session, project } = await this.loadSessionForWrite(userId, sessionId);
     const finding = await prisma.researchFinding.findUnique({
       where: { id: findingId },
-      include: { evidence: { include: { source: { select: { title: true, url: true } } } } },
+      include: {
+        evidence: {
+          include: {
+            source: { select: { title: true, url: true } },
+            claim: { select: { quote: true } },
+          },
+        },
+      },
     });
     if (!finding || finding.sessionId !== session.id) {
       throw new NotFoundException("Finding not found");
@@ -788,9 +805,12 @@ export class ResearchService {
     if (finding.brainEntityId) {
       return toFindingDto(finding as FindingRow);
     }
-    const sourceLines = finding.evidence.map(
-      (e) => `- ${e.source.title}${e.source.url ? ` (${e.source.url})` : ""}`,
-    );
+    const sourceLines = finding.evidence.map((e) => {
+      const quote = e.excerpt ?? e.claim?.quote ?? null;
+      return `- ${e.source.title}${e.source.url ? ` (${e.source.url})` : ""}${
+        quote ? ` — "${truncate(quote, 200)}"` : ""
+      }`;
+    });
     const evidenceSummary = truncate(
       [
         finding.statement,
@@ -812,7 +832,7 @@ export class ResearchService {
     const updated = await prisma.researchFinding.update({
       where: { id: finding.id },
       data: { brainEntityId: entity.id },
-      include: { evidence: { select: { sourceId: true } } },
+      include: { evidence: { select: { sourceId: true, claimId: true, excerpt: true } } },
     });
     await writeAudit(
       userId,

@@ -284,6 +284,30 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.5.7: deterministic fake claim extraction. Uses only sentences that
+    // are present in the supplied source text (no invented quotes).
+    if (source.includes("RESEARCH_CLAIM_EXTRACTION_JSON_REQUEST")) {
+      const section = source.split("SOURCE TEXT:")[1] ?? "";
+      const cleaned = section.replace(/\s+/g, " ").trim();
+      const sentences = cleaned
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(
+          (s) =>
+            s.length >= 25 &&
+            s.length <= 500 &&
+            /\b(is|are|was|were|offers?|provides?|includes?|has|have|supports?|free|pricing|tier|users?|percent|more|less|than|customers?|costs?|prices?)\b/i.test(
+              s,
+            ),
+        )
+        .slice(0, 5);
+      payload = {
+        claims: sentences.map((sentence) => ({
+          text: sentence.length > 180 ? sentence.slice(0, 179) + "…" : sentence,
+          quote: sentence.slice(0, 500),
+        })),
+      };
+    }
     // 3.5.4: deterministic fake research investigation plan. Same input
     // gives the same plan; it uses only registered tool names.
     if (source.includes("RESEARCH_PLAN_JSON_REQUEST")) {
