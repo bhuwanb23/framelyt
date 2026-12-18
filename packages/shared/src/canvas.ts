@@ -8,3 +8,5 @@ export * from "./canvas/validate.js";
 export * from "./canvas/operations.js";
 export * from "./canvas/service.js";
 export * from "./canvas/template.js";
+export * from "./canvas/diagram-layout.js";
+export * from "./canvas/diagram-validation.js";

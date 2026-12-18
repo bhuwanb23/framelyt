@@ -9,9 +9,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import type { CanvasConnection, CanvasDocument, CanvasElement } from "@onesource/shared";
+import type { CanvasDocument, CanvasElement } from "@onesource/shared";
 import { CanvasElementView, elementBounds, elementCenter } from "./canvas-elements";
 import { CanvasMinimap, type CanvasViewport } from "./canvas-minimap";
+import { ConnectionLayer, type ConnectPreview } from "./canvas-connections";
+import { useCanvasShortcuts } from "./use-canvas-shortcuts";
 
 /**
  * 3.6.3: infinite freeform viewport (custom SVG renderer).
@@ -29,43 +31,6 @@ interface DragState {
   ids: string[];
   startWorld: { x: number; y: number };
   offset: { dx: number; dy: number };
-}
-
-function borderPoint(
-  center: { x: number; y: number },
-  toward: { x: number; y: number },
-  bounds: { width: number; height: number },
-): { x: number; y: number } {
-  const dx = toward.x - center.x;
-  const dy = toward.y - center.y;
-  if (dx === 0 && dy === 0) return center;
-  const tx = dx === 0 ? Infinity : bounds.width / 2 / Math.abs(dx);
-  const ty = dy === 0 ? Infinity : bounds.height / 2 / Math.abs(dy);
-  const t = Math.min(tx, ty);
-  return { x: center.x + dx * t, y: center.y + dy * t };
-}
-
-function connectionPath(conn: CanvasConnection, from: CanvasElement, to: CanvasElement): string {
-  const fc = elementCenter(from);
-  const tc = elementCenter(to);
-  const fb = elementBounds(from);
-  const tb = elementBounds(to);
-  const s = borderPoint(fc, tc, fb);
-  const e = borderPoint(tc, fc, tb);
-  if (conn.kind === "STRAIGHT") return `M ${s.x} ${s.y} L ${e.x} ${e.y}`;
-  if (conn.kind === "ELBOW") {
-    const midX = (s.x + e.x) / 2;
-    return `M ${s.x} ${s.y} H ${midX} V ${e.y} H ${e.x}`;
-  }
-  const mx = (s.x + e.x) / 2;
-  const my = (s.y + e.y) / 2;
-  const dx = e.x - s.x;
-  const dy = e.y - s.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const off = len * 0.18;
-  const cx = mx + (-dy / len) * off;
-  const cy = my + (dx / len) * off;
-  return `M ${s.x} ${s.y} Q ${cx} ${cy} ${e.x} ${e.y}`;
 }
 
 export function FreeformCanvas({
@@ -103,6 +68,16 @@ export function FreeformCanvas({
   selectedRef.current = selectedIds;
   const docRef = useRef(document);
   docRef.current = document;
+
+  const onKeyDown = useCanvasShortcuts({
+    selectedRef,
+    docRef,
+    clipboardRef,
+    onChange,
+    onSelect,
+    onUndo,
+    onRedo,
+  });
 
   useEffect(() => {
     const el = containerRef.current;
@@ -298,83 +273,8 @@ export function FreeformCanvas({
     setDrawPoints(null);
   };
 
-  const deleteSelected = useCallback(() => {
-    const ids = new Set(selectedRef.current);
-    if (ids.size === 0) return;
-    onChange((doc) => {
-      doc.elements = doc.elements.filter((el) => !ids.has(el.id));
-      doc.connections = doc.connections.filter(
-        (c) => !ids.has(c.fromElementId) && !ids.has(c.toElementId),
-      );
-    });
-    onSelect([]);
-  }, [onChange, onSelect]);
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement;
-    if (target.tagName === "TEXTAREA" || target.tagName === "INPUT") return;
-    const mod = event.metaKey || event.ctrlKey;
-    if (mod && event.key.toLowerCase() === "c") {
-      clipboardRef.current = structuredClone(
-        docRef.current.elements.filter((el) => selectedRef.current.includes(el.id)),
-      );
-      return;
-    }
-    if (mod && event.key.toLowerCase() === "v") {
-      const pasted = clipboardRef.current;
-      if (pasted.length === 0) return;
-      event.preventDefault();
-      const fresh = pasted.map((el) => ({
-        ...structuredClone(el),
-        id: crypto.randomUUID(),
-        position: { x: el.position.x + 24, y: el.position.y + 24 },
-        groupId: null,
-      }));
-      onChange((doc) => {
-        doc.elements.push(...fresh);
-      });
-      onSelect(fresh.map((el) => el.id));
-      return;
-    }
-    if (mod && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      if (event.shiftKey) onRedo();
-      else onUndo();
-      return;
-    }
-    if (mod && event.key.toLowerCase() === "y") {
-      event.preventDefault();
-      onRedo();
-      return;
-    }
-    if (event.key === "Delete" || event.key === "Backspace") {
-      event.preventDefault();
-      deleteSelected();
-      return;
-    }
-    const step = event.shiftKey ? 10 : 1;
-    const moves: Record<string, { dx: number; dy: number }> = {
-      ArrowLeft: { dx: -step, dy: 0 },
-      ArrowRight: { dx: step, dy: 0 },
-      ArrowUp: { dx: 0, dy: -step },
-      ArrowDown: { dx: 0, dy: step },
-    };
-    const move = moves[event.key];
-    if (move && selectedRef.current.length > 0) {
-      event.preventDefault();
-      const ids = new Set(selectedRef.current);
-      onChange((doc) => {
-        for (const el of doc.elements) {
-          if (ids.has(el.id) && !el.locked) {
-            el.position = { x: el.position.x + move.dx, y: el.position.y + move.dy };
-          }
-        }
-      });
-    }
-  };
-
   const byId = new Map(document.elements.map((el) => [el.id, el]));
-  const connectPreview = (() => {
+  const connectPreview: ConnectPreview | null = (() => {
     if (tool !== "connect" || !connectFrom || !cursorWorld) return null;
     const from = byId.get(connectFrom);
     if (!from) return null;
@@ -405,78 +305,8 @@ export function FreeformCanvas({
         onPointerLeave={() => setCursorWorld(null)}
         onWheel={onWheel}
       >
-        <defs>
-          <marker
-            id="canvas-arrow"
-            viewBox="0 0 10 10"
-            refX={8}
-            refY={5}
-            markerWidth={7}
-            markerHeight={7}
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
-          </marker>
-          <marker
-            id="canvas-arrow-start"
-            viewBox="0 0 10 10"
-            refX={2}
-            refY={5}
-            markerWidth={7}
-            markerHeight={7}
-            orient="auto-start-reverse"
-          >
-            <path d="M 10 0 L 0 5 L 10 10 z" fill="context-stroke" />
-          </marker>
-        </defs>
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          {document.connections.map((conn) => {
-            const from = byId.get(conn.fromElementId);
-            const to = byId.get(conn.toElementId);
-            if (!from || !to) return null;
-            const labelMid = (() => {
-              const fc = elementCenter(from);
-              const tc = elementCenter(to);
-              return { x: (fc.x + tc.x) / 2, y: (fc.y + tc.y) / 2 };
-            })();
-            return (
-              <g key={conn.id} pointerEvents="none">
-                <path
-                  d={connectionPath(conn, from, to)}
-                  fill="none"
-                  stroke={conn.color ?? "var(--muted)"}
-                  strokeWidth={1.8}
-                  strokeDasharray={conn.style === "DASHED" ? "7 5" : undefined}
-                  markerStart={conn.startArrow !== "NONE" ? "url(#canvas-arrow-start)" : undefined}
-                  markerEnd={conn.endArrow !== "NONE" ? "url(#canvas-arrow)" : undefined}
-                />
-                {conn.label ? (
-                  <text
-                    x={labelMid.x}
-                    y={labelMid.y - 4}
-                    fontSize={12}
-                    fill="var(--foreground)"
-                    textAnchor="middle"
-                    style={{ paintOrder: "stroke", stroke: "var(--background)", strokeWidth: 3 }}
-                  >
-                    {conn.label}
-                  </text>
-                ) : null}
-              </g>
-            );
-          })}
-          {connectPreview ? (
-            <line
-              x1={connectPreview.x1}
-              y1={connectPreview.y1}
-              x2={connectPreview.x2}
-              y2={connectPreview.y2}
-              stroke="#2563eb"
-              strokeWidth={1.8}
-              strokeDasharray="6 4"
-              pointerEvents="none"
-            />
-          ) : null}
+          <ConnectionLayer document={document} byId={byId} preview={connectPreview} />
           {document.elements.map((el) => (
             <CanvasElementView
               key={el.id}

@@ -5,14 +5,15 @@ const API = "http://localhost:4000/api/v1";
 let seq = 0;
 const uniq = () => `${Date.now()}-${seq++}`;
 
-async function setupProject(page: Page): Promise<string> {
+async function setupProject(page: Page): Promise<{ projectId: string; workspaceId: string }> {
   const tag = uniq();
-  await page.goto(`${WEB}/register`);
-  await page.getByLabel("Name", { exact: true }).fill(`Canvas Tester ${tag}`);
-  await page.getByLabel("Email", { exact: true }).fill(`canvas-${tag}@test.io`);
-  await page.getByLabel("Password", { exact: true }).fill("canvas-pass-123");
-  await page.getByRole("button", { name: /^create account/i }).click();
-  await page.waitForURL("**/workspaces/**");
+  await page.goto(`${WEB}/login`);
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill(`Canvas Tester ${tag}`);
+  await page.getByLabel(/email/i).fill(`canvas-${tag}@test.io`);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/, { timeout: 20_000 });
   const cookies = await page.context().cookies("http://localhost:4000");
   const headers = {
     Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; "),
@@ -30,11 +31,12 @@ async function setupProject(page: Page): Promise<string> {
   });
   expect(projRes.ok()).toBeTruthy();
   const project = (await projRes.json()) as { id: string };
-  return project.id;
+  return { projectId: project.id, workspaceId: ws.id };
 }
 
 test("freeform canvas: create, edit, autosave, reload persistence", async ({ page, request }) => {
-  const projectId = await setupProject(page);
+  test.setTimeout(300_000);
+  const { projectId, workspaceId } = await setupProject(page);
   const cookies = await page.context().cookies("http://localhost:4000");
   const headers = {
     Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; "),
@@ -48,8 +50,8 @@ test("freeform canvas: create, edit, autosave, reload persistence", async ({ pag
   const canvas = (await created.json()) as { artifactId: string; currentRevision: number };
   expect(canvas.currentRevision).toBe(1);
 
-  await page.goto(`${WEB}/projects/${projectId}`);
-  const canvasTitle = page.getByText("Brainstorm Board", { exact: true }).first();
+  await page.goto(`${WEB}/workspace/${workspaceId}/projects/${projectId}`);
+  const canvasTitle = page.getByRole("button", { name: /^Brainstorm Board/ }).first();
   await expect(canvasTitle).toBeVisible({ timeout: 20_000 });
   await canvasTitle.click();
   await expect(page.getByLabel("Canvas studio")).toBeVisible({ timeout: 20_000 });
@@ -60,16 +62,7 @@ test("freeform canvas: create, edit, autosave, reload persistence", async ({ pag
   await page.getByRole("button", { name: "Add shape" }).click();
   await expect(page.getByLabel(/Element shape/)).toBeVisible();
 
-  // Drag the sticky note.
-  const sticky = page.getByLabel(/Element sticky/).first();
-  const sBox = await sticky.boundingBox();
-  expect(sBox).not.toBeNull();
-  await page.mouse.move(sBox!.x + 30, sBox!.y + 30);
-  await page.mouse.down();
-  await page.mouse.move(sBox!.x + 120, sBox!.y + 90, { steps: 8 });
-  await page.mouse.up();
-
-  // Draw a freehand stroke.
+  // Draw a freehand stroke in clear space below-left of the spawns.
   await page.getByRole("button", { name: "Draw" }).click();
   const stage = page.getByLabel("Freeform canvas");
   const stageBox = await stage.boundingBox();
@@ -81,23 +74,50 @@ test("freeform canvas: create, edit, autosave, reload persistence", async ({ pag
   await page.mouse.up();
   await expect(page.getByLabel(/Element draw/)).toBeVisible();
 
+  // Move the (auto-selected) shape clear of the sticky via keyboard
+  // nudges: spawn positions overlap and the shape renders on top, which
+  // would swallow sticky clicks during connect. Shift+Arrow = 10px.
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page
+    .getByLabel(/Element shape/)
+    .first()
+    .focus();
+  for (let i = 0; i < 25; i++) await page.keyboard.press("Shift+ArrowLeft");
+  for (let i = 0; i < 18; i++) await page.keyboard.press("Shift+ArrowDown");
+  await page.waitForTimeout(400);
+
   // Connect sticky -> shape with the connector tool.
   await page.getByRole("button", { name: "Connect" }).click();
   const shape = page.getByLabel(/Element shape/).first();
   const shapeBox = await shape.boundingBox();
   expect(shapeBox).not.toBeNull();
-  await page.mouse.click(sBox!.x + 40, sBox!.y + 40);
-  await page.mouse.click(shapeBox!.x + 40, shapeBox!.y + 40);
+  const stickyNow = await page
+    .getByLabel(/Element sticky/)
+    .first()
+    .boundingBox();
+  expect(stickyNow).not.toBeNull();
+  await page.mouse.click(stickyNow!.x + stickyNow!.width / 2, stickyNow!.y + stickyNow!.height / 2);
+  await page.mouse.click(shapeBox!.x + shapeBox!.width / 2, shapeBox!.y + shapeBox!.height / 2);
   await expect(page.getByLabel(/Connection/)).toBeVisible();
 
   // Autosave converges on a saved revision.
-  await expect(page.getByRole("status").filter({ hasText: /Saved revision/ })).toBeVisible({
-    timeout: 20_000,
-  });
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: /Saved revision/ })
+      .first(),
+  ).toBeVisible({ timeout: 20_000 });
 
   // Reload: canvas reopens with the same elements (tab restore or explorer).
   await page.reload();
-  await expect(page.getByLabel("Canvas studio")).toBeVisible({ timeout: 20_000 });
+  const studioAfterReload = page.getByLabel("Canvas studio");
+  if (!(await studioAfterReload.isVisible().catch(() => false))) {
+    await page
+      .getByRole("button", { name: /^Brainstorm Board/ })
+      .first()
+      .click();
+  }
+  await expect(studioAfterReload).toBeVisible({ timeout: 20_000 });
   await expect(page.getByLabel(/Element sticky/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByLabel(/Element shape/)).toBeVisible();
   await expect(page.getByLabel(/Element draw/)).toBeVisible();

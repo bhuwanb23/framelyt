@@ -352,6 +352,14 @@ export function CanvasElementView({
       style={{ cursor: "grab", outline: "none" }}
       onPointerDown={(event) => onPointerDown(element, event)}
     >
+      {/* Hit rect: children are pointer-events:none; without it the group gets no events. */}
+      <rect
+        x={0}
+        y={0}
+        width={Math.max(width, 8)}
+        height={Math.max(height, 8)}
+        fill="transparent"
+      />
       {selected ? (
         <rect
           x={-4}
