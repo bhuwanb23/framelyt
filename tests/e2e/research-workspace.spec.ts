@@ -142,6 +142,46 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(workbench.getByText("Second interview note · UNVERIFIED · UPLOAD")).toHaveCount(0);
   await fillSettled(workbench.getByLabel(/filter sources/i), "");
   await expect(workbench).toContainText("Second interview note · UNVERIFIED · UPLOAD");
+  // 3.5.6: manual capture shows extraction status and indexed chunks; source
+  // content is inspectable.
+  await expect(workbench).toContainText("Extraction: MANUAL");
+  await expect(workbench).toContainText(/indexed \d+ chunks/);
+  await workbench.getByRole("button", { name: /inspect source CRM pricing page/i }).click();
+  await expect(workbench.getByLabel(/source content CRM pricing page/i)).toContainText(
+    "Free tier for up to 3 users.",
+  );
+
+  // ---- 3.5.7 Evidence repository: claims, extraction, review, history ----
+  await workbench.getByLabel(/claim source/i).selectOption({ label: "CRM pricing page" });
+  await fillSettled(workbench.getByLabel(/claim text/i), "Free entry tier exists");
+  await fillSettled(workbench.getByLabel(/claim quote/i), "Free tier for up to 3 users.");
+  await workbench.getByRole("button", { name: /^add claim$/i }).click();
+  await expect(workbench).toContainText("Free entry tier exists", { timeout: 15_000 });
+  await expect(workbench).toContainText("User · Free entry tier exists");
+
+  await workbench.getByRole("button", { name: /extract claims from CRM pricing page/i }).click();
+  await expect(workbench).toContainText("AI extracted · Free tier for up to 3 users.", {
+    timeout: 15_000,
+  });
+
+  await workbench.getByLabel("Claim status Free entry tier exists").selectOption("SUPPORTED");
+  await fillSettled(
+    workbench.getByLabel("Review note Free entry tier exists"),
+    "Checked pricing page",
+  );
+  await workbench.getByRole("button", { name: "Review claim Free entry tier exists" }).click();
+  await expect(workspace).toContainText("Claim reviewed: SUPPORTED.", { timeout: 15_000 });
+  await workbench.getByRole("button", { name: "Claim history Free entry tier exists" }).click();
+  await expect(workbench).toContainText("Checked pricing page", { timeout: 15_000 });
+
+  // Compare two captured sources side by side (3.5.7).
+  await workbench.getByLabel("Compare source CRM pricing page").check();
+  await workbench.getByLabel("Compare source Second interview note").check();
+  await workbench.getByRole("button", { name: /compare selected sources/i }).click();
+  const comparison = workbench.getByLabel(/source comparison/i);
+  await expect(comparison).toContainText("CRM pricing page", { timeout: 15_000 });
+  await expect(comparison).toContainText("Second interview note");
+  await workbench.getByRole("button", { name: /close comparison/i }).click();
 
   // ---- Finding with evidence + save to Product Brain ----
   await fillSettled(
@@ -150,9 +190,14 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   );
   await workbench.getByLabel(/finding status/i).selectOption("SUPPORTED");
   await workbench.getByLabel("Link source CRM pricing page").check();
+  // 3.5.7: link a specific claim; the finding navigates to its claim quote.
+  await workbench.getByLabel("Link claim Free entry tier exists").check();
   await workbench.getByRole("button", { name: /^add finding$/i }).click();
   await expect(workbench).toContainText("A free entry tier appears common", { timeout: 15_000 });
   await expect(workbench).toContainText("Evidence: CRM pricing page");
+  await expect(workbench).toContainText(
+    "Claim evidence: “Free tier for up to 3 users.” — CRM pricing page",
+  );
 
   await workbench.getByRole("button", { name: /save to product brain/i }).click();
   await expect(workbench).toContainText("Saved to Product Brain (DRAFT)", { timeout: 15_000 });

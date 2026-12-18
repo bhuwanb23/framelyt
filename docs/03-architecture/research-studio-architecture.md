@@ -2,10 +2,11 @@
 
 Status: 3.5.1 architecture gate. 3.5.2 (Research Workspace), 3.5.3
 (persistent sessions, plans, runs, sources, findings), 3.5.4 (AI research
-planning engine with editable plans and validation), and 3.5.5 (external
-research connectors) are implemented Dec 18, 2026. Next: 3.5.6 (source
-acquisition pipeline) per `docs/plans/stage_3.5.md`. Contracts live in
-`packages/shared/src/research.ts`.
+planning engine with editable plans and validation), 3.5.5 (external
+research connectors), 3.5.6 (source acquisition pipeline), and 3.5.7
+(evidence repository: claims, excerpts, review, history, comparison) are
+implemented Dec 18, 2026. Next: 3.5.8 (research agent runtime) per
+`docs/plans/stage_3.5.md`. Contracts live in `packages/shared/src/research.ts`.
 
 Guiding rule: **extend, don't duplicate.** Research uses the existing Agent
 Runtime, Tool Registry, AI Context Engine, Knowledge Engine, Product Brain,
@@ -234,3 +235,26 @@ flowchart LR
   `GET /research/connectors/health`,
   `POST /research/connectors/:connectorId/search`, `.../fetch`. News and
   repository providers remain unconfigured (no licensed credentials).
+
+## 13. Implemented in 3.5.6–3.5.7 (Dec 18, 2026)
+
+- **3.5.6 acquisition pipeline:** guarded fetch hardened with 512 KB
+  streamed download cap, cloud metadata host blocks, page metadata parsing,
+  and cached robots.txt enforcement. `ResearchAcquisitionService` runs
+  discover -> validate URL/robots -> fetch -> metadata -> sanitize/normalize
+  -> SHA-256 -> session dedupe -> version -> snapshot or excerpt (retention
+  mode `RESEARCH_SNAPSHOT_MODE`) -> `KnowledgeService.ingest` indexing.
+  Sources store original/canonical URL, title, publisher, author, publish
+  date, retrieval time, content type, hash, extraction status, version,
+  chunk count, injection flags. Failed fetches store metadata and status
+  only (no content, no indexing). Manual captures use the same hash,
+  snapshot, and indexing rules.
+- **3.5.7 evidence repository:** `ResearchClaim` rows (source, text, quote,
+  status, origin, normalized text) are separate from raw sources;
+  `ResearchEvidence` can link a finding to a source and/or claim with the
+  exact quote excerpt; `ResearchClaimHistory` is append-only (CREATED,
+  UPDATED, STATUS_CHANGED, REVIEWED, LINKED). Claim extraction goes through
+  the AI gateway and drops any quote not present in the captured source
+  text. Repository view returns sources, claims, finding evidence,
+  duplicate claim groups, and marked contradictions; source comparison
+  covers 2-5 sources; findings link claims and stay grounded.

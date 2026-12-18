@@ -72,6 +72,13 @@ const FINDING_STATUSES: ResearchFindingStatus[] = [
   "CONTRADICTED",
   "ASSUMPTION",
 ];
+const CLAIM_STATUSES: ResearchClaimStatus[] = [
+  "SUPPORTED",
+  "PARTIALLY_SUPPORTED",
+  "UNVERIFIED",
+  "CONTRADICTED",
+  "OUTDATED",
+];
 
 const STATUS_STYLE: Record<ResearchSessionStatus, string> = {
   DRAFT: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
@@ -463,6 +470,7 @@ export function ResearchWorkspace({
         sourceId: claimSourceId,
         text: claimText.trim(),
         quote: claimQuote.trim() || undefined,
+        status: "UNVERIFIED",
       });
       setClaimText("");
       setClaimQuote("");
@@ -591,6 +599,8 @@ export function ResearchWorkspace({
     () => new Map(sources.map((source) => [source.id, source.title])),
     [sources],
   );
+  const claims = useMemo(() => evidence?.claims ?? [], [evidence]);
+  const claimById = useMemo(() => new Map(claims.map((claim) => [claim.id, claim])), [claims]);
 
   const followUps = useMemo(() => {
     if (!active) return [];
@@ -1165,6 +1175,97 @@ export function ResearchWorkspace({
               <div className="mt-4">
                 <h4 className="text-sm font-semibold">Sources ({sources.length})</h4>
                 <form
+                  aria-label="Capture source from URL"
+                  className="mt-2 grid gap-1 text-xs sm:grid-cols-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void acquireSource(active.id);
+                  }}
+                >
+                  <input
+                    aria-label="Capture URL"
+                    value={acquireUrl}
+                    onChange={(event) => setAcquireUrl(event.target.value)}
+                    placeholder="https://... (fetch, extract, hash, index)"
+                    className="rounded border px-2 py-1 sm:col-span-2"
+                  />
+                  <select
+                    aria-label="Capture trust"
+                    value={acquireTrust}
+                    onChange={(event) => setAcquireTrust(event.target.value as ResearchTrust)}
+                    className="rounded border px-2 py-1"
+                  >
+                    {TRUST_LEVELS.map((trust) => (
+                      <option key={trust} value={trust}>
+                        {trust}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={busy || !acquireUrl.trim()}
+                    className="rounded border px-2 py-1 text-xs sm:col-span-3"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    Capture source
+                  </button>
+                </form>
+                {compareSourceIds.length >= 2 ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-1 rounded border px-2 py-1 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                    onClick={() => void compareSelectedSources(active.id)}
+                  >
+                    Compare selected sources ({compareSourceIds.length})
+                  </button>
+                ) : null}
+                {sourceCompare ? (
+                  <div
+                    aria-label="Source comparison"
+                    className="mt-2 rounded border p-2 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="font-medium">Source comparison</p>
+                      <button
+                        type="button"
+                        className="text-[11px] underline"
+                        onClick={() => setSourceCompare(null)}
+                      >
+                        Close comparison
+                      </button>
+                    </div>
+                    <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                      {sourceCompare.sources.map((entry) => (
+                        <div
+                          key={entry.source.id}
+                          className="rounded border p-2"
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          <p className="font-medium">{entry.source.title}</p>
+                          <p style={{ color: "var(--muted)" }}>
+                            {entry.source.publisher ?? "Unknown publisher"} ·{" "}
+                            {entry.source.extractionStatus} · v{entry.source.sourceVersion}
+                          </p>
+                          {entry.claims.length === 0 ? (
+                            <p style={{ color: "var(--muted)" }}>No claims for this source.</p>
+                          ) : (
+                            <ul className="mt-1 space-y-0.5">
+                              {entry.claims.map((claim) => (
+                                <li key={claim.id}>
+                                  {claim.status}: {claim.text}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                <form
                   className="mt-2 grid gap-1 text-xs sm:grid-cols-2"
                   onSubmit={(event) => {
                     event.preventDefault();
@@ -1288,6 +1389,249 @@ export function ResearchWorkspace({
                           Captured {formatTime(source.retrievedAt)} · hash{" "}
                           {source.contentHash.slice(0, 12)}
                         </p>
+                        <p className="mt-1" style={{ color: "var(--muted)" }}>
+                          Extraction: {source.extractionStatus} · v{source.sourceVersion}
+                          {source.knowledgeChunkCount > 0
+                            ? ` · indexed ${source.knowledgeChunkCount} chunks`
+                            : ""}
+                          {source.author ? ` · author ${source.author}` : ""}
+                          {source.publishedAt
+                            ? ` · published ${formatTime(source.publishedAt)}`
+                            : ""}
+                          {source.contentType ? ` · ${source.contentType}` : ""}
+                        </p>
+                        {source.canonicalUrl && source.canonicalUrl !== source.url ? (
+                          <p style={{ color: "var(--muted)" }}>Canonical: {source.canonicalUrl}</p>
+                        ) : null}
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          {(source.snapshot ?? source.excerpt) &&
+                          source.extractionStatus !== "FAILED" &&
+                          source.extractionStatus !== "BLOCKED" ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-label={`Extract claims from ${source.title}`}
+                              className="rounded border px-2 py-0.5 text-[11px]"
+                              style={{ borderColor: "var(--border)" }}
+                              onClick={() => void extractClaims(active.id, source.id)}
+                            >
+                              Extract claims
+                            </button>
+                          ) : null}
+                          {source.snapshot || source.excerpt ? (
+                            <button
+                              type="button"
+                              aria-label={`Inspect source ${source.title}`}
+                              className="rounded border px-2 py-0.5 text-[11px]"
+                              style={{ borderColor: "var(--border)" }}
+                              onClick={() =>
+                                setInspectedSourceId((prev) =>
+                                  prev === source.id ? "" : source.id,
+                                )
+                              }
+                            >
+                              {inspectedSourceId === source.id ? "Hide source" : "Inspect source"}
+                            </button>
+                          ) : null}
+                          <label className="flex items-center gap-1 text-[11px]">
+                            <input
+                              type="checkbox"
+                              aria-label={`Compare source ${source.title}`}
+                              checked={compareSourceIds.includes(source.id)}
+                              onChange={(event) =>
+                                setCompareSourceIds((prev) =>
+                                  event.target.checked
+                                    ? [...prev, source.id]
+                                    : prev.filter((id) => id !== source.id),
+                                )
+                              }
+                            />
+                            <span>Compare</span>
+                          </label>
+                        </div>
+                        {inspectedSourceId === source.id ? (
+                          <div
+                            aria-label={`Source content ${source.title}`}
+                            className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 dark:bg-neutral-900"
+                          >
+                            {source.snapshot ?? source.excerpt}
+                            {source.snapshot ? null : (
+                              <span style={{ color: "var(--muted)" }}>
+                                {" "}
+                                (excerpt only; full snapshot not stored)
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
+                        {source.injectionFlags.length > 0 ? (
+                          <p className="mt-1" style={{ color: "var(--muted)" }}>
+                            Prompt-injection flags: {source.injectionFlags.join(", ")}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* 3.5.7 Evidence repository: claims, review, duplicates, conflicts */}
+              <div className="mt-4">
+                <h4 className="text-sm font-semibold">Evidence repository</h4>
+                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                  Claims ({claims.length}) · Duplicate groups {evidence?.duplicates.length ?? 0} ·
+                  Conflicts {evidence?.conflicts.length ?? 0}
+                </p>
+                {evidence && evidence.conflicts.length > 0 ? (
+                  <ul className="mt-1 space-y-0.5 text-xs">
+                    {evidence.conflicts.map((conflict, index) => (
+                      <li key={conflict.claimId ?? conflict.findingId ?? index}>
+                        Conflict: {conflict.summary}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {evidence && evidence.duplicates.length > 0 ? (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    Duplicate claims:{" "}
+                    {evidence.duplicates
+                      .map((d) => `"${d.normalizedText}" (${d.claimIds.length})`)
+                      .join("; ")}
+                  </p>
+                ) : null}
+                <form
+                  className="mt-2 grid gap-1 text-xs"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void addClaim(active.id);
+                  }}
+                >
+                  <select
+                    aria-label="Claim source"
+                    value={claimSourceId}
+                    onChange={(event) => setClaimSourceId(event.target.value)}
+                    className="rounded border px-2 py-1"
+                  >
+                    <option value="">Select a source</option>
+                    {sources.map((source) => (
+                      <option key={source.id} value={source.id}>
+                        {source.title}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="Claim text"
+                    value={claimText}
+                    onChange={(event) => setClaimText(event.target.value)}
+                    placeholder="Claim statement"
+                    className="rounded border px-2 py-1"
+                  />
+                  <input
+                    aria-label="Claim quote"
+                    value={claimQuote}
+                    onChange={(event) => setClaimQuote(event.target.value)}
+                    placeholder="Exact supporting quote from the source (optional)"
+                    className="rounded border px-2 py-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !claimSourceId || !claimText.trim()}
+                    className="rounded border px-2 py-1 text-xs"
+                    style={{ borderColor: "var(--border)" }}
+                  >
+                    Add claim
+                  </button>
+                </form>
+                {claims.length === 0 ? (
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    No claims yet. Add a claim or extract claims from a captured source.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1">
+                    {claims.map((claim) => (
+                      <li
+                        key={claim.id}
+                        className="rounded border p-2 text-xs"
+                        style={{ borderColor: "var(--border)" }}
+                      >
+                        <p>
+                          <span className="rounded bg-neutral-200 px-1 py-0.5 text-[11px] font-medium dark:bg-neutral-800">
+                            {claim.status}
+                          </span>{" "}
+                          {claim.origin === "AI_EXTRACTED" ? "AI extracted" : "User"} · {claim.text}
+                        </p>
+                        {claim.quote ? (
+                          <p className="mt-1 italic" style={{ color: "var(--muted)" }}>
+                            “{claim.quote}”
+                          </p>
+                        ) : null}
+                        <p className="mt-1" style={{ color: "var(--muted)" }}>
+                          Source: {sourceTitleById.get(claim.sourceId) ?? "Unknown source"}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          <select
+                            aria-label={`Claim status ${claim.text}`}
+                            value={reviewStatusByClaim[claim.id] ?? claim.status}
+                            onChange={(event) =>
+                              setReviewStatusByClaim((prev) => ({
+                                ...prev,
+                                [claim.id]: event.target.value as ResearchClaimStatus,
+                              }))
+                            }
+                            className="rounded border px-1 py-0.5 text-[11px]"
+                          >
+                            {CLAIM_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {status}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            aria-label={`Review note ${claim.text}`}
+                            value={reviewNotes[claim.id] ?? ""}
+                            onChange={(event) =>
+                              setReviewNotes((prev) => ({
+                                ...prev,
+                                [claim.id]: event.target.value,
+                              }))
+                            }
+                            placeholder="Review note"
+                            className="rounded border px-1 py-0.5 text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Review claim ${claim.text}`}
+                            className="rounded border px-2 py-0.5 text-[11px]"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void reviewClaim(active.id, claim)}
+                          >
+                            Review claim
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={`Claim history ${claim.text}`}
+                            className="rounded border px-2 py-0.5 text-[11px]"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void loadClaimHistory(active.id, claim.id)}
+                          >
+                            History
+                          </button>
+                        </div>
+                        {historyByClaim[claim.id] ? (
+                          <ul
+                            className="mt-1 space-y-0.5 text-[11px]"
+                            style={{ color: "var(--muted)" }}
+                          >
+                            {historyByClaim[claim.id]?.map((entry) => (
+                              <li key={entry.id}>
+                                {formatTime(entry.createdAt)} · {entry.action}
+                                {entry.toStatus ? ` → ${entry.toStatus}` : ""}
+                                {entry.note ? ` · ${entry.note}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -1362,6 +1706,33 @@ export function ResearchWorkspace({
                       </div>
                     </fieldset>
                   ) : null}
+                  {claims.length > 0 ? (
+                    <fieldset
+                      className="rounded border p-2"
+                      style={{ borderColor: "var(--border)" }}
+                    >
+                      <legend className="px-1 text-[11px]">Evidence claims</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {claims.map((claim) => (
+                          <label key={claim.id} className="flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              aria-label={`Link claim ${claim.text}`}
+                              checked={findingClaimIds.includes(claim.id)}
+                              onChange={(event) =>
+                                setFindingClaimIds((prev) =>
+                                  event.target.checked
+                                    ? [...prev, claim.id]
+                                    : prev.filter((id) => id !== claim.id),
+                                )
+                              }
+                            />
+                            <span>{claim.text}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ) : null}
                   <button
                     type="submit"
                     disabled={busy || !findingStatement.trim()}
@@ -1407,6 +1778,36 @@ export function ResearchWorkspace({
                             No linked sources.
                           </p>
                         )}
+                        {finding.claimIds.length > 0 ? (
+                          <ul className="mt-1 space-y-0.5" style={{ color: "var(--muted)" }}>
+                            {finding.claimIds.map((claimId) => {
+                              const claim = claimById.get(claimId);
+                              if (!claim) return null;
+                              return (
+                                <li key={claimId}>
+                                  Claim evidence: “{claim.quote ?? claim.text}” —{" "}
+                                  {sourceTitleById.get(claim.sourceId) ?? "Unknown source"}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : null}
+                        {finding.sourceIds.length > 0 || finding.claimIds.length > 0 ? (
+                          <button
+                            type="button"
+                            className="mt-1 rounded border px-2 py-0.5 text-[11px]"
+                            style={{ borderColor: "var(--border)" }}
+                            aria-label={`Inspect evidence for ${finding.statement.slice(0, 40)}`}
+                            onClick={() => {
+                              const sourceId =
+                                claimById.get(finding.claimIds[0] ?? "")?.sourceId ??
+                                finding.sourceIds[0];
+                              if (sourceId) setInspectedSourceId(sourceId);
+                            }}
+                          >
+                            Inspect evidence
+                          </button>
+                        ) : null}
                         <div className="mt-1 flex items-center gap-2">
                           {finding.brainEntityId ? (
                             <span className="text-[11px]" style={{ color: "var(--muted)" }}>
@@ -1530,8 +1931,8 @@ export function ResearchWorkspace({
                 {error ? 1 : 0}.
               </p>
               <p style={{ color: "var(--muted)" }}>
-                Usage and cost: not measured yet (test provider only). Automated source extraction
-                arrives in 3.5.6.
+                Usage and cost: not measured yet (test provider only). Automated extraction,
+                indexing, and evidence review are active.
               </p>
               <div className="mt-2" aria-label="Research connectors">
                 <p className="font-medium">External connectors</p>
