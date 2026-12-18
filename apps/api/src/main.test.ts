@@ -10209,4 +10209,293 @@ describe("API integration", () => {
       else process.env.RESEARCH_SNAPSHOT_MODE = savedMode;
     }
   }, 30000);
+  it("Subphase 3.5.8: bounded runtime executes SEARCH→FETCH→EXTRACT→COVERAGE→VERIFY→SYNTHESIZE with durable steps, pause/resume, cancel, and clean tools-unavailable stop", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`rt-owner-${stamp}@example.com`, "Runtime Owner");
+    const viewerEmail = `rt-viewer-${stamp}@example.com`;
+    const outsiderEmail = `rt-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Runtime Viewer");
+    await register(outsiderEmail, "Runtime Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Runtime WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Runtime Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "Acme pricing investigation",
+        question: "What pricing does Acme offer?",
+        capability: "COMPETITOR",
+        limits: { maxSources: 10, maxToolCalls: 50, tokenBudget: 4000, maxDurationMs: 900000 },
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // Deterministic plan via the fake provider, then pin search + coverage.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({
+        steps: planned.body.steps,
+        searchQueries: ["acme pricing evidence"],
+        coverageCriteria: ["At least 1 pricing claim"],
+      })
+      .expect(200);
+    await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .send({ status: "APPROVED" })
+      .expect(200);
+
+    // Fake search + fetch (no network): one search endpoint, one page.
+    const web = app.get(WebResearchService);
+    const savedFetchImpl = web.fetchImpl;
+    const savedSkipDns = web.skipDnsCheck;
+    const savedRate = process.env.WEB_RESEARCH_RATE_PER_MIN;
+    const savedSearchUrl = process.env.WEB_SEARCH_API_URL;
+    const savedSearchKey = process.env.WEB_SEARCH_API_KEY;
+    const pricingHtml =
+      `<html><head><title>Acme Pricing</title></head>` +
+      `<body><p>The competitor offers a free tier for up to three users.</p>` +
+      `<p>Paid pricing starts at 24 dollars per user each month.</p></body></html>`;
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(url);
+      if (parsed.hostname === "search.example.com") {
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                title: "Acme Pricing",
+                url: "https://example.com/pricing",
+                snippet: "Acme pricing and plans",
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (parsed.pathname === "/robots.txt") {
+        return new Response("User-agent: *\nAllow: /\n", {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        });
+      }
+      if (parsed.hostname === "example.com" && parsed.pathname === "/pricing") {
+        return new Response(pricingHtml, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      return new Response("not found", { status: 404, headers: { "content-type": "text/plain" } });
+    }) as unknown as typeof fetch;
+    web.fetchImpl = fakeFetch;
+    web.skipDnsCheck = true;
+    process.env.WEB_RESEARCH_RATE_PER_MIN = "1000";
+    process.env.WEB_SEARCH_API_URL = "https://search.example.com/query";
+    delete process.env.WEB_SEARCH_API_KEY;
+
+    try {
+      const runRes = await api()
+        .post(`/api/v1/research/${sessionId}/runs`)
+        .set("Cookie", owner)
+        .expect(201);
+      const runId = runRes.body.id as string;
+      expect(runRes.body.status).toBe("QUEUED");
+      expect(runRes.body.stopReason).toBeNull();
+      expect(runRes.body.stepCount).toBe(0);
+
+      // Step 1 SEARCH, step 2 FETCH, then pause blocks execution.
+      const step1 = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/step`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(step1.body.step.kind).toBe("SEARCH");
+      expect(step1.body.step.seq).toBe(1);
+      expect(step1.body.run.status).toBe("RUNNING");
+      const step2 = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/step`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(step2.body.step.kind).toBe("FETCH");
+
+      const paused = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/pause`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(paused.body.status).toBe("PAUSED");
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/step`)
+        .set("Cookie", owner)
+        .expect(409);
+
+      const resumed = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/resume`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(resumed.body.status).toBe("RUNNING");
+
+      const finished = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/execute`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(finished.body.status).toBe("COMPLETED");
+      expect(finished.body.stopReason).toBe("COVERAGE_SATISFIED");
+      expect(finished.body.completedAt).toBeTruthy();
+
+      const stepsRes = await api()
+        .get(`/api/v1/research/${sessionId}/runs/${runId}/steps`)
+        .set("Cookie", owner)
+        .expect(200);
+      const kinds = (stepsRes.body as Array<{ kind: string; seq: number }>).map((s) => s.kind);
+      expect(kinds).toEqual(["SEARCH", "FETCH", "EXTRACT", "COVERAGE", "VERIFY", "SYNTHESIZE"]);
+      const seqs = (stepsRes.body as Array<{ seq: number }>).map((s) => s.seq);
+      expect(seqs).toEqual([1, 2, 3, 4, 5, 6]);
+      const coverageStep = (
+        stepsRes.body as Array<{ kind: string; detail: Record<string, unknown> }>
+      ).find((s) => s.kind === "COVERAGE");
+      expect(coverageStep?.detail.satisfied).toBe(true);
+      expect(finished.body.stepCount).toBe(6);
+
+      // Terminal runs refuse further steps.
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/step`)
+        .set("Cookie", owner)
+        .expect(409);
+
+      // Evidence: one captured source, grounded claims, drafted findings.
+      const sources = await api()
+        .get(`/api/v1/research/${sessionId}/sources`)
+        .set("Cookie", owner)
+        .expect(200);
+      expect(sources.body.length).toBeGreaterThanOrEqual(1);
+      const repo = await api()
+        .get(`/api/v1/research/${sessionId}/evidence`)
+        .set("Cookie", owner)
+        .expect(200);
+      expect(repo.body.claims.length).toBeGreaterThanOrEqual(1);
+      const findings = await api()
+        .get(`/api/v1/research/${sessionId}/findings`)
+        .set("Cookie", owner)
+        .expect(200);
+      expect(findings.body.length).toBeGreaterThanOrEqual(1);
+
+      // Cancel preserves evidence gathered so far.
+      const run2 = await api()
+        .post(`/api/v1/research/${sessionId}/runs`)
+        .set("Cookie", owner)
+        .expect(201);
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/${run2.body.id}/step`)
+        .set("Cookie", owner)
+        .expect(201);
+      const cancelled = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${run2.body.id}/cancel`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(cancelled.body.status).toBe("CANCELLED");
+      expect(cancelled.body.stopReason).toBe("USER_CANCELLED");
+
+      // Without a search provider the run stops cleanly, evidence intact.
+      const sourcesBefore = (
+        await api().get(`/api/v1/research/${sessionId}/sources`).set("Cookie", owner).expect(200)
+      ).body.length as number;
+      delete process.env.WEB_SEARCH_API_URL;
+      const run3 = await api()
+        .post(`/api/v1/research/${sessionId}/runs`)
+        .set("Cookie", owner)
+        .expect(201);
+      const unavailable = await api()
+        .post(`/api/v1/research/${sessionId}/runs/${run3.body.id}/execute`)
+        .set("Cookie", owner)
+        .expect(201);
+      expect(unavailable.body.status).toBe("COMPLETED");
+      expect(unavailable.body.stopReason).toBe("TOOLS_UNAVAILABLE");
+      const sourcesAfter = (
+        await api().get(`/api/v1/research/${sessionId}/sources`).set("Cookie", owner).expect(200)
+      ).body.length as number;
+      expect(sourcesAfter).toBe(sourcesBefore);
+      process.env.WEB_SEARCH_API_URL = "https://search.example.com/query";
+
+      // Authz: outsider 404, viewer 403 on mutations, viewer may read steps.
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/step`)
+        .set("Cookie", outsider)
+        .expect(404);
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/step`)
+        .set("Cookie", viewer)
+        .expect(403);
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/${runId}/execute`)
+        .set("Cookie", viewer)
+        .expect(403);
+      await api()
+        .get(`/api/v1/research/${sessionId}/runs/${runId}/steps`)
+        .set("Cookie", viewer)
+        .expect(200);
+      await api()
+        .get(`/api/v1/research/${sessionId}/runs/${runId}/steps`)
+        .set("Cookie", outsider)
+        .expect(404);
+      await api()
+        .post(`/api/v1/research/${sessionId}/runs/does-not-exist/step`)
+        .set("Cookie", owner)
+        .expect(404);
+    } finally {
+      web.fetchImpl = savedFetchImpl;
+      web.skipDnsCheck = savedSkipDns;
+      if (savedRate === undefined) delete process.env.WEB_RESEARCH_RATE_PER_MIN;
+      else process.env.WEB_RESEARCH_RATE_PER_MIN = savedRate;
+      if (savedSearchUrl === undefined) delete process.env.WEB_SEARCH_API_URL;
+      else process.env.WEB_SEARCH_API_URL = savedSearchUrl;
+      if (savedSearchKey === undefined) delete process.env.WEB_SEARCH_API_KEY;
+      else process.env.WEB_SEARCH_API_KEY = savedSearchKey;
+    }
+  }, 120000);
 });

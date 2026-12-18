@@ -6,7 +6,9 @@ import { KnowledgeModule } from "../knowledge/knowledge.module.js";
 import { ProductBrainModule } from "../product-brain/product-brain.module.js";
 import { ResearchAcquisitionService } from "./research-acquisition.service.js";
 import { ResearchConnectorsService } from "./research-connectors.service.js";
+import { ResearchEnginesService } from "./research-engines.service.js";
 import { ResearchEvidenceService } from "./research-evidence.service.js";
+import { ResearchRuntimeService } from "./research-runtime.service.js";
 import { ResearchController } from "./research.controller.js";
 import { ResearchService } from "./research.service.js";
 
@@ -18,12 +20,16 @@ import { ResearchService } from "./research.service.js";
     ResearchConnectorsService,
     ResearchAcquisitionService,
     ResearchEvidenceService,
+    ResearchRuntimeService,
+    ResearchEnginesService,
   ],
   exports: [
     ResearchService,
     ResearchConnectorsService,
     ResearchAcquisitionService,
     ResearchEvidenceService,
+    ResearchRuntimeService,
+    ResearchEnginesService,
   ],
 })
 export class ResearchModule {}

@@ -66,6 +66,7 @@ type RunRow = {
   planId: string | null;
   status: string;
   limitsJson: string;
+  stopReason: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
   createdBy: string;
@@ -139,12 +140,16 @@ function toPlanDto(row: PlanRow): ResearchPlanDto {
   };
 }
 
-function toRunDto(row: RunRow): ResearchRunDto {
+function toRunDto(row: RunRow, stepCount = 0): ResearchRunDto {
   return {
     id: row.id,
     sessionId: row.sessionId,
     status: row.status as ResearchRunDto["status"],
     limits: toLimits(row.limitsJson),
+    // 3.5.8: stopReason/stepCount ride the DTO; the runtime service owns
+    // setting them, listRuns supplies real counts via groupBy.
+    stopReason: (row.stopReason ?? null) as ResearchRunDto["stopReason"],
+    stepCount,
     startedAt: row.startedAt?.toISOString() ?? null,
     completedAt: row.completedAt?.toISOString() ?? null,
     createdBy: row.createdBy,
@@ -159,6 +164,97 @@ function truncate(text: string, max: number): string {
 
 const PLAN_TOOL_HINT =
   "knowledge.search, product_entity.search, artifact.read, web.search, web.fetch_page, research_summary.create_draft";
+
+/**
+ * 3.5.9: deterministic MARKET blueprint. Replaces gateway free-form steps
+ * with the §12 coverage areas; gateway summary/scope/budget/queries stay.
+ */
+function applyMarketBlueprint(plan: ResearchPlan): ResearchPlan {
+  const step = (
+    n: number,
+    objective: string,
+    questions: string[],
+    dependencies: string[],
+    outputs: string[],
+    criteria: string[],
+  ): ResearchPlanStep => ({
+    id: `step-${n}`,
+    objective,
+    capability: "MARKET",
+    requiredTools: ["knowledge.search", "web.search", "web.fetch_page"],
+    expectedOutput: outputs[0] ?? "Step output",
+    completionCondition: criteria[0] ?? "Step criteria met",
+    questions,
+    sourceTypes: ["PRODUCT_BRAIN", "WEB"],
+    dependencies,
+    expectedOutputs: outputs,
+    completionCriteria: criteria,
+  });
+  const steps: ResearchPlanStep[] = [
+    step(
+      1,
+      "Map the market landscape and definitions",
+      ["How is this market defined and bounded?", "Who are the major participants?"],
+      [],
+      ["Landscape summary"],
+      ["Landscape described with cited claims"],
+    ),
+    step(
+      2,
+      "Segment the market by customer type and geography",
+      ["Which segments exist?", "How large is each segment?"],
+      ["step-1"],
+      ["Segment and geography breakdown"],
+      ["Segments enumerated with evidence"],
+    ),
+    step(
+      3,
+      "Size the market (TAM, SAM, SOM) with typed provenance",
+      ["What is the total addressable market?", "What is serviceable and obtainable?"],
+      ["step-2"],
+      ["TAM/SAM/SOM figures with provenance"],
+      ["Every figure typed PUBLISHED, CALCULATED, ASSUMPTION, or UNSUPPORTED"],
+    ),
+    step(
+      4,
+      "Identify growth drivers and trends",
+      ["What is driving growth?", "Which trends matter now?"],
+      ["step-1"],
+      ["Growth drivers and trends"],
+      ["Drivers and trends cited from evidence"],
+    ),
+    step(
+      5,
+      "Assess barriers and regulation",
+      ["What blocks entry or growth?", "Which regulations apply?"],
+      ["step-1"],
+      ["Barriers and regulatory notes"],
+      ["Barriers and regulation documented or marked unknown"],
+    ),
+    step(
+      6,
+      "Synthesize the opportunity",
+      ["Where is the opportunity?", "What should be pursued first?"],
+      ["step-3", "step-4", "step-5"],
+      ["Opportunity statement"],
+      ["Opportunity statement grounded in cited claims"],
+    ),
+  ];
+  const blueprintQueries = [
+    "market landscape segments",
+    "TAM SAM SOM market sizing",
+    "market growth drivers barriers regulation",
+  ];
+  const searchQueries = [...new Set([...plan.searchQueries, ...blueprintQueries])].slice(0, 30);
+  const coverageCriteria = [
+    ...new Set([
+      ...plan.coverageCriteria,
+      "Sizing figures typed with provenance",
+      "Segments and geographies covered",
+    ]),
+  ].slice(0, 20);
+  return { ...plan, steps, searchQueries, coverageCriteria };
+}
 
 /** 3.5.4: session-derived scope fields. Never invented by the model. */
 function sessionScopeFields(
@@ -460,11 +556,17 @@ export class ResearchService {
       throw new BadRequestException("AI planning returned an invalid plan. Nothing was saved.");
     }
     validatePlanGraph(parsed.data.steps);
-    return {
+    const plan: ResearchPlan = {
       ...parsed.data,
       ...scopeFields,
       budget: clampPlanBudget(parsed.data.budget, session),
     };
+    // 3.5.9: MARKET sessions get the deterministic market blueprint scaffold
+    // (landscape → segmentation → sizing → drivers → barriers/regulation →
+    // opportunity) instead of free-form gateway steps. Summary, scope,
+    // budget, and gateway queries/criteria are preserved.
+    if (session.capability === "MARKET") return applyMarketBlueprint(plan);
+    return plan;
   }
 
   private async storePlan(
@@ -583,7 +685,16 @@ export class ResearchService {
       orderBy: { createdAt: "desc" },
       take: 50,
     });
-    return rows.map((row) => toRunDto(row as RunRow));
+    // 3.5.8: real step counts for the run DTOs.
+    const grouped = rows.length
+      ? await prisma.researchRunStep.groupBy({
+          by: ["runId"],
+          where: { runId: { in: rows.map((r) => r.id) } },
+          _count: { _all: true },
+        })
+      : [];
+    const counts = new Map(grouped.map((g) => [g.runId, g._count._all]));
+    return rows.map((row) => toRunDto(row as RunRow, counts.get(row.id) ?? 0));
   }
 
   async listSources(userId: string, sessionId: string): Promise<ResearchSource[]> {

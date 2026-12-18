@@ -309,6 +309,7 @@ export type ResearchSessionDetail = z.infer<typeof researchSessionDetailSchema>;
 export const researchRunStatusSchema = z.enum([
   "QUEUED",
   "RUNNING",
+  "PAUSED",
   "COMPLETED",
   "FAILED",
   "CANCELLED",
@@ -320,12 +321,27 @@ export const researchRunDtoSchema = z.object({
   sessionId: idSchema,
   status: researchRunStatusSchema,
   limits: researchLimitsSchema,
+  // 3.5.8 runtime: why the run stopped (null while queued/running/paused).
+  stopReason: z
+    .enum([
+      "COVERAGE_SATISFIED",
+      "BUDGET_EXHAUSTED",
+      "TIME_EXHAUSTED",
+      "USER_CANCELLED",
+      "TOOLS_UNAVAILABLE",
+      "STEP_LIMIT",
+      "SOURCE_LIMIT",
+      "FAILED",
+    ])
+    .nullable(),
+  stepCount: z.number().int().min(0),
   startedAt: timestampSchema.nullable(),
   completedAt: timestampSchema.nullable(),
   createdBy: idSchema,
   createdAt: timestampSchema,
 });
 export type ResearchRunDto = z.infer<typeof researchRunDtoSchema>;
+export type ResearchStopReason = NonNullable<ResearchRunDto["stopReason"]>;
 
 /** Research event names (3.5.1.4). Payloads carry ids, never secrets. */
 export const researchEventTypeSchema = z.enum([
@@ -595,6 +611,207 @@ export const researchConnectorFetchRequestSchema = z
 export type ResearchConnectorFetchRequestInput = z.infer<
   typeof researchConnectorFetchRequestSchema
 >;
+
+/* ------------------------------------------------------------------ */
+/* Stage 3.5.8: research agent runtime contracts                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Spec safety caps for one run (§11). Effective limits are the session
+ * limits clamped to these caps by the runtime service.
+ */
+export const researchRuntimeLimitsSchema = z
+  .object({
+    maxSteps: z.number().int().min(1).max(200).default(30),
+    maxSources: z.number().int().min(1).max(50).default(50),
+    maxDurationMs: z.number().int().min(1000).max(900_000).default(900_000),
+    maxConcurrentFetches: z.number().int().min(1).max(5).default(5),
+    maxRefinementRounds: z.number().int().min(0).max(10).default(3),
+  })
+  .strict();
+export type ResearchRuntimeLimits = z.infer<typeof researchRuntimeLimitsSchema>;
+
+export const researchRunStepKindSchema = z.enum([
+  "SEARCH",
+  "FETCH",
+  "EXTRACT",
+  "COVERAGE",
+  "REFINE",
+  "VERIFY",
+  "SYNTHESIZE",
+]);
+export type ResearchRunStepKind = z.infer<typeof researchRunStepKindSchema>;
+
+export const researchRunStepStatusSchema = z.enum(["RUNNING", "COMPLETED", "FAILED", "SKIPPED"]);
+export type ResearchRunStepStatus = z.infer<typeof researchRunStepStatusSchema>;
+
+/** One durable runtime checkpoint. `detail` is kind-specific and ids-only. */
+export const researchRunStepSchema = z.object({
+  id: idSchema,
+  runId: idSchema,
+  seq: z.number().int().min(1),
+  kind: researchRunStepKindSchema,
+  status: researchRunStepStatusSchema,
+  detail: z.record(z.string(), z.unknown()).default({}),
+  createdAt: timestampSchema,
+});
+export type ResearchRunStep = z.infer<typeof researchRunStepSchema>;
+
+/** 3.5.8 REFINE step model output: follow-up search queries only. */
+export const researchRefinementSchema = z
+  .object({
+    queries: z.array(z.string().trim().min(1).max(300)).min(1).max(5),
+  })
+  .strict();
+export type ResearchRefinement = z.infer<typeof researchRefinementSchema>;
+
+/**
+ * 3.5.8 SYNTHESIZE step model output. Findings may only cite claim ids
+ * that exist in the session; ungrounded citations are dropped.
+ */
+export const researchSynthesisSchema = z
+  .object({
+    findings: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(200).optional(),
+            statement: z.string().trim().min(1).max(2000),
+            claimIds: z.array(idSchema).min(1).max(10),
+            confidence: z.enum(["HIGH", "MEDIUM", "LOW"]).optional(),
+          })
+          .strict(),
+      )
+      .max(20),
+  })
+  .strict();
+export type ResearchSynthesis = z.infer<typeof researchSynthesisSchema>;
+
+/** Deterministic coverage evaluation result (3.5.8 COVERAGE step). */
+export const researchCoverageCriterionResultSchema = z.object({
+  criterion: z.string().min(1),
+  met: z.boolean(),
+  required: z.number().int().min(0),
+  evidenceCount: z.number().int().min(0),
+});
+export type ResearchCoverageCriterionResult = z.infer<typeof researchCoverageCriterionResultSchema>;
+
+export const researchCoverageSummarySchema = z.object({
+  criteria: z.array(researchCoverageCriterionResultSchema),
+  queriesTotal: z.number().int().min(0),
+  queriesDone: z.number().int().min(0),
+  sourcesAcquired: z.number().int().min(0),
+  claimsExtracted: z.number().int().min(0),
+  satisfied: z.boolean(),
+});
+export type ResearchCoverageSummary = z.infer<typeof researchCoverageSummarySchema>;
+
+// ---------------------------------------------------------------------------
+// 3.5.9: Market Research Engine. Every sizing figure is typed by provenance:
+// PUBLISHED (cites a session claim/source), CALCULATED (amount must equal
+// the product of its traced inputs; the server recomputes), ASSUMPTION
+// (explicitly unverified), or UNSUPPORTED (no provenance — never a number).
+// The server downgrades figures whose provenance does not check out.
+// ---------------------------------------------------------------------------
+
+export const marketSizingFigureTypeSchema = z.enum([
+  "PUBLISHED",
+  "CALCULATED",
+  "ASSUMPTION",
+  "UNSUPPORTED",
+]);
+export type MarketSizingFigureType = z.infer<typeof marketSizingFigureTypeSchema>;
+
+export const marketSizingTierSchema = z.enum(["TAM", "SAM", "SOM"]);
+export type MarketSizingTier = z.infer<typeof marketSizingTierSchema>;
+
+export const marketSizingInputSchema = z
+  .object({
+    label: z.string().trim().min(1).max(200),
+    value: z.number().finite(),
+    kind: z.enum(["CLAIM", "SOURCE", "ASSUMPTION"]),
+    claimId: idSchema.nullable().default(null),
+    sourceId: idSchema.nullable().default(null),
+  })
+  .strict();
+export type MarketSizingInput = z.infer<typeof marketSizingInputSchema>;
+
+export const marketSizingFigureSchema = z
+  .object({
+    tier: marketSizingTierSchema,
+    label: z.string().trim().min(1).max(200),
+    type: marketSizingFigureTypeSchema,
+    amount: z.number().finite().nullable().default(null),
+    currency: z.string().trim().min(1).max(8).nullable().default(null),
+    claimId: idSchema.nullable().default(null),
+    sourceId: idSchema.nullable().default(null),
+    formula: z.string().trim().min(1).max(500).nullable().default(null),
+    inputs: z.array(marketSizingInputSchema).max(10).default([]),
+    note: z.string().trim().max(500).nullable().default(null),
+  })
+  .strict();
+export type MarketSizingFigure = z.infer<typeof marketSizingFigureSchema>;
+
+export const marketReportSectionItemSchema = z
+  .object({
+    statement: z.string().trim().min(1).max(1000),
+    claimIds: z.array(idSchema).max(10).default([]),
+  })
+  .strict();
+export type MarketReportSectionItem = z.infer<typeof marketReportSectionItemSchema>;
+
+export const marketSegmentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    description: z.string().trim().min(1).max(1000),
+    claimIds: z.array(idSchema).max(10).default([]),
+  })
+  .strict();
+export type MarketSegment = z.infer<typeof marketSegmentSchema>;
+
+export const marketReportSchema = z
+  .object({
+    landscape: z.string().trim().min(1).max(4000),
+    segments: z.array(marketSegmentSchema).max(20).default([]),
+    geography: z.array(marketSegmentSchema).max(20).default([]),
+    trends: z.array(marketReportSectionItemSchema).max(20).default([]),
+    growthDrivers: z.array(marketReportSectionItemSchema).max(20).default([]),
+    barriers: z.array(marketReportSectionItemSchema).max(20).default([]),
+    regulatory: z.array(marketReportSectionItemSchema).max(20).default([]),
+    opportunity: z.string().trim().min(1).max(4000),
+    sizing: z
+      .object({
+        tam: marketSizingFigureSchema.nullable().default(null),
+        sam: marketSizingFigureSchema.nullable().default(null),
+        som: marketSizingFigureSchema.nullable().default(null),
+      })
+      .strict(),
+  })
+  .strict();
+export type MarketReport = z.infer<typeof marketReportSchema>;
+
+export const generateMarketAnalysisRequestSchema = z
+  .object({
+    runId: idSchema.nullable().optional(),
+  })
+  .strict();
+export type GenerateMarketAnalysisRequestInput = z.infer<
+  typeof generateMarketAnalysisRequestSchema
+>;
+
+/** Persisted market analysis snapshot (3.5.9 `research_analyses` row). */
+export const marketAnalysisDtoSchema = z
+  .object({
+    id: idSchema,
+    sessionId: idSchema,
+    kind: z.literal("MARKET"),
+    runId: idSchema.nullable(),
+    report: marketReportSchema,
+    createdBy: idSchema,
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type MarketAnalysisDto = z.infer<typeof marketAnalysisDtoSchema>;
 
 export interface ResearchService {
   create(context: ResearchActorContext, input: CreateResearchInput): Promise<ResearchSessionDto>;

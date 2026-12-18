@@ -18,6 +18,7 @@ import {
   createResearchRequestSchema,
   createResearchSourceInputSchema,
   discoverResearchSourcesRequestSchema,
+  generateMarketAnalysisRequestSchema,
   researchConnectorFetchRequestSchema,
   researchConnectorSearchRequestSchema,
   researchPlanEditRequestSchema,
@@ -32,6 +33,8 @@ import {
   type DiscoveredResearchSource,
   type DiscoverResearchSourcesRequestInput,
   type ExtractResearchClaimsResult,
+  type GenerateMarketAnalysisRequestInput,
+  type MarketAnalysisDto,
   type ResearchClaim,
   type ResearchClaimHistoryEntry,
   type ResearchEvidenceRepository,
@@ -46,6 +49,7 @@ import {
   type ResearchPlanDto,
   type ResearchPlanEditRequestInput,
   type ResearchRunDto,
+  type ResearchRunStep,
   type ResearchSessionDetail,
   type ResearchSource,
   type UpdateResearchRequestInput,
@@ -58,7 +62,9 @@ import {
   type ConnectorFetchResponse,
   type ConnectorSearchResponse,
 } from "./research-connectors.service.js";
+import { ResearchEnginesService } from "./research-engines.service.js";
 import { ResearchEvidenceService } from "./research-evidence.service.js";
+import { ResearchRuntimeService } from "./research-runtime.service.js";
 import { ResearchService } from "./research.service.js";
 
 /**
@@ -77,6 +83,8 @@ export class ResearchController {
     @Inject(ResearchConnectorsService) private readonly connectors: ResearchConnectorsService,
     @Inject(ResearchAcquisitionService) private readonly acquisition: ResearchAcquisitionService,
     @Inject(ResearchEvidenceService) private readonly evidence: ResearchEvidenceService,
+    @Inject(ResearchRuntimeService) private readonly runtime: ResearchRuntimeService,
+    @Inject(ResearchEnginesService) private readonly engines: ResearchEnginesService,
   ) {}
 
   @Post("projects/:id/research")
@@ -176,6 +184,99 @@ export class ResearchController {
   @ApiOperation({ summary: "List research runs for a session" })
   listRuns(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ResearchRunDto[]> {
     return this.research.listRuns(req.user?.id ?? "", id);
+  }
+
+  // 3.5.8: bounded stepwise runtime execution (no background queue; each
+  // call executes a deterministic, durable sequence of checkpointed steps).
+  @Post("research/:id/runs/:runId/step")
+  @ApiOperation({ summary: "Execute the next runtime step of a run (member+)" })
+  executeStep(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("runId") runId: string,
+  ): Promise<{ run: ResearchRunDto; step: ResearchRunStep | null }> {
+    return this.runtime.executeNextStep(req.user?.id ?? "", id, runId);
+  }
+
+  @Post("research/:id/runs/:runId/execute")
+  @ApiOperation({ summary: "Run a research run to completion within its limits (member+)" })
+  executeRun(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("runId") runId: string,
+  ): Promise<ResearchRunDto> {
+    return this.runtime.executeAll(req.user?.id ?? "", id, runId);
+  }
+
+  @Post("research/:id/runs/:runId/pause")
+  @ApiOperation({ summary: "Pause a running research run (member+)" })
+  pauseRun(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("runId") runId: string,
+  ): Promise<ResearchRunDto> {
+    return this.runtime.pauseRun(req.user?.id ?? "", id, runId);
+  }
+
+  @Post("research/:id/runs/:runId/resume")
+  @ApiOperation({ summary: "Resume a paused research run (member+)" })
+  resumeRun(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("runId") runId: string,
+  ): Promise<ResearchRunDto> {
+    return this.runtime.resumeRun(req.user?.id ?? "", id, runId);
+  }
+
+  @Post("research/:id/runs/:runId/cancel")
+  @ApiOperation({ summary: "Cancel a research run, preserving evidence (member+)" })
+  cancelRun(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("runId") runId: string,
+  ): Promise<ResearchRunDto> {
+    return this.runtime.cancelRun(req.user?.id ?? "", id, runId);
+  }
+
+  @Get("research/:id/runs/:runId/steps")
+  @ApiOperation({ summary: "List the durable step timeline of a run" })
+  listRunSteps(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("runId") runId: string,
+  ): Promise<ResearchRunStep[]> {
+    return this.runtime.listSteps(req.user?.id ?? "", id, runId);
+  }
+
+  // 3.5.9: lean market engine — validated synthesis persisted as a snapshot.
+  @Post("research/:id/market-analysis")
+  @ApiOperation({ summary: "Generate a market analysis from session claims (member+)" })
+  generateMarketAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateMarketAnalysisRequestSchema))
+    body: GenerateMarketAnalysisRequestInput,
+  ): Promise<MarketAnalysisDto> {
+    return this.engines.generateMarketAnalysis(req.user?.id ?? "", id, body.runId ?? null);
+  }
+
+  @Get("research/:id/market-analysis")
+  @ApiOperation({ summary: "List market analysis snapshots for a session" })
+  listMarketAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<MarketAnalysisDto[]> {
+    return this.engines.listMarketAnalyses(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/market-analysis/:analysisId")
+  @ApiOperation({ summary: "Get one market analysis snapshot" })
+  getMarketAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<MarketAnalysisDto> {
+    return this.engines.getMarketAnalysis(req.user?.id ?? "", id, analysisId);
   }
 
   @Get("research/:id/sources")

@@ -427,6 +427,119 @@ export class TestAiProvider implements AiProvider {
         },
       };
     }
+    // 3.5.8: deterministic fake refinement queries from unmet criteria.
+    if (source.includes("RESEARCH_REFINE_JSON_REQUEST")) {
+      const section = source.split("UNMET CRITERIA:")[1] ?? "";
+      const queries = section
+        .split("\n")
+        .map((line) => line.trim().replace(/^-\s*/, ""))
+        .filter(Boolean)
+        .slice(0, 3)
+        .map((criterion) => `${criterion.replace(/\s+/g, " ").slice(0, 120)} evidence`);
+      payload = { queries: queries.length > 0 ? queries : ["additional evidence"] };
+    }
+    // 3.5.9: deterministic fake market report from the claim/source catalog.
+    // TAM cites the first catalogued claim; SAM is CALCULATED with a wrong
+    // amount on purpose (the server must recompute it from inputs); SOM is
+    // UNSUPPORTED because no catalogued evidence supports it.
+    if (source.includes("RESEARCH_MARKET_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        text: m[2]!.trim(),
+      }));
+      const sources = [...source.matchAll(/SOURCE ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        title: m[2]!.trim(),
+      }));
+      const itemsFor = (pattern: RegExp, limit: number) =>
+        claims
+          .filter((claim) => pattern.test(claim.text))
+          .slice(0, limit)
+          .map((claim) => ({ statement: claim.text.slice(0, 300), claimIds: [claim.id] }));
+      const first = claims[0];
+      payload = {
+        landscape: `Market landscape synthesized from ${claims.length} catalogued claim(s).`,
+        segments: first
+          ? [
+              {
+                name: "Evidence segment",
+                description: first.text.slice(0, 300),
+                claimIds: [first.id],
+              },
+            ]
+          : [],
+        geography: [],
+        trends: itemsFor(/more|percent|growth|increasing|free/i, 3),
+        growthDrivers: itemsFor(/free|helps|enables|offers/i, 3),
+        barriers: itemsFor(/cost|price|paid/i, 3),
+        regulatory: itemsFor(/regulation|compliance|law/i, 3),
+        opportunity: `Opportunity derived from catalogued evidence (${claims.length} claim(s)).`,
+        sizing: {
+          tam: {
+            tier: "TAM",
+            label: "Total addressable market",
+            type: "PUBLISHED",
+            amount: 1250000,
+            currency: "USD",
+            claimId: first?.id ?? null,
+            sourceId: sources[0]?.id ?? null,
+            formula: null,
+            inputs: [],
+            note: null,
+          },
+          sam: {
+            tier: "SAM",
+            label: "Serviceable available market",
+            type: "CALCULATED",
+            amount: 999999,
+            currency: "USD",
+            claimId: null,
+            sourceId: null,
+            formula: "businesses × annual spend per business",
+            inputs: [
+              {
+                label: "Businesses",
+                value: 10000,
+                kind: "ASSUMPTION",
+                claimId: null,
+                sourceId: null,
+              },
+              {
+                label: "Annual spend per business",
+                value: 120,
+                kind: "ASSUMPTION",
+                claimId: null,
+                sourceId: null,
+              },
+            ],
+            note: null,
+          },
+          som: {
+            tier: "SOM",
+            label: "Serviceable obtainable market",
+            type: "UNSUPPORTED",
+            amount: null,
+            currency: "USD",
+            claimId: null,
+            sourceId: null,
+            formula: null,
+            inputs: [],
+            note: "No catalogued evidence supports an obtainable-market figure yet.",
+          },
+        },
+      };
+    }
+    // 3.5.8: deterministic fake synthesis from catalogued claim ids.
+    if (source.includes("RESEARCH_SYNTHESIS_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].slice(0, 3);
+      payload = {
+        findings: claims.map((match) => ({
+          statement: match[2]!.trim().slice(0, 300),
+          claimIds: [match[1]],
+          confidence: "MEDIUM",
+        })),
+      };
+    }
     const rawText = JSON.stringify(payload);
     const tokens = countApprox(source + rawText);
     return {

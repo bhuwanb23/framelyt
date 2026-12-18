@@ -13,6 +13,7 @@ import type {
   ResearchPlanDto,
   ResearchPlanEditRequestInput,
   ResearchRunDto,
+  ResearchRunStep,
   ResearchSessionDetail,
   ResearchSource,
   ResearchSourceComparison,
@@ -76,6 +77,45 @@ export function createResearchRun(sessionId: string): Promise<ResearchRunDto> {
 
 export function listResearchRuns(sessionId: string): Promise<ResearchRunDto[]> {
   return apiFetch<ResearchRunDto[]>(`/research/${sessionId}/runs`);
+}
+
+/** 3.5.8: bounded stepwise runtime execution. */
+export function executeResearchRunStep(
+  sessionId: string,
+  runId: string,
+): Promise<{ run: ResearchRunDto; step: ResearchRunStep | null }> {
+  return apiFetch<{ run: ResearchRunDto; step: ResearchRunStep | null }>(
+    `/research/${sessionId}/runs/${runId}/step`,
+    { method: "POST" },
+  );
+}
+
+export function executeResearchRun(sessionId: string, runId: string): Promise<ResearchRunDto> {
+  return apiFetch<ResearchRunDto>(`/research/${sessionId}/runs/${runId}/execute`, {
+    method: "POST",
+  });
+}
+
+export function pauseResearchRun(sessionId: string, runId: string): Promise<ResearchRunDto> {
+  return apiFetch<ResearchRunDto>(`/research/${sessionId}/runs/${runId}/pause`, {
+    method: "POST",
+  });
+}
+
+export function resumeResearchRun(sessionId: string, runId: string): Promise<ResearchRunDto> {
+  return apiFetch<ResearchRunDto>(`/research/${sessionId}/runs/${runId}/resume`, {
+    method: "POST",
+  });
+}
+
+export function cancelResearchRun(sessionId: string, runId: string): Promise<ResearchRunDto> {
+  return apiFetch<ResearchRunDto>(`/research/${sessionId}/runs/${runId}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function listResearchRunSteps(sessionId: string, runId: string): Promise<ResearchRunStep[]> {
+  return apiFetch<ResearchRunStep[]>(`/research/${sessionId}/runs/${runId}/steps`);
 }
 
 export function listResearchSources(sessionId: string): Promise<ResearchSource[]> {

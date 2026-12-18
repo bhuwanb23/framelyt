@@ -52,6 +52,7 @@ model User {
   researchSources ResearchSource[] @relation("ResearchSourceCreator")
   researchFindings ResearchFinding[] @relation("ResearchFindingCreator")
   researchClaims ResearchClaim[] @relation("ResearchClaimCreator")
+  researchAnalyses ResearchAnalysis[] @relation("ResearchAnalysisCreator")
 
   @@map("users")
 }
@@ -697,6 +698,7 @@ model ResearchSession {
   sources  ResearchSource[]
   findings ResearchFinding[]
   claims   ResearchClaim[]
+  analyses ResearchAnalysis[]
 
   @@index([projectId, updatedAt])
   @@index([workspaceId])
@@ -724,16 +726,37 @@ model ResearchRun {
   sessionId   String
   session     ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   planId      String?
-  status      String   @default("QUEUED") // QUEUED | RUNNING | COMPLETED | FAILED | CANCELLED
+  status      String   @default("QUEUED") // QUEUED | RUNNING | PAUSED | COMPLETED | FAILED | CANCELLED
   limitsJson  String   @default("{}")
+  // 3.5.8 runtime: structured termination reason (null while non-terminal).
+  stopReason  String?
   startedAt   DateTime?
   completedAt DateTime?
   createdBy   String
   creator     User     @relation("ResearchRunCreator", fields: [createdBy], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
+  steps       ResearchRunStep[]
+  analyses    ResearchAnalysis[]
 
   @@index([sessionId, createdAt])
   @@map("research_runs")
+}
+
+// 3.5.8: durable runtime checkpoints. One row per executed step; the
+// detailJson payload is kind-specific and carries ids only, never secrets.
+model ResearchRunStep {
+  id         String      @id @default(cuid())
+  runId      String
+  run        ResearchRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  seq        Int
+  kind       String // SEARCH | FETCH | EXTRACT | COVERAGE | REFINE | VERIFY | SYNTHESIZE
+  status     String   @default("RUNNING") // RUNNING | COMPLETED | FAILED | SKIPPED
+  detailJson String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  @@unique([runId, seq])
+  @@index([runId, seq])
+  @@map("research_run_steps")
 }
 
 model ResearchSource {
@@ -851,4 +874,25 @@ model ResearchEvidence {
   @@index([sourceId])
   @@index([claimId])
   @@map("research_evidence")
+}
+
+// 3.5.9/3.5.10: engine analysis snapshots. One table shared by the lean
+// market (kind MARKET) and competitor (kind COMPETITOR) engines; the
+// validated report payload lives in reportJson. runId links back to the
+// runtime run that produced the evidence, when applicable.
+model ResearchAnalysis {
+  id         String   @id @default(cuid())
+  sessionId  String
+  session    ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  kind       String // MARKET | COMPETITOR
+  runId      String?
+  run        ResearchRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  reportJson String
+  createdBy  String
+  creator    User     @relation("ResearchAnalysisCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@index([sessionId, kind, createdAt])
+  @@index([runId])
+  @@map("research_analyses")
 }

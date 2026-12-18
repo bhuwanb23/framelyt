@@ -119,6 +119,15 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(connectors).toContainText("Web search", { timeout: 15_000 });
   await expect(connectors).toContainText(/not configured/i);
 
+  // 3.5.8: runtime execution. No search provider is configured in the test
+  // environment, so the run must stop cleanly as TOOLS_UNAVAILABLE with a
+  // durable SEARCH step — never a hang or fabricated evidence.
+  await activity.getByRole("button", { name: /run to completion/i }).click();
+  await expect(activity).toContainText("COMPLETED", { timeout: 15_000 });
+  await expect(activity).toContainText(/Stopped: TOOLS UNAVAILABLE/i);
+  await activity.getByRole("button", { name: /^steps$/i }).click();
+  await expect(activity).toContainText(/SEARCH · FAILED/i, { timeout: 15_000 });
+
   // ---- Sources + filter ----
   await fillSettled(workbench.getByLabel(/source title/i), "CRM pricing page");
   await fillSettled(workbench.getByLabel(/source url/i), "https://example.com/pricing");

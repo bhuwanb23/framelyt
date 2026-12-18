@@ -11,6 +11,7 @@ import type {
   ResearchFinding,
   ResearchFindingStatus,
   ResearchRunDto,
+  ResearchRunStep,
   ResearchSessionDetail,
   ResearchSessionStatus,
   ResearchSource,
@@ -25,20 +26,26 @@ import {
   addResearchClaim,
   addResearchFinding,
   addResearchSource,
+  cancelResearchRun,
   compareResearchSources,
   createResearchRun,
   createResearchSession,
   editResearchPlan,
+  executeResearchRun,
+  executeResearchRunStep,
   extractSourceClaims,
   getClaimHistory,
   getResearchEvidence,
   getResearchSession,
   listResearchConnectors,
   listResearchFindings,
+  listResearchRunSteps,
   listResearchRuns,
   listResearchSessions,
   listResearchSources,
+  pauseResearchRun,
   planResearchSession,
+  resumeResearchRun,
   reviewResearchClaim,
   saveFindingToBrain,
   updateResearchSession,
@@ -113,6 +120,29 @@ function StatusChip({ status }: { status: ResearchSessionStatus }): JSX.Element 
 function formatTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/** 3.5.8: one-line summary of a runtime step's detail payload. */
+function summarizeStepDetail(detail: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (typeof detail.query === "string") parts.push(`“${detail.query}”`);
+  if (typeof detail.url === "string") parts.push(detail.url);
+  if (typeof detail.sourceId === "string") parts.push(`source ${detail.sourceId.slice(0, 8)}`);
+  if (typeof detail.claimsCreated === "number") parts.push(`${detail.claimsCreated} claims`);
+  if (typeof detail.satisfied === "boolean")
+    parts.push(detail.satisfied ? "coverage satisfied" : "coverage not yet satisfied");
+  if (typeof detail.checked === "number")
+    parts.push(
+      `${detail.checked} verified${typeof detail.drifted === "number" ? `, ${detail.drifted} drifted` : ""}`,
+    );
+  if (typeof detail.findingsDrafted === "number")
+    parts.push(`${detail.findingsDrafted} findings drafted`);
+  if (Array.isArray(detail.queries)) parts.push(`${detail.queries.length} refinement queries`);
+  if (typeof detail.note === "string") parts.push(detail.note);
+  if (typeof detail.reason === "string") parts.push(detail.reason);
+  if (typeof detail.error === "string") parts.push(detail.error);
+  const text = parts.join(" · ");
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
 }
 
 /**
@@ -199,6 +229,10 @@ export function ResearchWorkspace({
     a: SessionBundle | null;
     b: SessionBundle | null;
   }>({ a: null, b: null });
+
+  // 3.5.8 runtime step timelines, keyed by run id.
+  const [runStepsByRun, setRunStepsByRun] = useState<Record<string, ResearchRunStep[]>>({});
+  const [expandedRunId, setExpandedRunId] = useState("");
 
   const activeId = tabSessionId ?? selectedId;
   const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
@@ -344,7 +378,74 @@ export function ResearchWorkspace({
     await run(async () => {
       await createResearchRun(id);
       await refresh(id);
-      setNotice("Run queued. Autonomous execution arrives in 3.5.8.");
+      setNotice("Run queued. Execute it step-by-step or run it to completion below.");
+    });
+  };
+
+  const refreshRunSteps = async (sessionId: string, runId: string): Promise<void> => {
+    const rows = await listResearchRunSteps(sessionId, runId);
+    setRunStepsByRun((prev) => ({ ...prev, [runId]: rows ?? [] }));
+  };
+
+  const runtimeStep = async (sessionId: string, runId: string): Promise<void> => {
+    await run(async () => {
+      const result = await executeResearchRunStep(sessionId, runId);
+      await refresh(sessionId);
+      await refreshRunSteps(sessionId, runId);
+      setNotice(
+        result.step
+          ? `Step ${result.step.seq} (${result.step.kind}) ${result.step.status.toLowerCase()}. Run ${result.run.status.toLowerCase()}.`
+          : `Run ${result.run.status.toLowerCase()}.`,
+      );
+    });
+  };
+
+  const runtimeExecuteAll = async (sessionId: string, runId: string): Promise<void> => {
+    await run(async () => {
+      const finished = await executeResearchRun(sessionId, runId);
+      await refresh(sessionId);
+      await refreshRunSteps(sessionId, runId);
+      setNotice(
+        `Run ${finished.status.toLowerCase()}${finished.stopReason ? ` — ${finished.stopReason.replace(/_/g, " ").toLowerCase()}` : ""}. Draft findings await human review.`,
+      );
+    });
+  };
+
+  const runtimePause = async (sessionId: string, runId: string): Promise<void> => {
+    await run(async () => {
+      await pauseResearchRun(sessionId, runId);
+      await refresh(sessionId);
+      await refreshRunSteps(sessionId, runId);
+      setNotice("Run paused. Progress is checkpointed; resume continues where it stopped.");
+    });
+  };
+
+  const runtimeResume = async (sessionId: string, runId: string): Promise<void> => {
+    await run(async () => {
+      await resumeResearchRun(sessionId, runId);
+      await refresh(sessionId);
+      await refreshRunSteps(sessionId, runId);
+      setNotice("Run resumed.");
+    });
+  };
+
+  const runtimeCancel = async (sessionId: string, runId: string): Promise<void> => {
+    await run(async () => {
+      await cancelResearchRun(sessionId, runId);
+      await refresh(sessionId);
+      await refreshRunSteps(sessionId, runId);
+      setNotice("Run cancelled. Captured sources and claims are preserved.");
+    });
+  };
+
+  const toggleRunSteps = async (sessionId: string, runId: string): Promise<void> => {
+    if (expandedRunId === runId) {
+      setExpandedRunId("");
+      return;
+    }
+    setExpandedRunId(runId);
+    await run(async () => {
+      await refreshRunSteps(sessionId, runId);
     });
   };
 
@@ -1911,16 +2012,122 @@ export function ResearchWorkspace({
                 </p>
               ) : (
                 <ul className="mt-1 space-y-1">
-                  {runs.map((run) => (
-                    <li
-                      key={run.id}
-                      className="rounded border p-1"
-                      style={{ borderColor: "var(--border)" }}
-                    >
-                      Run {run.id.slice(0, 8)} · {run.status} · limits {run.limits.maxSources}{" "}
-                      sources / {run.limits.maxToolCalls} calls · queued {formatTime(run.createdAt)}
-                    </li>
-                  ))}
+                  {runs.map((run) => {
+                    const terminal =
+                      run.status === "COMPLETED" ||
+                      run.status === "CANCELLED" ||
+                      run.status === "FAILED";
+                    const steps = runStepsByRun[run.id] ?? [];
+                    const coverageStep = [...steps].reverse().find((s) => s.kind === "COVERAGE");
+                    const coverageCriteria = Array.isArray(coverageStep?.detail.criteria)
+                      ? (coverageStep.detail.criteria as Array<Record<string, unknown>>)
+                      : [];
+                    const coverageSatisfied = coverageStep?.detail.satisfied === true;
+                    return (
+                      <li
+                        key={run.id}
+                        className="rounded border p-1"
+                        style={{ borderColor: "var(--border)" }}
+                        aria-label={`Run ${run.id.slice(0, 8)}`}
+                      >
+                        <p>
+                          Run {run.id.slice(0, 8)} · {run.status} · limits {run.limits.maxSources}{" "}
+                          sources / {run.limits.maxToolCalls} calls · queued{" "}
+                          {formatTime(run.createdAt)}
+                          {run.stepCount ? ` · ${run.stepCount} steps` : ""}
+                        </p>
+                        {run.stopReason ? (
+                          <p className="mt-0.5 font-medium" role="status">
+                            Stopped: {run.stopReason.replace(/_/g, " ")}
+                          </p>
+                        ) : null}
+                        {coverageCriteria.length > 0 ? (
+                          <p className="mt-0.5" style={{ color: "var(--muted)" }}>
+                            Coverage: {coverageCriteria.filter((c) => c.met).length}/
+                            {coverageCriteria.length} criteria met
+                            {coverageSatisfied ? " — satisfied" : ""}
+                          </p>
+                        ) : null}
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            disabled={busy || terminal || run.status === "PAUSED"}
+                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void runtimeStep(active.id, run.id)}
+                          >
+                            Execute step
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || terminal || run.status === "PAUSED"}
+                            className="rounded bg-neutral-900 px-1.5 py-0.5 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                            onClick={() => void runtimeExecuteAll(active.id, run.id)}
+                          >
+                            Run to completion
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              busy || !(run.status === "QUEUED" || run.status === "RUNNING")
+                            }
+                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void runtimePause(active.id, run.id)}
+                          >
+                            Pause run
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || run.status !== "PAUSED"}
+                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void runtimeResume(active.id, run.id)}
+                          >
+                            Resume run
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || terminal}
+                            className="rounded border px-1.5 py-0.5 text-red-600 disabled:opacity-50"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void runtimeCancel(active.id, run.id)}
+                          >
+                            Cancel run
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => void toggleRunSteps(active.id, run.id)}
+                          >
+                            {expandedRunId === run.id ? "Hide steps" : "Steps"}
+                          </button>
+                        </div>
+                        {expandedRunId === run.id ? (
+                          <ol
+                            className="mt-1 space-y-0.5"
+                            aria-label={`Steps for run ${run.id.slice(0, 8)}`}
+                          >
+                            {steps.length === 0 ? (
+                              <li style={{ color: "var(--muted)" }}>No steps executed yet.</li>
+                            ) : (
+                              steps.map((step) => (
+                                <li key={step.id}>
+                                  #{step.seq} {step.kind} · {step.status}
+                                  <span style={{ color: "var(--muted)" }}>
+                                    {" "}
+                                    {summarizeStepDetail(step.detail)}
+                                  </span>
+                                </li>
+                              ))
+                            )}
+                          </ol>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
