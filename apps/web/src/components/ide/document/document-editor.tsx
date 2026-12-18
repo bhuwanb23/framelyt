@@ -78,6 +78,7 @@ import {
   type AiBlockTintMap,
 } from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
+import { ConvertToDiagramButton } from "./convert-to-diagram-button";
 import { SelectionToolbar } from "./selection-toolbar";
 import { DocumentOutline, outlineFromDoc, type OutlineEntry } from "./document-outline";
 import { SaveStatus, type SaveStatusKind } from "./save-status";
@@ -1377,6 +1378,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {!focusMode ? (
         <div className="mt-3">
           <EditorToolbar editor={editor} />
+          <ConvertToDiagramButton
+            artifactId={artifactId}
+            getProjectId={() => projectIdRef.current}
+          />
         </div>
       ) : null}
 

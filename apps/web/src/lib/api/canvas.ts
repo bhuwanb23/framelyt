@@ -1,14 +1,27 @@
 import type {
+  AiEditPreviewDto,
+  AiEditPreviewRequestInput,
+  AiRefreshPreviewRequestInput,
   CanvasDto,
+  CanvasLinkDto,
   CanvasRevisionDetail,
   CanvasRevisionSummary,
   CanvasSummaryDto,
+  ConvertCanvasApplyRequestInput,
+  ConvertCanvasPreviewDto,
+  ConvertCanvasPreviewRequestInput,
   CreateCanvasRequestInput,
   CanvasTemplateSummary,
+  DocumentDto,
   DuplicateCanvasRequestInput,
+  FromArtifactPreviewDto,
+  FromArtifactPreviewRequestInput,
+  GenerateDiagramPreviewDto,
+  GenerateDiagramRequestInput,
   InstantiateCanvasFromTemplateRequestInput,
   SaveCanvasRevisionRequestInput,
   UpdateCanvasRequestInput,
+  VisualOperationBatch,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -86,6 +99,79 @@ export function instantiateCanvasFromTemplate(
   input: InstantiateCanvasFromTemplateRequestInput,
 ): Promise<CanvasDto> {
   return apiFetch<CanvasDto>(`/projects/${projectId}/canvases/from-template`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// --- 3.6.8–3.6.14: AI, links, conversions (preview-first) -------------------
+
+export function generateCanvasPreview(
+  projectId: string,
+  input: GenerateDiagramRequestInput,
+): Promise<GenerateDiagramPreviewDto> {
+  return apiFetch<GenerateDiagramPreviewDto>(`/projects/${projectId}/canvases/generate-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function aiEditPreview(
+  canvasId: string,
+  input: AiEditPreviewRequestInput,
+): Promise<AiEditPreviewDto> {
+  return apiFetch<AiEditPreviewDto>(`/canvases/${canvasId}/ai-edit-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function aiEditApply(canvasId: string, batch: VisualOperationBatch): Promise<CanvasDto> {
+  return apiFetch<CanvasDto>(`/canvases/${canvasId}/ai-edit/apply`, {
+    method: "POST",
+    body: JSON.stringify(batch),
+  });
+}
+
+export function aiRefreshPreview(
+  canvasId: string,
+  input: AiRefreshPreviewRequestInput,
+): Promise<AiEditPreviewDto> {
+  return apiFetch<AiEditPreviewDto>(`/canvases/${canvasId}/ai-refresh-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getCanvasLinks(canvasId: string): Promise<CanvasLinkDto[]> {
+  return apiFetch<CanvasLinkDto[]>(`/canvases/${canvasId}/links`);
+}
+
+export function convertCanvasPreview(
+  canvasId: string,
+  input: ConvertCanvasPreviewRequestInput,
+): Promise<ConvertCanvasPreviewDto> {
+  return apiFetch<ConvertCanvasPreviewDto>(`/canvases/${canvasId}/convert-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function convertCanvasApply(
+  canvasId: string,
+  input: ConvertCanvasApplyRequestInput,
+): Promise<DocumentDto> {
+  return apiFetch<DocumentDto>(`/canvases/${canvasId}/convert/apply`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function fromArtifactPreview(
+  projectId: string,
+  input: FromArtifactPreviewRequestInput,
+): Promise<FromArtifactPreviewDto> {
+  return apiFetch<FromArtifactPreviewDto>(`/projects/${projectId}/canvases/from-artifact-preview`, {
     method: "POST",
     body: JSON.stringify(input),
   });

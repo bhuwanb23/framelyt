@@ -29,6 +29,9 @@ export function CanvasToolbar({
   paletteOpen,
   onTogglePalette,
   onOpenTemplates,
+  onOpenAi,
+  onOpenConvert,
+  onOpenGenerate,
 }: {
   title: string;
   canvasType: string;
@@ -47,6 +50,9 @@ export function CanvasToolbar({
   paletteOpen?: boolean;
   onTogglePalette?: () => void;
   onOpenTemplates?: () => void;
+  onOpenAi?: () => void;
+  onOpenConvert?: () => void;
+  onOpenGenerate?: () => void;
 }): JSX.Element {
   const toolButton = (value: CanvasTool, label: string) => (
     <button
@@ -136,6 +142,11 @@ export function CanvasToolbar({
         |
       </span>
       {onOpenTemplates ? plainButton("Templates", "Open templates", onOpenTemplates) : null}
+      {onOpenGenerate
+        ? plainButton("AI generate", "Generate diagram with AI", onOpenGenerate)
+        : null}
+      {onOpenAi ? plainButton("AI edit", "Open AI edit panel", onOpenAi) : null}
+      {onOpenConvert ? plainButton("Convert", "Open conversion", onOpenConvert) : null}
       {plainButton("Sticky", "Add sticky note", () => onSpawn("sticky"))}
       {plainButton("Text", "Add text", () => onSpawn("text"))}
       {plainButton("Shape", "Add shape", () => onSpawn("shape"))}

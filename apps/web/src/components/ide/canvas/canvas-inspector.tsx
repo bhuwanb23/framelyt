@@ -5,8 +5,10 @@ import type {
   CanvasConnection,
   CanvasDocument,
   CanvasElement,
+  CanvasLinkDto,
   DiagramNodeKind,
 } from "@onesource/shared";
+import { CanvasLinkPicker } from "./canvas-link-picker";
 
 const NODE_KINDS: DiagramNodeKind[] = [
   "START",
@@ -30,6 +32,8 @@ const NODE_KINDS: DiagramNodeKind[] = [
  * 3.6.6; structured-node editing lands in 3.6.4's diagram inspector.
  */
 export function CanvasInspector({
+  projectId,
+  linkState,
   selected,
   selectedIds,
   onChange,
@@ -38,6 +42,8 @@ export function CanvasInspector({
   onChangeConnection,
   onDeleteConnection,
 }: {
+  projectId?: string;
+  linkState?: CanvasLinkDto | null;
   selected: CanvasElement[];
   selectedIds: string[];
   onChange: (mutate: (doc: CanvasDocument) => void) => void;
@@ -209,6 +215,14 @@ export function CanvasInspector({
               </label>
             );
           })()}
+          {projectId ? (
+            <CanvasLinkPicker
+              projectId={projectId}
+              element={selectedOne}
+              linkState={linkState ?? null}
+              onChange={onChange}
+            />
+          ) : null}
         </>
       ) : null}
       <button

@@ -4,6 +4,7 @@ import { useState, type JSX } from "react";
 import { canvasTypeSchema, type CanvasType } from "@onesource/shared";
 import { createCanvas } from "@/lib/api/canvas";
 import { TemplateGallery } from "@/components/ide/canvas/template-gallery";
+import { CanvasAiGenerateDialog } from "@/components/ide/canvas/canvas-ai-generate-dialog";
 
 /**
  * 3.6.5: Explorer "New canvas" / "New diagram" actions beside
@@ -26,6 +27,7 @@ export function CanvasCreateMenu({
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [generateOpen, setGenerateOpen] = useState(false);
 
   const openForm = (preset: CanvasType) => {
     setCanvasType(preset);
@@ -75,6 +77,14 @@ export function CanvasCreateMenu({
           className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
         >
           From template
+        </button>
+        <button
+          type="button"
+          aria-label="Generate with AI"
+          onClick={() => setGenerateOpen(true)}
+          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+        >
+          Generate with AI
         </button>
       </div>
       {open ? (
@@ -137,6 +147,16 @@ export function CanvasCreateMenu({
           projectId={projectId}
           onCreated={(dto) => onCreated(dto)}
           onClose={() => setGalleryOpen(false)}
+        />
+      ) : null}
+      {generateOpen ? (
+        <CanvasAiGenerateDialog
+          projectId={projectId}
+          onCreated={(dto) => {
+            setGenerateOpen(false);
+            onCreated(dto);
+          }}
+          onClose={() => setGenerateOpen(false)}
         />
       ) : null}
     </div>

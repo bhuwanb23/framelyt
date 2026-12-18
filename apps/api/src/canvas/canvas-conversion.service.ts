@@ -156,7 +156,14 @@ export class CanvasConversionService {
       throw new BadRequestException("AI conversion returned an invalid draft. Nothing was saved.");
     }
     const output = parsed.data;
-    const content = generatedOutputToProseMirrorDocString(output.sections, randomUUID);
+    const content = generatedOutputToProseMirrorDocString(
+      output.sections.map((s) => ({
+        heading: s.heading,
+        level: s.level ?? 2,
+        paragraphs: s.paragraphs,
+      })),
+      randomUUID,
+    );
     if (content.length > MAX_CONTENT_CHARS) {
       throw new BadRequestException("Converted document exceeds the maximum content size.");
     }
