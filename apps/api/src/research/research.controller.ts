@@ -18,6 +18,7 @@ import {
   createResearchRequestSchema,
   createResearchSourceInputSchema,
   discoverResearchSourcesRequestSchema,
+  generateCompetitorAnalysisRequestSchema,
   generateMarketAnalysisRequestSchema,
   researchConnectorFetchRequestSchema,
   researchConnectorSearchRequestSchema,
@@ -33,6 +34,9 @@ import {
   type DiscoveredResearchSource,
   type DiscoverResearchSourcesRequestInput,
   type ExtractResearchClaimsResult,
+  type CompetitorAnalysisDto,
+  type CompetitorCompare,
+  type GenerateCompetitorAnalysisRequestInput,
   type GenerateMarketAnalysisRequestInput,
   type MarketAnalysisDto,
   type ResearchClaim,
@@ -277,6 +281,50 @@ export class ResearchController {
     @Param("analysisId") analysisId: string,
   ): Promise<MarketAnalysisDto> {
     return this.engines.getMarketAnalysis(req.user?.id ?? "", id, analysisId);
+  }
+
+  // 3.5.10: lean competitor engine — grounded profiles + snapshot diffs.
+  // NOTE: compare is declared BEFORE :analysisId so "compare" is not
+  // captured as an analysis id.
+  @Post("research/:id/competitor-analysis")
+  @ApiOperation({ summary: "Generate competitor profiles from session claims (member+)" })
+  generateCompetitorAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateCompetitorAnalysisRequestSchema))
+    body: GenerateCompetitorAnalysisRequestInput,
+  ): Promise<CompetitorAnalysisDto> {
+    return this.engines.generateCompetitorAnalysis(req.user?.id ?? "", id, body.runId ?? null);
+  }
+
+  @Get("research/:id/competitor-analysis")
+  @ApiOperation({ summary: "List competitor analysis snapshots for a session" })
+  listCompetitorAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<CompetitorAnalysisDto[]> {
+    return this.engines.listCompetitorAnalyses(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/competitor-analysis/compare")
+  @ApiOperation({ summary: "Diff two competitor snapshots (from/to query ids)" })
+  compareCompetitorAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Query("from") from: string,
+    @Query("to") to: string,
+  ): Promise<CompetitorCompare> {
+    return this.engines.compareCompetitorAnalyses(req.user?.id ?? "", id, from ?? "", to ?? "");
+  }
+
+  @Get("research/:id/competitor-analysis/:analysisId")
+  @ApiOperation({ summary: "Get one competitor analysis snapshot" })
+  getCompetitorAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<CompetitorAnalysisDto> {
+    return this.engines.getCompetitorAnalysis(req.user?.id ?? "", id, analysisId);
   }
 
   @Get("research/:id/sources")

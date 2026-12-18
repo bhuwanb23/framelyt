@@ -11,6 +11,8 @@ import type {
   ResearchFinding,
   ResearchFindingStatus,
   ResearchRunDto,
+  MarketAnalysisDto,
+  MarketSizingFigure,
   ResearchRunStep,
   ResearchSessionDetail,
   ResearchSessionStatus,
@@ -34,9 +36,11 @@ import {
   executeResearchRun,
   executeResearchRunStep,
   extractSourceClaims,
+  generateMarketAnalysis,
   getClaimHistory,
   getResearchEvidence,
   getResearchSession,
+  listMarketAnalyses,
   listResearchConnectors,
   listResearchFindings,
   listResearchRunSteps,
@@ -120,6 +124,13 @@ function StatusChip({ status }: { status: ResearchSessionStatus }): JSX.Element 
 function formatTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/** 3.5.9: human-readable sizing amount ("—" when unsupported). */
+function formatFigureAmount(figure: MarketSizingFigure | null): string {
+  if (!figure || figure.amount === null) return "—";
+  const amount = figure.amount.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  return figure.currency ? `${figure.currency} ${amount}` : amount;
 }
 
 /** 3.5.8: one-line summary of a runtime step's detail payload. */
@@ -234,9 +245,18 @@ export function ResearchWorkspace({
   const [runStepsByRun, setRunStepsByRun] = useState<Record<string, ResearchRunStep[]>>({});
   const [expandedRunId, setExpandedRunId] = useState("");
 
+  // 3.5.9 market engine snapshots.
+  const [marketAnalyses, setMarketAnalyses] = useState<MarketAnalysisDto[]>([]);
+  const [marketAnalysisId, setMarketAnalysisId] = useState("");
+
   const activeId = tabSessionId ?? selectedId;
   const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
   const active = detail && detail.id === activeId ? detail : activeFromList;
+
+  // 3.5.9: latest (or explicitly selected) market snapshot + claim lookup.
+  const selectedMarket =
+    marketAnalyses.find((m) => m.id === marketAnalysisId) ?? marketAnalyses[0] ?? null;
+  const claimTextById = new Map((evidence?.claims ?? []).map((c) => [c.id, c.text]));
 
   const reloadSessions = useCallback(async (): Promise<ResearchSessionDetail[]> => {
     if (!projectId) return [];
@@ -257,21 +277,26 @@ export function ResearchWorkspace({
       setFindings([]);
       setRuns([]);
       setEvidence(null);
+      setMarketAnalyses([]);
       return;
     }
     try {
-      const [sessionDetail, sourceRows, findingRows, runRows, repo] = await Promise.all([
-        getResearchSession(id),
-        listResearchSources(id),
-        listResearchFindings(id),
-        listResearchRuns(id),
-        getResearchEvidence(id).catch(() => null),
-      ]);
+      const [sessionDetail, sourceRows, findingRows, runRows, repo, marketRows] = await Promise.all(
+        [
+          getResearchSession(id),
+          listResearchSources(id),
+          listResearchFindings(id),
+          listResearchRuns(id),
+          getResearchEvidence(id).catch(() => null),
+          listMarketAnalyses(id).catch(() => []),
+        ],
+      );
       setDetail(sessionDetail);
       setSources(sourceRows ?? []);
       setFindings(findingRows ?? []);
       setRuns(runRows ?? []);
       setEvidence(repo);
+      setMarketAnalyses(marketRows ?? []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the investigation");
@@ -435,6 +460,17 @@ export function ResearchWorkspace({
       await refresh(sessionId);
       await refreshRunSteps(sessionId, runId);
       setNotice("Run cancelled. Captured sources and claims are preserved.");
+    });
+  };
+
+  const generateMarket = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await generateMarketAnalysis(sessionId);
+      setMarketAnalyses((prev) => [created, ...prev]);
+      setMarketAnalysisId(created.id);
+      setNotice(
+        "Market analysis generated from grounded claims. Figures without provenance are typed UNSUPPORTED, never invented.",
+      );
     });
   };
 
@@ -1738,6 +1774,201 @@ export function ResearchWorkspace({
                   </ul>
                 )}
               </div>
+
+              {/* 3.5.9 Market engine: typed sizing with provenance + sections */}
+              {active.capability === "MARKET" ? (
+                <div className="mt-4" aria-label="Market analysis">
+                  <h4 className="text-sm font-semibold">
+                    Market analysis ({marketAnalyses.length})
+                  </h4>
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    Synthesized only from grounded claims. Every sizing figure is typed; figures
+                    without provenance are downgraded to UNSUPPORTED by the server.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void generateMarket(active.id)}
+                  >
+                    Generate market analysis
+                  </button>
+                  {marketAnalyses.length > 1 ? (
+                    <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                      {marketAnalyses.map((analysis) => (
+                        <button
+                          key={analysis.id}
+                          type="button"
+                          className="rounded border px-1.5 py-0.5 disabled:opacity-50"
+                          style={{
+                            borderColor: "var(--border)",
+                            fontWeight: selectedMarket?.id === analysis.id ? 600 : 400,
+                          }}
+                          onClick={() => setMarketAnalysisId(analysis.id)}
+                        >
+                          {formatTime(analysis.createdAt)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {selectedMarket ? (
+                    <div className="mt-2 text-xs">
+                      <p>{selectedMarket.report.landscape}</p>
+                      <table className="mt-2 w-full border-collapse" aria-label="Market sizing">
+                        <thead>
+                          <tr>
+                            <th
+                              className="border px-1 py-0.5 text-left"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              Tier
+                            </th>
+                            <th
+                              className="border px-1 py-0.5 text-left"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              Figure
+                            </th>
+                            <th
+                              className="border px-1 py-0.5 text-left"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              Type
+                            </th>
+                            <th
+                              className="border px-1 py-0.5 text-left"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              Amount
+                            </th>
+                            <th
+                              className="border px-1 py-0.5 text-left"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              Provenance
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[
+                            selectedMarket.report.sizing.tam,
+                            selectedMarket.report.sizing.sam,
+                            selectedMarket.report.sizing.som,
+                          ].map((figure) => (
+                            <tr key={figure?.tier ?? "none"}>
+                              <td
+                                className="border px-1 py-0.5 font-medium"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                {figure?.tier ?? "—"}
+                              </td>
+                              <td
+                                className="border px-1 py-0.5"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                {figure?.label ?? "Not estimated"}
+                              </td>
+                              <td
+                                className="border px-1 py-0.5"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                {figure?.type ?? "—"}
+                              </td>
+                              <td
+                                className="border px-1 py-0.5"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                {formatFigureAmount(figure)}
+                              </td>
+                              <td
+                                className="border px-1 py-0.5"
+                                style={{ borderColor: "var(--border)" }}
+                              >
+                                {figure?.type === "PUBLISHED" ? (
+                                  <>
+                                    {figure.claimId
+                                      ? `Claim ${figure.claimId.slice(0, 8)}${claimTextById.get(figure.claimId) ? `: “${claimTextById.get(figure.claimId)}”` : ""}`
+                                      : ""}
+                                    {figure.sourceId
+                                      ? ` · Source ${figure.sourceId.slice(0, 8)}`
+                                      : ""}
+                                  </>
+                                ) : figure?.type === "CALCULATED" ? (
+                                  <>
+                                    {figure.formula ? `${figure.formula} · ` : ""}
+                                    {figure.inputs
+                                      .map(
+                                        (input) =>
+                                          `${input.label} = ${input.value} (${input.kind.toLowerCase()})`,
+                                      )
+                                      .join("; ")}
+                                  </>
+                                ) : figure?.type === "ASSUMPTION" ? (
+                                  "Assumption — unverified"
+                                ) : (
+                                  (figure?.note ?? "No provenance")
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {selectedMarket.report.segments.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Segments</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedMarket.report.segments.map((segment) => (
+                              <li key={segment.name}>
+                                {segment.name} — {segment.description}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                      {selectedMarket.report.geography.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Geography</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedMarket.report.geography.map((segment) => (
+                              <li key={segment.name}>
+                                {segment.name} — {segment.description}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                      {[
+                        ["Trends", selectedMarket.report.trends],
+                        ["Growth drivers", selectedMarket.report.growthDrivers],
+                        ["Barriers", selectedMarket.report.barriers],
+                        ["Regulatory", selectedMarket.report.regulatory],
+                      ].map(([title, items]) =>
+                        (items as typeof selectedMarket.report.trends).length > 0 ? (
+                          <div className="mt-2" key={title as string}>
+                            <p className="font-medium">{title as string}</p>
+                            <ul className="mt-0.5 list-disc pl-4">
+                              {(items as typeof selectedMarket.report.trends).map((item) => (
+                                <li key={item.statement}>{item.statement}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null,
+                      )}
+                      <p className="mt-2">
+                        <span className="font-medium">Opportunity:</span>{" "}
+                        {selectedMarket.report.opportunity}
+                      </p>
+                      <p className="mt-1" style={{ color: "var(--muted)" }}>
+                        Generated {formatTime(selectedMarket.createdAt)}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      No market analysis yet. Capture sources, extract claims, then generate one.
+                    </p>
+                  )}
+                </div>
+              ) : null}
 
               {/* Findings */}
               <div className="mt-4">

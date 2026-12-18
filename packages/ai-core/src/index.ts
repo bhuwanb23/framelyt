@@ -438,6 +438,89 @@ export class TestAiProvider implements AiProvider {
         .map((criterion) => `${criterion.replace(/\s+/g, " ").slice(0, 120)} evidence`);
       payload = { queries: queries.length > 0 ? queries : ["additional evidence"] };
     }
+    // 3.5.10: deterministic fake competitor profile from the catalog.
+    // First capability VERIFIED with a real quote; "Single sign-on" VERIFIED
+    // with NO evidence (server must downgrade to UNVERIFIED, never absent);
+    // "Mobile apps" NOT_MENTIONED; pricing cites a real claim (server stamps
+    // retrievedAt from the source — the placeholder here must be replaced).
+    if (source.includes("RESEARCH_COMPETITOR_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        text: m[2]!.trim(),
+      }));
+      const claimSource = new Map(
+        [...source.matchAll(/CLAIMSOURCE ([\w-]+):\s*([\w-]+)/g)].map((m) => [m[1]!, m[2]!]),
+      );
+      const sources = [...source.matchAll(/SOURCE ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        title: m[2]!.trim(),
+      }));
+      const placeholder = "2026-01-01T00:00:00.000Z";
+      const first = claims[0];
+      const firstSourceId = first ? (claimSource.get(first.id) ?? sources[0]?.id ?? null) : null;
+      const company =
+        (sources[0]?.title ?? "Catalogued competitor").split(/\s+/)[0] ?? "Catalogued competitor";
+      const pricingClaim = claims.find((claim) =>
+        /pricing|paid|dollars|free|plan/i.test(claim.text),
+      );
+      const pricingSourceId = pricingClaim
+        ? (claimSource.get(pricingClaim.id) ?? sources[0]?.id ?? null)
+        : null;
+      payload = {
+        profiles: first
+          ? [
+              {
+                company,
+                product: null,
+                website: null,
+                targetAudience: null,
+                positioning: first.text.slice(0, 300),
+                capabilities: [
+                  {
+                    name: /free/i.test(first.text) ? "Free plan" : "Core offering",
+                    status: "VERIFIED",
+                    evidence:
+                      firstSourceId !== null
+                        ? [
+                            {
+                              claimId: first.id,
+                              quote: first.text.slice(0, 300),
+                              sourceId: firstSourceId,
+                              retrievedAt: placeholder,
+                            },
+                          ]
+                        : [],
+                  },
+                  { name: "Single sign-on", status: "VERIFIED", evidence: [] },
+                  { name: "Mobile apps", status: "NOT_MENTIONED", evidence: [] },
+                ],
+                pricing:
+                  pricingClaim !== undefined && pricingSourceId !== null
+                    ? [
+                        {
+                          label: "Entry plan",
+                          amount: 24,
+                          currency: "USD",
+                          claimId: pricingClaim.id,
+                          sourceId: pricingSourceId,
+                          retrievedAt: placeholder,
+                        },
+                      ]
+                    : [],
+                integrations: [],
+                strengths: claims
+                  .filter((claim) => /free|offers/i.test(claim.text))
+                  .slice(0, 2)
+                  .map((claim) => claim.text.slice(0, 300)),
+                weaknesses: [],
+                sourceIds: sources.map((candidate) => candidate.id),
+                lastVerifiedAt: null,
+              },
+            ]
+          : [],
+        generatedAt: placeholder,
+      };
+    }
     // 3.5.9: deterministic fake market report from the claim/source catalog.
     // TAM cites the first catalogued claim; SAM is CALCULATED with a wrong
     // amount on purpose (the server must recompute it from inputs); SOM is

@@ -10498,4 +10498,186 @@ describe("API integration", () => {
       else process.env.WEB_SEARCH_API_KEY = savedSearchKey;
     }
   }, 120000);
+  it("Subphase 3.5.9: market engine seeds the blueprint, synthesizes typed sizing from grounded claims, recomputes CALCULATED figures, persists snapshots, and enforces authz", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`mkt-owner-${stamp}@example.com`, "Market Owner");
+    const viewerEmail = `mkt-viewer-${stamp}@example.com`;
+    const outsiderEmail = `mkt-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Market Viewer");
+    await register(outsiderEmail, "Market Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Market WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Market Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "CRM market sizing",
+        question: "How large is the Indian CRM market?",
+        capability: "MARKET",
+        geographicScope: "India",
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // MARKET blueprint seeding: deterministic §12 scaffold steps.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    const objectives = (planned.body.steps as Array<{ objective: string }>).map((s) => s.objective);
+    expect(objectives).toContain("Map the market landscape and definitions");
+    expect(objectives).toContain("Size the market (TAM, SAM, SOM) with typed provenance");
+    expect(objectives).toContain("Synthesize the opportunity");
+    expect(planned.body.coverageCriteria).toContain("Sizing figures typed with provenance");
+
+    // No claims yet: synthesis is refused, nothing fabricated.
+    await api()
+      .post(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(400);
+
+    // Grounded evidence: manual source + AI extraction (3.5.7 path).
+    const manual = await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({
+        kind: "EXTERNAL_URL",
+        url: "https://rival.example/pricing",
+        title: "Rival pricing page",
+        excerpt:
+          "A rival offers a free plan for teams of up to five people. Paid pricing starts at twenty four dollars per user each month.",
+        trust: "SECONDARY",
+      })
+      .expect(201);
+    const extracted = await api()
+      .post(`/api/v1/research/${sessionId}/sources/${manual.body.id}/extract-claims`)
+      .set("Cookie", owner)
+      .expect(201);
+    const claimIds = (extracted.body.claims as Array<{ id: string }>).map((c) => c.id);
+    expect(claimIds.length).toBeGreaterThanOrEqual(1);
+
+    // Bad runId is rejected before synthesis.
+    await api()
+      .post(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: "run-does-not-exist" })
+      .expect(400);
+
+    const generated = await api()
+      .post(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    expect(generated.body.kind).toBe("MARKET");
+    expect(generated.body.sessionId).toBe(sessionId);
+    const report = generated.body.report as {
+      landscape: string;
+      segments: Array<{ claimIds: string[] }>;
+      sizing: {
+        tam: {
+          type: string;
+          amount: number | null;
+          claimId: string | null;
+          sourceId: string | null;
+        };
+        sam: { type: string; amount: number | null; note: string | null };
+        som: { type: string; amount: number | null };
+      };
+    };
+    expect(report.landscape.length).toBeGreaterThan(0);
+    // PUBLISHED TAM cites a real session claim and survives validation.
+    expect(report.sizing.tam.type).toBe("PUBLISHED");
+    expect(report.sizing.tam.amount).toBe(1250000);
+    expect(claimIds).toContain(report.sizing.tam.claimId);
+    expect(report.sizing.tam.sourceId).toBe(manual.body.id);
+    // CALCULATED SAM is recomputed from inputs (10000 × 120), not trusted.
+    expect(report.sizing.sam.type).toBe("CALCULATED");
+    expect(report.sizing.sam.amount).toBe(1200000);
+    expect(report.sizing.sam.note).toContain("recomputed");
+    // UNSUPPORTED SOM carries no invented number.
+    expect(report.sizing.som.type).toBe("UNSUPPORTED");
+    expect(report.sizing.som.amount).toBeNull();
+    for (const segment of report.segments) {
+      for (const claimId of segment.claimIds) expect(claimIds).toContain(claimId);
+    }
+
+    // Snapshot persistence: list + get by id.
+    const list = await api()
+      .get(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.length).toBe(1);
+    expect(list.body[0].id).toBe(generated.body.id);
+    const fetched = await api()
+      .get(`/api/v1/research/${sessionId}/market-analysis/${generated.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(fetched.body.report.sizing.tam.type).toBe("PUBLISHED");
+    await api()
+      .get(`/api/v1/research/${sessionId}/market-analysis/does-not-exist`)
+      .set("Cookie", owner)
+      .expect(404);
+
+    // Authz: viewer read-only, outsider invisible.
+    await api()
+      .post(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", viewer)
+      .send({ runId: null })
+      .expect(403);
+    await api()
+      .get(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", viewer)
+      .expect(200);
+    await api()
+      .get(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", outsider)
+      .send({ runId: null })
+      .expect(404);
+  }, 120000);
 });

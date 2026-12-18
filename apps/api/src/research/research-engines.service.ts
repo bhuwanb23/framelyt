@@ -1,8 +1,13 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
+  competitorReportSchema,
   marketReportSchema,
   parseJsonSafe,
+  type CompetitorAnalysisDto,
+  type CompetitorCompare,
+  type CompetitorProfile,
+  type CompetitorReport,
   type MarketAnalysisDto,
   type MarketReport,
   type MarketSizingFigure,
@@ -54,7 +59,7 @@ function appendNote(note: string | null, extra: string): string {
   return `${note} ${clean}`.slice(0, 500);
 }
 
-function validId(id: string | null, set: Set<string>): boolean {
+function validId(id: string | null, set: ReadonlySet<string>): boolean {
   return id !== null && set.has(id);
 }
 
@@ -183,6 +188,199 @@ function toMarketDto(row: AnalysisRow): MarketAnalysisDto {
     id: row.id,
     sessionId: row.sessionId,
     kind: "MARKET",
+    runId: row.runId,
+    report: parsed.data,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3.5.10 competitor validation + snapshot diff (pure, exported for tests).
+// ---------------------------------------------------------------------------
+
+type ClaimContext = { id: string; text: string; quote: string | null; sourceId: string };
+type SourceContext = { id: string; retrievedAt: Date };
+
+function normalizeGroundingText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Enforce §13 grounding on one profile: VERIFIED evidence quotes must appear
+ * in the cited claim's quote/text and name the claim's own source;
+ * retrievedAt is always stamped from the source row. A VERIFIED capability
+ * left with no valid evidence is downgraded to UNVERIFIED (kept in the
+ * profile — absence of evidence is never rewritten as absence of feature).
+ */
+export function validateCompetitorProfile(
+  profile: CompetitorProfile,
+  claimsById: ReadonlyMap<string, ClaimContext>,
+  sourcesById: ReadonlyMap<string, SourceContext>,
+): CompetitorProfile {
+  const seenCapabilities = new Set<string>();
+  const capabilities = profile.capabilities.flatMap((capability) => {
+    const key = capability.name.trim().toLowerCase();
+    if (seenCapabilities.has(key)) return [];
+    seenCapabilities.add(key);
+    if (capability.status === "NOT_MENTIONED") {
+      return [{ name: capability.name, status: capability.status, evidence: [] }];
+    }
+    const evidence = capability.evidence.flatMap((item) => {
+      const claim = claimsById.get(item.claimId);
+      if (!claim || item.sourceId !== claim.sourceId) return [];
+      const haystack = normalizeGroundingText(`${claim.quote ?? ""} ${claim.text}`);
+      if (!haystack.includes(normalizeGroundingText(item.quote))) return [];
+      const source = sourcesById.get(claim.sourceId);
+      if (!source) return [];
+      return [
+        {
+          claimId: item.claimId,
+          quote: item.quote,
+          sourceId: item.sourceId,
+          retrievedAt: source.retrievedAt.toISOString(),
+        },
+      ];
+    });
+    return [
+      {
+        name: capability.name,
+        status:
+          capability.status === "VERIFIED" && evidence.length === 0
+            ? "UNVERIFIED"
+            : capability.status,
+        evidence,
+      },
+    ];
+  });
+  const pricing = profile.pricing.flatMap((row) => {
+    if (!row.claimId) return [];
+    const claim = claimsById.get(row.claimId);
+    if (!claim) return [];
+    const source = sourcesById.get(claim.sourceId);
+    if (!source) return [];
+    return [
+      {
+        ...row,
+        sourceId: claim.sourceId,
+        retrievedAt: source.retrievedAt.toISOString(),
+      },
+    ];
+  });
+  const stamps: string[] = [
+    ...capabilities.flatMap((capability) =>
+      capability.status === "VERIFIED" ? capability.evidence.map((item) => item.retrievedAt) : [],
+    ),
+    ...pricing.flatMap((row) => (row.retrievedAt ? [row.retrievedAt] : [])),
+  ].sort();
+  return {
+    ...profile,
+    capabilities,
+    pricing,
+    sourceIds: profile.sourceIds.filter((id) => sourcesById.has(id)),
+    lastVerifiedAt: stamps.length > 0 ? (stamps[stamps.length - 1] ?? null) : null,
+  };
+}
+
+export function validateCompetitorReport(
+  report: CompetitorReport,
+  claimsById: ReadonlyMap<string, ClaimContext>,
+  sourcesById: ReadonlyMap<string, SourceContext>,
+  generatedAt: string,
+): CompetitorReport {
+  return {
+    profiles: report.profiles.map((profile) =>
+      validateCompetitorProfile(profile, claimsById, sourcesById),
+    ),
+    generatedAt,
+  };
+}
+
+/** Lean on-demand monitoring: profile/capability/pricing diff of two snapshots. */
+export function diffCompetitorReports(
+  fromId: string,
+  toId: string,
+  from: CompetitorReport,
+  to: CompetitorReport,
+): CompetitorCompare {
+  const keyOf = (name: string): string => name.trim().toLowerCase();
+  const byCompany = (report: CompetitorReport): Map<string, CompetitorProfile> => {
+    const map = new Map<string, CompetitorProfile>();
+    for (const profile of report.profiles) {
+      const key = keyOf(profile.company);
+      if (!map.has(key)) map.set(key, profile);
+    }
+    return map;
+  };
+  const fromByKey = byCompany(from);
+  const toByKey = byCompany(to);
+  const profilesAdded: string[] = [];
+  const profilesRemoved: string[] = [];
+  const capabilityChanges: CompetitorCompare["capabilityChanges"] = [];
+  const pricingChanges: CompetitorCompare["pricingChanges"] = [];
+
+  for (const [key, profile] of toByKey) {
+    if (!fromByKey.has(key)) profilesAdded.push(profile.company);
+  }
+  for (const [key, profile] of fromByKey) {
+    if (!toByKey.has(key)) profilesRemoved.push(profile.company);
+  }
+  for (const [key, toProfile] of toByKey) {
+    const fromProfile = fromByKey.get(key);
+    if (!fromProfile) continue;
+    const fromCaps = new Map(
+      fromProfile.capabilities.map((capability) => [keyOf(capability.name), capability]),
+    );
+    const toCaps = new Map(
+      toProfile.capabilities.map((capability) => [keyOf(capability.name), capability]),
+    );
+    for (const capKey of new Set([...fromCaps.keys(), ...toCaps.keys()])) {
+      const fromStatus = fromCaps.get(capKey)?.status ?? null;
+      const toStatus = toCaps.get(capKey)?.status ?? null;
+      if (fromStatus !== toStatus) {
+        capabilityChanges.push({
+          company: toProfile.company,
+          capability: toCaps.get(capKey)?.name ?? fromCaps.get(capKey)?.name ?? capKey,
+          from: fromStatus,
+          to: toStatus,
+        });
+      }
+    }
+    const fromPricing = new Map(fromProfile.pricing.map((row) => [keyOf(row.label), row]));
+    const toPricing = new Map(toProfile.pricing.map((row) => [keyOf(row.label), row]));
+    for (const labelKey of new Set([...fromPricing.keys(), ...toPricing.keys()])) {
+      const before = fromPricing.get(labelKey);
+      const after = toPricing.get(labelKey);
+      const fromAmount = before?.amount ?? null;
+      const toAmount = after?.amount ?? null;
+      const fromCurrency = before?.currency ?? null;
+      const toCurrency = after?.currency ?? null;
+      if (fromAmount !== toAmount || fromCurrency !== toCurrency) {
+        pricingChanges.push({
+          company: toProfile.company,
+          label: after?.label ?? before?.label ?? labelKey,
+          fromAmount,
+          toAmount,
+          fromCurrency,
+          toCurrency,
+        });
+      }
+    }
+  }
+  return { fromId, toId, profilesAdded, profilesRemoved, capabilityChanges, pricingChanges };
+}
+
+function toCompetitorDto(row: AnalysisRow): CompetitorAnalysisDto {
+  const parsed = competitorReportSchema.safeParse(
+    parseJsonSafe<Record<string, unknown>>(row.reportJson, {}),
+  );
+  if (!parsed.success) {
+    throw new BadRequestException("Stored competitor analysis snapshot is unreadable.");
+  }
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    kind: "COMPETITOR",
     runId: row.runId,
     report: parsed.data,
     createdBy: row.createdBy,
@@ -323,5 +521,164 @@ export class ResearchEnginesService {
       throw new NotFoundException("Market analysis not found in this session.");
     }
     return toMarketDto(row as AnalysisRow);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.5.10: lean Competitor Intelligence Engine.
+  // -------------------------------------------------------------------------
+
+  async generateCompetitorAnalysis(
+    userId: string,
+    sessionId: string,
+    runId: string | null,
+  ): Promise<CompetitorAnalysisDto> {
+    const { session, project } = await this.loadSession(userId, sessionId, true);
+    if (runId) {
+      const run = await prisma.researchRun.findUnique({ where: { id: runId } });
+      if (!run || run.sessionId !== session.id) {
+        throw new BadRequestException("runId does not belong to this session.");
+      }
+    }
+    const [claims, sources] = await Promise.all([
+      prisma.researchClaim.findMany({
+        where: { sessionId: session.id, status: { not: "OUTDATED" } },
+        orderBy: { createdAt: "asc" },
+        take: 40,
+        select: { id: true, text: true, quote: true, sourceId: true },
+      }),
+      prisma.researchSource.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: "asc" },
+        take: 40,
+        select: { id: true, title: true, retrievedAt: true },
+      }),
+    ]);
+    if (claims.length === 0) {
+      throw new BadRequestException(
+        "Capture sources and extract claims before generating a competitor analysis.",
+      );
+    }
+    const result = await this.ai.generateStructured({
+      messages: [
+        {
+          role: "system",
+          content:
+            "You build competitor profiles ONLY from the catalogued claims and sources. " +
+            'Return ONLY JSON: {"profiles":[{"company":"...","product":null,"website":null,' +
+            '"targetAudience":null,"positioning":"...","capabilities":[{"name":"...","status":' +
+            '"VERIFIED|UNVERIFIED|NOT_MENTIONED","evidence":[{"claimId":"...","quote":"...","sourceId":"...","retrievedAt":"..."}]}],' +
+            '"pricing":[{"label":"...","amount":0,"currency":"USD","claimId":"...","sourceId":"...","retrievedAt":"..."}],' +
+            '"integrations":[],"strengths":[],"weaknesses":[],"sourceIds":["..."],"lastVerifiedAt":null}],' +
+            '"generatedAt":"..."}. Rules: VERIFIED capabilities MUST cite a claimId whose quote is copied ' +
+            "from that claim; a capability with no evidence is UNVERIFIED or NOT_MENTIONED — never claim a " +
+            "feature is absent. Pricing rows must cite a claimId. Never invent companies, quotes, or ids.",
+        },
+        {
+          role: "user",
+          content: [
+            "RESEARCH_COMPETITOR_JSON_REQUEST",
+            `Research question: ${session.question}`,
+            ...claims.map((claim) => `CLAIM ${claim.id}: ${claim.text}`),
+            ...claims.map((claim) => `CLAIMSOURCE ${claim.id}: ${claim.sourceId}`),
+            ...sources.map((source) => `SOURCE ${source.id}: ${source.title}`),
+          ].join("\n"),
+        },
+      ],
+    });
+    const parsed = competitorReportSchema.safeParse(result.data);
+    if (!parsed.success) {
+      throw new BadRequestException(
+        "AI competitor synthesis returned an invalid report. Nothing was saved.",
+      );
+    }
+    const claimsById = new Map<string, ClaimContext>(
+      claims.map((claim) => [claim.id, claim as ClaimContext]),
+    );
+    const sourcesById = new Map<string, SourceContext>(
+      sources.map((source) => [source.id, source as SourceContext]),
+    );
+    const report = validateCompetitorReport(
+      parsed.data,
+      claimsById,
+      sourcesById,
+      new Date().toISOString(),
+    );
+    const row = await prisma.researchAnalysis.create({
+      data: {
+        sessionId: session.id,
+        kind: "COMPETITOR",
+        runId,
+        reportJson: JSON.stringify(report),
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.competitor_analysis.created",
+      "research_analysis",
+      row.id,
+      project.workspaceId,
+      { sessionId: session.id, runId },
+    );
+    return toCompetitorDto(row as AnalysisRow);
+  }
+
+  async listCompetitorAnalyses(
+    userId: string,
+    sessionId: string,
+  ): Promise<CompetitorAnalysisDto[]> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const rows = await prisma.researchAnalysis.findMany({
+      where: { sessionId: session.id, kind: "COMPETITOR" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return rows.map((row) => toCompetitorDto(row as AnalysisRow));
+  }
+
+  async getCompetitorAnalysis(
+    userId: string,
+    sessionId: string,
+    analysisId: string,
+  ): Promise<CompetitorAnalysisDto> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const row = await prisma.researchAnalysis.findUnique({ where: { id: analysisId } });
+    if (!row || row.sessionId !== session.id || row.kind !== "COMPETITOR") {
+      throw new NotFoundException("Competitor analysis not found in this session.");
+    }
+    return toCompetitorDto(row as AnalysisRow);
+  }
+
+  async compareCompetitorAnalyses(
+    userId: string,
+    sessionId: string,
+    fromId: string,
+    toId: string,
+  ): Promise<CompetitorCompare> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    if (!fromId || !toId) {
+      throw new BadRequestException("Both from and to snapshot ids are required.");
+    }
+    const rows = await prisma.researchAnalysis.findMany({
+      where: { id: { in: [fromId, toId] } },
+    });
+    const fromRow = rows.find((row) => row.id === fromId);
+    const toRow = rows.find((row) => row.id === toId);
+    if (
+      !fromRow ||
+      !toRow ||
+      fromRow.sessionId !== session.id ||
+      toRow.sessionId !== session.id ||
+      fromRow.kind !== "COMPETITOR" ||
+      toRow.kind !== "COMPETITOR"
+    ) {
+      throw new NotFoundException("Competitor analysis snapshot not found in this session.");
+    }
+    return diffCompetitorReports(
+      fromId,
+      toId,
+      toCompetitorDto(fromRow as AnalysisRow).report,
+      toCompetitorDto(toRow as AnalysisRow).report,
+    );
   }
 }

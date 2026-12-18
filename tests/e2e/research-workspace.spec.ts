@@ -85,12 +85,10 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   // ---- Plan -> approve -> queue run ----
   await workbench.getByRole("button", { name: /generate plan/i }).click();
   await expect(workbench).toContainText(/Plan v1:/, { timeout: 15_000 });
-  await expect(workbench).toContainText(
-    "Collect existing project context and Product Brain evidence",
-  );
-  await expect(workbench).toContainText(
-    "Tools: knowledge.search, product_entity.search, artifact.read",
-  );
+  // 3.5.9: MARKET sessions receive the deterministic market blueprint.
+  await expect(workbench).toContainText("Map the market landscape and definitions");
+  await expect(workbench).toContainText("Tools: knowledge.search, web.search, web.fetch_page");
+  await expect(workbench).toContainText("Size the market (TAM, SAM, SOM) with typed provenance");
   await expect(workbench).toContainText("Geography: India");
   await expect(workbench).toContainText(/Search queries:/);
   await expect(workbench).toContainText(/Coverage:/);
@@ -182,6 +180,16 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(workspace).toContainText("Claim reviewed: SUPPORTED.", { timeout: 15_000 });
   await workbench.getByRole("button", { name: "Claim history Free entry tier exists" }).click();
   await expect(workbench).toContainText("Checked pricing page", { timeout: 15_000 });
+
+  // 3.5.9: market analysis synthesizes typed sizing from grounded claims.
+  // TAM is PUBLISHED with a claim citation, SAM is CALCULATED and recomputed
+  // server-side (10000 × 120), SOM stays UNSUPPORTED with no invented number.
+  await workbench.getByRole("button", { name: /generate market analysis/i }).click();
+  const market = workbench.getByLabel(/market analysis/i);
+  await expect(market).toContainText("TAM", { timeout: 15_000 });
+  await expect(market).toContainText("PUBLISHED");
+  await expect(market).toContainText(/1,?200,?000/);
+  await expect(market).toContainText("UNSUPPORTED");
 
   // Compare two captured sources side by side (3.5.7).
   await workbench.getByLabel("Compare source CRM pricing page").check();

@@ -256,6 +256,106 @@ function applyMarketBlueprint(plan: ResearchPlan): ResearchPlan {
   return { ...plan, steps, searchQueries, coverageCriteria };
 }
 
+/**
+ * 3.5.10: deterministic COMPETITOR blueprint (§13 areas): discovery +
+ * classification, positioning/audience, capabilities, pricing,
+ * integrations, differentiation, monitoring via snapshot compares.
+ */
+function applyCompetitorBlueprint(plan: ResearchPlan): ResearchPlan {
+  const step = (
+    n: number,
+    objective: string,
+    questions: string[],
+    dependencies: string[],
+    outputs: string[],
+    criteria: string[],
+  ): ResearchPlanStep => ({
+    id: `step-${n}`,
+    objective,
+    capability: "COMPETITOR",
+    requiredTools: ["knowledge.search", "web.search", "web.fetch_page"],
+    expectedOutput: outputs[0] ?? "Step output",
+    completionCondition: criteria[0] ?? "Step criteria met",
+    questions,
+    sourceTypes: ["PRODUCT_BRAIN", "WEB"],
+    dependencies,
+    expectedOutputs: outputs,
+    completionCriteria: criteria,
+  });
+  const steps: ResearchPlanStep[] = [
+    step(
+      1,
+      "Discover competitors and classify direct vs indirect rivals",
+      ["Who competes directly?", "Which indirect alternatives matter?"],
+      [],
+      ["Classified competitor set"],
+      ["Direct and indirect competitors classified with evidence"],
+    ),
+    step(
+      2,
+      "Map positioning and target audience",
+      ["How does each competitor position itself?", "Whom do they target?"],
+      ["step-1"],
+      ["Positioning and audience notes"],
+      ["Positioning recorded or marked unverified"],
+    ),
+    step(
+      3,
+      "Inventory product capabilities and features",
+      ["Which capabilities are evidenced?", "What is not mentioned anywhere?"],
+      ["step-1"],
+      ["Capability inventory"],
+      ["Capabilities resolved as VERIFIED, UNVERIFIED, or NOT_MENTIONED"],
+    ),
+    step(
+      4,
+      "Capture pricing and packaging evidence",
+      ["What does each competitor charge?", "When was pricing retrieved?"],
+      ["step-3"],
+      ["Pricing rows with retrieved-at stamps"],
+      ["Every pricing row cites a claim with a retrieval date"],
+    ),
+    step(
+      5,
+      "Catalog integrations and ecosystem",
+      ["Which integrations are evidenced?", "Which partners matter?"],
+      ["step-3"],
+      ["Integration catalog"],
+      ["Integrations listed only where evidenced"],
+    ),
+    step(
+      6,
+      "Assess differentiation, strengths, and weaknesses",
+      ["Where do competitors differentiate?", "What are their strengths and weaknesses?"],
+      ["step-2", "step-3", "step-4"],
+      ["Differentiation assessment"],
+      ["Strengths/weaknesses grounded in cited claims"],
+    ),
+    step(
+      7,
+      "Monitor competitors with snapshot compares",
+      ["What changed since the last snapshot?", "Which capabilities changed status?"],
+      ["step-6"],
+      ["Monitoring baseline"],
+      ["Baseline snapshot generated for future compares"],
+    ),
+  ];
+  const blueprintQueries = [
+    "competitor pricing packaging",
+    "competitor features integrations",
+    "competitor strengths weaknesses differentiation",
+  ];
+  const searchQueries = [...new Set([...plan.searchQueries, ...blueprintQueries])].slice(0, 30);
+  const coverageCriteria = [
+    ...new Set([
+      ...plan.coverageCriteria,
+      "Competitor capabilities resolved as VERIFIED, UNVERIFIED, or NOT_MENTIONED",
+      "Pricing rows cite claims with retrieved-at dates",
+    ]),
+  ].slice(0, 20);
+  return { ...plan, steps, searchQueries, coverageCriteria };
+}
+
 /** 3.5.4: session-derived scope fields. Never invented by the model. */
 function sessionScopeFields(
   session: SessionRow,
@@ -566,6 +666,8 @@ export class ResearchService {
     // opportunity) instead of free-form gateway steps. Summary, scope,
     // budget, and gateway queries/criteria are preserved.
     if (session.capability === "MARKET") return applyMarketBlueprint(plan);
+    // 3.5.10: COMPETITOR sessions get the deterministic competitor blueprint.
+    if (session.capability === "COMPETITOR") return applyCompetitorBlueprint(plan);
     return plan;
   }
 

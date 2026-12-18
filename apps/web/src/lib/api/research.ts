@@ -5,6 +5,7 @@ import type {
   CreateResearchRequestInput,
   CreateResearchSourceInput,
   ExtractResearchClaimsResult,
+  MarketAnalysisDto,
   ResearchClaim,
   ResearchClaimHistoryEntry,
   ResearchConnectorInfo,
@@ -224,4 +225,16 @@ export function compareResearchSources(
   return apiFetch<ResearchSourceComparison>(
     `/research/${sessionId}/sources/compare?ids=${encodeURIComponent(sourceIds.join(","))}`,
   );
+}
+
+/** 3.5.9: lean market engine snapshots. */
+export function generateMarketAnalysis(sessionId: string): Promise<MarketAnalysisDto> {
+  return apiFetch<MarketAnalysisDto>(`/research/${sessionId}/market-analysis`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listMarketAnalyses(sessionId: string): Promise<MarketAnalysisDto[]> {
+  return apiFetch<MarketAnalysisDto[]>(`/research/${sessionId}/market-analysis`);
 }
