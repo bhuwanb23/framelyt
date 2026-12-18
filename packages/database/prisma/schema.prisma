@@ -53,6 +53,7 @@ model User {
   researchFindings ResearchFinding[] @relation("ResearchFindingCreator")
   researchClaims ResearchClaim[] @relation("ResearchClaimCreator")
   researchAnalyses ResearchAnalysis[] @relation("ResearchAnalysisCreator")
+  researchReports  ResearchReport[]  @relation("ResearchReportCreator")
 
   @@map("users")
 }
@@ -699,6 +700,7 @@ model ResearchSession {
   findings ResearchFinding[]
   claims   ResearchClaim[]
   analyses ResearchAnalysis[]
+  reports  ResearchReport[]
 
   @@index([projectId, updatedAt])
   @@index([workspaceId])
@@ -880,6 +882,25 @@ model ResearchEvidence {
 // market (kind MARKET) and competitor (kind COMPETITOR) engines; the
 // validated report payload lives in reportJson. runId links back to the
 // runtime run that produced the evidence, when applicable.
+// 3.5.16: synthesis reports. reportJson holds the validated ResearchReportDto
+// payload (minus identity fields); artifactId links the rendered Document.
+model ResearchReport {
+  id         String   @id @default(cuid())
+  sessionId  String
+  session    ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type       String
+  title      String
+  artifactId String?
+  reportJson String
+  createdBy  String
+  creator    User     @relation("ResearchReportCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([sessionId, type, createdAt])
+  @@map("research_reports")
+}
+
 model ResearchAnalysis {
   id         String   @id @default(cuid())
   sessionId  String

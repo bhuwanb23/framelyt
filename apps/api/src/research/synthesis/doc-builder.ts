@@ -1,0 +1,77 @@
+import type { ResearchReportDto } from "@onesource/shared";
+
+/**
+ * 3.5.16: render a synthesis report as ProseMirror JSON for Document Studio.
+ *
+ * Headings/paragraphs are plain PM nodes. A `reference` chip node is emitted
+ * only for findings already saved to the Product Brain (their brainEntityId
+ * resolves through the 3.4.9/3.4.10 citation machinery); findings without a
+ * Brain entity are cited by the section's source list instead of a broken chip.
+ */
+
+type PmNode = Record<string, unknown>;
+
+function heading(level: 1 | 2, text: string): PmNode {
+  return { type: `heading`, attrs: { level }, content: [{ type: "text", text }] };
+}
+
+function paragraph(text: string): PmNode {
+  return { type: "paragraph", content: [{ type: "text", text }] };
+}
+
+function citationChip(entityId: string, label: string, excerpt: string): PmNode {
+  return {
+    type: "reference",
+    attrs: {
+      entityId,
+      entityType: "SOURCE",
+      label,
+      entityVersion: null,
+      sourceVersion: null,
+      sourceLocation: null,
+      excerpt,
+      verificationStatus: "verified",
+    },
+  };
+}
+
+export function buildReportDocument(
+  report: Omit<ResearchReportDto, "artifactId">,
+  brainEntityByFindingId: ReadonlyMap<string, string>,
+): string {
+  const content: PmNode[] = [heading(1, report.title)];
+  for (const s of report.sections) {
+    content.push(heading(2, s.title));
+    for (const p of s.paragraphs) content.push(paragraph(p));
+    for (const findingId of s.findingIds) {
+      const entityId = brainEntityByFindingId.get(findingId);
+      if (entityId) {
+        content.push(citationChip(entityId, "Brain finding", `Research finding ${findingId}`));
+      }
+    }
+    if (s.sourceIds.length > 0) {
+      const titles = s.sourceIds
+        .map((id) => report.sources.find((src) => src.id === id)?.title ?? id)
+        .join("; ");
+      content.push(paragraph(`Sources: ${titles}`));
+    }
+  }
+
+  content.push(heading(2, "Limitations"));
+  if (report.limitations.length === 0) {
+    content.push(paragraph("No limitations were recorded during synthesis."));
+  } else {
+    for (const line of report.limitations) content.push(paragraph(`- ${line}`));
+  }
+
+  content.push(heading(2, "Sources"));
+  if (report.sources.length === 0) {
+    content.push(paragraph("No sources were captured for this investigation."));
+  } else {
+    for (const src of report.sources) {
+      content.push(paragraph(`- ${src.title}${src.url ? ` (${src.url})` : ""} [${src.trust}]`));
+    }
+  }
+  content.push(paragraph(`Methodology: ${report.methodology} Scope: ${report.scope}`));
+  return JSON.stringify({ type: "doc", content });
+}
