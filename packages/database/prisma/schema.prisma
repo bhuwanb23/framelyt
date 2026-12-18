@@ -53,6 +53,9 @@ model User {
   researchFindings ResearchFinding[] @relation("ResearchFindingCreator")
   researchClaims ResearchClaim[] @relation("ResearchClaimCreator")
   researchAnalyses ResearchAnalysis[] @relation("ResearchAnalysisCreator")
+  researchReports  ResearchReport[]  @relation("ResearchReportCreator")
+  researchArtifactLinks ResearchArtifactLink[] @relation("ResearchArtifactLinkCreator")
+  researchMonitors ResearchMonitor[] @relation("ResearchMonitorCreator")
 
   @@map("users")
 }
@@ -688,6 +691,10 @@ model ResearchSession {
   timeScope       String?
   status          String   @default("DRAFT") // DRAFT | PLANNED | APPROVED | RUNNING | PAUSED | COMPLETED | FAILED | CANCELLED
   limitsJson      String   @default("{}")
+  // 3.5.20 lean branches: duplicate-backed session clone (no merge this stage).
+  parentSessionId String?
+  parent          ResearchSession? @relation("ResearchBranchParent", fields: [parentSessionId], references: [id], onDelete: SetNull)
+  branches        ResearchSession[] @relation("ResearchBranchParent")
   createdBy       String
   creator         User     @relation("ResearchSessionCreator", fields: [createdBy], references: [id], onDelete: Cascade)
   createdAt       DateTime @default(now())
@@ -699,9 +706,13 @@ model ResearchSession {
   findings ResearchFinding[]
   claims   ResearchClaim[]
   analyses ResearchAnalysis[]
+  reports  ResearchReport[]
+  artifactLinks ResearchArtifactLink[]
+  monitors   ResearchMonitor[]
 
   @@index([projectId, updatedAt])
   @@index([workspaceId])
+  @@index([parentSessionId])
   @@map("research_sessions")
 }
 
@@ -880,6 +891,68 @@ model ResearchEvidence {
 // market (kind MARKET) and competitor (kind COMPETITOR) engines; the
 // validated report payload lives in reportJson. runId links back to the
 // runtime run that produced the evidence, when applicable.
+// 3.5.16: synthesis reports. reportJson holds the validated ResearchReportDto
+// payload (minus identity fields); artifactId links the rendered Document.
+// 3.5.18: lineage from a research session to artifacts generated from it.
+model ResearchArtifactLink {
+  id             String   @id @default(cuid())
+  artifactId     String   @unique
+  sessionId      String
+  session        ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workflow       String
+  findingIdsJson String   @default("[]")
+  createdBy      String
+  creator        User     @relation("ResearchArtifactLinkCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+
+  @@index([sessionId, workflow])
+  @@map("research_artifact_links")
+}
+
+// 3.5.19: continuous monitoring definitions. The in-process scheduler checks
+// due monitors; a detected change becomes a reviewable UNVERIFIED finding.
+model ResearchMonitor {
+  id                  String   @id @default(cuid())
+  sessionId           String
+  session             ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  projectId           String
+  topic               String
+  capability          String?
+  sourceIdsJson       String   @default("[]")
+  frequencyMinutes    Int      @default(1440)
+  budgetJson          String   @default("{}")
+  enabled             Boolean  @default(true)
+  lastCheckedAt       DateTime?
+  lastStatus          String   @default("NEVER_CHECKED")
+  lastError           String?
+  consecutiveFailures Int      @default(0)
+  createdBy           String
+  creator             User     @relation("ResearchMonitorCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([enabled, lastCheckedAt])
+  @@index([sessionId])
+  @@map("research_monitors")
+}
+
+model ResearchReport {
+  id         String   @id @default(cuid())
+  sessionId  String
+  session    ResearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  type       String
+  title      String
+  artifactId String?
+  reportJson String
+  createdBy  String
+  creator    User     @relation("ResearchReportCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([sessionId, type, createdAt])
+  @@map("research_reports")
+}
+
 model ResearchAnalysis {
   id         String   @id @default(cuid())
   sessionId  String

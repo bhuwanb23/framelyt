@@ -74,107 +74,30 @@ import {
   saveFindingToBrain,
   updateResearchSession,
 } from "@/lib/api/research";
-
-const CAPABILITIES: ResearchCapability[] = [
-  "MARKET",
-  "COMPETITOR",
-  "CUSTOMER",
-  "PRODUCT_DISCOVERY",
-  "TECHNICAL",
-  "BUSINESS",
-  "INDUSTRY",
-  "VALIDATION",
-];
-const CAPABILITY_LABELS: Record<ResearchCapability, string> = {
-  MARKET: "Market",
-  COMPETITOR: "Competitor",
-  CUSTOMER: "Customer",
-  PRODUCT_DISCOVERY: "Product discovery",
-  TECHNICAL: "Technical",
-  BUSINESS: "Business",
-  INDUSTRY: "Industry",
-  VALIDATION: "Validation",
-};
-const SOURCE_KINDS: ResearchSourceKind[] = ["UPLOAD", "EXTERNAL_URL", "KNOWLEDGE", "PRODUCT_BRAIN"];
-const TRUST_LEVELS: ResearchTrust[] = ["UNVERIFIED", "SECONDARY", "PRIMARY"];
-const FINDING_STATUSES: ResearchFindingStatus[] = [
-  "UNVERIFIED",
-  "SUPPORTED",
-  "CONTRADICTED",
-  "ASSUMPTION",
-];
-const CLAIM_STATUSES: ResearchClaimStatus[] = [
-  "SUPPORTED",
-  "PARTIALLY_SUPPORTED",
-  "UNVERIFIED",
-  "CONTRADICTED",
-  "OUTDATED",
-];
-
-const STATUS_STYLE: Record<ResearchSessionStatus, string> = {
-  DRAFT: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
-  PLANNED: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100",
-  APPROVED: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100",
-  RUNNING: "bg-violet-100 text-violet-900 dark:bg-violet-900/40 dark:text-violet-100",
-  PAUSED: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/40 dark:text-yellow-100",
-  COMPLETED: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100",
-  FAILED: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100",
-  CANCELLED: "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400",
-};
-
-const TERMINAL: ResearchSessionStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];
-
-type SessionBundle = {
-  detail: ResearchSessionDetail;
-  sources: ResearchSource[];
-  findings: ResearchFinding[];
-};
-
-function StatusChip({ status }: { status: ResearchSessionStatus }): JSX.Element {
-  return (
-    <span
-      className={cn("rounded px-1.5 py-0.5 text-xs font-medium", STATUS_STYLE[status])}
-      data-research-status={status}
-    >
-      {status.replace("_", " ")}
-    </span>
-  );
-}
-
-function formatTime(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
-}
-
-/** 3.5.9: human-readable sizing amount ("—" when unsupported). */
-function formatFigureAmount(figure: MarketSizingFigure | null): string {
-  if (!figure || figure.amount === null) return "—";
-  const amount = figure.amount.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  return figure.currency ? `${figure.currency} ${amount}` : amount;
-}
-
-/** 3.5.8: one-line summary of a runtime step's detail payload. */
-function summarizeStepDetail(detail: Record<string, unknown>): string {
-  const parts: string[] = [];
-  if (typeof detail.query === "string") parts.push(`“${detail.query}”`);
-  if (typeof detail.url === "string") parts.push(detail.url);
-  if (typeof detail.sourceId === "string") parts.push(`source ${detail.sourceId.slice(0, 8)}`);
-  if (typeof detail.claimsCreated === "number") parts.push(`${detail.claimsCreated} claims`);
-  if (typeof detail.satisfied === "boolean")
-    parts.push(detail.satisfied ? "coverage satisfied" : "coverage not yet satisfied");
-  if (typeof detail.checked === "number")
-    parts.push(
-      `${detail.checked} verified${typeof detail.drifted === "number" ? `, ${detail.drifted} drifted` : ""}`,
-    );
-  if (typeof detail.findingsDrafted === "number")
-    parts.push(`${detail.findingsDrafted} findings drafted`);
-  if (Array.isArray(detail.queries)) parts.push(`${detail.queries.length} refinement queries`);
-  if (typeof detail.note === "string") parts.push(detail.note);
-  if (typeof detail.reason === "string") parts.push(detail.reason);
-  if (typeof detail.error === "string") parts.push(detail.error);
-  const text = parts.join(" · ");
-  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
-}
+import {
+  CAPABILITIES,
+  CAPABILITY_LABELS,
+  CLAIM_STATUSES,
+  FINDING_STATUSES,
+  SOURCE_KINDS,
+  STATUS_STYLE,
+  TERMINAL,
+  TRUST_LEVELS,
+  type SessionBundle,
+} from "@/components/ide/research/research-constants";
+import {
+  formatFigureAmount,
+  formatTime,
+  StatusChip,
+  summarizeStepDetail,
+} from "@/components/ide/research/research-format";
+import { VerificationPanel } from "@/components/ide/research/verification-panel";
+import { CriticPanel } from "@/components/ide/research/critic-panel";
+import { ReportsPanel } from "@/components/ide/research/reports-panel";
+import { MonitorsPanel } from "@/components/ide/research/monitors-panel";
+import { ArtifactsPanel } from "@/components/ide/research/artifacts-panel";
+import { BranchesPanel } from "@/components/ide/research/branches-panel";
+import { ExecutionActivityPanel } from "@/components/ide/research/execution-activity-panel";
 
 /**
  * 3.5.2 + 3.5.3: Research Workspace inside the IDE.
@@ -2847,206 +2770,23 @@ export function ResearchWorkspace({
               ) : null}
 
               {/* 3.5.14: deterministic verification panel (all sessions). */}
-              <div className="mt-4" aria-label="Verification">
-                <h4 className="text-sm font-semibold">
-                  Verification ({verificationAnalyses.length})
-                </h4>
-                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                  Deterministic re-check of every claim and finding against its cited source:
-                  citation exists, quote matches, numbers appear in the source, source freshness,
-                  contradictions. No model is involved.
-                </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-                  onClick={() => void runVerificationNow(active.id)}
-                >
-                  Run verification
-                </button>
-                {verificationAnalyses.length > 1 ? (
-                  <div className="mt-2 flex flex-wrap gap-1 text-xs">
-                    {verificationAnalyses.map((analysis) => (
-                      <button
-                        key={analysis.id}
-                        type="button"
-                        className="rounded border px-2 py-0.5"
-                        style={{
-                          borderColor: "var(--border)",
-                          fontWeight: selectedVerification?.id === analysis.id ? 600 : 400,
-                        }}
-                        onClick={() => setVerificationAnalysisId(analysis.id)}
-                      >
-                        {new Date(analysis.createdAt).toLocaleTimeString()}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {selectedVerification ? (
-                  <div className="mt-2 text-xs">
-                    <p style={{ color: "var(--muted)" }}>
-                      Checked {selectedVerification.report.scope.claimsChecked} claim(s) ·{" "}
-                      {selectedVerification.report.scope.findingsChecked} finding(s) · Verified{" "}
-                      {selectedVerification.report.counts.VERIFIED} · Partial{" "}
-                      {selectedVerification.report.counts.PARTIALLY_SUPPORTED} · Conflicting{" "}
-                      {selectedVerification.report.counts.CONFLICTING} · Unsupported{" "}
-                      {selectedVerification.report.counts.UNSUPPORTED} · Needs review{" "}
-                      {selectedVerification.report.counts.REQUIRES_REVIEW}
-                    </p>
-                    {(
-                      [
-                        ["FINDING", "Findings"],
-                        ["CLAIM", "Claims"],
-                      ] as const
-                    ).map(([subjectType, title]) => {
-                      const rows = selectedVerification.report.results.filter(
-                        (result) => result.subjectType === subjectType,
-                      );
-                      return rows.length > 0 ? (
-                        <div className="mt-2" key={subjectType}>
-                          <p className="font-medium">{title}</p>
-                          <ul className="mt-0.5 space-y-1">
-                            {rows.map((result) => (
-                              <li
-                                key={`${result.subjectType}-${result.subjectId}`}
-                                className="rounded border p-2"
-                                style={{ borderColor: "var(--border)" }}
-                              >
-                                <p>
-                                  <span className="font-medium">{result.status}</span>{" "}
-                                  <span style={{ color: "var(--muted)" }}>{result.summary}</span>
-                                </p>
-                                {result.checks
-                                  .filter((check) => check.outcome !== "PASS")
-                                  .map((check, index) => (
-                                    <p
-                                      key={`${check.kind}-${check.claimId ?? ""}-${index}`}
-                                      className={
-                                        check.outcome === "FAIL"
-                                          ? "font-medium text-red-600"
-                                          : "text-amber-600"
-                                      }
-                                    >
-                                      {check.kind} ({check.outcome}): {check.detail}
-                                    </p>
-                                  ))}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : null;
-                    })}
-                  </div>
-                ) : (
-                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                    No verification run yet. Run one after capturing sources and claims.
-                  </p>
-                )}
-              </div>
-
+              <VerificationPanel
+                sessionId={active.id}
+                busy={busy}
+                analyses={verificationAnalyses}
+                selected={selectedVerification}
+                onSelect={setVerificationAnalysisId}
+                onRun={runVerificationNow}
+              />
               {/* 3.5.15: critic & challenge panel (all sessions). */}
-              <div className="mt-4" aria-label="Critic challenges">
-                <h4 className="text-sm font-semibold">
-                  Critic challenges ({criticAnalyses.length})
-                </h4>
-                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                  An independent challenge pass over the same evidence: thin samples, unsupported
-                  assumptions, contradictions, missing competitor coverage, and overreach are
-                  flagged with severity and a recommended experiment. It mutates nothing, and an
-                  empty result is not an approval.
-                </p>
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-                  onClick={() => void generateCritic(active.id)}
-                >
-                  Run critic
-                </button>
-                {criticAnalyses.length > 1 ? (
-                  <div className="mt-2 flex flex-wrap gap-1 text-xs">
-                    {criticAnalyses.map((analysis) => (
-                      <button
-                        key={analysis.id}
-                        type="button"
-                        className="rounded border px-2 py-0.5"
-                        style={{
-                          borderColor: "var(--border)",
-                          fontWeight: selectedCritic?.id === analysis.id ? 600 : 400,
-                        }}
-                        onClick={() => setCriticAnalysisId(analysis.id)}
-                      >
-                        {new Date(analysis.createdAt).toLocaleTimeString()}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {selectedCritic ? (
-                  <div className="mt-2 text-xs">
-                    <p style={{ color: "var(--muted)" }}>
-                      Examined {selectedCritic.report.coverage.claimsExamined} claim(s) ·{" "}
-                      {selectedCritic.report.coverage.findingsExamined} finding(s) ·{" "}
-                      {selectedCritic.report.coverage.analysesExamined} analysis snapshot(s) ·
-                      unsupported share{" "}
-                      {Math.round(selectedCritic.report.coverage.unsupportedShare * 100)}%
-                      {selectedCritic.report.coverage.smallSample ? (
-                        <span className="font-medium text-amber-600"> · small sample</span>
-                      ) : null}
-                    </p>
-                    <p className="mt-1 font-medium" role="status">
-                      {selectedCritic.report.summary}
-                    </p>
-                    {[...new Set(selectedCritic.report.challenges.map((c) => c.kind))].map(
-                      (kind) => (
-                        <div className="mt-2" key={kind}>
-                          <p className="font-medium">{kind}</p>
-                          <ul className="mt-0.5 space-y-1">
-                            {selectedCritic.report.challenges
-                              .filter((challenge) => challenge.kind === kind)
-                              .map((challenge, index) => (
-                                <li
-                                  key={`${challenge.targetType}-${challenge.targetId ?? "session"}-${index}`}
-                                  className="rounded border p-2"
-                                  style={{ borderColor: "var(--border)" }}
-                                >
-                                  <p>
-                                    <span
-                                      className={
-                                        challenge.severity === "HIGH"
-                                          ? "font-medium text-red-600"
-                                          : challenge.severity === "MEDIUM"
-                                            ? "font-medium text-amber-600"
-                                            : "font-medium"
-                                      }
-                                    >
-                                      {challenge.severity}
-                                    </span>{" "}
-                                    <span style={{ color: "var(--muted)" }}>
-                                      {challenge.targetType}
-                                      {challenge.targetId ? ` · ${challenge.targetId}` : ""} ·
-                                      evidence {challenge.evidenceClaimIds.length} claim(s)
-                                    </span>
-                                  </p>
-                                  <p className="mt-0.5">{challenge.statement}</p>
-                                  {challenge.recommendedExperiment ? (
-                                    <p className="mt-0.5" style={{ color: "var(--muted)" }}>
-                                      Experiment: {challenge.recommendedExperiment}
-                                    </p>
-                                  ) : null}
-                                </li>
-                              ))}
-                          </ul>
-                        </div>
-                      ),
-                    )}
-                  </div>
-                ) : (
-                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                    No critic run yet. Run one after capturing evidence and drafting findings.
-                  </p>
-                )}
-              </div>
-
+              <CriticPanel
+                sessionId={active.id}
+                busy={busy}
+                analyses={criticAnalyses}
+                selected={selectedCritic}
+                onSelect={setCriticAnalysisId}
+                onRun={generateCritic}
+              />
               {/* Findings */}
               <div className="mt-4">
                 <h4 className="text-sm font-semibold">Findings ({findings.length})</h4>
@@ -3239,6 +2979,11 @@ export function ResearchWorkspace({
                   </ul>
                 )}
               </div>
+              {/* 3.5.20: synthesis reports, artifact workflows, monitors, branches. */}
+              <ReportsPanel sessionId={active.id} />
+              <ArtifactsPanel sessionId={active.id} />
+              <MonitorsPanel sessionId={active.id} sourceIds={sources.map((s) => s.id)} />
+              <BranchesPanel sessionId={active.id} onBranchCreated={() => void reloadSessions()} />
             </>
           )}
         </section>
@@ -3304,169 +3049,23 @@ export function ResearchWorkspace({
       </div>
 
       {/* Bottom: Execution Activity */}
-      <section
-        aria-label="Execution activity"
-        className="mt-3 rounded border p-2"
-        style={{ borderColor: "var(--border)" }}
-      >
-        <h3 className="text-xs font-semibold tracking-wide">EXECUTION ACTIVITY</h3>
-        {active ? (
-          <div className="mt-1 grid gap-2 text-xs md:grid-cols-2">
-            <div>
-              <p className="font-medium">Runs ({runs.length})</p>
-              {runs.length === 0 ? (
-                <p style={{ color: "var(--muted)" }}>
-                  No runs yet. Approve a plan, then queue a run.
-                </p>
-              ) : (
-                <ul className="mt-1 space-y-1">
-                  {runs.map((run) => {
-                    const terminal =
-                      run.status === "COMPLETED" ||
-                      run.status === "CANCELLED" ||
-                      run.status === "FAILED";
-                    const steps = runStepsByRun[run.id] ?? [];
-                    const coverageStep = [...steps].reverse().find((s) => s.kind === "COVERAGE");
-                    const coverageCriteria = Array.isArray(coverageStep?.detail.criteria)
-                      ? (coverageStep.detail.criteria as Array<Record<string, unknown>>)
-                      : [];
-                    const coverageSatisfied = coverageStep?.detail.satisfied === true;
-                    return (
-                      <li
-                        key={run.id}
-                        className="rounded border p-1"
-                        style={{ borderColor: "var(--border)" }}
-                        aria-label={`Run ${run.id.slice(0, 8)}`}
-                      >
-                        <p>
-                          Run {run.id.slice(0, 8)} · {run.status} · limits {run.limits.maxSources}{" "}
-                          sources / {run.limits.maxToolCalls} calls · queued{" "}
-                          {formatTime(run.createdAt)}
-                          {run.stepCount ? ` · ${run.stepCount} steps` : ""}
-                        </p>
-                        {run.stopReason ? (
-                          <p className="mt-0.5 font-medium" role="status">
-                            Stopped: {run.stopReason.replace(/_/g, " ")}
-                          </p>
-                        ) : null}
-                        {coverageCriteria.length > 0 ? (
-                          <p className="mt-0.5" style={{ color: "var(--muted)" }}>
-                            Coverage: {coverageCriteria.filter((c) => c.met).length}/
-                            {coverageCriteria.length} criteria met
-                            {coverageSatisfied ? " — satisfied" : ""}
-                          </p>
-                        ) : null}
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            disabled={busy || terminal || run.status === "PAUSED"}
-                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
-                            style={{ borderColor: "var(--border)" }}
-                            onClick={() => void runtimeStep(active.id, run.id)}
-                          >
-                            Execute step
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy || terminal || run.status === "PAUSED"}
-                            className="rounded bg-neutral-900 px-1.5 py-0.5 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-                            onClick={() => void runtimeExecuteAll(active.id, run.id)}
-                          >
-                            Run to completion
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              busy || !(run.status === "QUEUED" || run.status === "RUNNING")
-                            }
-                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
-                            style={{ borderColor: "var(--border)" }}
-                            onClick={() => void runtimePause(active.id, run.id)}
-                          >
-                            Pause run
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy || run.status !== "PAUSED"}
-                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
-                            style={{ borderColor: "var(--border)" }}
-                            onClick={() => void runtimeResume(active.id, run.id)}
-                          >
-                            Resume run
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy || terminal}
-                            className="rounded border px-1.5 py-0.5 text-red-600 disabled:opacity-50"
-                            style={{ borderColor: "var(--border)" }}
-                            onClick={() => void runtimeCancel(active.id, run.id)}
-                          >
-                            Cancel run
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className="rounded border px-1.5 py-0.5 disabled:opacity-50"
-                            style={{ borderColor: "var(--border)" }}
-                            onClick={() => void toggleRunSteps(active.id, run.id)}
-                          >
-                            {expandedRunId === run.id ? "Hide steps" : "Steps"}
-                          </button>
-                        </div>
-                        {expandedRunId === run.id ? (
-                          <ol
-                            className="mt-1 space-y-0.5"
-                            aria-label={`Steps for run ${run.id.slice(0, 8)}`}
-                          >
-                            {steps.length === 0 ? (
-                              <li style={{ color: "var(--muted)" }}>No steps executed yet.</li>
-                            ) : (
-                              steps.map((step) => (
-                                <li key={step.id}>
-                                  #{step.seq} {step.kind} · {step.status}
-                                  <span style={{ color: "var(--muted)" }}>
-                                    {" "}
-                                    {summarizeStepDetail(step.detail)}
-                                  </span>
-                                </li>
-                              ))
-                            )}
-                          </ol>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-            <div>
-              <p className="font-medium">Source extraction and usage</p>
-              <p style={{ color: "var(--muted)" }}>
-                Captured sources: {sources.length}. Findings: {findings.length}. Errors:{" "}
-                {error ? 1 : 0}.
-              </p>
-              <p style={{ color: "var(--muted)" }}>
-                Usage and cost: not measured yet (test provider only). Automated extraction,
-                indexing, and evidence review are active.
-              </p>
-              <div className="mt-2" aria-label="Research connectors">
-                <p className="font-medium">External connectors</p>
-                <ul className="mt-1 space-y-0.5">
-                  {connectors.map((connector) => (
-                    <li key={connector.id}>
-                      {connector.label} · {connector.configured ? "ready" : "not configured"}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-            Select or create an investigation to see run activity.
-          </p>
-        )}
-      </section>
+      <ExecutionActivityPanel
+        sessionId={active?.id ?? null}
+        busy={busy}
+        runs={runs}
+        runStepsByRun={runStepsByRun}
+        expandedRunId={expandedRunId}
+        sourcesCount={sources.length}
+        findingsCount={findings.length}
+        hasError={Boolean(error)}
+        connectors={connectors}
+        onStep={(sid, rid) => void runtimeStep(sid, rid)}
+        onExecuteAll={(sid, rid) => void runtimeExecuteAll(sid, rid)}
+        onPause={(sid, rid) => void runtimePause(sid, rid)}
+        onResume={(sid, rid) => void runtimeResume(sid, rid)}
+        onCancel={(sid, rid) => void runtimeCancel(sid, rid)}
+        onToggleSteps={(sid, rid) => void toggleRunSteps(sid, rid)}
+      />
     </section>
   );
 }
