@@ -1,7 +1,12 @@
 "use client";
 
 import type { JSX } from "react";
-import type { CanvasDocument, CanvasElement, DiagramNodeKind } from "@onesource/shared";
+import type {
+  CanvasConnection,
+  CanvasDocument,
+  CanvasElement,
+  DiagramNodeKind,
+} from "@onesource/shared";
 
 const NODE_KINDS: DiagramNodeKind[] = [
   "START",
@@ -29,13 +34,19 @@ export function CanvasInspector({
   selectedIds,
   onChange,
   onDeleteDone,
+  selectedConnection,
+  onChangeConnection,
+  onDeleteConnection,
 }: {
   selected: CanvasElement[];
   selectedIds: string[];
   onChange: (mutate: (doc: CanvasDocument) => void) => void;
   onDeleteDone: () => void;
+  selectedConnection?: CanvasConnection | null;
+  onChangeConnection?: (connId: string, mutate: (conn: CanvasConnection) => void) => void;
+  onDeleteConnection?: (connId: string) => void;
 }): JSX.Element | null {
-  if (selected.length === 0) return null;
+  if (selected.length === 0 && !selectedConnection) return null;
   const selectedOne = selected.length === 1 ? selected[0]! : null;
 
   const editableText = (el: CanvasElement): { value: string; set: (v: string) => void } | null => {
@@ -113,6 +124,74 @@ export function CanvasInspector({
               </select>
             </label>
           ) : null}
+          {selectedOne.type === "product-card" ? (
+            <div className="mt-2 space-y-1" aria-label="Product card snapshot">
+              <label className="block">
+                Card title
+                <input
+                  aria-label="Card title"
+                  className="mt-1 w-full rounded border bg-transparent p-1"
+                  style={{ borderColor: "var(--border)" }}
+                  value={selectedOne.content.snapshot.title}
+                  onChange={(e) =>
+                    onChange((doc) => {
+                      const target = doc.elements.find((x) => x.id === selectedOne.id);
+                      if (target?.type === "product-card")
+                        target.content.snapshot.title = e.target.value;
+                    })
+                  }
+                />
+              </label>
+              <label className="block">
+                Status
+                <input
+                  aria-label="Card status"
+                  className="mt-1 w-full rounded border bg-transparent p-1"
+                  style={{ borderColor: "var(--border)" }}
+                  value={selectedOne.content.snapshot.status ?? ""}
+                  onChange={(e) =>
+                    onChange((doc) => {
+                      const target = doc.elements.find((x) => x.id === selectedOne.id);
+                      if (target?.type === "product-card")
+                        target.content.snapshot.status = e.target.value || undefined;
+                    })
+                  }
+                />
+              </label>
+              <label className="block">
+                Priority
+                <select
+                  aria-label="Card priority"
+                  className="mt-1 w-full rounded border bg-transparent p-1"
+                  style={{ borderColor: "var(--border)" }}
+                  value={selectedOne.content.snapshot.priority ?? ""}
+                  onChange={(e) =>
+                    onChange((doc) => {
+                      const target = doc.elements.find((x) => x.id === selectedOne.id);
+                      if (target?.type === "product-card")
+                        target.content.snapshot.priority = e.target.value || undefined;
+                    })
+                  }
+                >
+                  <option value="">—</option>
+                  {["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+                    .concat(
+                      selectedOne.content.snapshot.priority &&
+                        !["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(
+                          selectedOne.content.snapshot.priority,
+                        )
+                        ? [selectedOne.content.snapshot.priority]
+                        : [],
+                    )
+                    .map((level) => (
+                      <option key={level} value={level}>
+                        {level}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+          ) : null}
           {(() => {
             const ed = editableText(selectedOne);
             if (!ed) return null;
@@ -150,6 +229,111 @@ export function CanvasInspector({
       >
         Delete
       </button>
+      {selectedConnection && onChangeConnection ? (
+        <div
+          className="mt-3 space-y-1 border-t pt-2"
+          aria-label="Connector editor"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h4 className="font-semibold">Connector</h4>
+          <label className="block">
+            Label
+            <input
+              aria-label="Connector label"
+              className="mt-1 w-full rounded border bg-transparent p-1"
+              style={{ borderColor: "var(--border)" }}
+              value={selectedConnection.label ?? ""}
+              onChange={(e) =>
+                onChangeConnection(selectedConnection.id, (conn) => {
+                  conn.label = e.target.value || undefined;
+                })
+              }
+            />
+          </label>
+          <label className="block">
+            Style
+            <select
+              aria-label="Connector style"
+              className="mt-1 w-full rounded border bg-transparent p-1"
+              style={{ borderColor: "var(--border)" }}
+              value={selectedConnection.style}
+              onChange={(e) =>
+                onChangeConnection(selectedConnection.id, (conn) => {
+                  conn.style = e.target.value as CanvasConnection["style"];
+                })
+              }
+            >
+              <option value="SOLID">Solid</option>
+              <option value="DASHED">Dashed</option>
+            </select>
+          </label>
+          <label className="block">
+            Routing
+            <select
+              aria-label="Connector routing"
+              className="mt-1 w-full rounded border bg-transparent p-1"
+              style={{ borderColor: "var(--border)" }}
+              value={selectedConnection.kind}
+              onChange={(e) =>
+                onChangeConnection(selectedConnection.id, (conn) => {
+                  conn.kind = e.target.value as CanvasConnection["kind"];
+                })
+              }
+            >
+              <option value="STRAIGHT">Straight</option>
+              <option value="CURVED">Curved</option>
+              <option value="ELBOW">Elbow</option>
+            </select>
+          </label>
+          <label className="block">
+            End arrow
+            <select
+              aria-label="Connector end arrow"
+              className="mt-1 w-full rounded border bg-transparent p-1"
+              style={{ borderColor: "var(--border)" }}
+              value={selectedConnection.endArrow}
+              onChange={(e) =>
+                onChangeConnection(selectedConnection.id, (conn) => {
+                  conn.endArrow = e.target.value as CanvasConnection["endArrow"];
+                })
+              }
+            >
+              <option value="NONE">None</option>
+              <option value="ARROW">Arrow</option>
+              <option value="FILLED_ARROW">Filled arrow</option>
+            </select>
+          </label>
+          <label className="block">
+            Start arrow
+            <select
+              aria-label="Connector start arrow"
+              className="mt-1 w-full rounded border bg-transparent p-1"
+              style={{ borderColor: "var(--border)" }}
+              value={selectedConnection.startArrow}
+              onChange={(e) =>
+                onChangeConnection(selectedConnection.id, (conn) => {
+                  conn.startArrow = e.target.value as CanvasConnection["startArrow"];
+                })
+              }
+            >
+              <option value="NONE">None</option>
+              <option value="ARROW">Arrow</option>
+              <option value="FILLED_ARROW">Filled arrow</option>
+            </select>
+          </label>
+          {onDeleteConnection ? (
+            <button
+              type="button"
+              aria-label="Delete connector"
+              className="rounded border px-2 py-1 text-red-600"
+              style={{ borderColor: "var(--border)" }}
+              onClick={() => onDeleteConnection(selectedConnection.id)}
+            >
+              Delete connector
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </aside>
   );
 }

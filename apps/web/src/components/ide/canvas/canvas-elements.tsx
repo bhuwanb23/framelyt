@@ -2,6 +2,7 @@
 
 import { useState, type JSX, type PointerEvent } from "react";
 import type { CanvasElement } from "@onesource/shared";
+import { ProductCardBody } from "./product-card";
 
 /**
  * 3.6.3: SVG renderers for every canvas element type.
@@ -47,7 +48,7 @@ function wrapLines(text: string, maxChars: number): string[] {
   return lines.length > 0 ? lines : [""];
 }
 
-function TextLines({
+export function TextLines({
   text,
   x,
   y,
@@ -278,38 +279,13 @@ export function CanvasElementView({
       break;
     }
     case "product-card": {
-      const snap = element.content.snapshot;
       body = (
-        <g pointerEvents="none">
-          <rect
-            width={width}
-            height={height}
-            rx={8}
-            fill="var(--background)"
-            stroke="var(--border)"
-            strokeWidth={1.5}
-          />
-          <rect width={width} height={26} rx={8} fill="var(--muted)" opacity={0.18} />
-          <text x={10} y={17} fontSize={11} fontWeight={700} fill="var(--foreground)">
-            {element.content.entityType.replace(/_/g, " ")}
-          </text>
-          <TextLines
-            text={snap.title}
-            x={10}
-            y={48}
-            fontSize={14}
-            maxChars={Math.max(8, Math.floor(width / 9.5))}
-            fill="var(--foreground)"
-          />
-          <text x={10} y={height - 26} fontSize={11} fill="var(--muted)">
-            {[snap.status, snap.priority].filter(Boolean).join(" · ")}
-          </text>
-          {snap.linkedCount !== undefined ? (
-            <text x={width - 10} y={height - 26} fontSize={11} fill="var(--muted)" textAnchor="end">
-              {snap.linkedCount} linked
-            </text>
-          ) : null}
-        </g>
+        <ProductCardBody
+          entityType={element.content.entityType}
+          snapshot={element.content.snapshot}
+          width={width}
+          height={height}
+        />
       );
       break;
     }
@@ -346,6 +322,7 @@ export function CanvasElementView({
     <g
       transform={`translate(${x} ${y}) rotate(${rotation} ${width / 2} ${height / 2})`}
       role="button"
+      className="canvas-element"
       aria-label={`Element ${label}`}
       data-element-id={element.id}
       tabIndex={0}

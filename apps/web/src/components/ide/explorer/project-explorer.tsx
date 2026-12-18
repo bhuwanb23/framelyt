@@ -12,13 +12,15 @@ import {
 } from "@/lib/api/documents";
 import { documentTypeSchema, type DocumentTemplateDto, type DocumentType } from "@onesource/shared";
 import { GenerateDocumentDialog } from "@/components/ide/document/generate-document-dialog";
+import { CanvasCreateMenu } from "./canvas-create-menu";
+import { duplicateCanvas, listCanvases } from "@/lib/api/canvas";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorites";
 import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
 import { cn } from "@/lib/utils";
 
 const ARTIFACT_GROUPS: Record<string, string[]> = {
-  Canvas: ["CANVAS"],
+  Canvas: ["CANVAS", "DIAGRAM"],
   Documents: ["DOCUMENT"],
   Roadmaps: ["ROADMAP"],
   Presentations: ["PRESENTATION"],
@@ -131,6 +133,21 @@ export function ProjectExplorer(): JSX.Element {
       document.removeEventListener("mousedown", onClick);
     };
   }, [menuId]);
+
+  // 3.6.5: sidebar Canvas navigation reveals this section.
+  useEffect(() => {
+    const onReveal = () => {
+      ide.setExplorerGroupOpen("Canvas", true);
+      requestAnimationFrame(() => {
+        document
+          .querySelector('[data-explorer-group="Canvas"]')
+          ?.scrollIntoView({ block: "nearest" });
+      });
+    };
+    window.addEventListener("framelyt:reveal-canvas-section", onReveal);
+    return () => window.removeEventListener("framelyt:reveal-canvas-section", onReveal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const visible = useMemo(() => {
     const filter = query.trim().toLowerCase();
@@ -253,6 +270,27 @@ export function ProjectExplorer(): JSX.Element {
           projectId: ide.projectId,
         });
         setNote("Duplicated as a new draft document.");
+      } catch {
+        setNote("Duplicate failed.");
+      }
+      return;
+    }
+    // 3.6.5: canvases duplicate through the canvas API so the copy gets
+    // its own Canvas row (the generic artifact copy would orphan it).
+    if (item.type === "CANVAS" || item.type === "DIAGRAM") {
+      try {
+        const summaries = await listCanvases(ide.projectId);
+        const summary = summaries.find((row) => row.artifactId === item.id);
+        if (!summary) throw new Error("Canvas not found.");
+        const copy = await duplicateCanvas(summary.id);
+        ide.bumpDataVersion();
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${copy.artifactId}`,
+          title: copy.title,
+          projectId: ide.projectId,
+        });
+        setNote("Duplicated as a new canvas.");
       } catch {
         setNote("Duplicate failed.");
       }
@@ -540,6 +578,22 @@ export function ProjectExplorer(): JSX.Element {
         </button>
       </div>
 
+      <CanvasCreateMenu
+        projectId={ide.projectId}
+        onCreated={(dto) => {
+          ide.bumpDataVersion();
+          ide.setExplorerGroupOpen("Canvas", true);
+          ide.openTab({
+            kind: "artifact",
+            id: `artifact:${dto.artifactId}`,
+            title: dto.title,
+            projectId: ide.projectId,
+          });
+          setNote(`Created canvas "${dto.title}".`);
+        }}
+        onError={setNote}
+      />
+
       {generateOpen ? (
         <GenerateDocumentDialog
           projectId={ide.projectId}
@@ -667,6 +721,7 @@ export function ProjectExplorer(): JSX.Element {
               <div key={group.id} className="mt-3">
                 <button
                   type="button"
+                  data-explorer-group={group.id}
                   onClick={() => toggleGroup(group.id)}
                   aria-expanded={open}
                   className="flex w-full items-center justify-between rounded px-1 py-1 text-left text-xs font-semibold tracking-wide"

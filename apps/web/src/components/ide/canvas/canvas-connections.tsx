@@ -87,10 +87,12 @@ export function ConnectionLayer({
   document,
   byId,
   preview,
+  selectedId,
 }: {
   document: CanvasDocument;
   byId: Map<string, CanvasElement>;
   preview: ConnectPreview | null;
+  selectedId?: string | null;
 }): JSX.Element {
   return (
     <>
@@ -130,8 +132,8 @@ export function ConnectionLayer({
             <path
               d={connectionPath(conn, from, to)}
               fill="none"
-              stroke={conn.color ?? "var(--muted)"}
-              strokeWidth={1.8}
+              stroke={selectedId === conn.id ? "#2563eb" : (conn.color ?? "var(--muted)")}
+              strokeWidth={selectedId === conn.id ? 2.6 : 1.8}
               strokeDasharray={conn.style === "DASHED" ? "7 5" : undefined}
               markerStart={conn.startArrow !== "NONE" ? "url(#canvas-arrow-start)" : undefined}
               markerEnd={conn.endArrow !== "NONE" ? "url(#canvas-arrow)" : undefined}

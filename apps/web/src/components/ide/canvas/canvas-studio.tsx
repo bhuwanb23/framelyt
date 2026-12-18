@@ -129,24 +129,34 @@ export function CanvasStudio({
     });
   }, []);
 
-  // Debounced autosave; validation mirrors the server rule set so an
-  // invalid graph explains itself locally instead of bouncing off the API.
-  useEffect(() => {
-    if (!loaded || !dirty || conflict || !canvasId) return;
-    const timer = setTimeout(async () => {
-      const errors = validateCanvasDocument(document);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  const savingRef = useRef(false);
+
+  // Shared save path: debounced autosave and the command palette's
+  // canvas.save (3.6.5, via the framelyt:canvas-save event) flush
+  // through here. Validation mirrors the server rule set so an
+  // invalid graph explains itself locally instead of bouncing off
+  // the API. A change landing mid-flight keeps dirty set (the
+  // snapshot comparison) so the effect saves it as the next revision.
+  const performSave = useCallback(
+    async (snapshot: CanvasDocument) => {
+      if (!canvasId || savingRef.current || !dirtyRef.current) return;
+      const errors = validateCanvasDocument(snapshot);
       if (errors.length > 0) {
         setNotice(`Not saved: ${errors[0]}`);
         return;
       }
+      const snapshotJson = JSON.stringify(snapshot);
+      savingRef.current = true;
       setSaving(true);
       try {
         const dto = await saveCanvasRevision(canvasId, {
           expectedRevision: revisionRef.current,
-          document,
+          document: snapshot,
         });
         setRevision(dto.currentRevision);
-        setDirty(false);
+        if (JSON.stringify(docRef.current) === snapshotJson) setDirty(false);
         setNotice(`Saved revision ${dto.currentRevision}`);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
@@ -158,11 +168,30 @@ export function CanvasStudio({
           setNotice("Autosave failed; your edits are kept locally. Retrying on the next change.");
         }
       } finally {
+        savingRef.current = false;
         setSaving(false);
       }
+    },
+    [canvasId],
+  );
+
+  useEffect(() => {
+    if (!loaded || !dirty || conflict || !canvasId) return;
+    const timer = setTimeout(() => {
+      void performSave(document);
     }, 1200);
     return () => clearTimeout(timer);
-  }, [document, dirty, conflict, loaded, canvasId]);
+  }, [document, dirty, conflict, loaded, canvasId, performSave]);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ artifactId?: string }>).detail;
+      if (detail?.artifactId && detail.artifactId !== artifactId) return;
+      void performSave(docRef.current);
+    };
+    window.addEventListener("framelyt:canvas-save", handler);
+    return () => window.removeEventListener("framelyt:canvas-save", handler);
+  }, [artifactId, performSave]);
 
   const spawn = useCallback(
     (type: CanvasElement["type"]) => {
