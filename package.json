@@ -34,5 +34,22 @@
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,json,md,css}": "prettier --write"
-  }
+  },
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bhuwanb23/framelyt.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/bhuwanb23/framelyt/issues"
+  },
+  "homepage": "https://github.com/bhuwanb23/framelyt#readme"
 }
