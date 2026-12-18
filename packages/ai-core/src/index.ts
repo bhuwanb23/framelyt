@@ -284,6 +284,125 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.5.4: deterministic fake research investigation plan. Same input
+    // gives the same plan; it uses only registered tool names.
+    if (source.includes("RESEARCH_PLAN_JSON_REQUEST")) {
+      const prompt = source.replace("RESEARCH_PLAN_JSON_REQUEST", "").trim();
+      const questionMatch = prompt.match(/Research question:\s*([^\n]+)/);
+      const question = (questionMatch?.[1] ?? prompt).slice(0, 200);
+      const short = question.slice(0, 80);
+      const capabilityMatch = prompt.match(/Capability:\s*([A-Z_]+)/);
+      const capability = capabilityMatch?.[1] ?? "MARKET";
+      const cap = /^[A-Z_]+$/.test(capability) ? capability : "MARKET";
+      const step = (
+        n: number,
+        objective: string,
+        questions: string[],
+        sourceTypes: string[],
+        dependencies: string[],
+        tools: string[],
+        outputs: string[],
+        criteria: string[],
+      ) => ({
+        id: `step-${n}`,
+        objective,
+        capability: cap,
+        requiredTools: tools,
+        expectedOutput: outputs[0] ?? "Step output",
+        completionCondition: criteria[0] ?? "Step criteria met",
+        questions,
+        sourceTypes,
+        dependencies,
+        expectedOutputs: outputs,
+        completionCriteria: criteria,
+      });
+      payload = {
+        summary: `Investigation plan for: ${short}`,
+        inScope: [short],
+        outOfScope: ["External actions such as purchases or outreach"],
+        missingInformation: [],
+        steps: [
+          step(
+            1,
+            "Collect existing project context and Product Brain evidence",
+            [
+              "What do we already know about this question?",
+              "Which requirements or decisions constrain it?",
+            ],
+            ["PRODUCT_BRAIN", "KNOWLEDGE"],
+            [],
+            ["knowledge.search", "product_entity.search", "artifact.read"],
+            ["Internal evidence list", "Constraints from the Product Brain"],
+            ["Known project context is listed with source ids"],
+          ),
+          step(
+            2,
+            "Define the research scope and key questions",
+            ["Which segments or areas matter most?", "What would make an answer useful?"],
+            ["PRODUCT_BRAIN"],
+            ["step-1"],
+            ["knowledge.search"],
+            ["Scope note with open questions"],
+            ["Scope and questions are written down"],
+          ),
+          step(
+            3,
+            "Discover external public sources",
+            ["Which public sources describe this space?", "Which sources are primary?"],
+            ["WEB_SEARCH", "EXTERNAL_URL"],
+            ["step-2"],
+            ["web.search"],
+            ["Candidate source list"],
+            ["At least two candidate sources are listed"],
+          ),
+          step(
+            4,
+            "Capture and read the strongest sources",
+            ["What does each captured source actually say?"],
+            ["EXTERNAL_URL", "OFFICIAL_WEBSITE", "DOCUMENTATION"],
+            ["step-3"],
+            ["web.fetch_page"],
+            ["Captured source excerpts with hashes"],
+            ["Each captured source has a retrieval time and hash"],
+          ),
+          step(
+            5,
+            "Synthesize findings with explicit evidence status",
+            ["Which claims have support?", "Where do sources disagree?"],
+            ["KNOWLEDGE", "EXTERNAL_URL"],
+            ["step-4"],
+            ["research_summary.create_draft"],
+            ["Findings with evidence status and source ids"],
+            ["Every supported finding names its sources"],
+          ),
+          step(
+            6,
+            "Challenge findings and draft the report for human review",
+            ["Which assumptions remain unverified?", "What would change the conclusion?"],
+            ["PRODUCT_BRAIN"],
+            ["step-5"],
+            ["research_summary.create_draft", "document.create_draft"],
+            ["Contradiction notes", "DRAFT research report"],
+            ["Open questions and contradictions are listed; report stays DRAFT"],
+          ),
+        ],
+        searchQueries: [
+          `${short} market overview`,
+          `${short} competitors pricing`,
+          `${short} customer pain points`,
+        ],
+        coverageCriteria: [
+          "Each research question has at least one recorded answer or an explicit gap",
+          "Every supported finding names at least one captured source",
+        ],
+        budget: {
+          estimatedSources: 12,
+          estimatedToolCalls: 24,
+          tokenBudget: 4000,
+          timeLimitMs: 600000,
+        },
+      };
+    }
     const rawText = JSON.stringify(payload);
     const tokens = countApprox(source + rawText);
     return {

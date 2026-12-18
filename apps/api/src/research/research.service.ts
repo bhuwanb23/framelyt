@@ -4,6 +4,8 @@ import { prisma } from "@onesource/database";
 import {
   parseJsonSafe,
   researchLimitsSchema,
+  researchPlanBudgetSchema,
+  researchPlanSchema,
   type CreateResearchFindingInput,
   type CreateResearchRequestInput,
   type CreateResearchSourceInput,
@@ -11,7 +13,10 @@ import {
   type ResearchFinding,
   type ResearchLimits,
   type ResearchPlan,
+  type ResearchPlanBudget,
   type ResearchPlanDto,
+  type ResearchPlanEditRequestInput,
+  type ResearchPlanStep,
   type ResearchRunDto,
   type ResearchSessionDetail,
   type ResearchSessionDto,
@@ -19,6 +24,7 @@ import {
   type ResearchSource,
   type UpdateResearchRequestInput,
 } from "@onesource/shared";
+import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ProductBrainService } from "../product-brain/product-brain.service.js";
 
@@ -132,16 +138,31 @@ function toSessionDto(row: SessionRow): ResearchSessionDto {
 }
 
 function toPlanDto(row: PlanRow): ResearchPlanDto {
-  const content = parseJsonSafe<Partial<ResearchPlan>>(row.planJson, {});
+  const raw = parseJsonSafe<Record<string, unknown>>(row.planJson, {});
+  const parsed = researchPlanSchema.safeParse({
+    summary: row.summary,
+    inScope: [],
+    outOfScope: [],
+    missingInformation: [],
+    ...raw,
+  });
+  const plan: ResearchPlan = parsed.success
+    ? parsed.data
+    : {
+        summary: row.summary,
+        inScope: [],
+        outOfScope: [],
+        missingInformation: [],
+        steps: [],
+        searchQueries: [],
+        coverageCriteria: [],
+        budget: null,
+      };
   return {
     id: row.id,
     sessionId: row.sessionId,
     version: row.version,
-    summary: content.summary ?? row.summary,
-    inScope: content.inScope ?? [],
-    outOfScope: content.outOfScope ?? [],
-    missingInformation: content.missingInformation ?? [],
-    steps: content.steps ?? [],
+    ...plan,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
   };
@@ -201,47 +222,13 @@ function truncate(text: string, max: number): string {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
 }
 
-/**
- * Baseline plan for 3.5.3. Deterministic, no model call: it only restates
- * the session scopes and names registered tools. The AI planning engine
- * with question generation and dependency mapping arrives in 3.5.4.
- */
-function buildBaselinePlan(session: SessionRow): ResearchPlan {
-  const capability = session.capability as ResearchCapability;
-  const focus: Record<ResearchCapability, { objective: string; output: string }> = {
-    MARKET: {
-      objective: "Map market segments, demand signals, and trends",
-      output: "Segment notes",
-    },
-    COMPETITOR: {
-      objective: "Compare competitors, positioning, and pricing",
-      output: "Competitor comparison table",
-    },
-    CUSTOMER: {
-      objective: "Synthesize customer pains, behaviors, and quotes from evidence",
-      output: "Customer evidence list",
-    },
-    PRODUCT_DISCOVERY: {
-      objective: "Identify unmet needs and product opportunities",
-      output: "Opportunity hypotheses",
-    },
-    TECHNICAL: {
-      objective: "Evaluate technologies, APIs, and feasibility constraints",
-      output: "Feasibility notes",
-    },
-    BUSINESS: {
-      objective: "Examine business models, pricing, and economics",
-      output: "Business model notes",
-    },
-    INDUSTRY: {
-      objective: "Review regulations, standards, and industry developments",
-      output: "Industry constraint list",
-    },
-    VALIDATION: {
-      objective: "Test hypotheses against contradicting evidence",
-      output: "Validation matrix",
-    },
-  };
+const PLAN_TOOL_HINT =
+  "knowledge.search, product_entity.search, artifact.read, web.search, web.fetch_page, research_summary.create_draft";
+
+/** 3.5.4: session-derived scope fields. Never invented by the model. */
+function sessionScopeFields(
+  session: SessionRow,
+): Pick<ResearchPlan, "inScope" | "outOfScope" | "missingInformation"> {
   const inScope = [truncate(session.question, 300)];
   if (session.geographicScope) inScope.push(`Geography: ${session.geographicScope}`);
   if (session.industryScope) inScope.push(`Industry: ${session.industryScope}`);
@@ -251,42 +238,71 @@ function buildBaselinePlan(session: SessionRow): ResearchPlan {
   if (!session.geographicScope) missingInformation.push("Geographic scope not stated");
   if (!session.industryScope) missingInformation.push("Industry scope not stated");
   if (!session.timeScope) missingInformation.push("Time scope not stated");
-
-  const steps: ResearchPlan["steps"] = [
-    {
-      id: "step-1",
-      objective: "Collect existing project context and Product Brain evidence",
-      capability,
-      requiredTools: ["knowledge.search", "product_entity.search", "artifact.read"],
-      expectedOutput: "Relevant internal evidence list",
-      completionCondition: "Known project context is listed with source ids",
-    },
-    {
-      id: "step-2",
-      objective: focus[capability].objective,
-      capability,
-      requiredTools: ["web.search", "web.fetch_page"],
-      expectedOutput: focus[capability].output,
-      completionCondition: "At least two captured sources support this step",
-    },
-    {
-      id: "step-3",
-      objective: "Record findings with an explicit evidence status and source links",
-      capability,
-      requiredTools: ["research_summary.create_draft"],
-      expectedOutput: "Findings with evidence status",
-      completionCondition: "Every supported finding names its sources",
-    },
-  ];
   return {
-    summary: `Baseline investigation plan for: ${truncate(session.question, 240)}`,
     inScope: inScope.slice(0, 20),
     outOfScope: [
       "External actions such as purchases, outreach, or messages",
       "Figures presented as measured facts without a captured source",
     ],
     missingInformation: missingInformation.slice(0, 20),
-    steps,
+  };
+}
+
+/** 3.5.4: duplicate ids, unknown/self dependencies, and cycles are 400. */
+function validatePlanGraph(steps: ResearchPlanStep[]): void {
+  const ids = new Set<string>();
+  for (const step of steps) {
+    if (ids.has(step.id)) {
+      throw new BadRequestException(`Duplicate plan step id: ${step.id}`);
+    }
+    ids.add(step.id);
+  }
+  for (const step of steps) {
+    for (const dep of step.dependencies) {
+      if (dep === step.id) {
+        throw new BadRequestException(`Plan step ${step.id} cannot depend on itself.`);
+      }
+      if (!ids.has(dep)) {
+        throw new BadRequestException(`Plan step ${step.id} depends on unknown step ${dep}.`);
+      }
+    }
+  }
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  const visit = (id: string): void => {
+    if (done.has(id)) return;
+    if (visiting.has(id)) {
+      throw new BadRequestException("Plan step dependencies must not form a cycle.");
+    }
+    visiting.add(id);
+    const step = byId.get(id);
+    for (const dep of step?.dependencies ?? []) visit(dep);
+    visiting.delete(id);
+    done.add(id);
+  };
+  for (const step of steps) visit(step.id);
+}
+
+/** 3.5.4: clamp the model budget estimate to the session limits. */
+function clampPlanBudget(
+  budget: ResearchPlanBudget | null | undefined,
+  session: SessionRow,
+): ResearchPlanBudget {
+  const limits = toLimits(session.limitsJson);
+  const fallback: ResearchPlanBudget = {
+    estimatedSources: Math.min(limits.maxSources, session.depth === "quick" ? 5 : 12),
+    estimatedToolCalls: Math.min(limits.maxToolCalls, session.depth === "quick" ? 10 : 24),
+    tokenBudget: limits.tokenBudget,
+    timeLimitMs: Math.min(limits.maxDurationMs, session.depth === "quick" ? 120_000 : 600_000),
+  };
+  const base = researchPlanBudgetSchema.safeParse(budget ?? {});
+  const raw = base.success ? base.data : fallback;
+  return {
+    estimatedSources: Math.min(limits.maxSources, raw.estimatedSources),
+    estimatedToolCalls: Math.min(limits.maxToolCalls, raw.estimatedToolCalls),
+    tokenBudget: Math.min(limits.tokenBudget, raw.tokenBudget),
+    timeLimitMs: Math.min(limits.maxDurationMs, raw.timeLimitMs),
   };
 }
 
@@ -321,6 +337,7 @@ export class ResearchService {
   constructor(
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ProductBrainService) private readonly brain: ProductBrainService,
+    @Inject(AiGatewayService) private readonly ai: AiGatewayService,
   ) {}
 
   private async loadSessionForRead(userId: string, sessionId: string) {
@@ -467,15 +484,60 @@ export class ResearchService {
     return this.detailFor(updated as SessionRow);
   }
 
-  async planSession(userId: string, sessionId: string): Promise<ResearchPlanDto> {
-    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
-    const status = session.status as ResearchSessionStatus;
-    if (status !== "DRAFT" && status !== "PLANNED") {
-      throw new BadRequestException(
-        "A plan can only be generated while the session is DRAFT or PLANNED.",
-      );
+  /** 3.5.4: AI planning with strict schema validation and session limits. */
+  private async generatePlan(session: SessionRow): Promise<ResearchPlan> {
+    const limits = toLimits(session.limitsJson);
+    const scopeFields = sessionScopeFields(session);
+    const result = await this.ai.generateStructured({
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are a product research planner. Return ONLY JSON for a bounded investigation plan. " +
+            "Each step names only allowed tools, questions to answer, source types, dependencies, " +
+            "expected outputs, and completion criteria. Never invent facts or metrics.",
+        },
+        {
+          role: "user",
+          content: [
+            `Research session: ${session.title}`,
+            `Research question: ${session.question}`,
+            `Capability: ${session.capability}`,
+            `Depth: ${session.depth}`,
+            `Geography scope: ${session.geographicScope ?? "not stated"}`,
+            `Industry scope: ${session.industryScope ?? "not stated"}`,
+            `Time scope: ${session.timeScope ?? "not stated"}`,
+            `Boundaries: ${session.scope ?? "none stated"}`,
+            `Limits: maxSources=${limits.maxSources}, maxToolCalls=${limits.maxToolCalls}, maxFindings=${limits.maxFindings}, maxDurationMs=${limits.maxDurationMs}, tokenBudget=${limits.tokenBudget}`,
+            `Allowed tools: ${PLAN_TOOL_HINT}`,
+            "RESEARCH_PLAN_JSON_REQUEST",
+          ].join("\n"),
+        },
+      ],
+    });
+    const raw =
+      result.data && typeof result.data === "object"
+        ? { ...(result.data as Record<string, unknown>), ...scopeFields }
+        : null;
+    const parsed = researchPlanSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new BadRequestException("AI planning returned an invalid plan. Nothing was saved.");
     }
-    const plan = buildBaselinePlan(session);
+    validatePlanGraph(parsed.data.steps);
+    return {
+      ...parsed.data,
+      ...scopeFields,
+      budget: clampPlanBudget(parsed.data.budget, session),
+    };
+  }
+
+  private async storePlan(
+    userId: string,
+    session: SessionRow,
+    workspaceId: string,
+    plan: ResearchPlan,
+    action: string,
+  ): Promise<ResearchPlanDto> {
     const latest = await prisma.researchPlan.findFirst({
       where: { sessionId: session.id },
       orderBy: { version: "desc" },
@@ -495,18 +557,57 @@ export class ResearchService {
       where: { id: session.id },
       data: { status: "PLANNED" },
     });
-    await writeAudit(
-      userId,
-      "research.plan.created",
-      "research_session",
-      session.id,
-      project.workspaceId,
-      {
-        version,
-        stepCount: plan.steps.length,
-      },
-    );
+    await writeAudit(userId, action, "research_session", session.id, workspaceId, {
+      version,
+      stepCount: plan.steps.length,
+    });
     return toPlanDto(created as PlanRow);
+  }
+
+  async planSession(userId: string, sessionId: string): Promise<ResearchPlanDto> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const status = session.status as ResearchSessionStatus;
+    if (status !== "DRAFT" && status !== "PLANNED") {
+      throw new BadRequestException(
+        "A plan can only be generated while the session is DRAFT or PLANNED.",
+      );
+    }
+    const plan = await this.generatePlan(session);
+    return this.storePlan(userId, session, project.workspaceId, plan, "research.plan.created");
+  }
+
+  /** 3.5.4: editable investigation plan. Saving edits stores a new version. */
+  async editPlanSession(
+    userId: string,
+    sessionId: string,
+    input: ResearchPlanEditRequestInput,
+  ): Promise<ResearchPlanDto> {
+    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
+    const status = session.status as ResearchSessionStatus;
+    if (status !== "DRAFT" && status !== "PLANNED" && status !== "APPROVED") {
+      throw new BadRequestException(
+        "The plan can only be edited before the session starts running.",
+      );
+    }
+    validatePlanGraph(input.steps);
+    const latest = await prisma.researchPlan.findFirst({
+      where: { sessionId: session.id },
+      orderBy: { version: "desc" },
+    });
+    const previous = latest ? toPlanDto(latest as PlanRow) : null;
+    const scopeFields = sessionScopeFields(session);
+    const plan: ResearchPlan = {
+      summary:
+        input.summary ??
+        previous?.summary ??
+        `Investigation plan for: ${truncate(session.question, 240)}`,
+      ...scopeFields,
+      steps: input.steps,
+      searchQueries: input.searchQueries ?? previous?.searchQueries ?? [],
+      coverageCriteria: input.coverageCriteria ?? previous?.coverageCriteria ?? [],
+      budget: clampPlanBudget(input.budget ?? previous?.budget ?? null, session),
+    };
+    return this.storePlan(userId, session, project.workspaceId, plan, "research.plan.edited");
   }
 
   async createRun(userId: string, sessionId: string): Promise<ResearchRunDto> {

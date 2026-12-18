@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
 import type {
   ResearchCapability,
+  ResearchConnectorInfo,
   ResearchFinding,
   ResearchFindingStatus,
   ResearchRunDto,
@@ -19,7 +20,9 @@ import {
   addResearchSource,
   createResearchRun,
   createResearchSession,
+  editResearchPlan,
   getResearchSession,
+  listResearchConnectors,
   listResearchFindings,
   listResearchRuns,
   listResearchSessions,
@@ -143,6 +146,13 @@ export function ResearchWorkspace({
   const [findingNotes, setFindingNotes] = useState("");
   const [findingSourceIds, setFindingSourceIds] = useState<string[]>([]);
 
+  // 3.5.4 plan editing + 3.5.5 connectors.
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [planStepEdits, setPlanStepEdits] = useState<
+    Record<string, { objective: string; questions: string; completionCriteria: string }>
+  >({});
+  const [connectors, setConnectors] = useState<ResearchConnectorInfo[]>([]);
+
   // Compare view.
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareA, setCompareA] = useState("");
@@ -198,6 +208,21 @@ export function ResearchWorkspace({
   }, [reloadSessions, ide.dataVersion]);
 
   useEffect(() => {
+    let cancelled = false;
+    void listResearchConnectors()
+      .then((rows) => {
+        if (!cancelled) setConnectors(rows ?? []);
+      })
+      .catch(() => {
+        // Connector status is informative; the workspace still works.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setEditingPlan(false);
     void loadActive(activeId);
   }, [activeId, loadActive]);
 
@@ -287,6 +312,55 @@ export function ResearchWorkspace({
       await updateResearchSession(id, { status: "CANCELLED" });
       await refresh(id);
       setNotice("Investigation cancelled.");
+    });
+  };
+
+  const splitPlanList = (value: string): string[] =>
+    value
+      .split(/[;\n]/)
+      .map((v) => v.trim())
+      .filter(Boolean);
+
+  const startPlanEdit = (): void => {
+    const plan = active?.latestPlan;
+    if (!plan) return;
+    const edits: Record<
+      string,
+      { objective: string; questions: string; completionCriteria: string }
+    > = {};
+    for (const step of plan.steps) {
+      edits[step.id] = {
+        objective: step.objective,
+        questions: step.questions.join("; "),
+        completionCriteria: step.completionCriteria.join("; "),
+      };
+    }
+    setPlanStepEdits(edits);
+    setEditingPlan(true);
+  };
+
+  const savePlanEdit = async (id: string): Promise<void> => {
+    const plan = active?.latestPlan;
+    if (!plan) return;
+    await run(async () => {
+      const edited = await editResearchPlan(id, {
+        steps: plan.steps.map((step) => {
+          const edit = planStepEdits[step.id];
+          if (!edit) return step;
+          const questions = splitPlanList(edit.questions);
+          const completionCriteria = splitPlanList(edit.completionCriteria);
+          return {
+            ...step,
+            objective: edit.objective.trim() || step.objective,
+            questions: questions.length > 0 ? questions : step.questions,
+            completionCriteria:
+              completionCriteria.length > 0 ? completionCriteria : step.completionCriteria,
+          };
+        }),
+      });
+      setEditingPlan(false);
+      await refresh(id);
+      setNotice(`Plan v${edited.version} saved. It stays a proposal until a person approves it.`);
     });
   };
 
@@ -784,9 +858,28 @@ export function ResearchWorkspace({
                       Plan v{active.latestPlan.version}: {active.latestPlan.summary}
                     </p>
                     <p className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
-                      Baseline plan generated from the session scopes. The AI planning engine
-                      arrives in 3.5.4.
+                      AI investigation plan. It is a proposal until a person approves it.
                     </p>
+                    {active.latestPlan.budget ? (
+                      <p className="mt-1">
+                        <span className="font-medium">Budget:</span> up to{" "}
+                        {active.latestPlan.budget.estimatedSources} sources,{" "}
+                        {active.latestPlan.budget.estimatedToolCalls} tool calls,{" "}
+                        {Math.round(active.latestPlan.budget.timeLimitMs / 1000)}s
+                      </p>
+                    ) : null}
+                    {active.latestPlan.searchQueries.length > 0 ? (
+                      <p className="mt-1">
+                        <span className="font-medium">Search queries:</span>{" "}
+                        {active.latestPlan.searchQueries.join("; ")}
+                      </p>
+                    ) : null}
+                    {active.latestPlan.coverageCriteria.length > 0 ? (
+                      <p className="mt-1">
+                        <span className="font-medium">Coverage:</span>{" "}
+                        {active.latestPlan.coverageCriteria.join("; ")}
+                      </p>
+                    ) : null}
                     {active.latestPlan.inScope.length > 0 ? (
                       <p className="mt-2">
                         <span className="font-medium">In scope:</span>{" "}
@@ -805,22 +898,143 @@ export function ResearchWorkspace({
                         {active.latestPlan.missingInformation.join("; ")}
                       </p>
                     ) : null}
-                    <ol className="mt-2 space-y-1">
-                      {active.latestPlan.steps.map((step) => (
-                        <li
-                          key={step.id}
-                          className="rounded border p-2"
-                          style={{ borderColor: "var(--border)" }}
-                        >
-                          <p className="font-medium">{step.objective}</p>
-                          <p>Tools: {step.requiredTools.join(", ")}</p>
-                          <p>Output: {step.expectedOutput}</p>
-                          <p style={{ color: "var(--muted)" }}>
-                            Done when: {step.completionCondition}
-                          </p>
-                        </li>
-                      ))}
-                    </ol>
+                    {editingPlan ? (
+                      <div className="mt-2 space-y-2">
+                        {active.latestPlan.steps.map((step, index) => (
+                          <div
+                            key={step.id}
+                            className="rounded border p-2"
+                            style={{ borderColor: "var(--border)" }}
+                          >
+                            <p className="text-[11px] font-medium">
+                              {step.id} (depends on: {step.dependencies.join(", ") || "nothing"})
+                            </p>
+                            <input
+                              aria-label={`Step ${index + 1} objective`}
+                              value={planStepEdits[step.id]?.objective ?? step.objective}
+                              onChange={(event) =>
+                                setPlanStepEdits((prev) => ({
+                                  ...prev,
+                                  [step.id]: {
+                                    objective: event.target.value,
+                                    questions:
+                                      prev[step.id]?.questions ?? step.questions.join("; "),
+                                    completionCriteria:
+                                      prev[step.id]?.completionCriteria ??
+                                      step.completionCriteria.join("; "),
+                                  },
+                                }))
+                              }
+                              className="mt-1 w-full rounded border px-2 py-1"
+                            />
+                            <input
+                              aria-label={`Step ${index + 1} questions`}
+                              value={planStepEdits[step.id]?.questions ?? step.questions.join("; ")}
+                              onChange={(event) =>
+                                setPlanStepEdits((prev) => ({
+                                  ...prev,
+                                  [step.id]: {
+                                    objective: prev[step.id]?.objective ?? step.objective,
+                                    questions: event.target.value,
+                                    completionCriteria:
+                                      prev[step.id]?.completionCriteria ??
+                                      step.completionCriteria.join("; "),
+                                  },
+                                }))
+                              }
+                              placeholder="Questions (semicolon separated)"
+                              className="mt-1 w-full rounded border px-2 py-1"
+                            />
+                            <input
+                              aria-label={`Step ${index + 1} completion criteria`}
+                              value={
+                                planStepEdits[step.id]?.completionCriteria ??
+                                step.completionCriteria.join("; ")
+                              }
+                              onChange={(event) =>
+                                setPlanStepEdits((prev) => ({
+                                  ...prev,
+                                  [step.id]: {
+                                    objective: prev[step.id]?.objective ?? step.objective,
+                                    questions:
+                                      prev[step.id]?.questions ?? step.questions.join("; "),
+                                    completionCriteria: event.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="Completion criteria (semicolon separated)"
+                              className="mt-1 w-full rounded border px-2 py-1"
+                            />
+                          </div>
+                        ))}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                            onClick={() => void savePlanEdit(active.id)}
+                          >
+                            Save plan
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded border px-2 py-1 text-xs"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => setEditingPlan(false)}
+                          >
+                            Cancel edit
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {active.status === "DRAFT" ||
+                        active.status === "PLANNED" ||
+                        active.status === "APPROVED" ? (
+                          <button
+                            type="button"
+                            className="mt-2 rounded border px-2 py-1 text-xs"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={startPlanEdit}
+                          >
+                            Edit plan
+                          </button>
+                        ) : null}
+                        <ol className="mt-2 space-y-1">
+                          {active.latestPlan.steps.map((step) => (
+                            <li
+                              key={step.id}
+                              className="rounded border p-2"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              <p className="font-medium">{step.objective}</p>
+                              <p>Tools: {step.requiredTools.join(", ")}</p>
+                              {step.questions.length > 0 ? (
+                                <p>Questions: {step.questions.join("; ")}</p>
+                              ) : null}
+                              {step.sourceTypes.length > 0 ? (
+                                <p>Source types: {step.sourceTypes.join(", ")}</p>
+                              ) : null}
+                              {step.dependencies.length > 0 ? (
+                                <p>Depends on: {step.dependencies.join(", ")}</p>
+                              ) : null}
+                              <p>Output: {step.expectedOutput}</p>
+                              {step.expectedOutputs.length > 0 ? (
+                                <p>Expected outputs: {step.expectedOutputs.join("; ")}</p>
+                              ) : null}
+                              <p style={{ color: "var(--muted)" }}>
+                                Done when: {step.completionCondition}
+                              </p>
+                              {step.completionCriteria.length > 0 ? (
+                                <p style={{ color: "var(--muted)" }}>
+                                  Completion criteria: {step.completionCriteria.join("; ")}
+                                </p>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ol>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
@@ -1201,6 +1415,16 @@ export function ResearchWorkspace({
                 Usage and cost: not measured yet (test provider only). Automated source extraction
                 arrives in 3.5.6.
               </p>
+              <div className="mt-2" aria-label="Research connectors">
+                <p className="font-medium">External connectors</p>
+                <ul className="mt-1 space-y-0.5">
+                  {connectors.map((connector) => (
+                    <li key={connector.id}>
+                      {connector.label} · {connector.configured ? "ready" : "not configured"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </div>
         ) : (

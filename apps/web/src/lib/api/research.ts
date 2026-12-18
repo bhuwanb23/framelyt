@@ -3,7 +3,9 @@ import type {
   CreateResearchRequestInput,
   CreateResearchSourceInput,
   ResearchFinding,
+  ResearchConnectorInfo,
   ResearchPlanDto,
+  ResearchPlanEditRequestInput,
   ResearchRunDto,
   ResearchSessionDetail,
   ResearchSource,
@@ -43,6 +45,20 @@ export function updateResearchSession(
 
 export function planResearchSession(sessionId: string): Promise<ResearchPlanDto> {
   return apiFetch<ResearchPlanDto>(`/research/${sessionId}/plan`, { method: "POST" });
+}
+
+export function editResearchPlan(
+  sessionId: string,
+  input: ResearchPlanEditRequestInput,
+): Promise<ResearchPlanDto> {
+  return apiFetch<ResearchPlanDto>(`/research/${sessionId}/plan`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listResearchConnectors(): Promise<ResearchConnectorInfo[]> {
+  return apiFetch<ResearchConnectorInfo[]>("/research/connectors");
 }
 
 export function createResearchRun(sessionId: string): Promise<ResearchRunDto> {

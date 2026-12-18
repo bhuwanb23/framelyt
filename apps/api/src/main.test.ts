@@ -9274,4 +9274,290 @@ describe("API integration", () => {
       .expect(400);
     await api().post(`/api/v1/research/${second.body.id}/plan`).set("Cookie", owner).expect(400);
   }, 30000);
+  it("Subphase 3.5.4: AI planning engine produces a bounded editable plan with questions, sources, dependencies, budget, and validation", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`plan-owner-${stamp}@example.com`, "Plan Owner");
+    const viewerEmail = `plan-viewer-${stamp}@example.com`;
+    const outsiderEmail = `plan-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Plan Viewer");
+    await register(outsiderEmail, "Plan Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Plan WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Plan Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "India CRM opportunities",
+        question: "Research opportunities in the Indian CRM market.",
+        capability: "MARKET",
+        geographicScope: "India",
+        timeScope: "2024-2026",
+        limits: { maxSources: 10, maxToolCalls: 20, tokenBudget: 1000, maxDurationMs: 300000 },
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // AI planning (deterministic test provider).
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    expect(planned.body.version).toBe(1);
+    expect(planned.body.summary).toContain("Research opportunities");
+    const steps = planned.body.steps as Array<{
+      id: string;
+      objective: string;
+      requiredTools: string[];
+      questions: string[];
+      sourceTypes: string[];
+      dependencies: string[];
+      expectedOutputs: string[];
+      completionCriteria: string[];
+    }>;
+    expect(steps.length).toBe(6);
+    expect(steps[0]?.id).toBe("step-1");
+    expect(steps[0]?.questions.length).toBeGreaterThan(0);
+    expect(steps[0]?.sourceTypes).toContain("PRODUCT_BRAIN");
+    expect(steps[0]?.expectedOutputs.length).toBeGreaterThan(0);
+    expect(steps[0]?.completionCriteria.length).toBeGreaterThan(0);
+    expect(steps[0]?.dependencies).toEqual([]);
+    expect(steps[2]?.dependencies).toEqual(["step-2"]);
+    for (const step of steps) {
+      expect(step.requiredTools.length).toBeGreaterThan(0);
+    }
+    expect(planned.body.searchQueries.length).toBeGreaterThan(0);
+    expect(planned.body.coverageCriteria.length).toBeGreaterThan(0);
+    // Budget is clamped to the session limits.
+    expect(planned.body.budget.estimatedSources).toBeLessThanOrEqual(10);
+    expect(planned.body.budget.estimatedToolCalls).toBeLessThanOrEqual(20);
+    expect(planned.body.budget.tokenBudget).toBeLessThanOrEqual(1000);
+    expect(planned.body.budget.timeLimitMs).toBeLessThanOrEqual(300000);
+    expect(planned.body.inScope.some((x: string) => x.includes("Geography: India"))).toBe(true);
+    expect(planned.body.missingInformation).toContain("Industry scope not stated");
+
+    const afterPlan = await api()
+      .get(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(afterPlan.body.status).toBe("PLANNED");
+    expect(afterPlan.body.latestPlan.version).toBe(1);
+
+    // Editable plan: save a new version with an edited objective.
+    const editedSteps = steps.map((step, index) =>
+      index === 0 ? { ...step, objective: "Collect internal evidence and constraints" } : step,
+    );
+    const edited = await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({ steps: editedSteps, summary: "Edited investigation plan" })
+      .expect(200);
+    expect(edited.body.version).toBe(2);
+    expect(edited.body.summary).toBe("Edited investigation plan");
+    expect(edited.body.steps[0].objective).toBe("Collect internal evidence and constraints");
+
+    // Validation: unknown dependency, cycle, duplicate id, empty steps are 400.
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({
+        steps: [{ ...editedSteps[0], dependencies: ["missing-step"] }, ...editedSteps.slice(1)],
+      })
+      .expect(400);
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({
+        steps: editedSteps.map((step) => {
+          if (step.id === "step-1") return { ...step, dependencies: ["step-2"] };
+          if (step.id === "step-2") return { ...step, dependencies: ["step-1"] };
+          return step;
+        }),
+      })
+      .expect(400);
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({ steps: [editedSteps[0], editedSteps[0]] })
+      .expect(400);
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({ steps: [] })
+      .expect(400);
+    // Failed edits stored nothing: version is still 2.
+    const stillTwo = await api()
+      .get(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(stillTwo.body.latestPlan.version).toBe(2);
+
+    // Approval gate + editing an approved plan resets it to PLANNED.
+    await api()
+      .patch(`/api/v1/research/${sessionId}`)
+      .set("Cookie", owner)
+      .send({ status: "APPROVED" })
+      .expect(200);
+    const reedit = await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .send({ steps: editedSteps })
+      .expect(200);
+    expect(reedit.body.version).toBe(3);
+    const reset = await api().get(`/api/v1/research/${sessionId}`).set("Cookie", owner).expect(200);
+    expect(reset.body.status).toBe("PLANNED");
+    expect(reset.body.latestPlan.version).toBe(3);
+
+    // Authz on plan edit.
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", viewer)
+      .send({ steps: editedSteps })
+      .expect(403);
+    await api()
+      .patch(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", outsider)
+      .send({ steps: editedSteps })
+      .expect(404);
+    await api().post(`/api/v1/research/${sessionId}/plan`).set("Cookie", outsider).expect(404);
+  }, 30000);
+
+  it("Subphase 3.5.5: connector registry reports capabilities, normalizes errors, hides credentials, and guards fetch", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    const res = await api()
+      .post("/api/v1/auth/sign-up/email")
+      .set("Origin", "http://localhost:4000")
+      .send({ name: "Connector User", email: `conn-${stamp}@example.com`, password })
+      .expect(200);
+    const setCookie = res.headers["set-cookie"];
+    const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+    const cookie = first.split(";")[0] ?? "";
+
+    // Anonymous is refused.
+    await api().get("/api/v1/research/connectors").expect(401);
+    await api()
+      .post("/api/v1/research/connectors/web-search/search")
+      .send({ query: "crm" })
+      .expect(401);
+
+    const savedUrl = process.env.WEB_SEARCH_API_URL;
+    const savedKey = process.env.WEB_SEARCH_API_KEY;
+    delete process.env.WEB_SEARCH_API_URL;
+    delete process.env.WEB_SEARCH_API_KEY;
+    try {
+      // Truthful capabilities and configuration without credentials.
+      const list = await api().get("/api/v1/research/connectors").set("Cookie", cookie).expect(200);
+      const connectors = list.body as Array<{
+        id: string;
+        kind: string;
+        capabilities: { search: boolean; fetch: boolean };
+        configured: boolean;
+        status: string;
+        requires: string[];
+        rateLimitPerMin: number | null;
+      }>;
+      const webSearch = connectors.find((c) => c.id === "web-search");
+      expect(webSearch?.capabilities).toEqual({ search: true, fetch: false });
+      expect(webSearch?.status).toBe("not_configured");
+      expect(webSearch?.requires).toContain("WEB_SEARCH_API_URL");
+      const webFetch = connectors.find((c) => c.id === "web-fetch");
+      expect(webFetch?.capabilities).toEqual({ search: false, fetch: true });
+      expect(webFetch?.status).toBe("ready");
+      expect(connectors.some((c) => c.kind === "NEWS_SEARCH")).toBe(true);
+      expect(connectors.some((c) => c.kind === "RESEARCH_REPOSITORY")).toBe(true);
+      expect(connectors.some((c) => c.kind === "USER_UPLOAD")).toBe(true);
+
+      // Health check.
+      const health = await api()
+        .get("/api/v1/research/connectors/health")
+        .set("Cookie", cookie)
+        .expect(200);
+      expect(health.body.checkedAt).toBeTruthy();
+      expect(health.body.connectors.length).toBe(connectors.length);
+
+      // Search without a configured endpoint fails with a stable code.
+      const notConfigured = await api()
+        .post("/api/v1/research/connectors/web-search/search")
+        .set("Cookie", cookie)
+        .send({ query: "crm pricing", limit: 3 });
+      expect(notConfigured.status).toBe(503);
+      expect(notConfigured.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
+
+      // Capability mismatch is 404; guarded fetch refuses private hosts.
+      const unsupported = await api()
+        .post("/api/v1/research/connectors/web-fetch/search")
+        .set("Cookie", cookie)
+        .send({ query: "crm" });
+      expect(unsupported.status).toBe(404);
+      expect(unsupported.body.error.code).toBe("CONNECTOR_NOT_FOUND");
+      const blocked = await api()
+        .post("/api/v1/research/connectors/web-fetch/fetch")
+        .set("Cookie", cookie)
+        .send({ url: "https://127.0.0.1/private" });
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.error.code).toBe("CONNECTOR_BLOCKED_URL");
+
+      // Configured endpoint flips status to ready and never leaks values.
+      process.env.WEB_SEARCH_API_URL = "https://search.example.com/query";
+      process.env.WEB_SEARCH_API_KEY = "sk-connector-secret-value";
+      const configuredList = await api()
+        .get("/api/v1/research/connectors")
+        .set("Cookie", cookie)
+        .expect(200);
+      const ready = (configuredList.body as Array<{ id: string; status: string }>).find(
+        (c) => c.id === "web-search",
+      );
+      expect(ready?.status).toBe("ready");
+      const raw = JSON.stringify(configuredList.body);
+      expect(raw).not.toContain("sk-connector-secret-value");
+      expect(raw).not.toContain("search.example.com");
+    } finally {
+      if (savedUrl === undefined) delete process.env.WEB_SEARCH_API_URL;
+      else process.env.WEB_SEARCH_API_URL = savedUrl;
+      if (savedKey === undefined) delete process.env.WEB_SEARCH_API_KEY;
+      else process.env.WEB_SEARCH_API_KEY = savedKey;
+    }
+  }, 30000);
 });

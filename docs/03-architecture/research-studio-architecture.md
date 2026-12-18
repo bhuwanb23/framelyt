@@ -1,9 +1,11 @@
 # Research Studio Architecture (Stage 3.5)
 
-Status: 3.5.1 architecture gate (Dec 18, 2026). 3.5.2 (Research Workspace)
-and 3.5.3 (persistent sessions, plans, runs, sources, findings) are
-implemented Dec 18, 2026. Next: 3.5.4 (AI planning engine) per
-`docs/plans/stage_3.5.md`. Contracts live in `packages/shared/src/research.ts`.
+Status: 3.5.1 architecture gate. 3.5.2 (Research Workspace), 3.5.3
+(persistent sessions, plans, runs, sources, findings), 3.5.4 (AI research
+planning engine with editable plans and validation), and 3.5.5 (external
+research connectors) are implemented Dec 18, 2026. Next: 3.5.6 (source
+acquisition pipeline) per `docs/plans/stage_3.5.md`. Contracts live in
+`packages/shared/src/research.ts`.
 
 Guiding rule: **extend, don't duplicate.** Research uses the existing Agent
 Runtime, Tool Registry, AI Context Engine, Knowledge Engine, Product Brain,
@@ -208,3 +210,27 @@ flowchart LR
   usage/cost shown as not measured (test provider).
 - **Events:** audit rows written for session/plan/run/source/finding
   actions. Outbox `EventType` widening is still pending (3.5.8+).
+
+## 12. Implemented in 3.5.4–3.5.5 (Dec 18, 2026)
+
+- **3.5.4 planning engine:** `POST /research/:id/plan` uses
+  `AiGatewayService.generateStructured` with session scopes, depth, limits,
+  and the allowed tool list; output is validated by schema. Steps carry
+  questions, sourceTypes, dependencies (graph validated: duplicates,
+  unknown/self deps, cycles are 400), expectedOutputs, and completion
+  criteria; plans carry searchQueries, coverageCriteria, and a budget
+  clamped to the session limits. `PATCH /research/:id/plan` stores an
+  edited plan as a new version and resets the session to PLANNED. Scope and
+  missing-information fields are always derived from the session, never
+  from the model. Test provider fake supplies a deterministic 6-step plan.
+- **3.5.5 connectors:** `ResearchConnectorsService` registry over the
+  existing guarded `WebResearchService` (configured search endpoint +
+  guarded page fetch). Connector categories are declared with truthful
+  capabilities; env var names (never values) appear in descriptors;
+  errors are normalized to coded `ConnectorError` responses; one bounded
+  retry on transient failures; rate limiting reuses the existing per-user
+  limiter; logs carry ids, counts, durations only; health reports
+  configuration truth. Routes: `GET /research/connectors`,
+  `GET /research/connectors/health`,
+  `POST /research/connectors/:connectorId/search`, `.../fetch`. News and
+  repository providers remain unconfigured (no licensed credentials).

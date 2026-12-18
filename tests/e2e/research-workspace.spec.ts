@@ -92,6 +92,20 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
     "Tools: knowledge.search, product_entity.search, artifact.read",
   );
   await expect(workbench).toContainText("Geography: India");
+  await expect(workbench).toContainText(/Search queries:/);
+  await expect(workbench).toContainText(/Coverage:/);
+  await expect(workbench).toContainText(/Budget:/);
+  await expect(workbench.getByText("PLANNED", { exact: true })).toBeVisible();
+
+  // 3.5.4: edit the plan (stores a new version, stays a proposal).
+  await workbench.getByRole("button", { name: /^edit plan$/i }).click();
+  await fillSettled(
+    workbench.getByLabel(/step 1 objective/i),
+    "Collect internal evidence and constraints",
+  );
+  await workbench.getByRole("button", { name: /^save plan$/i }).click();
+  await expect(workbench).toContainText(/Plan v2:/, { timeout: 15_000 });
+  await expect(workbench).toContainText("Collect internal evidence and constraints");
   await expect(workbench.getByText("PLANNED", { exact: true })).toBeVisible();
 
   await workbench.getByRole("button", { name: /approve plan/i }).click();
@@ -100,6 +114,10 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(workspace).toContainText(/Run queued/i, { timeout: 15_000 });
   await expect(activity).toContainText(/RUN|QUEUED/i);
   await expect(activity).toContainText(/30 sources/);
+  // 3.5.5: connector status is shown (configured truth, no credentials).
+  const connectors = activity.getByLabel(/research connectors/i);
+  await expect(connectors).toContainText("Web search", { timeout: 15_000 });
+  await expect(connectors).toContainText(/not configured/i);
 
   // ---- Sources + filter ----
   await fillSettled(workbench.getByLabel(/source title/i), "CRM pricing page");

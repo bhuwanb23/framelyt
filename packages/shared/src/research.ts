@@ -95,6 +95,17 @@ export const updateResearchRequestSchema = z
   .strict();
 export type UpdateResearchRequestInput = z.infer<typeof updateResearchRequestSchema>;
 
+/** 3.5.4: plan budget estimate. Clamped to the session limits by the service. */
+export const researchPlanBudgetSchema = z
+  .object({
+    estimatedSources: z.number().int().min(1).max(200),
+    estimatedToolCalls: z.number().int().min(1).max(500),
+    tokenBudget: z.number().int().min(500).max(16_000),
+    timeLimitMs: z.number().int().min(1000).max(3_600_000),
+  })
+  .strict();
+export type ResearchPlanBudget = z.infer<typeof researchPlanBudgetSchema>;
+
 export const researchPlanStepSchema = z
   .object({
     id: idSchema,
@@ -104,6 +115,13 @@ export const researchPlanStepSchema = z
     requiredTools: z.array(toolNameSchema).max(20),
     expectedOutput: z.string().trim().min(1).max(500),
     completionCondition: z.string().trim().min(1).max(500),
+    // 3.5.4 planning engine fields. Older stored plans without these keys
+    // still parse: every new field defaults to an empty list.
+    questions: z.array(z.string().trim().min(1).max(300)).max(12).default([]),
+    sourceTypes: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+    dependencies: z.array(idSchema).max(20).default([]),
+    expectedOutputs: z.array(z.string().trim().min(1).max(300)).max(10).default([]),
+    completionCriteria: z.array(z.string().trim().min(1).max(300)).max(10).default([]),
   })
   .strict();
 export type ResearchPlanStep = z.infer<typeof researchPlanStepSchema>;
@@ -116,9 +134,25 @@ export const researchPlanSchema = z
     /** Facts the plan could not find in project context. Shown, never invented. */
     missingInformation: z.array(z.string().trim().min(1).max(300)).max(20),
     steps: z.array(researchPlanStepSchema).min(1).max(20),
+    // 3.5.4 planning engine fields (default for older stored plans).
+    searchQueries: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
+    coverageCriteria: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+    budget: researchPlanBudgetSchema.nullable().default(null),
   })
   .strict();
 export type ResearchPlan = z.infer<typeof researchPlanSchema>;
+
+/** 3.5.4: editable plan. Saving edits stores a new plan version (PLANNED). */
+export const researchPlanEditRequestSchema = z
+  .object({
+    summary: z.string().trim().min(1).max(2000).optional(),
+    steps: z.array(researchPlanStepSchema).min(1).max(20),
+    searchQueries: z.array(z.string().trim().min(1).max(300)).max(30).optional(),
+    coverageCriteria: z.array(z.string().trim().min(1).max(300)).max(20).optional(),
+    budget: researchPlanBudgetSchema.optional(),
+  })
+  .strict();
+export type ResearchPlanEditRequestInput = z.infer<typeof researchPlanEditRequestSchema>;
 
 /** Persisted plan row: the plan content plus identity and version. */
 export const researchPlanDtoSchema = researchPlanSchema.extend({
@@ -310,6 +344,54 @@ export interface ResearchExecutionOptions {
  * - generateReport -> Document Studio via DocumentsService (3.5.16/3.5.18)
  * - cancel -> AgentService.cancelRun with run limits respected
  */
+/** 3.5.5: connector descriptors and health. Env var NAMES only, never values. */
+export const researchConnectorKindSchema = z.enum([
+  "WEB_SEARCH",
+  "WEB_FETCH",
+  "NEWS_SEARCH",
+  "OFFICIAL_WEBSITE",
+  "DOCUMENTATION",
+  "RESEARCH_REPOSITORY",
+  "USER_UPLOAD",
+]);
+export type ResearchConnectorKind = z.infer<typeof researchConnectorKindSchema>;
+
+export const researchConnectorInfoSchema = z.object({
+  id: idSchema,
+  label: z.string(),
+  kind: researchConnectorKindSchema,
+  description: z.string(),
+  capabilities: z.object({ search: z.boolean(), fetch: z.boolean() }),
+  configured: z.boolean(),
+  status: z.enum(["ready", "not_configured"]),
+  requires: z.array(z.string()),
+  rateLimitPerMin: z.number().int().min(1).nullable(),
+});
+export type ResearchConnectorInfo = z.infer<typeof researchConnectorInfoSchema>;
+
+export const researchConnectorHealthSchema = z.object({
+  checkedAt: timestampSchema,
+  connectors: z.array(researchConnectorInfoSchema),
+});
+export type ResearchConnectorHealth = z.infer<typeof researchConnectorHealthSchema>;
+
+export const researchConnectorSearchRequestSchema = z
+  .object({
+    query: z.string().trim().min(1).max(500),
+    limit: z.number().int().min(1).max(10).default(5),
+  })
+  .strict();
+export type ResearchConnectorSearchRequestInput = z.infer<
+  typeof researchConnectorSearchRequestSchema
+>;
+
+export const researchConnectorFetchRequestSchema = z
+  .object({ url: z.string().trim().url().max(2000) })
+  .strict();
+export type ResearchConnectorFetchRequestInput = z.infer<
+  typeof researchConnectorFetchRequestSchema
+>;
+
 export interface ResearchService {
   create(context: ResearchActorContext, input: CreateResearchInput): Promise<ResearchSessionDto>;
   plan(context: ResearchActorContext, sessionId: string): Promise<ResearchPlan>;

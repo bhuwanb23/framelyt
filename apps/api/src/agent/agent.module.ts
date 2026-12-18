@@ -35,6 +35,6 @@ import { WebResearchService } from "./web-research.service.js";
     ApprovalsService,
     WebResearchService,
   ],
-  exports: [AgentService, StagedChangesService, ApprovalsService],
+  exports: [AgentService, StagedChangesService, ApprovalsService, WebResearchService],
 })
 export class AgentModule {}

@@ -4,12 +4,20 @@ import {
   createResearchFindingInputSchema,
   createResearchRequestSchema,
   createResearchSourceInputSchema,
+  researchConnectorFetchRequestSchema,
+  researchConnectorSearchRequestSchema,
+  researchPlanEditRequestSchema,
   updateResearchRequestSchema,
   type CreateResearchFindingInput,
   type CreateResearchRequestInput,
   type CreateResearchSourceInput,
+  type ResearchConnectorFetchRequestInput,
+  type ResearchConnectorHealth,
+  type ResearchConnectorInfo,
+  type ResearchConnectorSearchRequestInput,
   type ResearchFinding,
   type ResearchPlanDto,
+  type ResearchPlanEditRequestInput,
   type ResearchRunDto,
   type ResearchSessionDetail,
   type ResearchSource,
@@ -17,6 +25,11 @@ import {
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import {
+  ResearchConnectorsService,
+  type ConnectorFetchResponse,
+  type ConnectorSearchResponse,
+} from "./research-connectors.service.js";
 import { ResearchService } from "./research.service.js";
 
 /**
@@ -30,7 +43,10 @@ import { ResearchService } from "./research.service.js";
 @UseGuards(AuthGuard)
 @Controller()
 export class ResearchController {
-  constructor(@Inject(ResearchService) private readonly research: ResearchService) {}
+  constructor(
+    @Inject(ResearchService) private readonly research: ResearchService,
+    @Inject(ResearchConnectorsService) private readonly connectors: ResearchConnectorsService,
+  ) {}
 
   @Post("projects/:id/research")
   @ApiOperation({ summary: "Create a research session (member+)" })
@@ -51,6 +67,42 @@ export class ResearchController {
     return this.research.listSessions(req.user?.id ?? "", projectId);
   }
 
+  // 3.5.5: connector routes are declared before the `research/:id` routes so
+  // the literal path wins. No project scope: connectors are server settings.
+  @Get("research/connectors")
+  @ApiOperation({ summary: "List research connectors with capabilities and status" })
+  listConnectors(@Req() req: AuthedRequest): ResearchConnectorInfo[] {
+    return this.connectors.listConnectors(req.user?.id ?? "");
+  }
+
+  @Get("research/connectors/health")
+  @ApiOperation({ summary: "Connector health check (configured vs not configured)" })
+  connectorHealth(@Req() req: AuthedRequest): ResearchConnectorHealth {
+    return this.connectors.health(req.user?.id ?? "");
+  }
+
+  @Post("research/connectors/:connectorId/search")
+  @ApiOperation({ summary: "Search through an authorized connector (rate limited)" })
+  connectorSearch(
+    @Req() req: AuthedRequest,
+    @Param("connectorId") connectorId: string,
+    @Body(new ZodValidationPipe(researchConnectorSearchRequestSchema))
+    body: ResearchConnectorSearchRequestInput,
+  ): Promise<ConnectorSearchResponse> {
+    return this.connectors.search(req.user?.id ?? "", connectorId, body.query, body.limit ?? 5);
+  }
+
+  @Post("research/connectors/:connectorId/fetch")
+  @ApiOperation({ summary: "Fetch one page through an authorized connector (guarded)" })
+  connectorFetch(
+    @Req() req: AuthedRequest,
+    @Param("connectorId") connectorId: string,
+    @Body(new ZodValidationPipe(researchConnectorFetchRequestSchema))
+    body: ResearchConnectorFetchRequestInput,
+  ): Promise<ConnectorFetchResponse> {
+    return this.connectors.fetch(req.user?.id ?? "", connectorId, body.url);
+  }
+
   @Get("research/:id")
   @ApiOperation({ summary: "Get one research session with its latest plan and counts" })
   get(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ResearchSessionDetail> {
@@ -68,9 +120,19 @@ export class ResearchController {
   }
 
   @Post("research/:id/plan")
-  @ApiOperation({ summary: "Generate the baseline investigation plan for a session (member+)" })
+  @ApiOperation({ summary: "Generate the AI investigation plan for a session (member+)" })
   plan(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ResearchPlanDto> {
     return this.research.planSession(req.user?.id ?? "", id);
+  }
+
+  @Patch("research/:id/plan")
+  @ApiOperation({ summary: "Edit the investigation plan and store a new version (member+)" })
+  editPlan(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(researchPlanEditRequestSchema)) body: ResearchPlanEditRequestInput,
+  ): Promise<ResearchPlanDto> {
+    return this.research.editPlanSession(req.user?.id ?? "", id, body);
   }
 
   @Post("research/:id/runs")
