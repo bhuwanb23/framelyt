@@ -6,13 +6,17 @@ import {
   collectCitations,
   collectEmbeds,
   collectReferences,
+  diffProseMirrorBlocks,
   emptyProseMirrorDocString,
   parseProseMirrorDoc,
   proseMirrorNodeText,
   validateBlockIds,
   type ArtifactDto,
   type CitationResolutionDto,
+  type CreateDocumentBranchInput,
   type CreateDocumentInput,
+  type DocumentBranchCompareDto,
+  type DocumentBranchDto,
   type DocumentDto,
   type DocumentReferenceResolutionDto,
   type DocumentStatus,
@@ -34,6 +38,8 @@ type DocumentRow = {
   artifactId: string;
   documentType: string;
   status: string;
+  branchOfArtifactId: string | null;
+  branchName: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -265,6 +271,97 @@ export class DocumentsService {
       },
     });
     return this.toDto(copy, row, await this.workspaceIdForProject(copy.projectId));
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.4.18: lean Document Branches. A branch is a duplicate of the source
+  // document stamped with branchOfArtifactId/branchName. Compare is a
+  // read-only block diff of the two heads; applying changes back goes
+  // through the existing suggest-edit pipeline (no automatic merge).
+  // -------------------------------------------------------------------------
+
+  private toBranchDto(row: DocumentRow, title: string): DocumentBranchDto {
+    return {
+      documentId: row.id,
+      artifactId: row.artifactId,
+      title,
+      branchName: row.branchName,
+      branchOfArtifactId: row.branchOfArtifactId,
+      status: row.status as DocumentStatus,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async createBranch(
+    userId: string,
+    artifactId: string,
+    input: CreateDocumentBranchInput,
+  ): Promise<DocumentBranchDto> {
+    await this.loadDocumentRow(artifactId);
+    const artifact = await this.artifacts.getArtifact(userId, artifactId);
+    const { role } = await this.authz.assertProjectAccess(userId, artifact.projectId);
+    this.authz.assertRole(role, "member", "create a document branch");
+    const copy = await this.duplicateDocument(userId, artifactId, {
+      title: `${artifact.title} (${input.name})`,
+    });
+    const row = await prisma.document.update({
+      where: { artifactId: copy.artifactId },
+      data: { branchOfArtifactId: artifactId, branchName: input.name },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        action: "document.branch_created",
+        entity: "document",
+        entityId: copy.artifactId,
+        workspaceId: copy.workspaceId,
+        actorId: userId,
+        metadata: JSON.stringify({ sourceArtifactId: artifactId, branchName: input.name }),
+      },
+    });
+    return this.toBranchDto(row, copy.title);
+  }
+
+  async listBranches(userId: string, artifactId: string): Promise<DocumentBranchDto[]> {
+    await this.loadDocumentRow(artifactId);
+    await this.artifacts.getArtifact(userId, artifactId);
+    const rows = await prisma.document.findMany({
+      where: { branchOfArtifactId: artifactId },
+      orderBy: { createdAt: "asc" },
+    });
+    const out: DocumentBranchDto[] = [];
+    for (const row of rows) {
+      const artifact = await this.artifacts.getArtifact(userId, row.artifactId);
+      out.push(this.toBranchDto(row, artifact.title));
+    }
+    return out;
+  }
+
+  async compareBranch(
+    userId: string,
+    artifactId: string,
+    branchArtifactId: string,
+  ): Promise<DocumentBranchCompareDto> {
+    await this.loadDocumentRow(artifactId);
+    const branchRow = await prisma.document.findUnique({
+      where: { artifactId: branchArtifactId },
+    });
+    if (!branchRow || branchRow.branchOfArtifactId !== artifactId) {
+      throw new NotFoundException("Document branch not found");
+    }
+    const source = await this.loadDoc(userId, artifactId);
+    const branch = await this.loadDoc(userId, branchArtifactId);
+    const before = parseProseMirrorDoc(source.content) as ProseMirrorNodeLike | null;
+    const after = parseProseMirrorDoc(branch.content) as ProseMirrorNodeLike | null;
+    const diffs = before && after ? diffProseMirrorBlocks(before, after) : [];
+    return {
+      source: { artifactId, title: source.title },
+      branch: {
+        artifactId: branchArtifactId,
+        title: branch.title,
+        branchName: branchRow.branchName,
+      },
+      diffs,
+    };
   }
 
   // -------------------------------------------------------------------------

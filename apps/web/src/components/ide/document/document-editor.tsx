@@ -23,6 +23,8 @@ import {
   type ProseMirrorNodeLike,
   type ArtifactRevisionDto,
   type CitationResolutionDto,
+  type DocumentBranchCompareDto,
+  type DocumentBranchDto,
   type DocumentCommentDto,
   type DocumentDto,
   type DocumentEditAction,
@@ -38,6 +40,8 @@ import {
 import { ApiError, apiFetch } from "@/lib/api-client";
 import {
   applyPartialSuggestion,
+  compareDocumentBranch,
+  createDocumentBranch,
   createDocumentComment,
   generateSection,
   getCitationResolutions,
@@ -50,6 +54,7 @@ import {
   getReferenceResolutions,
   getReviewHistory,
   labelDocumentVersion,
+  listDocumentBranches,
   listDocumentComments,
   replyDocumentComment,
   resolveQualityFinding,
@@ -212,6 +217,16 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [exportFormat, setExportFormat] = useState<DocumentExportFormat>("markdown");
   const [transferBusy, setTransferBusy] = useState(false);
   const [transferError, setTransferError] = useState("");
+  // 3.4.18: find & replace, focus mode, shortcuts dialog.
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [replaceText, setReplaceText] = useState("");
+  const [findStats, setFindStats] = useState<{ count: number; current: number }>({
+    count: 0,
+    current: 0,
+  });
+  const [focusMode, setFocusMode] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
   // 3.4.4: version history dialog + palette-driven notices.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -240,6 +255,12 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [comments, setComments] = useState<DocumentCommentDto[]>([]);
   const [commentDraft, setCommentDraft] = useState("");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  // 3.4.18: lean Document Branches panel (duplicate-backed, read-only compare).
+  const [branchesOpen, setBranchesOpen] = useState(false);
+  const [branchList, setBranchList] = useState<DocumentBranchDto[]>([]);
+  const [branchName, setBranchName] = useState("");
+  const [branchCompare, setBranchCompare] = useState<DocumentBranchCompareDto | null>(null);
+  const [branchBusy, setBranchBusy] = useState(false);
   // 3.4.15: quality report panel.
   const [qualityOpen, setQualityOpen] = useState(false);
   const [qualityReport, setQualityReport] = useState<QualityReportDto | null>(null);
@@ -279,6 +300,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       Placeholder.configure({ placeholder: "Start writing — or type / for blocks" }),
       Image,
       BlockIdExtension,
+      SearchExtension,
       SlashMenu,
       AiBlockTintExtension,
       ReferenceNode,
@@ -287,6 +309,47 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     editable: false,
     editorProps: {
       attributes: { class: "tiptap document-body", spellcheck: "true" },
+      // 3.4.18 smart paste: URL onto a selection becomes a link;
+      // multi-line plain text (no HTML flavor) becomes paragraphs.
+      handlePaste: (view, event) => {
+        const clipboard = event.clipboardData;
+        if (!clipboard) return false;
+        const text = clipboard.getData("text/plain") ?? "";
+        const { state } = view;
+        const { from, to } = state.selection;
+        const trimmed = text.trim();
+        if (from !== to && /^https?:\/\/\S+$/.test(trimmed)) {
+          const linkMark = state.schema.marks.link?.create({ href: trimmed });
+          if (linkMark) {
+            view.dispatch(state.tr.addMark(from, to, linkMark));
+            return true;
+          }
+        }
+        if (text.includes("\n") && !clipboard.types.includes("text/html")) {
+          const parts = text
+            .replace(/\r\n?/g, "\n")
+            .split(/\n{2,}/)
+            .map((chunk) => chunk.trim())
+            .filter(Boolean);
+          if (parts.length > 1) {
+            const nodes = parts.map((part) =>
+              state.schema.nodes.paragraph.create(
+                null,
+                state.schema.text(part.replace(/\n/g, " ")),
+              ),
+            );
+            const tr = state.tr.replaceSelectionWith(nodes[0]!);
+            let pos = tr.selection.from + nodes[0]!.nodeSize;
+            for (const node of nodes.slice(1)) {
+              tr.insert(pos, node);
+              pos += node.nodeSize;
+            }
+            view.dispatch(tr);
+            return true;
+          }
+        }
+        return false;
+      },
       handleDOMEvents: {
         click: (_view, event) => {
           const target = event.target as HTMLElement | null;
@@ -556,11 +619,30 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       ensureBlockIds(ed);
       const content = JSON.stringify(ed.getJSON());
       const titleChanged = titleRef.current !== savedTitleRef.current;
-      const dto = await updateDocument(artifactId, {
-        title: titleChanged ? titleRef.current : undefined,
-        content,
-        expectedVersion: revisionRef.current,
-      });
+      // 3.4.19 reliability: bounded retry on transient failures only —
+      // up to 2 extra attempts with backoff; a 409 conflict is never
+      // retried (it surfaces the conflict banner instead).
+      let dto: Awaited<ReturnType<typeof updateDocument>> | null = null;
+      let lastError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          dto = await updateDocument(artifactId, {
+            title: titleChanged ? titleRef.current : undefined,
+            content,
+            expectedVersion: revisionRef.current,
+          });
+          break;
+        } catch (err) {
+          lastError = err;
+          if (err instanceof ApiError && err.status === 409) throw err;
+          if (attempt < 2) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, 500 * (attempt + 1) * (attempt + 1)),
+            );
+          }
+        }
+      }
+      if (!dto) throw lastError ?? new Error("Save failed");
       // 3.4.4: a title save must refresh explorer/tab-adjacent lists.
       if (titleChanged) ide.bumpDataVersion();
       revisionRef.current = dto.currentRevision;
@@ -669,6 +751,64 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       setTransferBusy(false);
     }
   };
+
+  // 3.4.18: find & replace handlers (plugin holds matches/current).
+  const refreshFindStats = (): void => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const found = getDocumentSearchState(ed);
+    setFindStats(
+      found
+        ? { count: found.matches.length, current: found.matches.length ? found.current : 0 }
+        : { count: 0, current: 0 },
+    );
+  };
+
+  const onFindQueryChange = (value: string): void => {
+    setFindQuery(value);
+    editorRef.current?.commands.setSearchQuery(value);
+    refreshFindStats();
+  };
+
+  const replaceCurrentMatch = (): void => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const found = getDocumentSearchState(ed);
+    const match = found?.matches[found.current];
+    if (!match) return;
+    ed.chain()
+      .focus()
+      .setTextSelection({ from: match.from, to: match.to })
+      .insertContent(replaceText)
+      .run();
+    refreshFindStats();
+  };
+
+  const replaceAllMatches = (): void => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const found = getDocumentSearchState(ed);
+    if (!found || found.matches.length === 0) return;
+    const { state, dispatch } = ed.view;
+    const tr = state.tr;
+    for (const match of [...found.matches].reverse()) {
+      tr.replaceWith(match.from, match.to, state.schema.text(replaceText));
+    }
+    dispatch(tr);
+    refreshFindStats();
+  };
+
+  // Ctrl+H toggles find & replace (browser history shortcut overridden locally).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "h") {
+        event.preventDefault();
+        setFindOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Ctrl+S / Save-and-close go through IdeContext saveRequests (same as
   // the generic editor).
@@ -973,6 +1113,40 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifactId]);
 
+  // 3.4.18: branches (create/list/compare). Compare is read-only; applying
+  // branch changes back goes through the suggest-edit pipeline.
+  const loadBranches = async (): Promise<void> => {
+    try {
+      setBranchList(await listDocumentBranches(artifactId));
+    } catch {
+      setBranchList([]);
+    }
+  };
+
+  const onCreateBranch = async (): Promise<void> => {
+    const name = branchName.trim();
+    if (!name || branchBusy) return;
+    setBranchBusy(true);
+    try {
+      await createDocumentBranch(artifactId, { name });
+      setBranchName("");
+      setBranchCompare(null);
+      await loadBranches();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not create the branch");
+    } finally {
+      setBranchBusy(false);
+    }
+  };
+
+  const onCompareBranch = async (branchArtifactId: string): Promise<void> => {
+    try {
+      setBranchCompare(await compareDocumentBranch(artifactId, branchArtifactId));
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Could not compare the branch");
+    }
+  };
+
   const postComment = async (onSelection: boolean): Promise<void> => {
     const body = commentDraft.trim();
     if (!body) return;
@@ -1183,9 +1357,11 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         </p>
       ) : null}
 
-      <div className="mt-3">
-        <EditorToolbar editor={editor} />
-      </div>
+      {!focusMode ? (
+        <div className="mt-3">
+          <EditorToolbar editor={editor} />
+        </div>
+      ) : null}
 
       <div className="mt-2 flex min-h-0 flex-1 gap-2">
         <div
@@ -1196,9 +1372,11 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         >
           <EditorContent editor={editor} />
         </div>
-        <div className="hidden lg:block">
-          <DocumentOutline editor={editor} entries={outline} />
-        </div>
+        {!focusMode ? (
+          <div className="hidden lg:block">
+            <DocumentOutline editor={editor} entries={outline} />
+          </div>
+        ) : null}
       </div>
 
       <SelectionToolbar
@@ -1621,11 +1799,139 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             {transferError}
           </span>
         ) : null}
+        <button
+          type="button"
+          onClick={() => setFindOpen((open) => !open)}
+          aria-expanded={findOpen}
+          className="rounded border px-3 py-2 text-sm"
+        >
+          Find &amp; replace
+        </button>
+        <button
+          type="button"
+          onClick={() => setFocusMode((on) => !on)}
+          aria-pressed={focusMode}
+          className="rounded border px-3 py-2 text-sm"
+        >
+          Focus mode
+        </button>
+        <button
+          type="button"
+          onClick={() => setShortcutsOpen((open) => !open)}
+          aria-expanded={shortcutsOpen}
+          className="rounded border px-3 py-2 text-sm"
+        >
+          Shortcuts
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setBranchesOpen((open) => !open);
+            void loadBranches();
+          }}
+          aria-expanded={branchesOpen}
+          className="rounded border px-3 py-2 text-sm"
+        >
+          Branches{branchList.length > 0 ? ` (${branchList.length})` : ""}
+        </button>
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>
           Autosaves as you type. Ctrl+S saves now. Type / for blocks.
         </span>
       </div>
+
+      {findOpen ? (
+        <div
+          role="region"
+          aria-label="Find and replace"
+          className="mt-2 flex flex-wrap items-center gap-2 rounded border px-3 py-2"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <input
+            aria-label="Find text"
+            value={findQuery}
+            autoFocus
+            onChange={(e) => onFindQueryChange(e.target.value)}
+            placeholder="Find"
+            className="min-w-40 rounded border px-2 py-1 text-sm"
+          />
+          <input
+            aria-label="Replace with"
+            value={replaceText}
+            onChange={(e) => setReplaceText(e.target.value)}
+            placeholder="Replace with"
+            className="min-w-40 rounded border px-2 py-1 text-sm"
+          />
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            {findStats.count > 0 ? `${findStats.current + 1} of ${findStats.count}` : "No matches"}
+          </span>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-sm"
+            onClick={() => {
+              editorRef.current?.commands.findPrevious();
+              refreshFindStats();
+            }}
+          >
+            Previous match
+          </button>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-sm"
+            onClick={() => {
+              editorRef.current?.commands.findNext();
+              refreshFindStats();
+            }}
+          >
+            Next match
+          </button>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-sm"
+            onClick={replaceCurrentMatch}
+          >
+            Replace
+          </button>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-sm"
+            onClick={replaceAllMatches}
+          >
+            Replace all
+          </button>
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-sm"
+            onClick={() => {
+              setFindOpen(false);
+              editorRef.current?.commands.setSearchQuery("");
+              setFindQuery("");
+              setFindStats({ count: 0, current: 0 });
+            }}
+          >
+            Close find
+          </button>
+        </div>
+      ) : null}
+
+      {shortcutsOpen ? (
+        <div
+          role="dialog"
+          aria-label="Keyboard shortcuts"
+          className="mt-2 rounded border px-3 py-2 text-sm"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <p className="font-medium">Keyboard shortcuts</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            <li>Ctrl/Cmd+S — save now</li>
+            <li>Ctrl+H — find &amp; replace</li>
+            <li>/ — block menu</li>
+            <li>Ctrl/Cmd+B, I, U — bold, italic, underline</li>
+            <li>Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z — undo / redo</li>
+            <li>Ctrl/Cmd+A — select all</li>
+          </ul>
+        </div>
+      ) : null}
 
       {evidenceOpen ? (
         <section
@@ -1918,6 +2224,80 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                 ))}
             </ul>
           )}
+        </section>
+      ) : null}
+
+      {branchesOpen ? (
+        <section
+          aria-label="Document branches"
+          className="mt-2 rounded border p-3"
+          style={{ borderColor: "var(--border)" }}
+        >
+          <h3 className="text-sm font-semibold">Branches</h3>
+          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            A branch is a copy of this document. Compare is read-only — apply changes back through
+            AI suggest-edit; there is no automatic merge.
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Branch name"
+              value={branchName}
+              onChange={(e) => setBranchName(e.target.value)}
+              placeholder="Branch name"
+              className="min-w-40 rounded border px-2 py-1 text-sm"
+            />
+            <button
+              type="button"
+              disabled={branchBusy || archived || !branchName.trim()}
+              onClick={() => void onCreateBranch()}
+              className="rounded border px-2 py-1 text-sm disabled:opacity-40"
+            >
+              New branch
+            </button>
+          </div>
+          {branchList.length === 0 ? (
+            <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+              No branches yet.
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-1">
+              {branchList.map((branch) => (
+                <li key={branch.documentId} className="flex items-center gap-2 text-sm">
+                  <span>{branch.branchName ?? branch.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => void onCompareBranch(branch.artifactId)}
+                    className="rounded border px-2 py-1 text-sm"
+                  >
+                    Compare {branch.branchName ?? "branch"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {branchCompare ? (
+            <div className="mt-3" role="region" aria-label="Branch compare">
+              <p className="text-xs font-semibold">
+                Compare: {branchCompare.branch.branchName ?? branchCompare.branch.title} vs this
+                document
+              </p>
+              {branchCompare.diffs.length === 0 ? (
+                <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                  No differences — branch and document heads match.
+                </p>
+              ) : (
+                <ul className="mt-1 space-y-1 text-sm">
+                  {branchCompare.diffs.map((diff, index) => (
+                    <li key={`${diff.blockId}-${index}`}>
+                      <span className="font-medium">{diff.kind}</span>
+                      {diff.beforeText ? <span> — before: {diff.beforeText}</span> : null}
+                      {diff.afterText ? <span>; after: {diff.afterText}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
         </section>
       ) : null}
 

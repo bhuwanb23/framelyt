@@ -3,7 +3,10 @@ import type {
   ApplyPartialResultDto,
   CitationResolutionDto,
   CreateCommentRequestInput,
+  CreateDocumentBranchInput,
   CreateDocumentInput,
+  DocumentBranchCompareDto,
+  DocumentBranchDto,
   DocumentCommentDto,
   DocumentDto,
   DocumentImpactEntryDto,
@@ -280,4 +283,29 @@ export function importDocument(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+// 3.4.18: lean Document Branches (duplicate-backed; read-only compare).
+
+export function createDocumentBranch(
+  artifactId: string,
+  input: CreateDocumentBranchInput,
+): Promise<DocumentBranchDto> {
+  return apiFetch<DocumentBranchDto>(`/documents/${artifactId}/branch`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listDocumentBranches(artifactId: string): Promise<DocumentBranchDto[]> {
+  return apiFetch<DocumentBranchDto[]>(`/documents/${artifactId}/branches`);
+}
+
+export function compareDocumentBranch(
+  artifactId: string,
+  branchArtifactId: string,
+): Promise<DocumentBranchCompareDto> {
+  return apiFetch<DocumentBranchCompareDto>(
+    `/documents/${artifactId}/branches/${branchArtifactId}/compare`,
+  );
 }

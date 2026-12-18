@@ -1006,3 +1006,44 @@ export const importDocumentResultSchema = z.object({
   blockCount: z.number().int().min(0),
 });
 export type ImportDocumentResultDto = z.infer<typeof importDocumentResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.4.18: lean Document Branches (duplicate-backed, read-only compare,
+// no automatic merge — applying changes back uses the suggest-edit pipeline).
+// ---------------------------------------------------------------------------
+
+export const createDocumentBranchRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+  })
+  .strict();
+export type CreateDocumentBranchInput = z.infer<typeof createDocumentBranchRequestSchema>;
+
+export const documentBranchSchema = z.object({
+  documentId: idSchema,
+  artifactId: idSchema,
+  title: z.string().min(1),
+  branchName: z.string().nullable(),
+  branchOfArtifactId: idSchema.nullable(),
+  status: documentStatusSchema,
+  updatedAt: z.string().min(1),
+});
+export type DocumentBranchDto = z.infer<typeof documentBranchSchema>;
+
+export const documentBranchCompareSchema = z.object({
+  source: z.object({ artifactId: idSchema, title: z.string().min(1) }),
+  branch: z.object({
+    artifactId: idSchema,
+    title: z.string().min(1),
+    branchName: z.string().nullable(),
+  }),
+  diffs: z.array(
+    z.object({
+      blockId: z.string().min(1),
+      kind: z.enum(["added", "removed", "modified"]),
+      beforeText: z.string(),
+      afterText: z.string(),
+    }),
+  ),
+});
+export type DocumentBranchCompareDto = z.infer<typeof documentBranchCompareSchema>;

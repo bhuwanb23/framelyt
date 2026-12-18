@@ -9,7 +9,7 @@ import {
 } from "@tiptap/suggestion";
 import { DOCUMENT_BLOCK_NODE_TYPES } from "@onesource/shared";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 /**
@@ -412,6 +412,174 @@ export const AiBlockTintExtension = Extension.create({
         },
         props: {
           decorations: (state) => aiTintPluginKey.getState(state)?.decos ?? DecorationSet.empty,
+        },
+      }),
+    ];
+  },
+});
+
+// --- 3.4.18: find & replace (search decorations) ------------------------------
+// Same meta-driven plugin pattern as AiBlockTint: query/current ride
+// transaction meta, matches recompute on doc change while a query is
+// active. Matches are per-text-node (cannot span nodes) — acceptable
+// v1. Replace operations run from the editor component against
+// current plugin state.
+
+export interface SearchMatch {
+  from: number;
+  to: number;
+}
+
+interface DocumentSearchState {
+  query: string;
+  matches: SearchMatch[];
+  current: number;
+  decos: DecorationSet;
+}
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    documentSearch: {
+      setSearchQuery: (query: string) => ReturnType;
+      findNext: () => ReturnType;
+      findPrevious: () => ReturnType;
+    };
+  }
+}
+
+const searchPluginKey = new PluginKey<DocumentSearchState>("documentSearch");
+
+function computeMatches(doc: PMNode, query: string): SearchMatch[] {
+  if (!query) return [];
+  const needle = query.toLowerCase();
+  const matches: SearchMatch[] = [];
+  doc.descendants((node, pos) => {
+    if (node.isText && node.text) {
+      const haystack = node.text.toLowerCase();
+      let idx = haystack.indexOf(needle);
+      while (idx >= 0) {
+        matches.push({ from: pos + idx, to: pos + idx + needle.length });
+        idx = haystack.indexOf(needle, idx + Math.max(1, needle.length));
+      }
+    }
+    return true;
+  });
+  return matches;
+}
+
+function buildSearchDecos(doc: PMNode, matches: SearchMatch[], current: number): DecorationSet {
+  return DecorationSet.create(
+    doc,
+    matches.map((m, i) =>
+      Decoration.inline(m.from, m.to, {
+        class: i === current ? "doc-find-current" : "doc-find-match",
+      }),
+    ),
+  );
+}
+
+/** Read current find state for the editor UI (counts, current match). */
+export function getDocumentSearchState(
+  editor: Editor,
+): { query: string; matches: SearchMatch[]; current: number } | null {
+  const state = searchPluginKey.getState(editor.view.state);
+  if (!state) return null;
+  return { query: state.query, matches: state.matches, current: state.current };
+}
+
+export const SearchExtension = Extension.create({
+  name: "documentSearch",
+  addCommands() {
+    return {
+      setSearchQuery:
+        (query: string) =>
+        ({ tr, dispatch }) => {
+          if (dispatch) dispatch(tr.setMeta(searchPluginKey, { query }));
+          return true;
+        },
+      findNext:
+        () =>
+        ({ editor, tr, dispatch }) => {
+          const state = searchPluginKey.getState(editor.view.state);
+          if (!state || state.matches.length === 0) return false;
+          const next = (state.current + 1) % state.matches.length;
+          const match = state.matches[next]!;
+          if (dispatch) {
+            dispatch(
+              tr
+                .setSelection(TextSelection.create(tr.doc, match.from, match.to))
+                .scrollIntoView()
+                .setMeta(searchPluginKey, { current: next }),
+            );
+          }
+          return true;
+        },
+      findPrevious:
+        () =>
+        ({ editor, tr, dispatch }) => {
+          const state = searchPluginKey.getState(editor.view.state);
+          if (!state || state.matches.length === 0) return false;
+          const prev = (state.current - 1 + state.matches.length) % state.matches.length;
+          const match = state.matches[prev]!;
+          if (dispatch) {
+            dispatch(
+              tr
+                .setSelection(TextSelection.create(tr.doc, match.from, match.to))
+                .scrollIntoView()
+                .setMeta(searchPluginKey, { current: prev }),
+            );
+          }
+          return true;
+        },
+    };
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DocumentSearchState>({
+        key: searchPluginKey,
+        state: {
+          init: () => ({ query: "", matches: [], current: 0, decos: DecorationSet.empty }),
+          apply: (tr, old, _oldState, newState) => {
+            const meta = tr.getMeta(searchPluginKey) as
+              { query?: string; current?: number } | undefined;
+            if (meta && typeof meta.query === "string") {
+              if (!meta.query) {
+                return { query: "", matches: [], current: 0, decos: DecorationSet.empty };
+              }
+              const matches = computeMatches(newState.doc, meta.query);
+              return {
+                query: meta.query,
+                matches,
+                current: 0,
+                decos: buildSearchDecos(newState.doc, matches, 0),
+              };
+            }
+            if (meta && typeof meta.current === "number") {
+              const current =
+                old.matches.length === 0
+                  ? 0
+                  : ((meta.current % old.matches.length) + old.matches.length) % old.matches.length;
+              return {
+                ...old,
+                current,
+                decos: buildSearchDecos(newState.doc, old.matches, current),
+              };
+            }
+            if (tr.docChanged && old.query) {
+              const matches = computeMatches(newState.doc, old.query);
+              const current = matches.length ? Math.min(old.current, matches.length - 1) : 0;
+              return {
+                query: old.query,
+                matches,
+                current,
+                decos: buildSearchDecos(newState.doc, matches, current),
+              };
+            }
+            return { ...old, decos: old.decos.map(tr.mapping, newState.doc) };
+          },
+        },
+        props: {
+          decorations: (state) => searchPluginKey.getState(state)?.decos ?? DecorationSet.empty,
         },
       }),
     ];

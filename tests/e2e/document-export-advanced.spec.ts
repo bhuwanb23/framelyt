@@ -133,3 +133,124 @@ test("3.4.17: export downloads Markdown; importing a .md file creates a readable
   await expect(editorBody).toContainText("Imported Heading", { timeout: 30_000 });
   await expect(editorBody).toContainText("Body text here.");
 });
+
+test("3.4.18: find & replace persists, focus toggle hides chrome, branch compare shows differences", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(300_000);
+  const stamp = Date.now() + 1800;
+  const { projectId, headers } = await setupProject(page, stamp, "Advanced WS");
+
+  const docId = await seedDocument(
+    request,
+    headers,
+    projectId,
+    "Advanced Doc",
+    docJson([
+      {
+        type: "heading",
+        attrs: { id: "h-1", level: 1 },
+        content: [{ type: "text", text: "Advanced Heading" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { id: "p-1" },
+        content: [{ type: "text", text: "alpha alpha gamma" }],
+      },
+    ]),
+  );
+  await openDocument(page, "Advanced Doc");
+  const editorBody = page.locator(".tiptap.document-body:visible");
+  await expect(editorBody).toContainText("alpha alpha gamma");
+
+  // Find & replace: highlights matches, Replace all rewrites + autosaves.
+  await page.getByRole("button", { name: /find & replace/i }).click();
+  const findRegion = page.getByRole("region", { name: /find and replace/i });
+  await expect(findRegion).toBeVisible();
+  await fillSettled(page.getByLabel("Find text"), "alpha");
+  await expect(findRegion).toContainText(/of 2/);
+  // Both matches highlighted: one plain match class + the current-match class.
+  await expect(
+    page.locator(
+      ".tiptap.document-body:visible .doc-find-match, .tiptap.document-body:visible .doc-find-current",
+    ),
+  ).toHaveCount(2);
+  await fillSettled(page.getByLabel("Replace with"), "beta");
+  await page.getByRole("button", { name: /replace all/i }).click();
+  await expect(editorBody).toContainText("beta beta gamma");
+
+  // Wait until the autosave landed server-side, then reload + reopen.
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get(`http://localhost:4000/api/v1/documents/${docId}`, {
+          headers,
+        });
+        const body = (await res.json()) as { content: string };
+        return body.content.includes("beta beta gamma");
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+  await openDocument(page, "Advanced Doc");
+  await expect(page.locator(".tiptap.document-body:visible")).toContainText("beta beta gamma");
+
+  // Focus mode hides the formatting toolbar; toggling restores it.
+  await page.getByRole("button", { name: /focus mode/i }).click();
+  await expect(page.getByRole("button", { name: /heading 1/i })).toBeHidden();
+  await page.getByRole("button", { name: /focus mode/i }).click();
+  await expect(page.getByRole("button", { name: /heading 1/i })).toBeVisible();
+
+  // Branches: create via UI, edit the branch via API, compare read-only.
+  await page.getByRole("button", { name: /^branches/i }).click();
+  await fillSettled(page.getByLabel(/branch name/i), "e2e-branch");
+  await page.getByRole("button", { name: /new branch/i }).click();
+  const branchesRegion = page.getByRole("region", { name: /document branches/i });
+  await expect(branchesRegion).toContainText("e2e-branch", { timeout: 15_000 });
+
+  const branchesRes = await request.get(
+    `http://localhost:4000/api/v1/documents/${docId}/branches`,
+    {
+      headers,
+    },
+  );
+  const branches = (await branchesRes.json()) as Array<{ artifactId: string; branchName: string }>;
+  const branch = branches.find((b) => b.branchName === "e2e-branch");
+  expect(branch).toBeTruthy();
+
+  const branchDocRes = await request.get(
+    `http://localhost:4000/api/v1/documents/${branch!.artifactId}`,
+    { headers },
+  );
+  const branchDoc = (await branchDocRes.json()) as { currentRevision: number };
+  const patchRes = await request.patch(
+    `http://localhost:4000/api/v1/documents/${branch!.artifactId}`,
+    {
+      headers,
+      data: {
+        content: docJson([
+          {
+            type: "heading",
+            attrs: { id: "h-1", level: 1 },
+            content: [{ type: "text", text: "Advanced Heading" }],
+          },
+          {
+            type: "paragraph",
+            attrs: { id: "p-1" },
+            content: [{ type: "text", text: "Branch edited line." }],
+          },
+        ]),
+        expectedVersion: branchDoc.currentRevision,
+      },
+    },
+  );
+  expect(patchRes.ok()).toBeTruthy();
+
+  await page.getByRole("button", { name: /compare e2e-branch/i }).click();
+  const compareRegion = page.getByRole("region", { name: /branch compare/i });
+  await expect(compareRegion).toBeVisible({ timeout: 15_000 });
+  await expect(compareRegion).toContainText("modified");
+  await expect(compareRegion).toContainText("Branch edited line.");
+  await expect(compareRegion).toContainText("beta beta gamma");
+});

@@ -271,3 +271,14 @@ body {
   border-radius: 4px;
   text-decoration: line-through;
 }
+
+/* 3.4.18: find & replace match highlighting (PM decorations). */
+.doc-find-match {
+  background: color-mix(in srgb, #eab308 35%, transparent);
+  border-radius: 2px;
+}
+.doc-find-current {
+  background: color-mix(in srgb, #f97316 55%, transparent);
+  border-radius: 2px;
+  outline: 1px solid #f97316;
+}

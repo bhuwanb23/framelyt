@@ -8486,4 +8486,439 @@ describe("API integration", () => {
       .send({ format: "markdown" })
       .expect(400);
   });
+  it("Subphase 3.4.18: lean document branches create/list/compare with authz, read-only diff", async () => {
+    const stamp = Date.now() + 3418;
+    const password = "TestPass123!";
+
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const owner = await register(`sub3418-owner-${stamp}@example.com`);
+    const memberEmail = `sub3418-member-${stamp}@example.com`;
+    const member = await register(memberEmail);
+    const viewerEmail = `sub3418-viewer-${stamp}@example.com`;
+    const viewer = await register(viewerEmail);
+    const outsider = await register(`sub3418-out-${stamp}@example.com`);
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Sub3418 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: `Sub3418 Project ${stamp}` })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h-branch", level: 1 },
+          content: [{ type: "text", text: "Branch Doc" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-body" },
+          content: [{ type: "text", text: "Original body text." }],
+        },
+      ],
+    });
+    const doc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", owner)
+      .send({ documentType: "PRD", title: "Branch Source", content })
+      .expect(201);
+    const docId = doc.body.artifactId as string;
+
+    // Member creates a lean branch (duplicate-backed, stamped).
+    const created = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/branch`)
+      .set("Cookie", member)
+      .send({ name: "draft-v2" })
+      .expect(201);
+    expect(created.body.branchName).toBe("draft-v2");
+    expect(created.body.branchOfArtifactId).toBe(docId);
+    expect(created.body.artifactId).not.toBe(docId);
+    const branchId = created.body.artifactId as string;
+
+    // Branch list contains it; outsider gets 404.
+    const list = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/branches`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.some((b: { artifactId: string }) => b.artifactId === branchId)).toBe(true);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/branches`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    // Viewer cannot create branches.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/branch`)
+      .set("Cookie", viewer)
+      .send({ name: "viewer-branch" })
+      .expect(403);
+
+    // Edit the branch head (ordinary document update pipeline).
+    const branchDoc = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${branchId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    const editedContent = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h-branch", level: 1 },
+          content: [{ type: "text", text: "Branch Doc" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-body" },
+          content: [{ type: "text", text: "Edited branch body." }],
+        },
+      ],
+    });
+    await request(app.getHttpServer())
+      .patch(`/api/v1/documents/${branchId}`)
+      .set("Cookie", owner)
+      .send({ content: editedContent, expectedVersion: branchDoc.body.currentRevision })
+      .expect(200);
+
+    // Read-only compare shows the differing block.
+    const compare = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/branches/${branchId}/compare`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(compare.body.branch.branchName).toBe("draft-v2");
+    const modified = (
+      compare.body.diffs as Array<{ kind: string; beforeText: string; afterText: string }>
+    ).find((d) => d.kind === "modified");
+    expect(modified?.beforeText).toContain("Original body text.");
+    expect(modified?.afterText).toContain("Edited branch body.");
+
+    // Non-branch artifact id and outsider compare both 404.
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/branches/${docId}/compare`)
+      .set("Cookie", owner)
+      .expect(404);
+    await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docId}/branches/${branchId}/compare`)
+      .set("Cookie", outsider)
+      .expect(404);
+  });
+
+  it("Subphase 3.4.19: security matrix (outsider 404 / viewer 403 / anon 401), malicious + oversized imports, agent export authz", async () => {
+    const stamp = Date.now() + 3419;
+    const password = "TestPass123!";
+
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const owner = await register(`sub3419-owner-${stamp}@example.com`);
+    const memberEmail = `sub3419-member-${stamp}@example.com`;
+    const member = await register(memberEmail);
+    const viewerEmail = `sub3419-viewer-${stamp}@example.com`;
+    const viewer = await register(viewerEmail);
+    const outsider = await register(`sub3419-out-${stamp}@example.com`);
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Sub3419 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: `Sub3419 Project ${stamp}` })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h-sec", level: 1 },
+          content: [{ type: "text", text: "Security Doc" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-1" },
+          content: [{ type: "text", text: "Protected body text." }],
+        },
+      ],
+    });
+    const doc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", owner)
+      .send({ documentType: "PRD", title: "Security Doc", content })
+      .expect(201);
+    const docId = doc.body.artifactId as string;
+
+    // Positive fixtures owned by the owner (comment + quality report ids).
+    const comment = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/comments`)
+      .set("Cookie", owner)
+      .send({ body: "owner thread", blockId: "p-1" })
+      .expect(201);
+    const commentId = comment.body.id as string;
+    const report = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/quality/report`)
+      .set("Cookie", owner)
+      .send({})
+      .expect(201);
+    const reportId = report.body.id as string;
+
+    const api = () => request(app.getHttpServer());
+    const validPatch = { content, expectedVersion: 1 };
+
+    // Outsider: 404 across the whole /documents/:id/* surface (no existence leak).
+    const outsiderChecks: Array<() => request.Test> = [
+      () => api().get(`/api/v1/documents/${docId}`).set("Cookie", outsider),
+      () => api().patch(`/api/v1/documents/${docId}`).set("Cookie", outsider).send(validPatch),
+      () => api().post(`/api/v1/documents/${docId}/duplicate`).set("Cookie", outsider).send({}),
+      () =>
+        api().post(`/api/v1/documents/${docId}/branch`).set("Cookie", outsider).send({ name: "x" }),
+      () => api().get(`/api/v1/documents/${docId}/branches`).set("Cookie", outsider),
+      () =>
+        api().get(`/api/v1/documents/${docId}/branches/${docId}/compare`).set("Cookie", outsider),
+      () => api().get(`/api/v1/documents/${docId}/references`).set("Cookie", outsider),
+      () => api().get(`/api/v1/documents/${docId}/citations`).set("Cookie", outsider),
+      () => api().get(`/api/v1/documents/${docId}/impact`).set("Cookie", outsider),
+      () => api().get(`/api/v1/documents/${docId}/embeds`).set("Cookie", outsider),
+      () => api().get(`/api/v1/documents/${docId}/comments`).set("Cookie", outsider),
+      () =>
+        api()
+          .post(`/api/v1/documents/${docId}/comments`)
+          .set("Cookie", outsider)
+          .send({ body: "hi" }),
+      () =>
+        api()
+          .patch(`/api/v1/documents/${docId}/comments/${commentId}`)
+          .set("Cookie", outsider)
+          .send({ resolved: true }),
+      () =>
+        api().post(`/api/v1/documents/${docId}/quality/report`).set("Cookie", outsider).send({}),
+      () => api().get(`/api/v1/documents/${docId}/quality/report`).set("Cookie", outsider),
+      () =>
+        api()
+          .patch(`/api/v1/documents/${docId}/quality/report/${reportId}/resolve`)
+          .set("Cookie", outsider)
+          .send({ findingId: "nope", resolved: true }),
+      () =>
+        api()
+          .post(`/api/v1/documents/${docId}/export`)
+          .set("Cookie", outsider)
+          .send({ format: "markdown" }),
+      () =>
+        api()
+          .post(`/api/v1/documents/${docId}/generate-section`)
+          .set("Cookie", outsider)
+          .send({ heading: "X" }),
+      () =>
+        api()
+          .post(`/api/v1/documents/${docId}/suggest-edit`)
+          .set("Cookie", outsider)
+          .send({ blockIds: ["p-1"], baseRevision: 1, action: "REWRITE", instruction: "tighten" }),
+      () => api().get(`/api/v1/documents/${docId}/review-history`).set("Cookie", outsider),
+      () =>
+        api()
+          .patch(`/api/v1/documents/${docId}/versions/1/label`)
+          .set("Cookie", outsider)
+          .send({ label: "v1" }),
+      () =>
+        api()
+          .post(`/api/v1/projects/${projectId}/documents/generate`)
+          .set("Cookie", outsider)
+          .send({ prompt: "write something" }),
+      () =>
+        api()
+          .post(`/api/v1/projects/${projectId}/documents/import`)
+          .set("Cookie", outsider)
+          .send({ format: "text", content: "hello" }),
+    ];
+    for (const run of outsiderChecks) {
+      await run().expect(404);
+    }
+
+    // Anonymous: 401 from the auth guard.
+    await api().get(`/api/v1/documents/${docId}`).expect(401);
+
+    // Viewer: reads allowed (200), every write/export denied (403).
+    await api().get(`/api/v1/documents/${docId}`).set("Cookie", viewer).expect(200);
+    await api().get(`/api/v1/documents/${docId}/comments`).set("Cookie", viewer).expect(200);
+    await api().get(`/api/v1/documents/${docId}/branches`).set("Cookie", viewer).expect(200);
+    await api().get(`/api/v1/documents/${docId}/references`).set("Cookie", viewer).expect(200);
+    await api()
+      .patch(`/api/v1/documents/${docId}`)
+      .set("Cookie", viewer)
+      .send(validPatch)
+      .expect(403);
+    await api()
+      .post(`/api/v1/documents/${docId}/duplicate`)
+      .set("Cookie", viewer)
+      .send({})
+      .expect(403);
+    await api()
+      .post(`/api/v1/documents/${docId}/branch`)
+      .set("Cookie", viewer)
+      .send({ name: "x" })
+      .expect(403);
+    await api()
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", viewer)
+      .send({ format: "markdown" })
+      .expect(403);
+    await api()
+      .post(`/api/v1/documents/${docId}/comments`)
+      .set("Cookie", viewer)
+      .send({ body: "viewer says hi" })
+      .expect(403);
+    await api()
+      .post(`/api/v1/documents/${docId}/quality/report`)
+      .set("Cookie", viewer)
+      .send({})
+      .expect(403);
+    await api()
+      .post(`/api/v1/documents/${docId}/generate-section`)
+      .set("Cookie", viewer)
+      .send({ heading: "X" })
+      .expect(403);
+    await api()
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", viewer)
+      .send({ format: "text", content: "hello" })
+      .expect(403);
+
+    // Malicious HTML import: extract-only sanitization keeps dangerous
+    // markup (scripts, handlers, javascript: URLs, style bodies) out.
+    const malicious =
+      '<html><head><title>t</title><style>.x{content:"STYLEMARKER"}</style></head><body>' +
+      "<h1>Safe Heading</h1><p>Safe paragraph.</p>" +
+      '<script>alert(1)</script><img src="x" onerror="alert(2)">' +
+      '<a href="javascript:alert(3)" onclick="alert(4)">clickable</a>' +
+      '<iframe src="https://evil.example/frame"></iframe></body></html>';
+    const imported = await api()
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({ format: "html", title: "Malicious Import", content: malicious })
+      .expect(201);
+    const importedDoc = await api()
+      .get(`/api/v1/documents/${imported.body.artifactId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    const stored = importedDoc.body.content as string;
+    expect(stored).toContain("Safe paragraph.");
+    expect(stored).not.toContain("alert(1)");
+    expect(stored).not.toContain("alert(2)");
+    expect(stored).not.toContain("alert(3)");
+    expect(stored).not.toContain("alert(4)");
+    expect(stored).not.toContain("onerror");
+    expect(stored).not.toContain("onclick");
+    expect(stored).not.toContain("javascript:");
+    expect(stored).not.toContain("evil.example");
+    expect(stored).not.toContain("STYLEMARKER");
+
+    // Oversized / malformed payloads are rejected (413 at the body-parser
+    // limit or 400 from schema validation), never 500.
+    const oversized = await api()
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({ format: "markdown", content: "x".repeat(1_500_001) });
+    expect([400, 413]).toContain(oversized.status);
+    await api()
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({ format: "docx", fileBase64: "%%%not-base64%%%" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({ format: "exe", content: "MZ" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", owner)
+      .send({ format: "zip" })
+      .expect(400);
+
+    // Agent document.export cannot bypass project access: owner run
+    // completes; outsider is denied at the run gate or fails the step;
+    // viewer fails the tool permission check.
+    const ownerRun = await api()
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", owner)
+      .send({
+        mode: "AGENT",
+        prompt: "Export the security doc",
+        steps: [{ tool: "document.export", input: { artifactId: docId, format: "markdown" } }],
+      })
+      .expect(201);
+    expect(ownerRun.body.state).toBe("COMPLETED");
+
+    const outsiderRun = await api()
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", outsider)
+      .send({
+        mode: "AGENT",
+        prompt: "Export the security doc",
+        steps: [{ tool: "document.export", input: { artifactId: docId, format: "markdown" } }],
+      });
+    expect(outsiderRun.status === 404 || outsiderRun.body?.state === "FAILED").toBe(true);
+    expect(outsiderRun.body?.state).not.toBe("COMPLETED");
+
+    const viewerRun = await api()
+      .post(`/api/v1/projects/${projectId}/agent-runs`)
+      .set("Cookie", viewer)
+      .send({
+        mode: "AGENT",
+        prompt: "Export the security doc",
+        steps: [{ tool: "document.export", input: { artifactId: docId, format: "markdown" } }],
+      });
+    expect(viewerRun.status === 403 || viewerRun.body?.state === "FAILED").toBe(true);
+    expect(viewerRun.body?.state).not.toBe("COMPLETED");
+  });
 });

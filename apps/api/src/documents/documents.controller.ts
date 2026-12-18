@@ -21,6 +21,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   applyPartialRequestSchema,
   createCommentRequestSchema,
+  createDocumentBranchRequestSchema,
   createDocumentSchema,
   duplicateDocumentSchema,
   exportDocumentRequestSchema,
@@ -35,7 +36,10 @@ import {
   runQualityReportRequestSchema,
   suggestEditRequestSchema,
   updateDocumentSchema,
+  type CreateDocumentBranchInput,
   type CreateDocumentInput,
+  type DocumentBranchCompareDto,
+  type DocumentBranchDto,
   type DocumentDto,
   type DocumentSummaryDto,
   type ApplyPartialRequestInput,
@@ -196,6 +200,35 @@ export class DocumentsController {
     @Body(new ZodValidationPipe(duplicateDocumentSchema)) body: DuplicateDocumentInput,
   ): Promise<DocumentDto> {
     return this.documents.duplicateDocument(req.user?.id ?? "", id, body);
+  }
+
+  // 3.4.18: lean Document Branches (duplicate-backed; compare is read-only,
+  // no automatic merge — apply back via the suggest-edit pipeline).
+  @Post("documents/:id/branch")
+  @ApiOperation({ summary: "Create a duplicate-backed branch of a document (member+)" })
+  createBranch(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createDocumentBranchRequestSchema))
+    body: CreateDocumentBranchInput,
+  ): Promise<DocumentBranchDto> {
+    return this.documents.createBranch(req.user?.id ?? "", id, body);
+  }
+
+  @Get("documents/:id/branches")
+  @ApiOperation({ summary: "List branches of a document" })
+  branches(@Req() req: AuthedRequest, @Param("id") id: string): Promise<DocumentBranchDto[]> {
+    return this.documents.listBranches(req.user?.id ?? "", id);
+  }
+
+  @Get("documents/:id/branches/:branchId/compare")
+  @ApiOperation({ summary: "Read-only block compare of a branch head vs the source head" })
+  compareBranch(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("branchId") branchId: string,
+  ): Promise<DocumentBranchCompareDto> {
+    return this.documents.compareBranch(req.user?.id ?? "", id, branchId);
   }
 
   // 3.4.9–3.4.11: resolution endpoints (read-only; member access via the

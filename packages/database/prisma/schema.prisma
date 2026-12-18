@@ -249,10 +249,15 @@ model Document {
   artifact     Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
   documentType String   @default("CUSTOM") // PRD | PRODUCT_BRIEF | FEATURE_SPEC | TECHNICAL_SPEC | RESEARCH_REPORT | COMPETITOR_ANALYSIS | PRODUCT_STRATEGY | BUSINESS_CASE | USER_STORIES | RELEASE_PLAN | MEETING_NOTES | EXECUTIVE_SUMMARY | CUSTOM
   status       String   @default("DRAFT") // DRAFT | IN_REVIEW | APPROVED | PUBLISHED | ARCHIVED
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  // 3.4.18 lean Document Branches: a branch is a duplicate-backed document
+  // stamped with the source artifact id + branch name. No auto-merge.
+  branchOfArtifactId String?
+  branchName         String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   @@index([documentType])
+  @@index([branchOfArtifactId])
   @@map("documents")
 }
 

@@ -190,6 +190,18 @@ export function ProjectExplorer(): JSX.Element {
     [visible],
   );
 
+  // 3.4.18: documents-only recents (same updatedAt ordering, documents
+  // filtered via the documents list). The explorer search above already
+  // matches document titles across the project and opens them directly.
+  const recentDocuments = useMemo(
+    () =>
+      [...visible]
+        .filter((item) => item.kind === "artifact" && documentIds.has(item.id))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 5),
+    [visible, documentIds],
+  );
+
   const favoriteItems = useMemo(
     () => visible.filter((item) => favorites.has({ kind: item.kind, id: item.id })),
     [visible, favorites],
@@ -687,6 +699,19 @@ export function ProjectExplorer(): JSX.Element {
               </div>
             );
           })}
+
+          {recentDocuments.length > 0 ? (
+            <div className="mt-3">
+              <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+                RECENT DOCUMENTS
+              </p>
+              <ul className="mt-1 space-y-1">
+                {recentDocuments.map((item, index) =>
+                  renderRow(item, recentDocuments, index, "recent-documents"),
+                )}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="mt-3">
             <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
