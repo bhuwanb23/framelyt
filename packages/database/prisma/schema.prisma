@@ -245,6 +245,7 @@ model Artifact {
   stagedChanges StagedChange[]
   approvalRequests ApprovalRequest[]
   document      Document?
+  canvas        Canvas?
   qualityReports DocumentQualityReport[]
   documentComments DocumentComment[]
 
@@ -271,6 +272,22 @@ model Document {
   @@index([documentType])
   @@index([branchOfArtifactId])
   @@map("documents")
+}
+
+// Stage 3.6.2: Canvas Studio metadata, 1:1 with Artifact (same pattern as
+// Document above). Element-graph JSON lives in ArtifactRevision content
+// (immutable, versioned); this row only carries canvas typing/rendering.
+model Canvas {
+  id           String   @id @default(cuid())
+  artifactId   String   @unique
+  artifact     Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  canvasType   String   @default("FREEFORM") // FREEFORM | FLOWCHART | USER_FLOW | MIND_MAP | USER_JOURNEY | ARCHITECTURE | DEPENDENCY_GRAPH | OPPORTUNITY_TREE | PROCESS_MAP | CUSTOM
+  rendererType String   @default("FREEFORM_SVG") // FREEFORM_SVG | STRUCTURED_SVG
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([canvasType])
+  @@map("canvases")
 }
 
 // 3.4.16: structured document feedback (threads anchored to blocks).
