@@ -26,6 +26,7 @@ import {
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import {
+  assertLinkedEntitiesExist,
   assertValidDocument,
   parseDocument,
   toDto,
@@ -94,6 +95,7 @@ export class CanvasService {
     const project = await this.loadProject(userId, projectId, true);
     const document = input.document ?? emptyCanvasDocument();
     assertValidDocument(document);
+    await assertLinkedEntitiesExist(document, project.id);
     const rendererType = input.rendererType ?? defaultRendererForCanvasType(input.canvasType);
     const content = JSON.stringify(document);
 
@@ -231,6 +233,7 @@ export class CanvasService {
       throw new ConflictException("This canvas is archived and cannot be edited.");
     }
     assertValidDocument(input.document);
+    await assertLinkedEntitiesExist(input.document, artifact.projectId);
     if (input.expectedRevision !== artifact.currentVersion) {
       throw new ConflictException("Canvas changed since you loaded it. Reload and try again.");
     }

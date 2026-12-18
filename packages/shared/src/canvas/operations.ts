@@ -67,6 +67,10 @@ export const visualOperationSchema = z.discriminatedUnion("kind", [
         "METRIC",
         "RISK",
       ]),
+      /** 3.6.11/3.6.12: link behavior + version bookkeeping (refresh touches). */
+      linkMode: z.enum(["LIVE", "PINNED"]).optional(),
+      referencedVersion: z.number().int().min(0).optional(),
+      lastSyncedVersion: z.number().int().min(0).optional(),
     })
     .strict(),
 ]);

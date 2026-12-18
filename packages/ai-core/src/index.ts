@@ -210,6 +210,133 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.6.8–3.6.14: deterministic fake canvas AI (same marker pattern).
+    // Generation returns keyed nodes/edges; editing echoes real element
+    // ids parsed from the prompt summary; refresh targets the named
+    // stale element and stamps the current entity version from the prompt.
+    if (source.includes("CANVAS_REFRESH_JSON_REQUEST")) {
+      const elementId = source.match(/Refresh element:\s*(\S+)/)?.[1] ?? "unknown";
+      const entityId = source.match(/Linked entity:\s*(\S+)/)?.[1] ?? "unknown-entity";
+      const entityType = source.match(/Entity type:\s*(\w+)/)?.[1] ?? "REQUIREMENT";
+      const version = Number(source.match(/current version:\s*(\d+)/)?.[1] ?? 0);
+      payload = {
+        operations: [
+          {
+            kind: "UPDATE_ELEMENT",
+            elementId,
+            patch: { content: { label: "Updated step (fake AI refresh)" } },
+          },
+          {
+            kind: "LINK_ENTITY",
+            elementId,
+            productEntityId: entityId,
+            entityType,
+            linkMode: "PINNED",
+            referencedVersion: version,
+            lastSyncedVersion: version,
+          },
+        ],
+        summary: "Fake AI refresh for the stale linked element.",
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    } else if (source.includes("CANVAS_EDIT_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
+      const first = ids[0] ?? "unknown";
+      payload = {
+        operations: [
+          {
+            kind: "UPDATE_ELEMENT",
+            elementId: first,
+            patch: { content: { label: "Clarified step (fake AI)" } },
+          },
+          {
+            kind: "ADD_ELEMENT",
+            element: {
+              id: "ai-added-node",
+              type: "node",
+              position: { x: 900, y: 300 },
+              content: { label: "AI-added step", nodeKind: "PROCESS" },
+            },
+          },
+          {
+            kind: "CONNECT",
+            connection: {
+              id: "ai-edge-1",
+              fromElementId: first,
+              toElementId: "ai-added-node",
+              kind: "CURVED",
+              style: "SOLID",
+              startArrow: "NONE",
+              endArrow: "ARROW",
+            },
+          },
+        ],
+        summary: "Fake AI edit: clarified the first step and added a follow-up.",
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    } else if (source.includes("CANVAS_GENERATE_JSON_REQUEST")) {
+      payload = {
+        canvasType: "USER_FLOW",
+        nodes: [
+          { key: "start", label: "Start", nodeKind: "START" },
+          { key: "search", label: "Search doctors", nodeKind: "PROCESS" },
+          { key: "select", label: "Select appointment", nodeKind: "PROCESS" },
+          { key: "pay", label: "Pay", nodeKind: "PROCESS" },
+          { key: "confirm", label: "Confirmation", nodeKind: "PROCESS" },
+          { key: "end", label: "Done", nodeKind: "END" },
+        ],
+        edges: [
+          { fromKey: "start", toKey: "search" },
+          { fromKey: "search", toKey: "select" },
+          { fromKey: "select", toKey: "pay" },
+          { fromKey: "pay", toKey: "confirm" },
+          { fromKey: "confirm", toKey: "end" },
+        ],
+        assumptions: [
+          "Fake provider output: assumes online payment.",
+          "Assumes a single clinic location.",
+        ],
+        sourceReferences: [],
+      };
+    } else if (source.includes("CANVAS_FROM_ARTIFACT_JSON_REQUEST")) {
+      payload = {
+        canvasType: "DEPENDENCY_GRAPH",
+        nodes: [
+          { key: "req", label: "Core requirement", nodeKind: "PROCESS" },
+          { key: "feat", label: "Feature built on it", nodeKind: "PROCESS" },
+          { key: "rel", label: "Release", nodeKind: "PROCESS" },
+        ],
+        edges: [
+          { fromKey: "req", toKey: "feat", provenance: "EXPLICIT", sourceBlockId: "fake-block-1" },
+          { fromKey: "feat", toKey: "rel", provenance: "INFERRED" },
+          {
+            fromKey: "rel",
+            toKey: "req",
+            label: "Missing: approval relationship",
+            provenance: "MISSING",
+          },
+        ],
+        assumptions: ["Fake provider output: illustrative in tests."],
+        sourceReferences: [],
+      };
+    } else if (source.includes("CANVAS_CONVERT_JSON_REQUEST")) {
+      payload = {
+        title: "Converted draft (fake AI)",
+        sections: [
+          {
+            heading: "Overview",
+            level: 2,
+            paragraphs: ["Converted from the selected canvas elements."],
+          },
+          {
+            heading: "Details",
+            level: 2,
+            paragraphs: ["First converted item.", "Second converted item."],
+          },
+        ],
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    }
     // 3.4.6: deterministic fake document generation for Document Studio
     // tests (same marker pattern as PLAN_JSON_REQUEST). The INVALID
     // marker returns a schema-breaking payload so callers can prove

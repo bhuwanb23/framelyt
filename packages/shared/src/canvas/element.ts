@@ -28,6 +28,25 @@ export type CanvasSize = z.infer<typeof canvasSizeSchema>;
 const shortText = (max: number) => z.string().trim().max(max);
 const colorText = z.string().trim().min(1).max(32);
 
+/**
+ * 3.6.11 Product Brain link typing, declared above the base fields so
+ * every element type can carry a link. `entityType` mirrors the linked
+ * ProductEntity type; LIVE links track the entity's current version,
+ * PINNED links stay at `referencedVersion` until the user refreshes.
+ */
+export const productCardEntityTypeSchema = z.enum([
+  "REQUIREMENT",
+  "FEATURE",
+  "DECISION",
+  "INSIGHT",
+  "OPPORTUNITY",
+  "TASK",
+  "MILESTONE",
+  "METRIC",
+  "RISK",
+]);
+export type ProductCardEntityType = z.infer<typeof productCardEntityTypeSchema>;
+
 const elementBase = {
   id: idSchema,
   position: canvasPositionSchema,
@@ -37,8 +56,15 @@ const elementBase = {
   locked: z.boolean().optional(),
   /** Container (frame/group) element id this element belongs to, if any. */
   groupId: idSchema.nullable().optional(),
-  /** Linked Product Brain entity (live sync arrives in 3.6.11). */
+  /** Linked Product Brain entity (3.6.11). */
   productEntityId: idSchema.nullable().optional(),
+  entityType: productCardEntityTypeSchema.optional(),
+  linkMode: z.enum(["LIVE", "PINNED"]).optional(),
+  referencedVersion: z.number().int().min(0).optional(),
+  lastSyncedVersion: z.number().int().min(0).optional(),
+  /** 3.6.14: artifact this element was converted from, + its source block. */
+  sourceArtifactId: idSchema.optional(),
+  sourceBlockId: z.string().trim().min(1).max(200).optional(),
 };
 
 export const stickyContentSchema = z
@@ -93,19 +119,7 @@ export const frameContentSchema = z
   })
   .strict();
 
-/** Product-card snapshot: fields copied at placement time (live sync = 3.6.11). */
-export const productCardEntityTypeSchema = z.enum([
-  "REQUIREMENT",
-  "FEATURE",
-  "DECISION",
-  "INSIGHT",
-  "OPPORTUNITY",
-  "TASK",
-  "MILESTONE",
-  "METRIC",
-  "RISK",
-]);
-export type ProductCardEntityType = z.infer<typeof productCardEntityTypeSchema>;
+/** Product-card snapshot: fields copied at placement/link time (3.6.11 refreshes LIVE links). */
 
 export const productCardSnapshotSchema = z
   .object({

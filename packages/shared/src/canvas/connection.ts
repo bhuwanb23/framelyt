@@ -32,8 +32,11 @@ export const canvasConnectionSchema = z
     startArrow: canvasArrowSchema.default("NONE"),
     endArrow: canvasArrowSchema.default("ARROW"),
     color: z.string().trim().min(1).max(32).optional(),
-    /** Linked Product Brain entity (live sync arrives in 3.6.11). */
+    /** Linked Product Brain entity (3.6.11). */
     productEntityId: idSchema.nullable().optional(),
+    /** 3.6.14: how this relationship is grounded in the source artifact. */
+    provenance: z.enum(["EXPLICIT", "INFERRED", "MISSING"]).optional(),
+    sourceBlockId: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
 export type CanvasConnection = z.infer<typeof canvasConnectionSchema>;

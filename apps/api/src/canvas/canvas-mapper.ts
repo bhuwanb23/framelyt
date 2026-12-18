@@ -2,6 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
   canvasDocumentSchema,
+  collectLinkedEntityIds,
   emptyCanvasDocument,
   parseJsonSafe,
   validateCanvasDocument,
@@ -74,6 +75,31 @@ export function assertValidDocument(document: CanvasDocument): void {
   if (bytes > MAX_DOCUMENT_BYTES) {
     throw new BadRequestException(
       `Canvas document is too large (${bytes} bytes; limit ${MAX_DOCUMENT_BYTES}). Split large diagrams across canvases.`,
+    );
+  }
+}
+
+/**
+ * 3.6.11: linked entities must exist in the canvas's project — a link
+ * can never point cross-project or at a fabricated id. Archived
+ * entities are allowed to link (they render as broken references,
+ * which is the honest state), missing ones are a 400.
+ */
+export async function assertLinkedEntitiesExist(
+  document: CanvasDocument,
+  projectId: string,
+): Promise<void> {
+  const ids = collectLinkedEntityIds(document);
+  if (ids.length === 0) return;
+  const found = await prisma.productEntity.findMany({
+    where: { id: { in: ids }, projectId },
+    select: { id: true },
+  });
+  const foundIds = new Set(found.map((f: { id: string }) => f.id));
+  const missing = ids.filter((id) => !foundIds.has(id));
+  if (missing.length > 0) {
+    throw new BadRequestException(
+      `Linked Product Brain entit${missing.length === 1 ? "y" : "ies"} not found in this project: ${missing.join(", ")}.`,
     );
   }
 }
