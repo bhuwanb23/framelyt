@@ -550,6 +550,94 @@ function applyOpportunityBlueprint(plan: ResearchPlan): ResearchPlan {
   return { ...plan, steps, searchQueries, coverageCriteria };
 }
 
+function applyTechnicalBlueprint(plan: ResearchPlan): ResearchPlan {
+  const step = (
+    n: number,
+    objective: string,
+    questions: string[],
+    dependencies: string[],
+    outputs: string[],
+    criteria: string[],
+  ): ResearchPlanStep => ({
+    id: `step-${n}`,
+    objective,
+    capability: "TECHNICAL",
+    requiredTools: ["knowledge.search", "web.search", "web.fetch_page"],
+    expectedOutput: outputs[0] ?? "Step output",
+    completionCondition: criteria[0] ?? "Step criteria met",
+    questions,
+    sourceTypes: ["PRODUCT_BRAIN", "WEB"],
+    dependencies,
+    expectedOutputs: outputs,
+    completionCriteria: criteria,
+  });
+  const steps: ResearchPlanStep[] = [
+    step(
+      1,
+      "Define the workload and operating assumptions",
+      ["What data volume, query patterns, and consistency needs does the workload have?"],
+      [],
+      ["Workload assumptions"],
+      ["Assumptions separated into claim-grounded facts and open assumptions"],
+    ),
+    step(
+      2,
+      "Investigate candidate capabilities and documentation",
+      ["Which options plausibly meet the workload?", "What do docs and references claim?"],
+      ["step-1"],
+      ["Candidate options"],
+      ["Each candidate cites evidence claims"],
+    ),
+    step(
+      3,
+      "Assess API and integration feasibility",
+      ["How do drivers, ORMs, and ecosystem tooling fit the existing stack?"],
+      ["step-2"],
+      ["Integration assessment"],
+      ["Integration effort and risks stated per option"],
+    ),
+    step(
+      4,
+      "Build the options comparison matrix",
+      ["How does each option fare on operational complexity, licensing, and security?"],
+      ["step-2", "step-3"],
+      ["Comparison matrix"],
+      ["Criteria assessed per option with claim links"],
+    ),
+    step(
+      5,
+      "Identify performance uncertainties",
+      ["Which claims are unproven for this workload?", "What could only a benchmark resolve?"],
+      ["step-4"],
+      ["Uncertainties"],
+      ["Unsupported performance claims flagged as requiring benchmarks"],
+    ),
+    step(
+      6,
+      "Recommend benchmarks or proof-of-concept",
+      ["Which benchmark settles the open questions?", "What setup and metric decide?"],
+      ["step-5"],
+      ["Benchmark plan and recommendation"],
+      ["Recommendation names an option present in the matrix with claim support"],
+    ),
+  ];
+  const blueprintQueries = [
+    "workload data model query patterns requirements",
+    "database capability documentation benchmarks",
+    "integration feasibility drivers operational complexity",
+  ];
+  const searchQueries = [...new Set([...plan.searchQueries, ...blueprintQueries])].slice(0, 30);
+  const coverageCriteria = [
+    ...new Set([
+      ...plan.coverageCriteria,
+      "Options compared across the same criteria with claim links",
+      "Uncertainties without evidence require benchmarks",
+      "Recommendation cites evidence and names a compared option",
+    ]),
+  ].slice(0, 20);
+  return { ...plan, steps, searchQueries, coverageCriteria };
+}
+
 /** 3.5.4: session-derived scope fields. Never invented by the model. */
 function sessionScopeFields(
   session: SessionRow,
@@ -866,6 +954,7 @@ export class ResearchService {
     if (session.capability === "CUSTOMER") return applyCustomerBlueprint(plan);
     // 3.5.12: PRODUCT_DISCOVERY sessions get the opportunity blueprint.
     if (session.capability === "PRODUCT_DISCOVERY") return applyOpportunityBlueprint(plan);
+    if (session.capability === "TECHNICAL") return applyTechnicalBlueprint(plan);
     return plan;
   }
 

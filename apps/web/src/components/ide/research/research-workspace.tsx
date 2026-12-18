@@ -15,6 +15,7 @@ import type {
   CustomerAnalysisDto,
   CompetitorCompare,
   OpportunityAnalysisDto,
+  TechnicalAnalysisDto,
   MarketAnalysisDto,
   MarketSizingFigure,
   ResearchRunStep,
@@ -45,6 +46,7 @@ import {
   generateCustomerAnalysis,
   generateMarketAnalysis,
   generateOpportunityAnalysis,
+  generateTechnicalAnalysis,
   getClaimHistory,
   getResearchEvidence,
   getResearchSession,
@@ -52,6 +54,7 @@ import {
   listCustomerAnalyses,
   listMarketAnalyses,
   listOpportunityAnalyses,
+  listTechnicalAnalyses,
   listResearchConnectors,
   listResearchFindings,
   listResearchRunSteps,
@@ -275,6 +278,10 @@ export function ResearchWorkspace({
   const [opportunityAnalyses, setOpportunityAnalyses] = useState<OpportunityAnalysisDto[]>([]);
   const [opportunityAnalysisId, setOpportunityAnalysisId] = useState("");
 
+  // 3.5.13 technical feasibility snapshots.
+  const [technicalAnalyses, setTechnicalAnalyses] = useState<TechnicalAnalysisDto[]>([]);
+  const [technicalAnalysisId, setTechnicalAnalysisId] = useState("");
+
   const activeId = tabSessionId ?? selectedId;
   const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
   const active = detail && detail.id === activeId ? detail : activeFromList;
@@ -290,6 +297,8 @@ export function ResearchWorkspace({
     opportunityAnalyses.find((o) => o.id === opportunityAnalysisId) ??
     opportunityAnalyses[0] ??
     null;
+  const selectedTechnical =
+    technicalAnalyses.find((t) => t.id === technicalAnalysisId) ?? technicalAnalyses[0] ?? null;
   const claimTextById = new Map((evidence?.claims ?? []).map((c) => [c.id, c.text]));
 
   const reloadSessions = useCallback(async (): Promise<ResearchSessionDetail[]> => {
@@ -315,6 +324,7 @@ export function ResearchWorkspace({
       setCompetitorAnalyses([]);
       setCustomerAnalyses([]);
       setOpportunityAnalyses([]);
+      setTechnicalAnalyses([]);
       return;
     }
     try {
@@ -327,6 +337,8 @@ export function ResearchWorkspace({
         marketRows,
         competitorRows,
         customerRows,
+        opportunityRows,
+        technicalRows,
       ] = await Promise.all([
         getResearchSession(id),
         listResearchSources(id),
@@ -336,6 +348,8 @@ export function ResearchWorkspace({
         listMarketAnalyses(id).catch(() => []),
         listCompetitorAnalyses(id).catch(() => []),
         listCustomerAnalyses(id).catch(() => []),
+        listOpportunityAnalyses(id).catch(() => []),
+        listTechnicalAnalyses(id).catch(() => []),
       ]);
       setDetail(sessionDetail);
       setSources(sourceRows ?? []);
@@ -345,6 +359,8 @@ export function ResearchWorkspace({
       setMarketAnalyses(marketRows ?? []);
       setCompetitorAnalyses(competitorRows ?? []);
       setCustomerAnalyses(customerRows ?? []);
+      setOpportunityAnalyses(opportunityRows ?? []);
+      setTechnicalAnalyses(technicalRows ?? []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the investigation");
@@ -518,6 +534,28 @@ export function ResearchWorkspace({
       setCustomerAnalysisId(created.id);
       setNotice(
         "Customer analysis generated from verbatim quotes. Small samples are flagged — they are not generalized to a whole market.",
+      );
+    });
+  };
+
+  const generateOpportunity = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await generateOpportunityAnalysis(sessionId);
+      setOpportunityAnalyses((prev) => [created, ...prev]);
+      setOpportunityAnalysisId(created.id);
+      setNotice(
+        "Opportunities generated. Scores and evidence strength are computed server-side; ungated opportunities are dropped, never ranked.",
+      );
+    });
+  };
+
+  const generateTechnical = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await generateTechnicalAnalysis(sessionId);
+      setTechnicalAnalyses((prev) => [created, ...prev]);
+      setTechnicalAnalysisId(created.id);
+      setNotice(
+        "Technical feasibility generated. Uncertainties without evidence are flagged as requiring benchmarks; recommendations must cite evidence.",
       );
     });
   };
@@ -2448,6 +2486,161 @@ export function ResearchWorkspace({
                     <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
                       No customer analysis yet. Capture interview/feedback sources and extract
                       claims first.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {active.capability === "PRODUCT_DISCOVERY" ? (
+                <div className="mt-4" aria-label="Opportunity analysis">
+                  <h4 className="text-sm font-semibold">
+                    Opportunity analysis ({opportunityAnalyses.length})
+                  </h4>
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    Ranked by server-computed score. Evidence strength and scores are never taken
+                    from the model — they are recomputed from typed inputs. Opportunities without
+                    evidence, an assumption, a risk, and a validation experiment are dropped.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void generateOpportunity(active.id)}
+                  >
+                    Generate opportunity analysis
+                  </button>
+                  {opportunityAnalyses.length > 1 ? (
+                    <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                      {opportunityAnalyses.map((analysis) => (
+                        <button
+                          key={analysis.id}
+                          type="button"
+                          className="rounded border px-2 py-0.5"
+                          style={{
+                            borderColor: "var(--border)",
+                            fontWeight: selectedOpportunity?.id === analysis.id ? 600 : 400,
+                          }}
+                          onClick={() => setOpportunityAnalysisId(analysis.id)}
+                        >
+                          {new Date(analysis.createdAt).toLocaleTimeString()}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {selectedOpportunity ? (
+                    <div className="mt-2 text-xs">
+                      <p style={{ color: "var(--muted)" }}>
+                        {selectedOpportunity.report.opportunities.length} ranked ·{" "}
+                        {selectedOpportunity.report.droppedCount} dropped by the evidence gate
+                      </p>
+                      {selectedOpportunity.report.opportunities.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {selectedOpportunity.report.opportunities.map((opp, index) => (
+                            <div
+                              key={opp.title}
+                              className="rounded border p-2"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              <p className="font-medium">
+                                #{index + 1} {opp.title}
+                                <span
+                                  className="ml-2 font-normal"
+                                  style={{ color: "var(--muted)" }}
+                                >
+                                  score:{" "}
+                                  {opp.score === null
+                                    ? "not scored — inputs incomplete"
+                                    : opp.score}
+                                  {" · "}framework: {opp.scoreInputs.framework}
+                                </span>
+                              </p>
+                              <p className="mt-1">
+                                Evidence strength: {opp.evidenceStrength.score}/100 (
+                                {opp.evidenceStrength.supportingClaims} supporting ·{" "}
+                                {opp.evidenceStrength.contradictingClaims} contradicting)
+                              </p>
+                              <p className="mt-1">{opp.problem}</p>
+                              <p className="mt-0.5" style={{ color: "var(--muted)" }}>
+                                Segment: {opp.targetSegment} · Direction: {opp.solutionDirection}
+                              </p>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {opp.scoreInputs.inputs.map((input) => (
+                                  <span
+                                    key={input.key}
+                                    className="rounded border px-1.5 py-0.5"
+                                    style={{
+                                      borderColor: "var(--border)",
+                                      background:
+                                        input.origin === "HUMAN_ENTERED"
+                                          ? "rgba(59,130,246,0.15)"
+                                          : "transparent",
+                                    }}
+                                  >
+                                    {input.key}: {input.value}{" "}
+                                    <span style={{ color: "var(--muted)" }}>
+                                      {input.origin === "HUMAN_ENTERED" ? "· yours" : "· AI"}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                              {opp.assumptions.length > 0 ? (
+                                <div className="mt-1">
+                                  <p className="font-medium">Assumptions</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {opp.assumptions.map((a) => (
+                                      <li key={a.statement}>{a.statement}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              {opp.risks.length > 0 ? (
+                                <div className="mt-1">
+                                  <p className="font-medium">Risks</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {opp.risks.map((risk) => (
+                                      <li key={risk}>{risk}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              {opp.alternatives.length > 0 ? (
+                                <div className="mt-1">
+                                  <p className="font-medium">Alternatives considered</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {opp.alternatives.map((alt) => (
+                                      <li key={alt}>{alt}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              {opp.validationExperiments.length > 0 ? (
+                                <div className="mt-1">
+                                  <p className="font-medium">Validation experiments</p>
+                                  <ul className="mt-0.5 list-disc pl-4">
+                                    {opp.validationExperiments.map((exp) => (
+                                      <li key={exp.name}>
+                                        {exp.name}: {exp.hypothesis} (measure: {exp.metric})
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              <p className="mt-1" style={{ color: "var(--muted)" }}>
+                                Differentiation: {opp.differentiationHypothesis}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                          No opportunity passed the evidence gate.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      No opportunity analysis yet. Capture evidence sources and extract claims
+                      first.
                     </p>
                   )}
                 </div>

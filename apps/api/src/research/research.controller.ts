@@ -21,6 +21,7 @@ import {
   generateCompetitorAnalysisRequestSchema,
   generateCustomerAnalysisRequestSchema,
   generateOpportunityAnalysisRequestSchema,
+  generateTechnicalAnalysisRequestSchema,
   generateMarketAnalysisRequestSchema,
   researchConnectorFetchRequestSchema,
   researchConnectorSearchRequestSchema,
@@ -40,7 +41,9 @@ import {
   type CustomerAnalysisDto,
   type GenerateCustomerAnalysisRequestInput,
   type GenerateOpportunityAnalysisRequestInput,
+  type GenerateTechnicalAnalysisRequestInput,
   type OpportunityAnalysisDto,
+  type TechnicalAnalysisDto,
   type CompetitorCompare,
   type GenerateCompetitorAnalysisRequestInput,
   type GenerateMarketAnalysisRequestInput,
@@ -399,6 +402,37 @@ export class ResearchController {
     @Param("analysisId") analysisId: string,
   ): Promise<OpportunityAnalysisDto> {
     return this.engines.getOpportunityAnalysis(req.user?.id ?? "", id, analysisId);
+  }
+
+  // 3.5.13: technical feasibility — options x criteria, benchmark-gated claims.
+  @Post("research/:id/technical-analysis")
+  @ApiOperation({ summary: "Generate a technical feasibility comparison (member+)" })
+  generateTechnicalAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateTechnicalAnalysisRequestSchema))
+    body: GenerateTechnicalAnalysisRequestInput,
+  ): Promise<TechnicalAnalysisDto> {
+    return this.engines.generateTechnicalAnalysis(req.user?.id ?? "", id, body.runId ?? null);
+  }
+
+  @Get("research/:id/technical-analysis")
+  @ApiOperation({ summary: "List technical analysis snapshots for a session" })
+  listTechnicalAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<TechnicalAnalysisDto[]> {
+    return this.engines.listTechnicalAnalyses(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/technical-analysis/:analysisId")
+  @ApiOperation({ summary: "Get one technical analysis snapshot" })
+  getTechnicalAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<TechnicalAnalysisDto> {
+    return this.engines.getTechnicalAnalysis(req.user?.id ?? "", id, analysisId);
   }
 
   @Get("research/:id/sources")

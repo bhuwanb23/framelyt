@@ -486,7 +486,7 @@ export class TestAiProvider implements AiProvider {
                   solutionDirection: "Transparent usage-based pricing page",
                   differentiationHypothesis: "Clearer pricing than incumbents",
                   ...firstBase,
-                  evidenceStrength: { score: 999, supportingClaims: 999, contradictingClaims: 0 },
+                  evidenceStrength: { score: 98, supportingClaims: 999, contradictingClaims: 0 },
                   scoreInputs: {
                     framework: "RICE",
                     inputs: [
@@ -541,6 +541,128 @@ export class TestAiProvider implements AiProvider {
           },
         ],
         droppedCount: 42,
+        generatedAt: placeholder,
+      };
+    }
+    // 3.5.13: deterministic fake technical report from the catalog. One
+    // workload "fact" and one uncertainty cite a fabricated claim (server
+    // must demote the fact to an assumption and force the benchmark flag).
+    if (source.includes("RESEARCH_TECHNICAL_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        text: m[2]!.trim(),
+      }));
+      const first = claims[0];
+      const second = claims[1] ?? first;
+      const placeholder = "2026-01-01T00:00:00.000Z";
+      payload = {
+        workloadAssumptions: [
+          ...(first
+            ? [{ statement: first.text.slice(0, 300), origin: "CLAIM", claimId: first.id }]
+            : []),
+          {
+            statement: "Traffic grows tenfold within a year.",
+            origin: "CLAIM",
+            claimId: "claim-fabricated",
+          },
+        ],
+        options: [
+          ...(first
+            ? [
+                {
+                  name: "PostgreSQL",
+                  summary: "Relational database with mature JSON and indexing support.",
+                  criteria: [
+                    {
+                      criterion: "Relational fit",
+                      assessment: "Matches the relational evidence in session claims.",
+                      operationalComplexity: "Low",
+                      licensingNotes: "PostgreSQL License (permissive)",
+                      securityNotes: "Role-based access, TLS, audit logging",
+                      claimIds: [first.id],
+                    },
+                    {
+                      criterion: "Documented scale",
+                      assessment: "Vendor scale claims are not independently verified here.",
+                      operationalComplexity: "Medium",
+                      licensingNotes: "PostgreSQL License (permissive)",
+                      securityNotes: "Row-level security available",
+                      claimIds: ["claim-fabricated"],
+                    },
+                  ],
+                  costEstimates: [
+                    {
+                      label: "Managed PostgreSQL (monthly)",
+                      amount: 250,
+                      currency: "USD",
+                      basis: "Fake provider estimate from public list pricing",
+                    },
+                  ],
+                },
+              ]
+            : []),
+          ...(second && second.id !== first?.id
+            ? [
+                {
+                  name: "Graph database",
+                  summary: "Purpose-built for connected data and relationship traversal.",
+                  criteria: [
+                    {
+                      criterion: "Relationship traversal",
+                      assessment: "Strong traversal per catalogued claims.",
+                      operationalComplexity: "Medium",
+                      licensingNotes: "Commercial license",
+                      securityNotes: "Fine-grained access control available",
+                      claimIds: [second.id],
+                    },
+                  ],
+                  costEstimates: [
+                    {
+                      label: "Managed graph database (monthly)",
+                      amount: 400,
+                      currency: "USD",
+                      basis: "Fake provider estimate from public list pricing",
+                    },
+                  ],
+                },
+              ]
+            : []),
+        ],
+        uncertainties: [
+          {
+            statement: "Write throughput under peak load is unproven.",
+            requiresBenchmark: false,
+            claimIds: ["claim-fabricated"],
+          },
+          ...(first
+            ? [
+                {
+                  statement: "Migration effort from the current store is uncertain.",
+                  requiresBenchmark: false,
+                  claimIds: [first.id],
+                },
+              ]
+            : []),
+        ],
+        benchmarks: [
+          ...(first
+            ? [
+                {
+                  name: "Workload load test",
+                  setup: "Replay catalogued query patterns at production scale.",
+                  measures: "p95 latency and sustained writes per second",
+                  claimIds: [first.id],
+                },
+              ]
+            : []),
+        ],
+        recommendation: first
+          ? {
+              optionName: "PostgreSQL",
+              rationale: "Relational fit is grounded in session evidence.",
+              claimIds: [first.id],
+            }
+          : null,
         generatedAt: placeholder,
       };
     }

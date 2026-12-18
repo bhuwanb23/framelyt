@@ -11089,4 +11089,217 @@ describe("API integration", () => {
       .send({ runId: null })
       .expect(404);
   }, 120000);
+  it("Subphase 3.5.12: opportunity engine gates ungated ideas, recomputes evidence strength and scores server-side, honors human-entered overrides, and enforces authz", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`opp-owner-${stamp}@example.com`, "Opportunity Owner");
+    const viewerEmail = `opp-viewer-${stamp}@example.com`;
+    const outsiderEmail = `opp-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Opportunity Viewer");
+    await register(outsiderEmail, "Opportunity Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Opportunity WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Opportunity Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "SMB tooling opportunities",
+        question: "Which product opportunities does the evidence support?",
+        capability: "PRODUCT_DISCOVERY",
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // PRODUCT_DISCOVERY blueprint seeding.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    const objectives = (planned.body.steps as Array<{ objective: string }>).map((s) => s.objective);
+    expect(objectives).toContain("Rank opportunities with transparent scoring");
+    expect(planned.body.coverageCriteria).toContain(
+      "Scores computed server-side with input origins shown",
+    );
+
+    // No claims yet: refused.
+    await api()
+      .post(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(400);
+
+    const manual = await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({
+        kind: "EXTERNAL_URL",
+        url: "https://feedback.example/opportunities",
+        title: "Market feedback notes",
+        excerpt:
+          "Paid pricing starts at twenty four dollars per user each month. A rival offers a free plan for teams of up to five people.",
+        trust: "SECONDARY",
+      })
+      .expect(201);
+    const extracted = await api()
+      .post(`/api/v1/research/${sessionId}/sources/${manual.body.id}/extract-claims`)
+      .set("Cookie", owner)
+      .expect(201);
+    const claimIds = (extracted.body.claims as Array<{ id: string }>).map((c) => c.id);
+    expect(claimIds.length).toBe(2);
+
+    const generated = await api()
+      .post(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    expect(generated.body.kind).toBe("OPPORTUNITY");
+    const report = generated.body.report as {
+      opportunities: Array<{
+        title: string;
+        claimIds: string[];
+        assumptions: Array<{ claimId: string | null }>;
+        risks: string[];
+        validationExperiments: Array<{ claimIds: string[] }>;
+        evidenceStrength: { score: number; supportingClaims: number; contradictingClaims: number };
+        scoreInputs: {
+          framework: string;
+          inputs: Array<{ key: string; value: number; origin: string }>;
+        };
+        score: number | null;
+      }>;
+      droppedCount: number;
+    };
+    // The fake proposes an ungated third opportunity with a fabricated claim: dropped server-side.
+    expect(report.droppedCount).toBe(1);
+    expect(report.opportunities.length).toBe(2);
+    const [first, second] = report.opportunities;
+    expect(first?.title).toBe("Fix pricing transparency");
+    // RICE recomputed: 1000 x 2 x 0.50 / 1 = 1000 (fake claimed 9999).
+    expect(first?.score).toBe(1000);
+    // One UNVERIFIED claim -> weight 0.25 -> strength 25 (fake claimed score 98).
+    expect(first?.evidenceStrength).toEqual({
+      score: 25,
+      supportingClaims: 1,
+      contradictingClaims: 0,
+    });
+    expect(first?.scoreInputs.framework).toBe("RICE");
+    expect(second?.title).toBe("Onboarding shortcut");
+    // ICE recomputed: 3 x 80 x 2 = 480 (fake left score null).
+    expect(second?.score).toBe(480);
+    for (const opp of report.opportunities) {
+      expect(opp.claimIds.length).toBeGreaterThanOrEqual(1);
+      for (const id of opp.claimIds) expect(claimIds).toContain(id);
+      expect(opp.assumptions.length).toBeGreaterThanOrEqual(1);
+      expect(opp.risks.length).toBeGreaterThanOrEqual(1);
+      expect(opp.validationExperiments.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // Human-entered scores override AI-proposed inputs and re-rank.
+    const overridden = await api()
+      .post(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", owner)
+      .send({
+        runId: null,
+        humanScores: [
+          {
+            title: "Fix pricing transparency",
+            inputs: [
+              { key: "reach", value: 10 },
+              { key: "impact", value: 1 },
+              { key: "confidence", value: 100 },
+              { key: "effort", value: 2 },
+            ],
+          },
+        ],
+      })
+      .expect(201);
+    const overriddenReport = overridden.body.report as typeof report;
+    const overriddenFirst = overriddenReport.opportunities.find(
+      (o) => o.title === "Fix pricing transparency",
+    );
+    // Human RICE: 10 x 1 x 1.00 / 2 = 5, all origins HUMAN_ENTERED, now ranks last.
+    expect(overriddenFirst?.score).toBe(5);
+    expect(overriddenFirst?.scoreInputs.inputs.every((i) => i.origin === "HUMAN_ENTERED")).toBe(
+      true,
+    );
+    expect(overriddenReport.opportunities[0]?.title).toBe("Onboarding shortcut");
+    expect(overriddenReport.opportunities[1]?.title).toBe("Fix pricing transparency");
+    expect(overriddenReport.droppedCount).toBe(1);
+
+    // Snapshot round-trip.
+    const list = await api()
+      .get(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.length).toBe(2);
+    const fetched = await api()
+      .get(`/api/v1/research/${sessionId}/opportunity-analysis/${generated.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(fetched.body.report.opportunities[0].score).toBe(1000);
+    await api()
+      .get(`/api/v1/research/${sessionId}/opportunity-analysis/does-not-exist`)
+      .set("Cookie", owner)
+      .expect(404);
+
+    // Authz.
+    await api()
+      .post(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", viewer)
+      .send({ runId: null })
+      .expect(403);
+    await api()
+      .get(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", viewer)
+      .expect(200);
+    await api()
+      .get(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/opportunity-analysis`)
+      .set("Cookie", outsider)
+      .send({ runId: null })
+      .expect(404);
+  }, 120000);
 });

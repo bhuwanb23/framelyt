@@ -5,13 +5,18 @@ import type {
   CustomerReport,
   MarketReport,
   MarketSizingFigure,
+  Opportunity,
+  OpportunityReport,
+  OpportunityScoreInput,
 } from "@onesource/shared";
 import {
+  computeOpportunityScore,
   diffCompetitorReports,
   validateCompetitorProfile,
   validateCustomerReport,
   validateMarketFigure,
   validateMarketReport,
+  validateOpportunityReport,
 } from "./research-engines.service.js";
 
 /**
@@ -627,5 +632,293 @@ describe("validateCustomerReport (3.5.11)", () => {
     );
     expect(out.sampleSize.claims).toBe(6);
     expect(out.generalizationWarning).toBe("Gateway caution.");
+  });
+});
+
+/**
+ * 3.5.12: the opportunity gate + server-computed evidence strength and scores.
+ * AI-proposed numbers never survive; ungated opportunities are dropped.
+ */
+
+function scoreInput(key: string, value: number): OpportunityScoreInput {
+  return { key, value, origin: "AI_PROPOSED" };
+}
+
+function opportunity(overrides: Partial<Opportunity>): Opportunity {
+  return {
+    title: "Fix pricing transparency",
+    problem: "Buyers cannot tell what the product costs.",
+    targetSegment: "Self-serve teams",
+    claimIds: ["claim-1"],
+    alternatives: ["Hide pricing behind sales calls"],
+    solutionDirection: "Publish usage-based pricing.",
+    differentiationHypothesis: "Transparent pricing wins comparisons.",
+    assumptions: [{ statement: "Buyers prefer published prices.", claimId: "claim-1" }],
+    risks: ["Competitors undercut the published price."],
+    validationExperiments: [
+      {
+        name: "Pricing page A/B test",
+        hypothesis: "Published pricing lifts signup conversion.",
+        metric: "Signup conversion rate",
+        claimIds: ["claim-1"],
+      },
+    ],
+    feasibility: { notes: ["Requires billing page work."], claimIds: ["claim-1"] },
+    evidenceStrength: { score: 99, supportingClaims: 9, contradictingClaims: 9 },
+    scoreInputs: {
+      framework: "RICE",
+      inputs: [
+        scoreInput("reach", 1000),
+        scoreInput("impact", 2),
+        scoreInput("confidence", 50),
+        scoreInput("effort", 1),
+      ],
+    },
+    score: 9999,
+    ...overrides,
+  };
+}
+
+function opportunityReport(opportunities: Opportunity[]): OpportunityReport {
+  return {
+    opportunities,
+    droppedCount: 42,
+    generatedAt: "2026-02-02T00:00:00.000Z",
+  };
+}
+
+const oppClaimStatuses = new Map<string, string>([
+  ["claim-1", "SUPPORTED"],
+  ["claim-2", "CONTRADICTED"],
+  ["claim-3", "UNVERIFIED"],
+]);
+
+describe("computeOpportunityScore (3.5.12)", () => {
+  it("computes RICE as Reach x Impact x (Confidence/100) / Effort", () => {
+    expect(
+      computeOpportunityScore("RICE", [
+        scoreInput("reach", 1000),
+        scoreInput("impact", 2),
+        scoreInput("confidence", 50),
+        scoreInput("effort", 1),
+      ]),
+    ).toBe(1000);
+  });
+
+  it("computes ICE as Impact x Confidence x Ease", () => {
+    expect(
+      computeOpportunityScore("ICE", [
+        scoreInput("impact", 3),
+        scoreInput("confidence", 80),
+        scoreInput("ease", 2),
+      ]),
+    ).toBe(480);
+  });
+
+  it("sums CUSTOM inputs and returns null for empty/missing-key inputs", () => {
+    expect(
+      computeOpportunityScore("CUSTOM", [scoreInput("impact", 2), scoreInput("reach", 3)]),
+    ).toBe(5);
+    expect(computeOpportunityScore("CUSTOM", [])).toBeNull();
+    expect(
+      computeOpportunityScore("RICE", [scoreInput("reach", 10), scoreInput("impact", 1)]),
+    ).toBeNull();
+  });
+
+  it("returns null when effort is zero or a value is non-finite", () => {
+    expect(
+      computeOpportunityScore("RICE", [
+        scoreInput("reach", 10),
+        scoreInput("impact", 1),
+        scoreInput("confidence", 100),
+        scoreInput("effort", 0),
+      ]),
+    ).toBeNull();
+    expect(
+      computeOpportunityScore("ICE", [
+        scoreInput("impact", Number.POSITIVE_INFINITY),
+        scoreInput("confidence", 1),
+        scoreInput("ease", 1),
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("validateOpportunityReport (3.5.12)", () => {
+  it("recomputes score and evidence strength server-side, ignoring gateway values", () => {
+    const out = validateOpportunityReport(
+      opportunityReport([opportunity({})]),
+      oppClaimStatuses,
+      {},
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.droppedCount).toBe(0);
+    expect(out.opportunities).toHaveLength(1);
+    expect(out.opportunities[0]?.score).toBe(1000);
+    expect(out.opportunities[0]?.evidenceStrength).toEqual({
+      score: 100,
+      supportingClaims: 1,
+      contradictingClaims: 0,
+    });
+  });
+
+  it("drops opportunities failing any gate leg and counts them", () => {
+    const out = validateOpportunityReport(
+      opportunityReport([
+        opportunity({ title: "Fabricated evidence", claimIds: ["claim-bogus"] }),
+        opportunity({ title: "No assumptions", assumptions: [] }),
+        opportunity({ title: "No risks", risks: [] }),
+        opportunity({
+          title: "Experiment without valid claims",
+          validationExperiments: [
+            { name: "Weak test", hypothesis: "H", metric: "M", claimIds: ["claim-bogus"] },
+          ],
+        }),
+        opportunity({}),
+      ]),
+      oppClaimStatuses,
+      {},
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.droppedCount).toBe(4);
+    expect(out.opportunities.map((o) => o.title)).toEqual(["Fix pricing transparency"]);
+  });
+
+  it("nulls invalid assumption claimIds and filters experiment claimIds", () => {
+    const out = validateOpportunityReport(
+      opportunityReport([
+        opportunity({
+          assumptions: [{ statement: "Linked to nothing real.", claimId: "claim-bogus" }],
+          validationExperiments: [
+            {
+              name: "Mixed test",
+              hypothesis: "H",
+              metric: "M",
+              claimIds: ["claim-bogus", "claim-1"],
+            },
+          ],
+        }),
+      ]),
+      oppClaimStatuses,
+      {},
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.opportunities).toHaveLength(1);
+    expect(out.opportunities[0]?.assumptions[0]?.claimId).toBeNull();
+    expect(out.opportunities[0]?.validationExperiments[0]?.claimIds).toEqual(["claim-1"]);
+  });
+
+  it("weights evidence strength from claim statuses (mix and unverified)", () => {
+    const mixed = validateOpportunityReport(
+      opportunityReport([opportunity({ claimIds: ["claim-1", "claim-2"] })]),
+      oppClaimStatuses,
+      {},
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(mixed.opportunities[0]?.evidenceStrength).toEqual({
+      score: 25,
+      supportingClaims: 1,
+      contradictingClaims: 1,
+    });
+
+    const unverified = validateOpportunityReport(
+      opportunityReport([opportunity({ claimIds: ["claim-3"] })]),
+      oppClaimStatuses,
+      {},
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(unverified.opportunities[0]?.evidenceStrength.score).toBe(25);
+  });
+
+  it("lets human-entered inputs override gateway inputs per key with HUMAN_ENTERED origin", () => {
+    const human = new Map([
+      [
+        "Fix pricing transparency",
+        [
+          { key: "reach", value: 10 },
+          { key: "impact", value: 1 },
+          { key: "confidence", value: 100 },
+          { key: "effort", value: 2 },
+        ],
+      ],
+    ]);
+    const out = validateOpportunityReport(
+      opportunityReport([opportunity({})]),
+      oppClaimStatuses,
+      { humanScores: human },
+      "2026-02-02T00:00:00.000Z",
+    );
+    const kept = out.opportunities[0];
+    expect(kept?.score).toBe(5);
+    expect(kept?.scoreInputs.inputs.every((i) => i.origin === "HUMAN_ENTERED")).toBe(true);
+  });
+
+  it("keeps unmatched gateway inputs when the human supplies only some keys", () => {
+    const human = new Map([["Fix pricing transparency", [{ key: "effort", value: 4 }]]]);
+    const out = validateOpportunityReport(
+      opportunityReport([opportunity({})]),
+      oppClaimStatuses,
+      { humanScores: human },
+      "2026-02-02T00:00:00.000Z",
+    );
+    const kept = out.opportunities[0];
+    expect(kept?.score).toBe(250);
+    const origins = Object.fromEntries(
+      kept?.scoreInputs.inputs.map((i) => [i.key, i.origin]) ?? [],
+    );
+    expect(origins).toEqual({
+      reach: "AI_PROPOSED",
+      impact: "AI_PROPOSED",
+      confidence: "AI_PROPOSED",
+      effort: "HUMAN_ENTERED",
+    });
+  });
+
+  it("applies a framework override over the gateway framework", () => {
+    const out = validateOpportunityReport(
+      opportunityReport([
+        opportunity({
+          scoreInputs: {
+            framework: "RICE",
+            inputs: [scoreInput("impact", 3), scoreInput("confidence", 80), scoreInput("ease", 2)],
+          },
+        }),
+      ]),
+      oppClaimStatuses,
+      { framework: "ICE" },
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.opportunities[0]?.scoreInputs.framework).toBe("ICE");
+    expect(out.opportunities[0]?.score).toBe(480);
+  });
+
+  it("ranks by computed score desc, unscored last, strength as tiebreak", () => {
+    const out = validateOpportunityReport(
+      opportunityReport([
+        opportunity({ title: "Unscored", scoreInputs: { framework: "RICE", inputs: [] } }),
+        opportunity({
+          title: "Low score",
+          scoreInputs: {
+            framework: "CUSTOM",
+            inputs: [scoreInput("impact", 1)],
+          },
+        }),
+        opportunity({
+          title: "Tied but weaker evidence",
+          claimIds: ["claim-3"],
+        }),
+        opportunity({}),
+      ]),
+      oppClaimStatuses,
+      {},
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.opportunities.map((o) => o.title)).toEqual([
+      "Fix pricing transparency",
+      "Tied but weaker evidence",
+      "Low score",
+      "Unscored",
+    ]);
+    expect(out.opportunities[3]?.score).toBeNull();
   });
 });

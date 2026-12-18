@@ -8,6 +8,7 @@ import type {
   CustomerAnalysisDto,
   CompetitorCompare,
   OpportunityAnalysisDto,
+  TechnicalAnalysisDto,
   ExtractResearchClaimsResult,
   MarketAnalysisDto,
   ResearchClaim,
@@ -277,6 +278,18 @@ export function generateOpportunityAnalysis(sessionId: string): Promise<Opportun
 
 export function listOpportunityAnalyses(sessionId: string): Promise<OpportunityAnalysisDto[]> {
   return apiFetch<OpportunityAnalysisDto[]>(`/research/${sessionId}/opportunity-analysis`);
+}
+
+/** 3.5.13: technical feasibility snapshots. */
+export function generateTechnicalAnalysis(sessionId: string): Promise<TechnicalAnalysisDto> {
+  return apiFetch<TechnicalAnalysisDto>(`/research/${sessionId}/technical-analysis`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listTechnicalAnalyses(sessionId: string): Promise<TechnicalAnalysisDto[]> {
+  return apiFetch<TechnicalAnalysisDto[]>(`/research/${sessionId}/technical-analysis`);
 }
 
 export function compareCompetitorAnalyses(
