@@ -15,8 +15,13 @@ import { RelationshipsModule } from "../relationships/relationships.module.js";
 import { FindingBrainService } from "./brain/finding-brain.service.js";
 import { ResearchArtifactService } from "./artifacts/research-artifact.service.js";
 import { ResearchArtifactsController } from "./research-artifacts.controller.js";
+import { ResearchMonitorScheduler } from "./monitoring/monitor-scheduler.js";
+import { ResearchMonitorService } from "./monitoring/monitor.service.js";
 import { ResearchBrainController } from "./research-brain.controller.js";
+import { ResearchBranchCloneService } from "./branches/clone.service.js";
+import { ResearchBranchesController } from "./research-branches.controller.js";
 import { ResearchController } from "./research.controller.js";
+import { ResearchMonitorsController } from "./research-monitors.controller.js";
 import { ResearchReportsController } from "./research-reports.controller.js";
 import { ResearchService } from "./research.service.js";
 import { ResearchReportService } from "./synthesis/report.service.js";
@@ -37,6 +42,8 @@ import { ResearchReportService } from "./synthesis/report.service.js";
     ResearchReportsController,
     ResearchBrainController,
     ResearchArtifactsController,
+    ResearchMonitorsController,
+    ResearchBranchesController,
   ],
   providers: [
     ResearchService,
@@ -48,6 +55,9 @@ import { ResearchReportService } from "./synthesis/report.service.js";
     ResearchReportService,
     FindingBrainService,
     ResearchArtifactService,
+    ResearchMonitorService,
+    ResearchMonitorScheduler,
+    ResearchBranchCloneService,
   ],
   exports: [
     ResearchService,

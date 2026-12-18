@@ -16,6 +16,8 @@ export const researchSessionDtoSchema = z.object({
   id: idSchema,
   workspaceId: idSchema,
   projectId: idSchema,
+  // 3.5.20: parent session when this session is a lean branch clone.
+  parentSessionId: idSchema.nullable(),
   title: z.string().min(1),
   question: z.string().min(1),
   capability: researchCapabilitySchema,

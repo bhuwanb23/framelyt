@@ -46,6 +46,7 @@ type SessionRow = {
   timeScope: string | null;
   status: string;
   limitsJson: string;
+  parentSessionId: string | null;
   createdBy: string;
   createdAt: Date;
   updatedAt: Date;
@@ -94,6 +95,7 @@ function toSessionDto(row: SessionRow): ResearchSessionDto {
     id: row.id,
     workspaceId: row.workspaceId,
     projectId: row.projectId,
+    parentSessionId: row.parentSessionId,
     title: row.title,
     question: row.question,
     capability: row.capability as ResearchCapability,
