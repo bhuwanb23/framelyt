@@ -8203,4 +8203,287 @@ describe("API integration", () => {
       .expect(200);
     expect(afterRestore.body).toHaveLength(2);
   });
+
+  it("Subphase 3.4.17: export renders md/html/text/docx/pdf, import round-trips md/html/docx/pdf, authz enforced", async () => {
+    const stamp = Date.now() + 3417;
+    const password = "TestPass123!";
+
+    async function register(email: string): Promise<string> {
+      const res = await request(app.getHttpServer())
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name: "Sub Test User", email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+
+    const owner = await register(`sub3417-owner-${stamp}@example.com`);
+    const memberEmail = `sub3417-member-${stamp}@example.com`;
+    const member = await register(memberEmail);
+    const viewerEmail = `sub3417-viewer-${stamp}@example.com`;
+    const viewer = await register(viewerEmail);
+    const outsider = await register(`sub3417-out-${stamp}@example.com`);
+
+    const workspace = await request(app.getHttpServer())
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Sub3417 Workspace ${stamp}` })
+      .expect(201);
+    const wsId = workspace.body.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const project = await request(app.getHttpServer())
+      .post(`/api/v1/workspaces/${wsId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: `Sub3417 Project ${stamp}` })
+      .expect(201);
+    const projectId = project.body.id as string;
+
+    const entity = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", owner)
+      .send({
+        type: "REQUIREMENT",
+        title: "Login Requirement",
+        payload: { statement: "Support login", priority: "MUST" },
+      })
+      .expect(201);
+
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { id: "h-auth", level: 1 },
+          content: [{ type: "text", text: "Auth Plan" }],
+        },
+        {
+          type: "paragraph",
+          attrs: { id: "p-intro" },
+          content: [{ type: "text", text: "Intro paragraph." }],
+        },
+        {
+          type: "reference",
+          attrs: { id: "ref-login", entityId: entity.body.id, label: "Login Requirement" },
+        },
+        {
+          type: "bulletList",
+          attrs: { id: "list-1" },
+          content: [
+            {
+              type: "listItem",
+              content: [
+                {
+                  type: "paragraph",
+                  attrs: { id: "li-1" },
+                  content: [{ type: "text", text: "Ship it" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const doc = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", owner)
+      .send({ documentType: "PRD", title: "Export Doc", content })
+      .expect(201);
+    const docId = doc.body.artifactId as string;
+
+    // Markdown export: headings, citation label, list items.
+    const md = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", member)
+      .send({ format: "markdown" })
+      .expect(200);
+    expect(md.headers["content-disposition"]).toContain(".md");
+    expect(md.text).toContain("# Auth Plan");
+    expect(md.text).toContain("[Login Requirement]");
+    expect(md.text).toContain("- Ship it");
+
+    // HTML export.
+    const html = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", owner)
+      .send({ format: "html" })
+      .expect(200);
+    expect(html.text).toContain("<h1>Auth Plan</h1>");
+    expect(html.text).toContain("Login Requirement");
+
+    // Text export.
+    const txt = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", owner)
+      .send({ format: "text" })
+      .expect(200);
+    expect(txt.text).toContain("Auth Plan");
+    expect(txt.text).toContain("Ship it");
+
+    // DOCX export: zip magic.
+    const docxRes = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", owner)
+      .send({ format: "docx" })
+      .responseType("blob")
+      .expect(200);
+    const docxBytes = docxRes.body as Buffer;
+    expect(Buffer.isBuffer(docxBytes)).toBe(true);
+    expect(docxBytes.subarray(0, 2).toString()).toBe("PK");
+
+    // PDF export: pdf magic.
+    const pdfRes = await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", owner)
+      .send({ format: "pdf" })
+      .responseType("blob")
+      .expect(200);
+    const pdfBytes = pdfRes.body as Buffer;
+    expect(Buffer.isBuffer(pdfBytes)).toBe(true);
+    expect(pdfBytes.subarray(0, 4).toString()).toBe("%PDF");
+
+    // Authz: viewer 403, outsider 404, bad format 400.
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", viewer)
+      .send({ format: "markdown" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", outsider)
+      .send({ format: "markdown" })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/documents/${docId}/export`)
+      .set("Cookie", owner)
+      .send({ format: "rtf" })
+      .expect(400);
+
+    // Markdown import round-trip.
+    const mdImport = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", member)
+      .send({
+        format: "markdown",
+        title: "Imported MD",
+        content: "# Imported Head\n\nFirst para.\n\n- one\n- two\n",
+      })
+      .expect(201);
+    expect(mdImport.body.blockCount).toBeGreaterThanOrEqual(3);
+    const mdDoc = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${mdImport.body.artifactId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(mdDoc.body.content).toContain("Imported Head");
+    expect(mdDoc.body.content).toContain("First para.");
+
+    // HTML import: extract-only, script/handlers never reach stored content.
+    const htmlImport = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({
+        format: "html",
+        title: "Imported HTML",
+        content: '<p onclick="steal()">Safe text<script>alert(1)</script> tail</p><h2>Section</h2>',
+      })
+      .expect(201);
+    const htmlDoc = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${htmlImport.body.artifactId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(htmlDoc.body.content).toContain("Safe text");
+    expect(htmlDoc.body.content).toContain("Section");
+    expect(htmlDoc.body.content).not.toContain("alert");
+    expect(htmlDoc.body.content).not.toContain("onclick");
+    expect(htmlDoc.body.content).not.toContain("<script");
+
+    // DOCX import (generated in-test via the docx package).
+    const docxPkg = await import("docx");
+    const generated = new docxPkg.Document({
+      sections: [
+        {
+          children: [
+            new docxPkg.Paragraph({
+              heading: docxPkg.HeadingLevel.HEADING_1,
+              children: [new docxPkg.TextRun("Docx Heading")],
+            }),
+            new docxPkg.Paragraph({ children: [new docxPkg.TextRun("Docx body line.")] }),
+          ],
+        },
+      ],
+    });
+    const generatedBuf = await docxPkg.Packer.toBuffer(generated);
+    const docxImport = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({
+        format: "docx",
+        title: "Imported DOCX",
+        fileBase64: generatedBuf.toString("base64"),
+      })
+      .expect(201);
+    const docxDoc = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${docxImport.body.artifactId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(docxDoc.body.content).toContain("Docx Heading");
+    expect(docxDoc.body.content).toContain("Docx body line.");
+
+    // PDF import (generated in-test via pdfkit; extraction via unpdf).
+    const PDFDocumentCtor = (await import("pdfkit")).default as new () => {
+      on(event: "data", cb: (chunk: Buffer) => void): void;
+      on(event: "end", cb: () => void): void;
+      text(value: string): void;
+      end(): void;
+    };
+    const pdfBuffer = await new Promise<Buffer>((resolve) => {
+      const pdf = new PDFDocumentCtor();
+      const chunks: Buffer[] = [];
+      pdf.on("data", (c: Buffer) => chunks.push(c));
+      pdf.on("end", () => resolve(Buffer.concat(chunks)));
+      pdf.text("Imported PDF body text.");
+      pdf.end();
+    });
+    const pdfImport = await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({
+        format: "pdf",
+        title: "Imported PDF",
+        fileBase64: pdfBuffer.toString("base64"),
+      })
+      .expect(201);
+    const pdfDoc = await request(app.getHttpServer())
+      .get(`/api/v1/documents/${pdfImport.body.artifactId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(pdfDoc.body.content).toContain("Imported PDF body text.");
+
+    // Import authz + validation.
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", viewer)
+      .send({ format: "text", content: "hello" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", outsider)
+      .send({ format: "text", content: "hello" })
+      .expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/projects/${projectId}/documents/import`)
+      .set("Cookie", owner)
+      .send({ format: "markdown" })
+      .expect(400);
+  });
 });

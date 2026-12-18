@@ -11,6 +11,7 @@ import {
   createDocumentSchema,
   createEntitySchema,
   createSourceReferenceSchema,
+  documentExportFormatSchema,
   instantiateTemplateSchema,
   parseJsonSafe,
   proseMirrorNodeSchema,
@@ -21,6 +22,7 @@ import {
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ArtifactsService } from "../artifacts/artifacts.service.js";
 import { DocumentEditService } from "../documents/document-edit.service.js";
+import { DocumentExportService } from "../documents/document-export.service.js";
 import { DocumentGenerationService } from "../documents/document-generation.service.js";
 import { DocumentsService } from "../documents/documents.service.js";
 import { TemplatesService } from "../documents/templates.service.js";
@@ -490,6 +492,7 @@ export class ToolsService {
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(DocumentGenerationService) private readonly generation: DocumentGenerationService,
     @Inject(DocumentEditService) private readonly edits: DocumentEditService,
+    @Inject(DocumentExportService) private readonly transfer: DocumentExportService,
     @Inject(TemplatesService) private readonly templates: TemplatesService,
   ) {}
 
@@ -1167,11 +1170,31 @@ export class ToolsService {
         return { document: dto, provenance: this.provenance(ctx, tool) };
       }
       case "document.export": {
-        // Honest stub: export rendering lands in 3.4.17. No fake files.
-        throw new BadRequestException({
-          code: "DOCUMENT_EXPORT_NOT_AVAILABLE",
-          message: "Document export arrives in subphase 3.4.17. Nothing was exported.",
+        // 3.4.17: real export. Tool results cannot carry binary, so the
+        // export is generated + audited here and metadata returned; the
+        // bytes are served by POST /documents/:id/export.
+        const artifactId = typeof input.artifactId === "string" ? input.artifactId : "";
+        if (!artifactId) throw new BadRequestException("document.export needs artifactId.");
+        const doc = await this.documents.getDocument(ctx.userId, artifactId);
+        if (doc.projectId !== ctx.projectId) {
+          throw new NotFoundException("Document not found in this project");
+        }
+        const formatRaw = typeof input.format === "string" ? input.format : "markdown";
+        const parsedFormat = documentExportFormatSchema.safeParse(formatRaw);
+        if (!parsedFormat.success) {
+          throw new BadRequestException(
+            "document.export format must be one of pdf|docx|markdown|html|text.",
+          );
+        }
+        const exported = await this.transfer.exportDocument(ctx.userId, artifactId, {
+          format: parsedFormat.data,
         });
+        return {
+          export: exported.result,
+          downloadPath: `/documents/${artifactId}/export`,
+          note: "Binary content is served by the download endpoint; this result carries metadata only.",
+          provenance: this.provenance(ctx, tool),
+        };
       }
       default:
         throw new BadRequestException(`Unknown tool: ${tool}`);

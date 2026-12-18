@@ -26,7 +26,9 @@ import {
   type DocumentCommentDto,
   type DocumentDto,
   type DocumentEditAction,
+  type DocumentExportFormat,
   type DocumentImpactEntryDto,
+  type ImportDocumentRequestInput,
   type ProductEntityDto,
   type QualityReportDto,
   type SearchResultDto,
@@ -41,8 +43,10 @@ import {
   getCitationResolutions,
   getDocument,
   getDocumentImpact,
+  exportDocument,
   getEmbedResolutions,
   getLatestQualityReport,
+  importDocument,
   getReferenceResolutions,
   getReviewHistory,
   labelDocumentVersion,
@@ -61,8 +65,10 @@ import {
   BlockIdExtension,
   EmbeddedArtifactNode,
   ReferenceNode,
+  SearchExtension,
   SlashMenu,
   ensureBlockIds,
+  getDocumentSearchState,
   type AiBlockTintMap,
 } from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
@@ -202,6 +208,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   const [saveStatus, setSaveStatus] = useState<SaveStatusKind>("saved");
   const [conflict, setConflict] = useState(false);
   const [saveError, setSaveError] = useState("");
+  // 3.4.17: export/import controls.
+  const [exportFormat, setExportFormat] = useState<DocumentExportFormat>("markdown");
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState("");
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
   // 3.4.4: version history dialog + palette-driven notices.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -585,6 +595,80 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   };
   const saveNowRef = useRef(saveNow);
   saveNowRef.current = saveNow;
+
+  // 3.4.17: export current document (binary download) / import a file
+  // as a new document in this project.
+  const onExportDocument = async (): Promise<void> => {
+    setTransferBusy(true);
+    setTransferError("");
+    try {
+      const { blob, filename } = await exportDocument(artifactId, exportFormat);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename ?? `document.${exportFormat}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : "Export failed");
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  const onImportFile = async (file: File): Promise<void> => {
+    const projectId = saved?.projectId;
+    if (!projectId) return;
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const formatByExt: Record<string, ImportDocumentRequestInput["format"]> = {
+      md: "markdown",
+      markdown: "markdown",
+      txt: "text",
+      text: "text",
+      html: "html",
+      htm: "html",
+      docx: "docx",
+      pdf: "pdf",
+    };
+    const format = formatByExt[ext];
+    if (!format) {
+      setTransferError(`Unsupported import format ".${ext}". Use md, txt, html, docx, or pdf.`);
+      return;
+    }
+    setTransferBusy(true);
+    setTransferError("");
+    try {
+      const title = file.name.replace(/\.[^.]+$/, "");
+      let input: ImportDocumentRequestInput;
+      if (format === "docx" || format === "pdf") {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let binary = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        input = { format, title, fileBase64: btoa(binary) };
+      } else {
+        input = { format, title, content: await file.text() };
+      }
+      const result = await importDocument(projectId, input);
+      // Refresh IDE lists first so the new tab resolves to the rich-text
+      // document editor instead of the generic artifact editor.
+      ide.bumpDataVersion();
+      ide.openTab({
+        kind: "artifact",
+        id: `artifact:${result.artifactId}`,
+        title: result.title,
+        projectId,
+      });
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setTransferBusy(false);
+    }
+  };
 
   // Ctrl+S / Save-and-close go through IdeContext saveRequests (same as
   // the generic editor).
@@ -1497,6 +1581,46 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         >
           Comments{comments.length > 0 ? ` (${comments.length})` : ""}
         </button>
+        <select
+          aria-label="Export format"
+          value={exportFormat}
+          onChange={(e) => setExportFormat(e.target.value as DocumentExportFormat)}
+          className="rounded border px-2 py-2 text-sm"
+        >
+          <option value="markdown">Markdown</option>
+          <option value="html">HTML</option>
+          <option value="text">Plain text</option>
+          <option value="docx">DOCX</option>
+          <option value="pdf">PDF</option>
+        </select>
+        <button
+          type="button"
+          disabled={transferBusy || archived}
+          onClick={() => void onExportDocument()}
+          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+        >
+          Export
+        </button>
+        <label className="rounded border px-3 py-2 text-sm">
+          Import
+          <input
+            type="file"
+            aria-label="Import file"
+            accept=".md,.markdown,.txt,.text,.html,.htm,.docx,.pdf"
+            className="hidden"
+            disabled={transferBusy || archived}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void onImportFile(file);
+            }}
+          />
+        </label>
+        {transferError ? (
+          <span role="alert" className="text-xs text-red-600">
+            {transferError}
+          </span>
+        ) : null}
         <SaveStatus status={saveStatus} />
         <span className="text-xs" style={{ color: "var(--muted)" }}>
           Autosaves as you type. Ctrl+S saves now. Type / for blocks.

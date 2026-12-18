@@ -8,16 +8,25 @@ import {
   Patch,
   Post,
   Req,
+  Res,
   UseGuards,
 } from "@nestjs/common";
+/** Minimal structural slice of the Express response used for binary export. */
+interface BinaryResponse {
+  setHeader(name: string, value: string): void;
+  status(code: number): BinaryResponse;
+  send(body: Buffer): void;
+}
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   applyPartialRequestSchema,
   createCommentRequestSchema,
   createDocumentSchema,
   duplicateDocumentSchema,
+  exportDocumentRequestSchema,
   generateDocumentRequestSchema,
   generateSectionRequestSchema,
+  importDocumentRequestSchema,
   labelVersionRequestSchema,
   replyCommentRequestSchema,
   resolveCommentRequestSchema,
@@ -38,6 +47,9 @@ import {
   type DocumentReferenceResolutionDto,
   type DuplicateDocumentInput,
   type EmbedResolutionDto,
+  type ExportDocumentRequestInput,
+  type ImportDocumentRequestInput,
+  type ImportDocumentResultDto,
   type GenerateDocumentPreviewDto,
   type GenerateDocumentRequestInput,
   type GenerateSectionRequestInput,
@@ -60,6 +72,7 @@ import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { DocumentEditService } from "./document-edit.service.js";
 import { DocumentGenerationService } from "./document-generation.service.js";
 import { DocumentCommentsService } from "./document-comments.service.js";
+import { DocumentExportService } from "./document-export.service.js";
 import { DocumentsService } from "./documents.service.js";
 import { QualityService } from "./quality.service.js";
 
@@ -79,6 +92,7 @@ export class DocumentsController {
     @Inject(DocumentEditService) private readonly edits: DocumentEditService,
     @Inject(QualityService) private readonly quality: QualityService,
     @Inject(DocumentCommentsService) private readonly comments: DocumentCommentsService,
+    @Inject(DocumentExportService) private readonly transfer: DocumentExportService,
   ) {}
 
   @Post("projects/:id/documents")
@@ -301,5 +315,36 @@ export class DocumentsController {
       throw new BadRequestException("Version must be a positive integer.");
     }
     return this.documents.labelVersion(req.user?.id ?? "", id, parsed, body);
+  }
+
+  // 3.4.17: export renders canonical PM JSON server-side and streams
+  // bytes (member+; binary response, not a DTO).
+  @Post("documents/:id/export")
+  @ApiOperation({ summary: "Export a document to pdf/docx/markdown/html/text (member+)" })
+  async export(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(exportDocumentRequestSchema)) body: ExportDocumentRequestInput,
+    @Res() res: BinaryResponse,
+  ): Promise<void> {
+    const exported = await this.transfer.exportDocument(req.user?.id ?? "", id, body);
+    res.setHeader("Content-Type", exported.mimeType);
+    res.setHeader("Content-Disposition", `attachment; filename="${exported.filename}"`);
+    res.setHeader("Content-Length", String(exported.buffer.length));
+    res.status(200).send(exported.buffer);
+  }
+
+  // 3.4.17: import external content as a new document (member+).
+  // Binary formats travel base64-encoded (no multipart path exists).
+  @Post("projects/:id/documents/import")
+  @ApiOperation({
+    summary: "Import markdown/html/text/docx/pdf content as a new document (member+)",
+  })
+  import(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(importDocumentRequestSchema)) body: ImportDocumentRequestInput,
+  ): Promise<ImportDocumentResultDto> {
+    return this.transfer.importDocument(req.user?.id ?? "", id, body);
   }
 }

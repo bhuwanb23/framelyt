@@ -7,6 +7,7 @@ import type {
   DocumentCommentDto,
   DocumentDto,
   DocumentImpactEntryDto,
+  DocumentExportFormat,
   DocumentReferenceResolutionDto,
   DocumentSummaryDto,
   DocumentTemplateDto,
@@ -16,6 +17,8 @@ import type {
   GenerateDocumentRequestInput,
   GenerateSectionRequestInput,
   GenerateSectionResultDto,
+  ImportDocumentRequestInput,
+  ImportDocumentResultDto,
   InstantiateTemplateInput,
   LabelVersionRequestInput,
   LabelVersionResultDto,
@@ -30,7 +33,7 @@ import type {
   SuggestEditResultDto,
   UpdateDocumentInput,
 } from "@onesource/shared";
-import { apiFetch } from "../api-client";
+import { apiFetch, apiFetchBlob } from "../api-client";
 
 /** 3.4.2+: Document Studio API client (documents are artifacts 1:1). */
 
@@ -245,6 +248,36 @@ export function labelDocumentVersion(
 ): Promise<LabelVersionResultDto> {
   return apiFetch<LabelVersionResultDto>(`/documents/${artifactId}/versions/${version}/label`, {
     method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+// 3.4.17: export (binary download) + import (JSON; binary formats base64).
+const EXPORT_EXT: Record<DocumentExportFormat, string> = {
+  markdown: "md",
+  html: "html",
+  text: "txt",
+  docx: "docx",
+  pdf: "pdf",
+};
+
+export async function exportDocument(
+  artifactId: string,
+  format: DocumentExportFormat,
+): Promise<{ blob: Blob; filename: string }> {
+  const { blob, filename } = await apiFetchBlob(`/documents/${artifactId}/export`, {
+    method: "POST",
+    body: JSON.stringify({ format }),
+  });
+  return { blob, filename: filename ?? `document.${EXPORT_EXT[format]}` };
+}
+
+export function importDocument(
+  projectId: string,
+  input: ImportDocumentRequestInput,
+): Promise<ImportDocumentResultDto> {
+  return apiFetch<ImportDocumentResultDto>(`/projects/${projectId}/documents/import`, {
+    method: "POST",
     body: JSON.stringify(input),
   });
 }

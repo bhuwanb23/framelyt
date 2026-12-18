@@ -66,6 +66,37 @@ export async function apiFetch<T>(
   return body as T;
 }
 
+/** 3.4.17: binary download variant (document export). Returns the blob
+ * plus the Content-Disposition filename when present. */
+export async function apiFetchBlob(
+  path: string,
+  init?: RequestInit,
+): Promise<{ blob: Blob; filename: string | null }> {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const serverError = (
+      body as { error?: { code?: string; message?: string; details?: unknown } } | null
+    )?.error;
+    throw new ApiError(
+      response.status,
+      serverError?.code ?? "REQUEST_ERROR",
+      serverError?.message ?? "Request failed",
+      serverError?.details,
+    );
+  }
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? null };
+}
+
 export interface HealthStatus {
   status: string;
   timestamp: string;

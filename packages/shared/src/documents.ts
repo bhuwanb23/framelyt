@@ -950,3 +950,59 @@ export const resolveCommentRequestSchema = z
   })
   .strict();
 export type ResolveCommentRequestInput = z.infer<typeof resolveCommentRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// 3.4.17: document export & import. Export renders canonical PM JSON to
+// external formats; import converts external content back into PM JSON
+// blocks (HTML is extract-only, so scripts/handlers never enter stored
+// content). Binary formats (docx/pdf import) travel base64-encoded in
+// JSON — no multipart upload path exists in this API.
+// ---------------------------------------------------------------------------
+
+export const documentExportFormatSchema = z.enum(["pdf", "docx", "markdown", "html", "text"]);
+export type DocumentExportFormat = z.infer<typeof documentExportFormatSchema>;
+
+export const exportDocumentRequestSchema = z
+  .object({
+    format: documentExportFormatSchema,
+  })
+  .strict();
+export type ExportDocumentRequestInput = z.infer<typeof exportDocumentRequestSchema>;
+
+export const documentExportResultSchema = z.object({
+  artifactId: idSchema,
+  format: documentExportFormatSchema,
+  filename: z.string().min(1),
+  mimeType: z.string().min(1),
+  byteCount: z.number().int().min(0),
+});
+export type DocumentExportResultDto = z.infer<typeof documentExportResultSchema>;
+
+export const documentImportFormatSchema = z.enum(["markdown", "docx", "html", "text", "pdf"]);
+export type DocumentImportFormat = z.infer<typeof documentImportFormatSchema>;
+
+/** Raw text/Markdown/HTML payload cap (characters) for JSON imports. */
+export const IMPORT_TEXT_MAX_CHARS = 1_500_000;
+/** Base64 payload cap (characters) for binary docx/pdf imports. */
+export const IMPORT_FILE_MAX_CHARS = 2_000_000;
+
+export const importDocumentRequestSchema = z
+  .object({
+    format: documentImportFormatSchema,
+    title: z.string().trim().min(1).max(200).optional(),
+    content: z.string().max(IMPORT_TEXT_MAX_CHARS).optional(),
+    fileBase64: z.string().max(IMPORT_FILE_MAX_CHARS).optional(),
+  })
+  .strict()
+  .refine((v) => Boolean(v.content) || Boolean(v.fileBase64), {
+    message: "Provide either content (text formats) or fileBase64 (docx/pdf).",
+  });
+export type ImportDocumentRequestInput = z.infer<typeof importDocumentRequestSchema>;
+
+export const importDocumentResultSchema = z.object({
+  artifactId: idSchema,
+  title: z.string().min(1),
+  format: documentImportFormatSchema,
+  blockCount: z.number().int().min(0),
+});
+export type ImportDocumentResultDto = z.infer<typeof importDocumentResultSchema>;

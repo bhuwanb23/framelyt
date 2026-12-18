@@ -39,6 +39,9 @@ async function bootstrap(): Promise<void> {
       }
     },
     credentials: true,
+    // 3.4.17: browsers hide Content-Disposition from cross-origin fetch
+    // unless exposed; the web export download reads its filename.
+    exposedHeaders: ["Content-Disposition"],
   });
 
   const windowMs = config.get<number>("RATE_LIMIT_WINDOW_MS") ?? 60000;
