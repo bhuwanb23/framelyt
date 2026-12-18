@@ -8,7 +8,9 @@ import {
 import { prisma } from "@onesource/database";
 import {
   canvasDocumentSchema,
+  canvasTemplateSummaries,
   defaultRendererForCanvasType,
+  getCanvasTemplate,
   emptyCanvasDocument,
   parseJsonSafe,
   validateCanvasDocument,
@@ -19,11 +21,22 @@ import {
   type CanvasRevisionSummary,
   type CanvasSummaryDto,
   type CreateCanvasRequestInput,
+  type CanvasTemplateSummary,
   type DuplicateCanvasRequestInput,
+  type InstantiateCanvasFromTemplateRequestInput,
   type SaveCanvasRevisionRequestInput,
   type UpdateCanvasRequestInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import {
+  assertValidDocument,
+  parseDocument,
+  toDto,
+  toSummary,
+  writeAudit,
+  type ArtifactRow,
+  type CanvasRow,
+} from "./canvas-mapper.js";
 
 /**
  * 3.6.2 canvas domain service.
@@ -37,102 +50,6 @@ import { AuthorizationService } from "../common/authorization.service.js";
  * the API would reject. Authz follows the platform pattern: outsider
  * 404, viewer 403 on writes.
  */
-const MAX_DOCUMENT_BYTES = 262144; // artifactContentSchema cap (256 KB)
-
-type CanvasRow = {
-  id: string;
-  artifactId: string;
-  canvasType: string;
-  rendererType: string;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-type ArtifactRow = {
-  id: string;
-  type: string;
-  projectId: string;
-  title: string;
-  status: string;
-  currentVersion: number;
-  createdBy: string;
-  updatedBy: string;
-  createdAt: Date;
-  updatedAt: Date;
-};
-
-async function writeAudit(
-  actorId: string,
-  action: string,
-  entityId: string,
-  workspaceId: string,
-  metadata: Record<string, unknown> = {},
-): Promise<void> {
-  await prisma.auditEvent.create({
-    data: {
-      action,
-      entity: "canvas",
-      entityId,
-      workspaceId,
-      actorId,
-      metadata: JSON.stringify(metadata),
-    },
-  });
-}
-
-function parseDocument(content: string): CanvasDocument {
-  const parsed = canvasDocumentSchema.safeParse(
-    parseJsonSafe<Record<string, unknown>>(content, {}),
-  );
-  return parsed.success ? parsed.data : emptyCanvasDocument();
-}
-
-function assertValidDocument(document: CanvasDocument): void {
-  const errors = validateCanvasDocument(document);
-  if (errors.length > 0) {
-    throw new BadRequestException(`Invalid canvas document: ${errors.join(" ")}`);
-  }
-  const bytes = JSON.stringify(document).length;
-  if (bytes > MAX_DOCUMENT_BYTES) {
-    throw new BadRequestException(
-      `Canvas document is too large (${bytes} bytes; limit ${MAX_DOCUMENT_BYTES}). Split large diagrams across canvases.`,
-    );
-  }
-}
-
-function toDto(canvas: CanvasRow, artifact: ArtifactRow, document: CanvasDocument): CanvasDto {
-  return {
-    id: canvas.id,
-    artifactId: artifact.id,
-    projectId: artifact.projectId,
-    title: artifact.title,
-    canvasType: canvas.canvasType as CanvasDto["canvasType"],
-    rendererType: canvas.rendererType as CanvasDto["rendererType"],
-    status: artifact.status as CanvasDto["status"],
-    currentRevision: artifact.currentVersion,
-    document,
-    createdBy: artifact.createdBy,
-    updatedBy: artifact.updatedBy,
-    createdAt: artifact.createdAt.toISOString(),
-    updatedAt: artifact.updatedAt.toISOString(),
-  };
-}
-
-function toSummary(canvas: CanvasRow, artifact: ArtifactRow): CanvasSummaryDto {
-  const dto = toDto(canvas, artifact, emptyCanvasDocument());
-  return {
-    id: dto.id,
-    artifactId: dto.artifactId,
-    projectId: dto.projectId,
-    title: dto.title,
-    canvasType: dto.canvasType,
-    rendererType: dto.rendererType,
-    status: dto.status,
-    currentRevision: dto.currentRevision,
-    updatedAt: dto.updatedAt,
-  };
-}
-
 @Injectable()
 export class CanvasService {
   constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
@@ -219,6 +136,38 @@ export class CanvasService {
       rendererType,
     });
     return toDto(created.canvas, created.artifact, document);
+  }
+
+  /**
+   * 3.6.7: template library summaries for the gallery. Read-only;
+   * project access is still enforced so outsiders learn nothing.
+   */
+  async listCanvasTemplates(userId: string, projectId: string): Promise<CanvasTemplateSummary[]> {
+    await this.loadProject(userId, projectId, false);
+    return canvasTemplateSummaries();
+  }
+
+  /**
+   * 3.6.7: instantiate a template as a new canvas at revision 1. The
+   * builder is pure (shared registry); the document still passes
+   * createCanvas's assertValidDocument, so templates can never
+   * bypass schema/graph validation. Unknown ids are a 400.
+   */
+  async instantiateFromTemplate(
+    userId: string,
+    projectId: string,
+    input: InstantiateCanvasFromTemplateRequestInput,
+  ): Promise<CanvasDto> {
+    const template = getCanvasTemplate(input.templateId);
+    if (!template) {
+      throw new BadRequestException(`Unknown canvas template "${input.templateId}".`);
+    }
+    return this.createCanvas(userId, projectId, {
+      title: input.title,
+      canvasType: template.canvasType,
+      rendererType: template.rendererType,
+      document: template.build(),
+    });
   }
 
   async listCanvases(userId: string, projectId: string): Promise<CanvasSummaryDto[]> {

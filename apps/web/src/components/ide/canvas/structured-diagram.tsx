@@ -6,6 +6,7 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type DragEvent as ReactDragEvent,
 } from "react";
 import {
   validateCanvasDocument,
@@ -22,6 +23,8 @@ import {
 } from "./canvas-connections";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
 import { EdgeHitPaths, NodePortHandles } from "./structured-handles";
+import { usePaletteDrop, type PaletteSpec } from "./elements-palette";
+import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { useDiagramViewport } from "./use-diagram-viewport";
 
 /**
@@ -46,6 +49,9 @@ export function StructuredDiagram({
   onChange,
   onUndo,
   onRedo,
+  selectedConnectionId: controlledSelectedConnectionId,
+  onSelectConnection,
+  onPlaceAt,
 }: {
   document: CanvasDocument;
   selectedIds: string[];
@@ -53,6 +59,9 @@ export function StructuredDiagram({
   onChange: (mutate: (doc: CanvasDocument) => void) => void;
   onUndo: () => void;
   onRedo: () => void;
+  selectedConnectionId?: string | null;
+  onSelectConnection?: (id: string | null) => void;
+  onPlaceAt?: (spec: PaletteSpec, world: { x: number; y: number }) => void;
 }): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [pan, setPan] = useState<{ startX: number; startY: number; vx: number; vy: number } | null>(
@@ -65,7 +74,15 @@ export function StructuredDiagram({
   } | null>(null);
   const [pending, setPendingState] = useState<PendingPort | null>(null);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
-  const [selectedConnId, setSelectedConnId] = useState<string | null>(null);
+  const [internalSelectedConnId, setInternalSelectedConnId] = useState<string | null>(null);
+  const selectedConnId =
+    controlledSelectedConnectionId !== undefined
+      ? controlledSelectedConnectionId
+      : internalSelectedConnId;
+  const setSelectedConnId = (id: string | null) => {
+    setInternalSelectedConnId(id);
+    onSelectConnection?.(id);
+  };
   const [editing, setEditing] = useState<{ connId: string; value: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -249,6 +266,9 @@ export function StructuredDiagram({
   };
 
   const byId = new Map(document.elements.map((el) => [el.id, el]));
+
+  const { onDragOver, onDrop } = usePaletteDrop(onPlaceAt, toWorld);
+
   const preview: ConnectPreview | null = (() => {
     if (!pending || !cursorWorld) return null;
     const fromEl = byId.get(pending.fromId);
@@ -289,6 +309,8 @@ export function StructuredDiagram({
       role="application"
       aria-label="Structured diagram"
       onKeyDown={onKeyDown}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
     >
       <svg
         width="100%"
@@ -302,7 +324,12 @@ export function StructuredDiagram({
         onWheel={onWheel}
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          <ConnectionLayer document={document} byId={byId} preview={preview} />
+          <ConnectionLayer
+            document={document}
+            byId={byId}
+            preview={preview}
+            selectedId={selectedConnId}
+          />
           <EdgeHitPaths
             document={document}
             byId={byId}
@@ -360,38 +387,12 @@ export function StructuredDiagram({
           }}
         />
       ) : null}
-      <div className="absolute bottom-3 left-3 flex items-center gap-1 text-xs">
-        <button
-          type="button"
-          aria-label="Zoom out"
-          className="rounded border bg-transparent px-2 py-1"
-          style={{ borderColor: "var(--border)", background: "var(--background)" }}
-          onClick={() => setView((v) => ({ ...v, k: Math.max(0.1, v.k / 1.2) }))}
-        >
-          −
-        </button>
-        <span aria-label="Zoom level" style={{ color: "var(--muted)" }}>
-          {Math.round(view.k * 100)}%
-        </span>
-        <button
-          type="button"
-          aria-label="Zoom in"
-          className="rounded border px-2 py-1"
-          style={{ borderColor: "var(--border)", background: "var(--background)" }}
-          onClick={() => setView((v) => ({ ...v, k: Math.min(4, v.k * 1.2) }))}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          aria-label="Fit to content"
-          className="rounded border px-2 py-1"
-          style={{ borderColor: "var(--border)", background: "var(--background)" }}
-          onClick={fitToContent}
-        >
-          Fit
-        </button>
-      </div>
+      <CanvasZoomControls
+        k={view.k}
+        onZoomOut={() => setView((v) => ({ ...v, k: Math.max(0.1, v.k / 1.2) }))}
+        onZoomIn={() => setView((v) => ({ ...v, k: Math.min(4, v.k * 1.2) }))}
+        onFit={fitToContent}
+      />
     </div>
   );
 }

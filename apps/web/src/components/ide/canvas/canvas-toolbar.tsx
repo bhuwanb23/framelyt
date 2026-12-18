@@ -26,6 +26,8 @@ export function CanvasToolbar({
   onRedo,
   onDuplicate,
   statusText,
+  paletteOpen,
+  onTogglePalette,
 }: {
   title: string;
   canvasType: string;
@@ -41,6 +43,8 @@ export function CanvasToolbar({
   onRedo: () => void;
   onDuplicate: (() => void) | null;
   statusText: string;
+  paletteOpen?: boolean;
+  onTogglePalette?: () => void;
 }): JSX.Element {
   const toolButton = (value: CanvasTool, label: string) => (
     <button
@@ -133,6 +137,22 @@ export function CanvasToolbar({
       {plainButton("Text", "Add text", () => onSpawn("text"))}
       {plainButton("Shape", "Add shape", () => onSpawn("shape"))}
       {plainButton("Frame", "Add frame", () => onSpawn("frame"))}
+      {onTogglePalette ? (
+        <button
+          type="button"
+          aria-label="Elements palette"
+          aria-pressed={paletteOpen ?? false}
+          className="rounded border px-2 py-1"
+          style={{
+            borderColor: "var(--border)",
+            fontWeight: paletteOpen ? 700 : 400,
+            background: paletteOpen ? "var(--muted)" : "transparent",
+          }}
+          onClick={onTogglePalette}
+        >
+          Elements
+        </button>
+      ) : null}
       <span className="mx-1" style={{ color: "var(--border)" }}>
         |
       </span>

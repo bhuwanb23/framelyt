@@ -17,6 +17,8 @@ import { FreeformCanvas, type CanvasTool } from "./freeform-canvas";
 import { StructuredDiagram } from "./structured-diagram";
 import { CanvasInspector } from "./canvas-inspector";
 import { CanvasToolbar } from "./canvas-toolbar";
+import { ElementsPalette, type PaletteSpec } from "./elements-palette";
+import { buildCanvasElement } from "./spawn-element";
 import { DEFAULT_ELEMENT_SIZES } from "./canvas-elements";
 
 /**
@@ -49,6 +51,8 @@ export function CanvasStudio({
   const [notice, setNotice] = useState<string | null>(null);
   const [tool, setTool] = useState<CanvasTool>("select");
   const [viewMode, setViewMode] = useState<"freeform" | "structured">("freeform");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
@@ -193,43 +197,23 @@ export function CanvasStudio({
     return () => window.removeEventListener("framelyt:canvas-save", handler);
   }, [artifactId, performSave]);
 
-  const spawn = useCallback(
-    (type: CanvasElement["type"]) => {
+  const spawnSpec = useCallback(
+    (spec: PaletteSpec, at?: { x: number; y: number }) => {
       const n = docRef.current.elements.length;
-      const position = { x: 120 + (n % 5) * 40, y: 100 + (n % 4) * 40 };
+      const position = at ?? { x: 120 + (n % 5) * 40, y: 100 + (n % 4) * 40 };
       const id = crypto.randomUUID();
-      const base = { id, position, size: DEFAULT_ELEMENT_SIZES[type] };
-      const element: CanvasElement =
-        type === "sticky"
-          ? { ...base, type, content: { text: "New note" } }
-          : type === "text"
-            ? { ...base, type, content: { text: "Text" } }
-            : type === "shape"
-              ? { ...base, type, content: { shape: "RECTANGLE", label: "Shape" } }
-              : type === "node"
-                ? {
-                    ...base,
-                    type,
-                    content: {
-                      label: "Node",
-                      nodeKind: "PROCESS" as const,
-                      ports: [
-                        { id: "in", side: "LEFT" as const },
-                        { id: "out", side: "RIGHT" as const },
-                      ],
-                    },
-                  }
-                : type === "frame"
-                  ? { ...base, type, content: { title: "Frame" } }
-                  : { ...base, type: "text", content: { text: "Text" } };
+      const element = buildCanvasElement(spec, id, position, DEFAULT_ELEMENT_SIZES[spec.type]);
       applyChange((doc) => {
         doc.elements.push(element);
       });
       setSelectedIds([id]);
+      setSelectedConnectionId(null);
       setTool("select");
     },
     [applyChange],
   );
+
+  const spawn = useCallback((type: CanvasElement["type"]) => spawnSpec({ type }), [spawnSpec]);
 
   const applyLayout = (mode: DiagramLayoutMode) => {
     applyChange((doc) => {
@@ -280,6 +264,7 @@ export function CanvasStudio({
 
   return (
     <section aria-label="Canvas studio" className="flex min-h-0 flex-1 flex-col">
+      <style>{`.canvas-element:focus-visible{outline:2px solid #2563eb;outline-offset:2px}`}</style>
       <CanvasToolbar
         title={title}
         canvasType={canvasType}
@@ -295,6 +280,8 @@ export function CanvasStudio({
         onRedo={redo}
         onDuplicate={handleDuplicate}
         statusText={statusText}
+        paletteOpen={paletteOpen}
+        onTogglePalette={() => setPaletteOpen((open) => !open)}
       />
       {notice ? (
         <p
@@ -316,6 +303,15 @@ export function CanvasStudio({
         </div>
       ) : null}
       <div className="flex min-h-0 flex-1">
+        {paletteOpen ? (
+          <aside
+            aria-label="Elements palette panel"
+            className="w-44 shrink-0 overflow-y-auto border-r"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <ElementsPalette onPlace={(spec) => spawnSpec(spec)} />
+          </aside>
+        ) : null}
         {viewMode === "structured" ? (
           <StructuredDiagram
             document={document}
@@ -324,6 +320,9 @@ export function CanvasStudio({
             onChange={applyChange}
             onUndo={undo}
             onRedo={redo}
+            selectedConnectionId={selectedConnectionId}
+            onSelectConnection={setSelectedConnectionId}
+            onPlaceAt={(spec, world) => spawnSpec(spec, world)}
           />
         ) : (
           <FreeformCanvas
@@ -334,6 +333,9 @@ export function CanvasStudio({
             onChange={applyChange}
             onUndo={undo}
             onRedo={redo}
+            selectedConnectionId={selectedConnectionId}
+            onSelectConnection={setSelectedConnectionId}
+            onPlaceAt={(spec, world) => spawnSpec(spec, world)}
           />
         )}
         <CanvasInspector
@@ -341,6 +343,21 @@ export function CanvasStudio({
           selectedIds={selectedIds}
           onChange={applyChange}
           onDeleteDone={() => setSelectedIds([])}
+          selectedConnection={
+            document.connections.find((c) => c.id === selectedConnectionId) ?? null
+          }
+          onChangeConnection={(connId, mutate) =>
+            applyChange((doc) => {
+              const target = doc.connections.find((c) => c.id === connId);
+              if (target) mutate(target);
+            })
+          }
+          onDeleteConnection={(connId) => {
+            applyChange((doc) => {
+              doc.connections = doc.connections.filter((c) => c.id !== connId);
+            });
+            setSelectedConnectionId(null);
+          }}
         />
       </div>
     </section>

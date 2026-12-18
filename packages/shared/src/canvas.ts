@@ -10,3 +10,4 @@ export * from "./canvas/service.js";
 export * from "./canvas/template.js";
 export * from "./canvas/diagram-layout.js";
 export * from "./canvas/diagram-validation.js";
+export * from "./canvas/template-builders.js";

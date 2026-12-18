@@ -15,13 +15,16 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   createCanvasRequestSchema,
   duplicateCanvasRequestSchema,
+  instantiateCanvasFromTemplateRequestSchema,
   saveCanvasRevisionRequestSchema,
   updateCanvasRequestSchema,
   type CanvasDto,
   type CanvasRevisionDetail,
   type CanvasRevisionSummary,
   type CanvasSummaryDto,
+  type CanvasTemplateSummary,
   type CreateCanvasRequestInput,
+  type InstantiateCanvasFromTemplateRequestInput,
   type DuplicateCanvasRequestInput,
   type SaveCanvasRevisionRequestInput,
   type UpdateCanvasRequestInput,
@@ -59,6 +62,26 @@ export class CanvasController {
     @Param("id") id: string,
   ): Promise<CanvasSummaryDto[]> {
     return this.canvases.listCanvases(req.user?.id ?? "", id);
+  }
+
+  @Get("projects/:id/canvases/templates")
+  @ApiOperation({ summary: "3.6.7: list diagram templates for the gallery" })
+  async listCanvasTemplates(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<CanvasTemplateSummary[]> {
+    return this.canvases.listCanvasTemplates(req.user?.id ?? "", id);
+  }
+
+  @Post("projects/:id/canvases/from-template")
+  @ApiOperation({ summary: "3.6.7: create a canvas from a template (validated revision 1)" })
+  async instantiateFromTemplate(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(instantiateCanvasFromTemplateRequestSchema))
+    body: InstantiateCanvasFromTemplateRequestInput,
+  ): Promise<CanvasDto> {
+    return this.canvases.instantiateFromTemplate(req.user?.id ?? "", id, body);
   }
 
   @Get("canvases/:id")

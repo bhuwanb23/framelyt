@@ -253,3 +253,56 @@ describe("CanvasService (3.6.2)", () => {
     expect(state.revisions).toHaveLength(1);
   });
 });
+
+describe("CanvasService templates (3.6.7)", () => {
+  it("lists twelve template summaries for a project member", async () => {
+    reset();
+    const svc = makeService();
+    const summaries = await svc.listCanvasTemplates("owner", "project-1");
+    expect(summaries).toHaveLength(12);
+    expect(summaries.map((row) => row.id)).toContain("user-journey");
+    expect(summaries.map((row) => row.id)).toContain("impact-effort-matrix");
+  });
+
+  it("instantiates a user journey as a structured canvas at revision 1", async () => {
+    reset();
+    const svc = makeService();
+    const dto = await svc.instantiateFromTemplate("owner", "project-1", {
+      templateId: "user-journey",
+      title: "Onboarding journey",
+    });
+    expect(dto.title).toBe("Onboarding journey");
+    expect(dto.canvasType).toBe("USER_JOURNEY");
+    expect(dto.rendererType).toBe("STRUCTURED_SVG");
+    expect(dto.currentRevision).toBe(1);
+    expect(dto.document.elements.length).toBeGreaterThanOrEqual(6);
+    expect(dto.document.connections.length).toBeGreaterThanOrEqual(1);
+    expect(state.artifacts[0]?.["type"]).toBe("DIAGRAM");
+    expect(state.revisions).toHaveLength(1);
+  });
+
+  it("rejects unknown template ids with a 400 and persists nothing", async () => {
+    reset();
+    const svc = makeService();
+    await expect(
+      svc.instantiateFromTemplate("owner", "project-1", {
+        templateId: "no-such-template",
+        title: "Nope",
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(state.artifacts).toHaveLength(0);
+    expect(state.canvases).toHaveLength(0);
+  });
+
+  it("blocks outsiders from instantiating templates", async () => {
+    reset();
+    const svc = makeService();
+    await expect(
+      svc.instantiateFromTemplate("outsider", "project-1", {
+        templateId: "mind-map",
+        title: "Nope",
+      }),
+    ).rejects.toThrow();
+    expect(state.artifacts).toHaveLength(0);
+  });
+});

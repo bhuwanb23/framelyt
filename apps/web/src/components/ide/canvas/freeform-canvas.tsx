@@ -8,11 +8,15 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type DragEvent as ReactDragEvent,
 } from "react";
 import type { CanvasDocument, CanvasElement } from "@onesource/shared";
 import { CanvasElementView, elementBounds, elementCenter } from "./canvas-elements";
 import { CanvasMinimap, type CanvasViewport } from "./canvas-minimap";
 import { ConnectionLayer, type ConnectPreview } from "./canvas-connections";
+import { EdgeHitPaths } from "./structured-handles";
+import { usePaletteDrop, type PaletteSpec } from "./elements-palette";
+import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
 
 /**
@@ -41,6 +45,9 @@ export function FreeformCanvas({
   onChange,
   onUndo,
   onRedo,
+  selectedConnectionId,
+  onSelectConnection,
+  onPlaceAt,
 }: {
   document: CanvasDocument;
   tool: CanvasTool;
@@ -49,6 +56,9 @@ export function FreeformCanvas({
   onChange: (mutate: (doc: CanvasDocument) => void) => void;
   onUndo: () => void;
   onRedo: () => void;
+  selectedConnectionId?: string | null;
+  onSelectConnection?: (id: string | null) => void;
+  onPlaceAt?: (spec: PaletteSpec, world: { x: number; y: number }) => void;
 }): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<CanvasViewport>({ x: 60, y: 40, k: 1 });
@@ -143,6 +153,7 @@ export function FreeformCanvas({
 
   const onElementPointerDown = (el: CanvasElement, event: ReactPointerEvent<SVGGElement>) => {
     event.stopPropagation();
+    onSelectConnection?.(null);
     (event.target as Element)?.setPointerCapture?.(event.pointerId);
     if (tool === "connect") {
       if (!connectFrom) {
@@ -182,6 +193,7 @@ export function FreeformCanvas({
   };
 
   const onBackgroundPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    onSelectConnection?.(null);
     const world = toWorld(event.clientX, event.clientY);
     if (tool === "draw") {
       setDrawPoints([world]);
@@ -273,6 +285,8 @@ export function FreeformCanvas({
     setDrawPoints(null);
   };
 
+  const { onDragOver, onDrop } = usePaletteDrop(onPlaceAt, toWorld);
+
   const byId = new Map(document.elements.map((el) => [el.id, el]));
   const connectPreview: ConnectPreview | null = (() => {
     if (tool !== "connect" || !connectFrom || !cursorWorld) return null;
@@ -290,6 +304,8 @@ export function FreeformCanvas({
       role="application"
       aria-label="Freeform canvas"
       onKeyDown={onKeyDown}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
     >
       <svg
         width="100%"
@@ -306,7 +322,18 @@ export function FreeformCanvas({
         onWheel={onWheel}
       >
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-          <ConnectionLayer document={document} byId={byId} preview={connectPreview} />
+          <ConnectionLayer
+            document={document}
+            byId={byId}
+            preview={connectPreview}
+            selectedId={selectedConnectionId}
+          />
+          <EdgeHitPaths
+            document={document}
+            byId={byId}
+            onSelectEdge={(id) => onSelectConnection?.(id)}
+            onEditEdge={(id) => onSelectConnection?.(id)}
+          />
           {document.elements.map((el) => (
             <CanvasElementView
               key={el.id}
@@ -341,38 +368,12 @@ export function FreeformCanvas({
           ) : null}
         </g>
       </svg>
-      <div className="absolute bottom-3 left-3 flex items-center gap-1 text-xs">
-        <button
-          type="button"
-          aria-label="Zoom out"
-          className="rounded border bg-transparent px-2 py-1"
-          style={{ borderColor: "var(--border)", background: "var(--background)" }}
-          onClick={() => setView((v) => ({ ...v, k: Math.max(0.1, v.k / 1.2) }))}
-        >
-          −
-        </button>
-        <span aria-label="Zoom level" style={{ color: "var(--muted)" }}>
-          {Math.round(view.k * 100)}%
-        </span>
-        <button
-          type="button"
-          aria-label="Zoom in"
-          className="rounded border px-2 py-1"
-          style={{ borderColor: "var(--border)", background: "var(--background)" }}
-          onClick={() => setView((v) => ({ ...v, k: Math.min(4, v.k * 1.2) }))}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          aria-label="Fit to content"
-          className="rounded border px-2 py-1"
-          style={{ borderColor: "var(--border)", background: "var(--background)" }}
-          onClick={fitToContent}
-        >
-          Fit
-        </button>
-      </div>
+      <CanvasZoomControls
+        k={view.k}
+        onZoomOut={() => setView((v) => ({ ...v, k: Math.max(0.1, v.k / 1.2) }))}
+        onZoomIn={() => setView((v) => ({ ...v, k: Math.min(4, v.k * 1.2) }))}
+        onFit={fitToContent}
+      />
       <div className="absolute bottom-3 right-3">
         <CanvasMinimap
           document={document}

@@ -1,12 +1,14 @@
 "use client";
 
-import type { JSX } from "react";
+import { type DragEvent as ReactDragEvent, type JSX } from "react";
 import {
   productCardEntityTypeSchema,
+  shapeKindSchema,
   type CanvasElement,
   type ProductCardEntityType,
-  type ShapeKind,
 } from "@onesource/shared";
+
+export type ShapeKind = (typeof shapeKindSchema.options)[number];
 
 /**
  * 3.6.6: visual elements palette. Click-to-place (studio spawns at a
@@ -125,4 +127,33 @@ export function ElementsPalette({
       </section>
     </div>
   );
+}
+
+/**
+ * Shared HTML5 drop handling for both viewports: accepts palette
+ * drags (application/x-canvas-palette) and reports the spec plus
+ * the drop point in WORLD coordinates (via the caller's toWorld).
+ */
+export function usePaletteDrop(
+  onPlaceAt: ((spec: PaletteSpec, world: { x: number; y: number }) => void) | undefined,
+  toWorld: (clientX: number, clientY: number) => { x: number; y: number },
+): {
+  onDragOver: (event: ReactDragEvent<HTMLDivElement>) => void;
+  onDrop: (event: ReactDragEvent<HTMLDivElement>) => void;
+} {
+  return {
+    onDragOver: (event) => {
+      if (event.dataTransfer.types.includes(PALETTE_MIME)) event.preventDefault();
+    },
+    onDrop: (event) => {
+      const raw = event.dataTransfer.getData(PALETTE_MIME);
+      if (!raw || !onPlaceAt) return;
+      event.preventDefault();
+      try {
+        onPlaceAt(JSON.parse(raw) as PaletteSpec, toWorld(event.clientX, event.clientY));
+      } catch {
+        // Foreign drop payload; ignore.
+      }
+    },
+  };
 }

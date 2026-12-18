@@ -4,7 +4,9 @@ import type {
   CanvasRevisionSummary,
   CanvasSummaryDto,
   CreateCanvasRequestInput,
+  CanvasTemplateSummary,
   DuplicateCanvasRequestInput,
+  InstantiateCanvasFromTemplateRequestInput,
   SaveCanvasRevisionRequestInput,
   UpdateCanvasRequestInput,
 } from "@onesource/shared";
@@ -70,6 +72,20 @@ export function duplicateCanvas(
   input: DuplicateCanvasRequestInput = {},
 ): Promise<CanvasDto> {
   return apiFetch<CanvasDto>(`/canvases/${canvasId}/duplicate`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listCanvasTemplates(projectId: string): Promise<CanvasTemplateSummary[]> {
+  return apiFetch<CanvasTemplateSummary[]>(`/projects/${projectId}/canvases/templates`);
+}
+
+export function instantiateCanvasFromTemplate(
+  projectId: string,
+  input: InstantiateCanvasFromTemplateRequestInput,
+): Promise<CanvasDto> {
+  return apiFetch<CanvasDto>(`/projects/${projectId}/canvases/from-template`, {
     method: "POST",
     body: JSON.stringify(input),
   });
