@@ -2,16 +2,24 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from "@nes
 import { prisma } from "@onesource/database";
 import {
   competitorReportSchema,
+  customerReportSchema,
   marketReportSchema,
+  opportunityReportSchema,
   parseJsonSafe,
   type CompetitorAnalysisDto,
   type CompetitorCapability,
   type CompetitorCompare,
   type CompetitorProfile,
   type CompetitorReport,
+  type CustomerAnalysisDto,
+  type CustomerReport,
   type MarketAnalysisDto,
   type MarketReport,
   type MarketSizingFigure,
+  type OpportunityAnalysisDto,
+  type OpportunityReport,
+  type OpportunityScoreFramework,
+  type OpportunityScoreInput,
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
@@ -373,6 +381,247 @@ export function diffCompetitorReports(
   return { fromId, toId, profilesAdded, profilesRemoved, capabilityChanges, pricingChanges };
 }
 
+// ---------------------------------------------------------------------------
+// 3.5.11 customer validation (pure, exported for tests). Quotes must appear
+// verbatim in the cited claim; observation counts and sample size are
+// recomputed from the catalog; participant names survive only when a source
+// author matches; small samples are flagged, never generalized.
+// ---------------------------------------------------------------------------
+
+export function validateCustomerReport(
+  report: CustomerReport,
+  claimsById: ReadonlyMap<string, ClaimContext>,
+  sourceIds: ReadonlySet<string>,
+  authorNames: ReadonlySet<string>,
+  generatedAt: string,
+): CustomerReport {
+  const validIds = (ids: string[]): string[] =>
+    [...new Set(ids)].filter((id) => claimsById.has(id));
+  const distinct = (ids: string[]): number => new Set(ids).size;
+  const sections = <T extends { claimIds: string[] }>(items: T[]): T[] =>
+    items
+      .map((item) => ({ ...item, claimIds: validIds(item.claimIds) }))
+      .filter((item) => item.claimIds.length > 0);
+
+  const themes = report.themes.flatMap((theme) => {
+    const claimIds = validIds(theme.claimIds);
+    const quotes = theme.quotes.flatMap((quote) => {
+      const claim = claimsById.get(quote.claimId);
+      if (!claim || quote.sourceId !== claim.sourceId) return [];
+      const haystack = normalizeGroundingText(`${claim.quote ?? ""} ${claim.text}`);
+      if (!haystack.includes(normalizeGroundingText(quote.quote))) return [];
+      return [
+        {
+          ...quote,
+          participantName:
+            quote.participantName && authorNames.has(quote.participantName)
+              ? quote.participantName
+              : null,
+        },
+      ];
+    });
+    if (claimIds.length === 0 && quotes.length === 0) return [];
+    const quoteClaimIds = quotes.map((quote) => quote.claimId);
+    return [
+      {
+        ...theme,
+        claimIds,
+        quotes,
+        supportingObservations: distinct([...claimIds, ...quoteClaimIds]),
+      },
+    ];
+  });
+
+  const sampleClaims = claimsById.size;
+  const smallSample = sampleClaims < 5;
+  return {
+    sampleSize: {
+      sources: sourceIds.size,
+      claims: sampleClaims,
+      participantsReported: authorNames.size,
+    },
+    themes,
+    painPoints: sections(report.painPoints),
+    jobsToBeDone: sections(report.jobsToBeDone),
+    segments: sections(report.segments),
+    contradictions: sections(report.contradictions),
+    gaps: report.gaps.map((gap) => {
+      const claimIds = validIds(gap.claimIds);
+      return { ...gap, claimIds, observations: distinct(claimIds) };
+    }),
+    generalizationWarning: smallSample
+      ? `Small sample: ${sampleClaims} claim(s) from ${sourceIds.size} source(s). Do not generalize these findings to the whole market.`
+      : report.generalizationWarning,
+    generatedAt,
+  };
+}
+
+function toCustomerDto(row: AnalysisRow): CustomerAnalysisDto {
+  const parsed = customerReportSchema.safeParse(
+    parseJsonSafe<Record<string, unknown>>(row.reportJson, {}),
+  );
+  if (!parsed.success) {
+    throw new BadRequestException("Stored customer analysis snapshot is unreadable.");
+  }
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    kind: "CUSTOMER",
+    runId: row.runId,
+    report: parsed.data,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 3.5.12 opportunity gating + scoring (pure, exported for tests). Scores are
+// computed here from typed inputs; AI_PROPOSED vs HUMAN_ENTERED origins are
+// preserved so inferred numbers are never presented as human judgments.
+// ---------------------------------------------------------------------------
+
+export function computeOpportunityScore(
+  framework: OpportunityScoreFramework,
+  inputs: OpportunityScoreInput[],
+): number | null {
+  const byKey = new Map<string, number>();
+  for (const input of inputs) byKey.set(input.key.trim().toLowerCase(), input.value);
+  const get = (key: string): number | undefined => byKey.get(key);
+  let raw: number | null = null;
+  if (framework === "RICE") {
+    const reach = get("reach");
+    const impact = get("impact");
+    const confidence = get("confidence");
+    const effort = get("effort");
+    raw =
+      reach !== undefined &&
+      impact !== undefined &&
+      confidence !== undefined &&
+      effort !== undefined &&
+      effort > 0
+        ? (reach * impact * (confidence / 100)) / effort
+        : null;
+  } else if (framework === "ICE") {
+    const impact = get("impact");
+    const confidence = get("confidence");
+    const ease = get("ease");
+    raw =
+      impact !== undefined && confidence !== undefined && ease !== undefined
+        ? impact * confidence * ease
+        : null;
+  } else {
+    raw = inputs.length > 0 ? inputs.reduce((sum, input) => sum + input.value, 0) : null;
+  }
+  if (raw === null || !Number.isFinite(raw)) return null;
+  return Math.round(raw * 100) / 100;
+}
+
+const EVIDENCE_STATUS_WEIGHT: Record<string, number> = {
+  SUPPORTED: 1,
+  PARTIALLY_SUPPORTED: 0.5,
+  UNVERIFIED: 0.25,
+  CONTRADICTED: -0.5,
+};
+
+export function validateOpportunityReport(
+  report: OpportunityReport,
+  claimStatusById: ReadonlyMap<string, string>,
+  options: {
+    framework?: OpportunityScoreFramework;
+    humanScores?: ReadonlyMap<string, { key: string; value: number }[]>;
+  },
+  generatedAt: string,
+): OpportunityReport {
+  const valid = (ids: string[]): string[] =>
+    [...new Set(ids)].filter((id) => claimStatusById.has(id));
+  let droppedCount = 0;
+  const kept: OpportunityReport["opportunities"] = [];
+
+  for (const opp of report.opportunities) {
+    const claimIds = valid(opp.claimIds);
+    const assumptions = opp.assumptions.map((assumption) => ({
+      ...assumption,
+      claimId:
+        assumption.claimId && claimStatusById.has(assumption.claimId) ? assumption.claimId : null,
+    }));
+    const experiments = opp.validationExperiments
+      .map((experiment) => ({ ...experiment, claimIds: valid(experiment.claimIds) }))
+      .filter((experiment) => experiment.claimIds.length > 0);
+    if (
+      claimIds.length === 0 ||
+      assumptions.length === 0 ||
+      opp.risks.length === 0 ||
+      experiments.length === 0
+    ) {
+      droppedCount += 1;
+      continue;
+    }
+    const framework = options.framework ?? opp.scoreInputs.framework;
+    let inputs: OpportunityScoreInput[] = opp.scoreInputs.inputs.map((input) => ({
+      key: input.key.trim(),
+      value: input.value,
+      origin: input.origin,
+    }));
+    const human = options.humanScores?.get(opp.title);
+    if (human && human.length > 0) {
+      const humanKeys = new Set(human.map((h) => h.key.trim().toLowerCase()));
+      inputs = [
+        ...inputs.filter((input) => !humanKeys.has(input.key.trim().toLowerCase())),
+        ...human.map((h) => ({
+          key: h.key.trim(),
+          value: h.value,
+          origin: "HUMAN_ENTERED" as const,
+        })),
+      ];
+    }
+    let raw = 0;
+    let supportingClaims = 0;
+    let contradictingClaims = 0;
+    for (const id of claimIds) {
+      const status = claimStatusById.get(id) ?? "UNVERIFIED";
+      if (status === "CONTRADICTED") contradictingClaims += 1;
+      else supportingClaims += 1;
+      raw += EVIDENCE_STATUS_WEIGHT[status] ?? 0.25;
+    }
+    const denom = supportingClaims + contradictingClaims;
+    const strengthScore = denom === 0 ? 0 : Math.round(Math.min(1, Math.max(0, raw / denom)) * 100);
+    kept.push({
+      ...opp,
+      claimIds,
+      assumptions,
+      validationExperiments: experiments,
+      feasibility: { ...opp.feasibility, claimIds: valid(opp.feasibility.claimIds) },
+      evidenceStrength: { score: strengthScore, supportingClaims, contradictingClaims },
+      scoreInputs: { framework, inputs },
+      score: computeOpportunityScore(framework, inputs),
+    });
+  }
+  kept.sort(
+    (a, b) =>
+      (b.score ?? Number.NEGATIVE_INFINITY) - (a.score ?? Number.NEGATIVE_INFINITY) ||
+      b.evidenceStrength.score - a.evidenceStrength.score,
+  );
+  return { opportunities: kept, droppedCount, generatedAt };
+}
+
+function toOpportunityDto(row: AnalysisRow): OpportunityAnalysisDto {
+  const parsed = opportunityReportSchema.safeParse(
+    parseJsonSafe<Record<string, unknown>>(row.reportJson, {}),
+  );
+  if (!parsed.success) {
+    throw new BadRequestException("Stored opportunity analysis snapshot is unreadable.");
+  }
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    kind: "OPPORTUNITY",
+    runId: row.runId,
+    report: parsed.data,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
 function toCompetitorDto(row: AnalysisRow): CompetitorAnalysisDto {
   const parsed = competitorReportSchema.safeParse(
     parseJsonSafe<Record<string, unknown>>(row.reportJson, {}),
@@ -683,5 +932,251 @@ export class ResearchEnginesService {
       toCompetitorDto(fromRow as AnalysisRow).report,
       toCompetitorDto(toRow as AnalysisRow).report,
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.5.11: lean Customer Research Engine.
+  // -------------------------------------------------------------------------
+
+  async generateCustomerAnalysis(
+    userId: string,
+    sessionId: string,
+    runId: string | null,
+  ): Promise<CustomerAnalysisDto> {
+    const { session, project } = await this.loadSession(userId, sessionId, true);
+    if (runId) {
+      const run = await prisma.researchRun.findUnique({ where: { id: runId } });
+      if (!run || run.sessionId !== session.id) {
+        throw new BadRequestException("runId does not belong to this session.");
+      }
+    }
+    const [claims, sources] = await Promise.all([
+      prisma.researchClaim.findMany({
+        where: { sessionId: session.id, status: { not: "OUTDATED" } },
+        orderBy: { createdAt: "asc" },
+        take: 40,
+        select: { id: true, text: true, quote: true, sourceId: true },
+      }),
+      prisma.researchSource.findMany({
+        where: { sessionId: session.id },
+        orderBy: { createdAt: "asc" },
+        take: 40,
+        select: { id: true, title: true, author: true },
+      }),
+    ]);
+    if (claims.length === 0) {
+      throw new BadRequestException(
+        "Capture customer evidence sources and extract claims before generating a customer analysis.",
+      );
+    }
+    const result = await this.ai.generateStructured({
+      messages: [
+        {
+          role: "system",
+          content:
+            "You synthesize customer research ONLY from the catalogued claims and sources. " +
+            'Return ONLY JSON: {"sampleSize":{"sources":0,"claims":0,"participantsReported":0},' +
+            '"themes":[{"name":"...","statement":"...","sentiment":"POSITIVE|NEGATIVE|MIXED|NEUTRAL",' +
+            '"claimIds":["..."],"supportingObservations":0,"quotes":[{"claimId":"...","quote":"...","sourceId":"...","participantName":null}]}],' +
+            '"painPoints":[{"statement":"...","claimIds":["..."]}],"jobsToBeDone":[],"segments":[],' +
+            '"contradictions":[],"gaps":[{"area":"...","reason":"...","claimIds":[],"observations":0}],' +
+            '"generalizationWarning":null,"generatedAt":"..."}. Rules: quotes must be copied verbatim from ' +
+            "the cited claim; participantName only when a source author names that person — never invent " +
+            "participants; distinguish customer statements from your interpretation; never generalize a " +
+            "small sample to an entire market.",
+        },
+        {
+          role: "user",
+          content: [
+            "RESEARCH_CUSTOMER_JSON_REQUEST",
+            `Research question: ${session.question}`,
+            ...claims.map((claim) => `CLAIM ${claim.id}: ${claim.text}`),
+            ...claims.map((claim) => `CLAIMSOURCE ${claim.id}: ${claim.sourceId}`),
+            ...sources.map(
+              (source) =>
+                `SOURCE ${source.id}: ${source.title}${source.author ? ` (author: ${source.author})` : ""}`,
+            ),
+          ].join("\n"),
+        },
+      ],
+    });
+    const parsed = customerReportSchema.safeParse(result.data);
+    if (!parsed.success) {
+      throw new BadRequestException(
+        "AI customer synthesis returned an invalid report. Nothing was saved.",
+      );
+    }
+    const claimsById = new Map<string, ClaimContext>(
+      claims.map((claim) => [claim.id, claim as ClaimContext]),
+    );
+    const authorNames = new Set(
+      sources.flatMap((source) => (source.author ? [source.author] : [])),
+    );
+    const report = validateCustomerReport(
+      parsed.data,
+      claimsById,
+      new Set(sources.map((s) => s.id)),
+      authorNames,
+      new Date().toISOString(),
+    );
+    const row = await prisma.researchAnalysis.create({
+      data: {
+        sessionId: session.id,
+        kind: "CUSTOMER",
+        runId,
+        reportJson: JSON.stringify(report),
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.customer_analysis.created",
+      "research_analysis",
+      row.id,
+      project.workspaceId,
+      { sessionId: session.id, runId },
+    );
+    return toCustomerDto(row as AnalysisRow);
+  }
+
+  async listCustomerAnalyses(userId: string, sessionId: string): Promise<CustomerAnalysisDto[]> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const rows = await prisma.researchAnalysis.findMany({
+      where: { sessionId: session.id, kind: "CUSTOMER" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return rows.map((row) => toCustomerDto(row as AnalysisRow));
+  }
+
+  async getCustomerAnalysis(
+    userId: string,
+    sessionId: string,
+    analysisId: string,
+  ): Promise<CustomerAnalysisDto> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const row = await prisma.researchAnalysis.findUnique({ where: { id: analysisId } });
+    if (!row || row.sessionId !== session.id || row.kind !== "CUSTOMER") {
+      throw new NotFoundException("Customer analysis not found in this session.");
+    }
+    return toCustomerDto(row as AnalysisRow);
+  }
+
+  // -------------------------------------------------------------------------
+  // 3.5.12: lean Product Opportunity Engine.
+  // -------------------------------------------------------------------------
+
+  async generateOpportunityAnalysis(
+    userId: string,
+    sessionId: string,
+    runId: string | null,
+    framework: OpportunityScoreFramework | undefined,
+    humanScores: { title: string; inputs: { key: string; value: number }[] }[] | undefined,
+  ): Promise<OpportunityAnalysisDto> {
+    const { session, project } = await this.loadSession(userId, sessionId, true);
+    if (runId) {
+      const run = await prisma.researchRun.findUnique({ where: { id: runId } });
+      if (!run || run.sessionId !== session.id) {
+        throw new BadRequestException("runId does not belong to this session.");
+      }
+    }
+    const claims = await prisma.researchClaim.findMany({
+      where: { sessionId: session.id, status: { not: "OUTDATED" } },
+      orderBy: { createdAt: "asc" },
+      take: 40,
+      select: { id: true, text: true, status: true },
+    });
+    if (claims.length === 0) {
+      throw new BadRequestException(
+        "Capture evidence sources and extract claims before generating opportunities.",
+      );
+    }
+    const result = await this.ai.generateStructured({
+      messages: [
+        {
+          role: "system",
+          content:
+            "You propose product opportunities ONLY from the catalogued claims. Return ONLY JSON: " +
+            '{"opportunities":[{"title":"...","problem":"...","targetSegment":"...","claimIds":["..."],' +
+            '"alternatives":["..."],"solutionDirection":"...","differentiationHypothesis":"...",' +
+            '"assumptions":[{"statement":"...","claimId":"..."}],"risks":["..."],' +
+            '"validationExperiments":[{"name":"...","hypothesis":"...","metric":"...","claimIds":["..."]}],' +
+            '"feasibility":{"notes":["..."],"claimIds":["..."]},' +
+            '"evidenceStrength":{"score":0,"supportingClaims":0,"contradictingClaims":0},' +
+            '"scoreInputs":{"framework":"RICE|ICE|CUSTOM","inputs":[{"key":"reach","value":0,"origin":"AI_PROPOSED"}]},"score":null}],' +
+            '"droppedCount":0,"generatedAt":"..."}. Every opportunity MUST cite claimIds from the catalog, ' +
+            "state at least one assumption and risk, and name a validation experiment. RICE keys: reach, impact, " +
+            "confidence (0-100), effort. ICE keys: impact, confidence, ease. Mark every score input AI_PROPOSED — " +
+            "never present inferred inputs as human judgments. Scores are computed by the server; do not compute them.",
+        },
+        {
+          role: "user",
+          content: [
+            "RESEARCH_OPPORTUNITY_JSON_REQUEST",
+            `Research question: ${session.question}`,
+            ...(framework ? [`Requested framework: ${framework}`] : []),
+            ...claims.map((claim) => `CLAIM ${claim.id}: ${claim.text}`),
+          ].join("\n"),
+        },
+      ],
+    });
+    const parsed = opportunityReportSchema.safeParse(result.data);
+    if (!parsed.success) {
+      throw new BadRequestException(
+        "AI opportunity synthesis returned an invalid report. Nothing was saved.",
+      );
+    }
+    const humanMap = new Map<string, { key: string; value: number }[]>();
+    for (const entry of humanScores ?? []) humanMap.set(entry.title, entry.inputs);
+    const report = validateOpportunityReport(
+      parsed.data,
+      new Map(claims.map((claim) => [claim.id, claim.status])),
+      { framework, humanScores: humanMap },
+      new Date().toISOString(),
+    );
+    const row = await prisma.researchAnalysis.create({
+      data: {
+        sessionId: session.id,
+        kind: "OPPORTUNITY",
+        runId,
+        reportJson: JSON.stringify(report),
+        createdBy: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "research.opportunity_analysis.created",
+      "research_analysis",
+      row.id,
+      project.workspaceId,
+      { sessionId: session.id, runId },
+    );
+    return toOpportunityDto(row as AnalysisRow);
+  }
+
+  async listOpportunityAnalyses(
+    userId: string,
+    sessionId: string,
+  ): Promise<OpportunityAnalysisDto[]> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const rows = await prisma.researchAnalysis.findMany({
+      where: { sessionId: session.id, kind: "OPPORTUNITY" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return rows.map((row) => toOpportunityDto(row as AnalysisRow));
+  }
+
+  async getOpportunityAnalysis(
+    userId: string,
+    sessionId: string,
+    analysisId: string,
+  ): Promise<OpportunityAnalysisDto> {
+    const { session } = await this.loadSession(userId, sessionId, false);
+    const row = await prisma.researchAnalysis.findUnique({ where: { id: analysisId } });
+    if (!row || row.sessionId !== session.id || row.kind !== "OPPORTUNITY") {
+      throw new NotFoundException("Opportunity analysis not found in this session.");
+    }
+    return toOpportunityDto(row as AnalysisRow);
   }
 }

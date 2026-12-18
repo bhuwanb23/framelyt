@@ -356,6 +356,200 @@ function applyCompetitorBlueprint(plan: ResearchPlan): ResearchPlan {
   return { ...plan, steps, searchQueries, coverageCriteria };
 }
 
+/**
+ * 3.5.11: deterministic CUSTOMER blueprint (§14 areas): segments, evidence
+ * collection, jobs-to-be-done, pain-point themes + sentiment, contradictory
+ * feedback, research gaps. Quotes stay verbatim; small samples are flagged.
+ */
+function applyCustomerBlueprint(plan: ResearchPlan): ResearchPlan {
+  const step = (
+    n: number,
+    objective: string,
+    questions: string[],
+    dependencies: string[],
+    outputs: string[],
+    criteria: string[],
+  ): ResearchPlanStep => ({
+    id: `step-${n}`,
+    objective,
+    capability: "CUSTOMER",
+    requiredTools: ["knowledge.search", "web.search", "web.fetch_page"],
+    expectedOutput: outputs[0] ?? "Step output",
+    completionCondition: criteria[0] ?? "Step criteria met",
+    questions,
+    sourceTypes: ["PRODUCT_BRAIN", "WEB"],
+    dependencies,
+    expectedOutputs: outputs,
+    completionCriteria: criteria,
+  });
+  const steps: ResearchPlanStep[] = [
+    step(
+      1,
+      "Identify customer segments in the evidence",
+      ["Which segments appear in the evidence?", "How are they represented?"],
+      [],
+      ["Segment map"],
+      ["Segments named only where evidence exists"],
+    ),
+    step(
+      2,
+      "Collect customer evidence (interviews, reviews, tickets, notes)",
+      ["What verbatim feedback exists?", "Whose words are preserved?"],
+      ["step-1"],
+      ["Collected customer evidence"],
+      ["Quotes preserved verbatim with source attribution"],
+    ),
+    step(
+      3,
+      "Extract jobs-to-be-done",
+      ["What job is the customer hiring the product for?", "What progress defines success?"],
+      ["step-2"],
+      ["JTBD statements"],
+      ["Jobs linked to supporting observations"],
+    ),
+    step(
+      4,
+      "Extract pain-point themes with sentiment",
+      ["Which pain points recur?", "What is the sentiment per segment?"],
+      ["step-2"],
+      ["Themes with supporting counts"],
+      ["Every theme reports its supporting observation count"],
+    ),
+    step(
+      5,
+      "Detect contradictory feedback",
+      ["Where do customers disagree?", "Which segments conflict?"],
+      ["step-4"],
+      ["Contradictions documented"],
+      ["Contradictory statements cited side by side"],
+    ),
+    step(
+      6,
+      "Identify research gaps and sample limits",
+      ["Which segments or questions lack evidence?", "Is the sample large enough to generalize?"],
+      ["step-3", "step-4"],
+      ["Gap list with sample-size assessment"],
+      ["Small samples flagged instead of generalized"],
+    ),
+  ];
+  const blueprintQueries = [
+    "customer interview pain points verbatim",
+    "jobs to be done customer feedback",
+    "customer complaints reviews tickets themes",
+  ];
+  const searchQueries = [...new Set([...plan.searchQueries, ...blueprintQueries])].slice(0, 30);
+  const coverageCriteria = [
+    ...new Set([
+      ...plan.coverageCriteria,
+      "Themes linked to verbatim customer quotes",
+      "Supporting observation counts reported per theme",
+      "Small samples flagged instead of generalized",
+    ]),
+  ].slice(0, 20);
+  return { ...plan, steps, searchQueries, coverageCriteria };
+}
+
+/**
+ * 3.5.12: deterministic PRODUCT_DISCOVERY blueprint for the Opportunity
+ * Engine: unmet needs → problem/segment mapping → alternatives → solution
+ * directions → evidence strength → validation experiments → ranking.
+ */
+function applyOpportunityBlueprint(plan: ResearchPlan): ResearchPlan {
+  const step = (
+    n: number,
+    objective: string,
+    questions: string[],
+    dependencies: string[],
+    outputs: string[],
+    criteria: string[],
+  ): ResearchPlanStep => ({
+    id: `step-${n}`,
+    objective,
+    capability: "PRODUCT_DISCOVERY",
+    requiredTools: ["knowledge.search", "web.search", "web.fetch_page"],
+    expectedOutput: outputs[0] ?? "Step output",
+    completionCondition: criteria[0] ?? "Step criteria met",
+    questions,
+    sourceTypes: ["PRODUCT_BRAIN", "WEB"],
+    dependencies,
+    expectedOutputs: outputs,
+    completionCriteria: criteria,
+  });
+  const steps: ResearchPlanStep[] = [
+    step(
+      1,
+      "Review existing evidence for unmet needs",
+      ["Where is evidence of unmet need strongest?", "Which problems recur?"],
+      [],
+      ["Unmet-need shortlist"],
+      ["Needs grounded in cited claims"],
+    ),
+    step(
+      2,
+      "Map problems to segments and jobs",
+      ["Who has each problem?", "What job are they trying to complete?"],
+      ["step-1"],
+      ["Problem-segment map"],
+      ["Each problem names its segment and job"],
+    ),
+    step(
+      3,
+      "Survey existing alternatives and workarounds",
+      ["What do customers use today?", "Where do alternatives fall short?"],
+      ["step-1"],
+      ["Alternatives analysis"],
+      ["Alternatives listed with evidence"],
+    ),
+    step(
+      4,
+      "Draft solution directions and differentiation hypotheses",
+      ["What could solve this?", "Why would it win?"],
+      ["step-2", "step-3"],
+      ["Solution directions"],
+      ["Each direction states a differentiation hypothesis"],
+    ),
+    step(
+      5,
+      "Assess evidence strength per opportunity",
+      ["How strong is the supporting evidence?", "What contradicts it?"],
+      ["step-2"],
+      ["Evidence-strength assessment"],
+      ["Strength computed from claim statuses, not asserted"],
+    ),
+    step(
+      6,
+      "Draft validation experiments",
+      ["How could each hypothesis be tested cheaply?", "What metric decides?"],
+      ["step-4"],
+      ["Validation plans"],
+      ["Every opportunity has a concrete experiment and metric"],
+    ),
+    step(
+      7,
+      "Rank opportunities with transparent scoring",
+      ["How do opportunities compare?", "Which inputs are inferred vs human?"],
+      ["step-5", "step-6"],
+      ["Ranked opportunities"],
+      ["Scores computed server-side with input origins shown"],
+    ),
+  ];
+  const blueprintQueries = [
+    "unmet customer needs product opportunities",
+    "existing alternatives workarounds complaints",
+    "product validation experiments hypotheses",
+  ];
+  const searchQueries = [...new Set([...plan.searchQueries, ...blueprintQueries])].slice(0, 30);
+  const coverageCriteria = [
+    ...new Set([
+      ...plan.coverageCriteria,
+      "Every opportunity cites supporting evidence claims",
+      "Every opportunity has assumptions, risks, and validation experiments",
+      "Scores computed server-side with input origins shown",
+    ]),
+  ].slice(0, 20);
+  return { ...plan, steps, searchQueries, coverageCriteria };
+}
+
 /** 3.5.4: session-derived scope fields. Never invented by the model. */
 function sessionScopeFields(
   session: SessionRow,
@@ -668,6 +862,10 @@ export class ResearchService {
     if (session.capability === "MARKET") return applyMarketBlueprint(plan);
     // 3.5.10: COMPETITOR sessions get the deterministic competitor blueprint.
     if (session.capability === "COMPETITOR") return applyCompetitorBlueprint(plan);
+    // 3.5.11: CUSTOMER sessions get the deterministic customer blueprint.
+    if (session.capability === "CUSTOMER") return applyCustomerBlueprint(plan);
+    // 3.5.12: PRODUCT_DISCOVERY sessions get the opportunity blueprint.
+    if (session.capability === "PRODUCT_DISCOVERY") return applyOpportunityBlueprint(plan);
     return plan;
   }
 

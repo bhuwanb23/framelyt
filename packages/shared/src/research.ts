@@ -940,6 +940,253 @@ export const competitorCompareSchema = z
   .strict();
 export type CompetitorCompare = z.infer<typeof competitorCompareSchema>;
 
+// ---------------------------------------------------------------------------
+// 3.5.11: Customer Research Engine. Themes link to verbatim customer quotes;
+// supporting-observation counts are recomputed server-side from valid claim
+// links; participant names survive only when a source actually attributes
+// them (participants are never fabricated); small samples carry an explicit
+// generalization warning instead of market-wide claims.
+// ---------------------------------------------------------------------------
+
+export const customerSentimentSchema = z.enum(["POSITIVE", "NEGATIVE", "MIXED", "NEUTRAL"]);
+export type CustomerSentiment = z.infer<typeof customerSentimentSchema>;
+
+export const customerQuoteSchema = z
+  .object({
+    claimId: idSchema,
+    quote: z.string().trim().min(1).max(1000),
+    sourceId: idSchema,
+    participantName: z.string().trim().min(1).max(200).nullable().default(null),
+  })
+  .strict();
+export type CustomerQuote = z.infer<typeof customerQuoteSchema>;
+
+export const customerThemeSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    statement: z.string().trim().min(1).max(1000),
+    sentiment: customerSentimentSchema,
+    claimIds: z.array(idSchema).max(20).default([]),
+    /** Server-recomputed distinct valid claim count; gateway values ignored. */
+    supportingObservations: z.number().int().min(0).default(0),
+    quotes: z.array(customerQuoteSchema).max(10).default([]),
+  })
+  .strict();
+export type CustomerTheme = z.infer<typeof customerThemeSchema>;
+
+export const customerSectionItemSchema = z
+  .object({
+    statement: z.string().trim().min(1).max(1000),
+    claimIds: z.array(idSchema).max(20).default([]),
+  })
+  .strict();
+export type CustomerSectionItem = z.infer<typeof customerSectionItemSchema>;
+
+export const customerSegmentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    claimIds: z.array(idSchema).max(20).default([]),
+    sentiment: customerSentimentSchema,
+  })
+  .strict();
+export type CustomerSegment = z.infer<typeof customerSegmentSchema>;
+
+export const customerGapSchema = z
+  .object({
+    area: z.string().trim().min(1).max(200),
+    reason: z.string().trim().min(1).max(1000),
+    claimIds: z.array(idSchema).max(20).default([]),
+    /** Server-recomputed from valid claimIds. */
+    observations: z.number().int().min(0).default(0),
+  })
+  .strict();
+export type CustomerGap = z.infer<typeof customerGapSchema>;
+
+export const customerReportSchema = z
+  .object({
+    /** Server-computed from the catalogued evidence; gateway values ignored. */
+    sampleSize: z
+      .object({
+        sources: z.number().int().min(0),
+        claims: z.number().int().min(0),
+        participantsReported: z.number().int().min(0),
+      })
+      .strict(),
+    themes: z.array(customerThemeSchema).max(20).default([]),
+    painPoints: z.array(customerSectionItemSchema).max(20).default([]),
+    jobsToBeDone: z.array(customerSectionItemSchema).max(20).default([]),
+    segments: z.array(customerSegmentSchema).max(20).default([]),
+    contradictions: z.array(customerSectionItemSchema).max(20).default([]),
+    gaps: z.array(customerGapSchema).max(20).default([]),
+    generalizationWarning: z.string().trim().min(1).max(1000).nullable().default(null),
+    generatedAt: timestampSchema,
+  })
+  .strict();
+export type CustomerReport = z.infer<typeof customerReportSchema>;
+
+export const generateCustomerAnalysisRequestSchema = z
+  .object({
+    runId: idSchema.nullable().optional(),
+  })
+  .strict();
+export type GenerateCustomerAnalysisRequestInput = z.infer<
+  typeof generateCustomerAnalysisRequestSchema
+>;
+
+/** Persisted customer analysis snapshot (3.5.11 `research_analyses` row). */
+export const customerAnalysisDtoSchema = z
+  .object({
+    id: idSchema,
+    sessionId: idSchema,
+    kind: z.literal("CUSTOMER"),
+    runId: idSchema.nullable(),
+    report: customerReportSchema,
+    createdBy: idSchema,
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type CustomerAnalysisDto = z.infer<typeof customerAnalysisDtoSchema>;
+
+// ---------------------------------------------------------------------------
+// 3.5.12: Product Opportunity Engine. Every recommended opportunity must
+// pass a server-side gate (valid evidence, assumptions, risks, validation
+// experiments). Evidence strength and prioritization scores are computed
+// deterministically by the server from typed inputs whose origin
+// (AI_PROPOSED vs HUMAN_ENTERED) is preserved and displayed — inferred
+// scores are never presented as human judgments.
+// ---------------------------------------------------------------------------
+
+export const opportunityScoreFrameworkSchema = z.enum(["RICE", "ICE", "CUSTOM"]);
+export type OpportunityScoreFramework = z.infer<typeof opportunityScoreFrameworkSchema>;
+
+export const opportunityScoreInputOriginSchema = z.enum(["AI_PROPOSED", "HUMAN_ENTERED"]);
+export type OpportunityScoreInputOrigin = z.infer<typeof opportunityScoreInputOriginSchema>;
+
+export const opportunityScoreInputSchema = z
+  .object({
+    key: z.string().trim().min(1).max(50),
+    value: z.number().finite(),
+    origin: opportunityScoreInputOriginSchema,
+  })
+  .strict();
+export type OpportunityScoreInput = z.infer<typeof opportunityScoreInputSchema>;
+
+export const opportunityScoreInputsSchema = z
+  .object({
+    framework: opportunityScoreFrameworkSchema,
+    inputs: z.array(opportunityScoreInputSchema).max(8).default([]),
+  })
+  .strict();
+export type OpportunityScoreInputs = z.infer<typeof opportunityScoreInputsSchema>;
+
+export const opportunityAssumptionSchema = z
+  .object({
+    statement: z.string().trim().min(1).max(1000),
+    claimId: idSchema.nullable().default(null),
+  })
+  .strict();
+export type OpportunityAssumption = z.infer<typeof opportunityAssumptionSchema>;
+
+export const opportunityExperimentSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    hypothesis: z.string().trim().min(1).max(1000),
+    metric: z.string().trim().min(1).max(200),
+    claimIds: z.array(idSchema).max(10).default([]),
+  })
+  .strict();
+export type OpportunityExperiment = z.infer<typeof opportunityExperimentSchema>;
+
+export const opportunityEvidenceStrengthSchema = z
+  .object({
+    /** Server-computed 0–100 from linked claim statuses. */
+    score: z.number().min(0).max(100),
+    supportingClaims: z.number().int().min(0),
+    contradictingClaims: z.number().int().min(0),
+  })
+  .strict();
+export type OpportunityEvidenceStrength = z.infer<typeof opportunityEvidenceStrengthSchema>;
+
+export const opportunitySchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    problem: z.string().trim().min(1).max(1000),
+    targetSegment: z.string().trim().min(1).max(300),
+    claimIds: z.array(idSchema).max(20).default([]),
+    alternatives: z.array(z.string().trim().min(1).max(300)).max(10).default([]),
+    solutionDirection: z.string().trim().min(1).max(1000),
+    differentiationHypothesis: z.string().trim().min(1).max(1000),
+    assumptions: z.array(opportunityAssumptionSchema).max(10).default([]),
+    risks: z.array(z.string().trim().min(1).max(500)).max(10).default([]),
+    validationExperiments: z.array(opportunityExperimentSchema).max(10).default([]),
+    feasibility: z
+      .object({
+        notes: z.array(z.string().trim().min(1).max(500)).max(10).default([]),
+        claimIds: z.array(idSchema).max(10).default([]),
+      })
+      .strict(),
+    evidenceStrength: opportunityEvidenceStrengthSchema,
+    scoreInputs: opportunityScoreInputsSchema,
+    /** Server-computed from scoreInputs; null when required inputs are missing. */
+    score: z.number().finite().nullable().default(null),
+  })
+  .strict();
+export type Opportunity = z.infer<typeof opportunitySchema>;
+
+export const opportunityReportSchema = z
+  .object({
+    opportunities: z.array(opportunitySchema).max(20).default([]),
+    /** Server-counted opportunities dropped by the evidence/gate validation. */
+    droppedCount: z.number().int().min(0).default(0),
+    generatedAt: timestampSchema,
+  })
+  .strict();
+export type OpportunityReport = z.infer<typeof opportunityReportSchema>;
+
+export const generateOpportunityAnalysisRequestSchema = z
+  .object({
+    runId: idSchema.nullable().optional(),
+    framework: opportunityScoreFrameworkSchema.optional(),
+    humanScores: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(200),
+            inputs: z
+              .array(
+                z
+                  .object({
+                    key: z.string().trim().min(1).max(50),
+                    value: z.number().finite(),
+                  })
+                  .strict(),
+              )
+              .max(8),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+export type GenerateOpportunityAnalysisRequestInput = z.infer<
+  typeof generateOpportunityAnalysisRequestSchema
+>;
+
+/** Persisted opportunity analysis snapshot (3.5.12 `research_analyses` row). */
+export const opportunityAnalysisDtoSchema = z
+  .object({
+    id: idSchema,
+    sessionId: idSchema,
+    kind: z.literal("OPPORTUNITY"),
+    runId: idSchema.nullable(),
+    report: opportunityReportSchema,
+    createdBy: idSchema,
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type OpportunityAnalysisDto = z.infer<typeof opportunityAnalysisDtoSchema>;
+
 export interface ResearchService {
   create(context: ResearchActorContext, input: CreateResearchInput): Promise<ResearchSessionDto>;
   plan(context: ResearchActorContext, sessionId: string): Promise<ResearchPlan>;

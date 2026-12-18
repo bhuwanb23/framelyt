@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type {
   CompetitorProfile,
   CompetitorReport,
+  CustomerReport,
   MarketReport,
   MarketSizingFigure,
 } from "@onesource/shared";
 import {
   diffCompetitorReports,
   validateCompetitorProfile,
+  validateCustomerReport,
   validateMarketFigure,
   validateMarketReport,
 } from "./research-engines.service.js";
@@ -478,5 +480,152 @@ describe("diffCompetitorReports (3.5.10)", () => {
     expect(diff.profilesRemoved).toEqual([]);
     expect(diff.capabilityChanges).toEqual([]);
     expect(diff.pricingChanges).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3.5.11: customer grounding — verbatim quotes, recomputed counts, no
+// fabricated participants, small samples flagged instead of generalized.
+// ---------------------------------------------------------------------------
+
+const customerClaims = new Map([
+  [
+    "claim-1",
+    {
+      id: "claim-1",
+      text: "A rival offers a free plan for teams of up to five people.",
+      quote: "A rival offers a free plan for teams of up to five people.",
+      sourceId: "source-1",
+    },
+  ],
+  [
+    "claim-2",
+    {
+      id: "claim-2",
+      text: "Paid pricing starts at twenty four dollars per user each month.",
+      quote: "Paid pricing starts at twenty four dollars per user each month.",
+      sourceId: "source-1",
+    },
+  ],
+]);
+const customerSources = new Set(["source-1"]);
+const customerAuthors = new Set(["Jane Doe"]);
+
+function customerReport(overrides: Partial<CustomerReport>): CustomerReport {
+  return {
+    sampleSize: { sources: 999, claims: 999, participantsReported: 999 },
+    themes: [],
+    painPoints: [],
+    jobsToBeDone: [],
+    segments: [],
+    contradictions: [],
+    gaps: [],
+    generalizationWarning: null,
+    generatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("validateCustomerReport (3.5.11)", () => {
+  it("recomputes counts and sample size, keeps verbatim quotes, strips fabricated participants", () => {
+    const out = validateCustomerReport(
+      customerReport({
+        themes: [
+          {
+            name: "Free tier value",
+            statement: "Customers value the free plan.",
+            sentiment: "POSITIVE",
+            claimIds: ["claim-1", "claim-1", "claim-bogus"],
+            supportingObservations: 999,
+            quotes: [
+              {
+                claimId: "claim-1",
+                quote: "offers a free plan for teams",
+                sourceId: "source-1",
+                participantName: "Fabricated Person",
+              },
+              {
+                claimId: "claim-2",
+                quote: "Paid pricing starts at twenty four dollars",
+                sourceId: "source-1",
+                participantName: "Jane Doe",
+              },
+            ],
+          },
+        ],
+        gaps: [
+          {
+            area: "Enterprise segment",
+            reason: "No evidence yet.",
+            claimIds: [],
+            observations: 7,
+          },
+        ],
+      }),
+      customerClaims,
+      customerSources,
+      customerAuthors,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.sampleSize).toEqual({ sources: 1, claims: 2, participantsReported: 1 });
+    expect(out.themes[0]?.supportingObservations).toBe(2);
+    expect(out.themes[0]?.claimIds).toEqual(["claim-1"]);
+    expect(out.themes[0]?.quotes[0]?.participantName).toBeNull();
+    expect(out.themes[0]?.quotes[1]?.participantName).toBe("Jane Doe");
+    expect(out.gaps[0]?.observations).toBe(0);
+    expect(out.generalizationWarning).toContain("Small sample");
+    expect(out.generatedAt).toBe("2026-02-02T00:00:00.000Z");
+  });
+
+  it("drops themes whose quotes are fabricated and whose claimIds are invalid", () => {
+    const out = validateCustomerReport(
+      customerReport({
+        themes: [
+          {
+            name: "Teleportation",
+            statement: "Customers demand teleportation.",
+            sentiment: "POSITIVE",
+            claimIds: ["claim-bogus"],
+            supportingObservations: 5,
+            quotes: [
+              {
+                claimId: "claim-1",
+                quote: "we ship working teleportation today",
+                sourceId: "source-1",
+                participantName: null,
+              },
+            ],
+          },
+        ],
+        painPoints: [{ statement: "Bogus pain.", claimIds: ["claim-bogus"] }],
+      }),
+      customerClaims,
+      customerSources,
+      customerAuthors,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.themes).toEqual([]);
+    expect(out.painPoints).toEqual([]);
+  });
+
+  it("does not warn on larger samples and preserves a gateway warning", () => {
+    const manyClaims = new Map(customerClaims);
+    for (let i = 3; i <= 6; i++) {
+      manyClaims.set(`claim-${i}`, {
+        id: `claim-${i}`,
+        text: `Additional customer observation number ${i} about onboarding.`,
+        quote: `Additional customer observation number ${i} about onboarding.`,
+        sourceId: "source-1",
+      });
+    }
+    const out = validateCustomerReport(
+      customerReport({ generalizationWarning: "Gateway caution." }),
+      manyClaims,
+      customerSources,
+      customerAuthors,
+      "2026-02-02T00:00:00.000Z",
+    );
+    expect(out.sampleSize.claims).toBe(6);
+    expect(out.generalizationWarning).toBe("Gateway caution.");
   });
 });

@@ -438,6 +438,214 @@ export class TestAiProvider implements AiProvider {
         .map((criterion) => `${criterion.replace(/\s+/g, " ").slice(0, 120)} evidence`);
       payload = { queries: queries.length > 0 ? queries : ["additional evidence"] };
     }
+    // 3.5.12: deterministic fake opportunities. Opp 1 RICE inputs recompute
+    // to 1000 (fake score 9999 must be replaced); opp 2 ICE recomputes to
+    // 480; opp 3 is ungated (fabricated claim, no assumptions/risks/
+    // experiments) and the server must drop it.
+    if (source.includes("RESEARCH_OPPORTUNITY_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        text: m[2]!.trim(),
+      }));
+      const first = claims[0];
+      const second = claims[1] ?? first;
+      const placeholder = "2026-01-01T00:00:00.000Z";
+      const base = (claim: { id: string; text: string } | undefined) =>
+        claim
+          ? {
+              claimIds: [claim.id],
+              assumptions: [
+                { statement: "Buyers compare alternatives before switching.", claimId: claim.id },
+              ],
+              risks: ["Adoption may be slower than the evidence suggests."],
+              validationExperiments: [
+                {
+                  name: "Concierge pilot",
+                  hypothesis: "The target segment adopts when the pain is removed.",
+                  metric: "Weekly active usage",
+                  claimIds: [claim.id],
+                },
+              ],
+              feasibility: {
+                notes: ["Buildable with existing platform primitives."],
+                claimIds: [claim.id],
+              },
+            }
+          : null;
+      const firstBase = base(first);
+      const secondBase = base(second);
+      payload = {
+        opportunities: [
+          ...(first && firstBase
+            ? [
+                {
+                  title: "Fix pricing transparency",
+                  problem: first.text.slice(0, 300),
+                  targetSegment: "Small businesses",
+                  alternatives: ["Manual spreadsheets", "Incumbent rival tool"],
+                  solutionDirection: "Transparent usage-based pricing page",
+                  differentiationHypothesis: "Clearer pricing than incumbents",
+                  ...firstBase,
+                  evidenceStrength: { score: 999, supportingClaims: 999, contradictingClaims: 0 },
+                  scoreInputs: {
+                    framework: "RICE",
+                    inputs: [
+                      { key: "reach", value: 1000, origin: "AI_PROPOSED" },
+                      { key: "impact", value: 2, origin: "AI_PROPOSED" },
+                      { key: "confidence", value: 50, origin: "AI_PROPOSED" },
+                      { key: "effort", value: 1, origin: "AI_PROPOSED" },
+                    ],
+                  },
+                  score: 9999,
+                },
+              ]
+            : []),
+          ...(second && secondBase && second.id !== first?.id
+            ? [
+                {
+                  title: "Onboarding shortcut",
+                  problem: second.text.slice(0, 300),
+                  targetSegment: "New teams",
+                  alternatives: ["Long setup wizard"],
+                  solutionDirection: "Guided 3-step onboarding",
+                  differentiationHypothesis: "Fastest time-to-value in the category",
+                  ...secondBase,
+                  evidenceStrength: { score: 1, supportingClaims: 0, contradictingClaims: 0 },
+                  scoreInputs: {
+                    framework: "ICE",
+                    inputs: [
+                      { key: "impact", value: 3, origin: "AI_PROPOSED" },
+                      { key: "confidence", value: 80, origin: "AI_PROPOSED" },
+                      { key: "ease", value: 2, origin: "AI_PROPOSED" },
+                    ],
+                  },
+                  score: null,
+                },
+              ]
+            : []),
+          {
+            title: "Teleportation for teams",
+            problem: "Teams want instant travel between offices.",
+            targetSegment: "Everyone",
+            claimIds: ["claim-fabricated"],
+            alternatives: [],
+            solutionDirection: "Ship a teleporter",
+            differentiationHypothesis: "Only teleporter on the market",
+            assumptions: [],
+            risks: [],
+            validationExperiments: [],
+            feasibility: { notes: [], claimIds: [] },
+            evidenceStrength: { score: 100, supportingClaims: 5, contradictingClaims: 0 },
+            scoreInputs: { framework: "ICE", inputs: [] },
+            score: 12345,
+          },
+        ],
+        droppedCount: 42,
+        generatedAt: placeholder,
+      };
+    }
+    // 3.5.11: deterministic fake customer report from the catalog. Counts
+    // and sampleSize are deliberately wrong (server recomputes), the quote
+    // participant is fabricated (server must strip it), and the gap claims
+    // 7 observations it does not have (server recomputes to 0).
+    if (source.includes("RESEARCH_CUSTOMER_JSON_REQUEST")) {
+      const claims = [...source.matchAll(/CLAIM ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        text: m[2]!.trim(),
+      }));
+      const claimSource = new Map(
+        [...source.matchAll(/CLAIMSOURCE ([\w-]+):\s*([\w-]+)/g)].map((m) => [m[1]!, m[2]!]),
+      );
+      const sources = [...source.matchAll(/(?<![A-Z])SOURCE ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+        id: m[1]!,
+        title: m[2]!.trim(),
+      }));
+      const placeholder = "2026-01-01T00:00:00.000Z";
+      const sentimentFor = (text: string): string =>
+        /paid|pricing|cost|expensive|frustrat|slow|problem|issue/i.test(text)
+          ? "NEGATIVE"
+          : /free|love|great|easy/i.test(text)
+            ? "POSITIVE"
+            : "NEUTRAL";
+      const themeFor = (claim: { id: string; text: string }, name: string) => ({
+        name,
+        statement: claim.text.slice(0, 300),
+        sentiment: sentimentFor(claim.text),
+        claimIds: [claim.id],
+        supportingObservations: 999,
+        quotes: [
+          {
+            claimId: claim.id,
+            quote: claim.text.slice(0, 300),
+            sourceId: claimSource.get(claim.id) ?? sources[0]?.id ?? "",
+            participantName: "Fabricated Person",
+          },
+        ],
+      });
+      const first = claims[0];
+      const second = claims[1];
+      const painClaims = claims
+        .filter((claim) => /paid|pricing|cost|frustrat|problem|issue|slow/i.test(claim.text))
+        .slice(0, 3);
+      const freeClaim = claims.find((claim) => /free/i.test(claim.text));
+      const paidClaim = claims.find((claim) => /paid|pricing/i.test(claim.text));
+      payload = {
+        sampleSize: { sources: 999, claims: 999, participantsReported: 999 },
+        themes: first
+          ? [
+              themeFor(
+                first,
+                /pric|paid|cost/i.test(first.text)
+                  ? "Pricing"
+                  : /free/i.test(first.text)
+                    ? "Free tier value"
+                    : "Core experience",
+              ),
+              ...(second ? [themeFor(second, "Secondary theme")] : []),
+            ]
+          : [],
+        painPoints: (painClaims.length > 0 ? painClaims : first ? [first] : []).map((claim) => ({
+          statement: claim.text.slice(0, 300),
+          claimIds: [claim.id],
+        })),
+        jobsToBeDone: first
+          ? [
+              {
+                statement: `Get the underlying job done: ${first.text.slice(0, 200)}`,
+                claimIds: [first.id],
+              },
+            ]
+          : [],
+        segments: first
+          ? [
+              {
+                name: "Evidence segment",
+                claimIds: [first.id],
+                sentiment: sentimentFor(first.text),
+              },
+            ]
+          : [],
+        contradictions:
+          freeClaim && paidClaim && freeClaim.id !== paidClaim.id
+            ? [
+                {
+                  statement: "Customers value the free tier while paid pricing draws complaints.",
+                  claimIds: [freeClaim.id, paidClaim.id],
+                },
+              ]
+            : [],
+        gaps: [
+          {
+            area: "Enterprise segment",
+            reason: "No catalogued evidence covers enterprise customers yet.",
+            claimIds: [],
+            observations: 7,
+          },
+        ],
+        generalizationWarning: null,
+        generatedAt: placeholder,
+      };
+    }
     // 3.5.10: deterministic fake competitor profile from the catalog.
     // First capability VERIFIED with a real quote; "Single sign-on" VERIFIED
     // with NO evidence (server must downgrade to UNVERIFIED, never absent);

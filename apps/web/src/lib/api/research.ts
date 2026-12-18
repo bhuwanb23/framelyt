@@ -5,7 +5,9 @@ import type {
   CreateResearchRequestInput,
   CreateResearchSourceInput,
   CompetitorAnalysisDto,
+  CustomerAnalysisDto,
   CompetitorCompare,
+  OpportunityAnalysisDto,
   ExtractResearchClaimsResult,
   MarketAnalysisDto,
   ResearchClaim,
@@ -251,6 +253,30 @@ export function generateCompetitorAnalysis(sessionId: string): Promise<Competito
 
 export function listCompetitorAnalyses(sessionId: string): Promise<CompetitorAnalysisDto[]> {
   return apiFetch<CompetitorAnalysisDto[]>(`/research/${sessionId}/competitor-analysis`);
+}
+
+/** 3.5.11: customer engine snapshots. */
+export function generateCustomerAnalysis(sessionId: string): Promise<CustomerAnalysisDto> {
+  return apiFetch<CustomerAnalysisDto>(`/research/${sessionId}/customer-analysis`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listCustomerAnalyses(sessionId: string): Promise<CustomerAnalysisDto[]> {
+  return apiFetch<CustomerAnalysisDto[]>(`/research/${sessionId}/customer-analysis`);
+}
+
+/** 3.5.12: opportunity engine snapshots. */
+export function generateOpportunityAnalysis(sessionId: string): Promise<OpportunityAnalysisDto> {
+  return apiFetch<OpportunityAnalysisDto>(`/research/${sessionId}/opportunity-analysis`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listOpportunityAnalyses(sessionId: string): Promise<OpportunityAnalysisDto[]> {
+  return apiFetch<OpportunityAnalysisDto[]>(`/research/${sessionId}/opportunity-analysis`);
 }
 
 export function compareCompetitorAnalyses(

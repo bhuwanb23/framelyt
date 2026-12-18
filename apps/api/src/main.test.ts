@@ -10914,4 +10914,179 @@ describe("API integration", () => {
       .send({ runId: null })
       .expect(404);
   }, 120000);
+  it("Subphase 3.5.11: customer engine preserves verbatim quotes, recomputes observation counts and sample size, strips fabricated participants, flags small samples, and enforces authz", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`cust-owner-${stamp}@example.com`, "Customer Owner");
+    const viewerEmail = `cust-viewer-${stamp}@example.com`;
+    const outsiderEmail = `cust-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Customer Viewer");
+    await register(outsiderEmail, "Customer Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Customer WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Customer Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "SMB onboarding feedback",
+        question: "What do small-business customers struggle with?",
+        capability: "CUSTOMER",
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // CUSTOMER blueprint seeding.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    const objectives = (planned.body.steps as Array<{ objective: string }>).map((s) => s.objective);
+    expect(objectives).toContain("Extract pain-point themes with sentiment");
+    expect(objectives).toContain("Identify research gaps and sample limits");
+    expect(planned.body.coverageCriteria).toContain("Themes linked to verbatim customer quotes");
+
+    // No claims yet: refused.
+    await api()
+      .post(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(400);
+
+    const manual = await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({
+        kind: "EXTERNAL_URL",
+        url: "https://feedback.example/interviews",
+        title: "Interview notes",
+        excerpt:
+          "Paid pricing starts at twenty four dollars per user each month. A rival offers a free plan for teams of up to five people.",
+        trust: "SECONDARY",
+      })
+      .expect(201);
+    const extracted = await api()
+      .post(`/api/v1/research/${sessionId}/sources/${manual.body.id}/extract-claims`)
+      .set("Cookie", owner)
+      .expect(201);
+    const claimIds = (extracted.body.claims as Array<{ id: string }>).map((c) => c.id);
+    expect(claimIds.length).toBe(2);
+
+    const generated = await api()
+      .post(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    expect(generated.body.kind).toBe("CUSTOMER");
+    const report = generated.body.report as {
+      sampleSize: { sources: number; claims: number; participantsReported: number };
+      themes: Array<{
+        name: string;
+        sentiment: string;
+        claimIds: string[];
+        supportingObservations: number;
+        quotes: Array<{ claimId: string; quote: string; participantName: string | null }>;
+      }>;
+      painPoints: Array<{ claimIds: string[] }>;
+      contradictions: Array<{ claimIds: string[] }>;
+      gaps: Array<{ area: string; observations: number }>;
+      generalizationWarning: string | null;
+    };
+    // Server-computed sample (fake claimed 999 across the board).
+    expect(report.sampleSize).toEqual({ sources: 1, claims: 2, participantsReported: 0 });
+    expect(report.generalizationWarning).toContain("Small sample");
+    // Themes link to verbatim quotes with recomputed counts (fake said 999).
+    expect(report.themes.length).toBeGreaterThanOrEqual(1);
+    const theme = report.themes[0]!;
+    expect(theme.supportingObservations).toBe(1);
+    expect(theme.quotes.length).toBe(1);
+    expect(claimIds).toContain(theme.quotes[0]!.claimId);
+    expect(theme.quotes[0]!.quote.length).toBeGreaterThan(10);
+    // Fabricated participant stripped by the server.
+    expect(theme.quotes[0]!.participantName).toBeNull();
+    for (const t of report.themes) {
+      for (const id of t.claimIds) expect(claimIds).toContain(id);
+    }
+    expect(report.painPoints.length).toBeGreaterThanOrEqual(1);
+    // Free-tier praise vs paid-pricing complaint surfaces as a contradiction.
+    expect(report.contradictions.length).toBe(1);
+    // Gap observations recomputed from zero valid links (fake claimed 7).
+    expect(report.gaps.length).toBe(1);
+    expect(report.gaps[0]!.observations).toBe(0);
+
+    // Snapshot round-trip.
+    const list = await api()
+      .get(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.length).toBe(1);
+    const fetched = await api()
+      .get(`/api/v1/research/${sessionId}/customer-analysis/${generated.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(fetched.body.report.sampleSize.claims).toBe(2);
+    await api()
+      .get(`/api/v1/research/${sessionId}/customer-analysis/does-not-exist`)
+      .set("Cookie", owner)
+      .expect(404);
+
+    // Authz.
+    await api()
+      .post(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", viewer)
+      .send({ runId: null })
+      .expect(403);
+    await api()
+      .get(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", viewer)
+      .expect(200);
+    await api()
+      .get(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/customer-analysis`)
+      .set("Cookie", outsider)
+      .send({ runId: null })
+      .expect(404);
+  }, 120000);
 });

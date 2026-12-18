@@ -19,6 +19,8 @@ import {
   createResearchSourceInputSchema,
   discoverResearchSourcesRequestSchema,
   generateCompetitorAnalysisRequestSchema,
+  generateCustomerAnalysisRequestSchema,
+  generateOpportunityAnalysisRequestSchema,
   generateMarketAnalysisRequestSchema,
   researchConnectorFetchRequestSchema,
   researchConnectorSearchRequestSchema,
@@ -35,6 +37,10 @@ import {
   type DiscoverResearchSourcesRequestInput,
   type ExtractResearchClaimsResult,
   type CompetitorAnalysisDto,
+  type CustomerAnalysisDto,
+  type GenerateCustomerAnalysisRequestInput,
+  type GenerateOpportunityAnalysisRequestInput,
+  type OpportunityAnalysisDto,
   type CompetitorCompare,
   type GenerateCompetitorAnalysisRequestInput,
   type GenerateMarketAnalysisRequestInput,
@@ -325,6 +331,74 @@ export class ResearchController {
     @Param("analysisId") analysisId: string,
   ): Promise<CompetitorAnalysisDto> {
     return this.engines.getCompetitorAnalysis(req.user?.id ?? "", id, analysisId);
+  }
+
+  // 3.5.11: lean customer engine — verbatim quotes, recomputed counts.
+  @Post("research/:id/customer-analysis")
+  @ApiOperation({ summary: "Generate customer themes from session claims (member+)" })
+  generateCustomerAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateCustomerAnalysisRequestSchema))
+    body: GenerateCustomerAnalysisRequestInput,
+  ): Promise<CustomerAnalysisDto> {
+    return this.engines.generateCustomerAnalysis(req.user?.id ?? "", id, body.runId ?? null);
+  }
+
+  @Get("research/:id/customer-analysis")
+  @ApiOperation({ summary: "List customer analysis snapshots for a session" })
+  listCustomerAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<CustomerAnalysisDto[]> {
+    return this.engines.listCustomerAnalyses(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/customer-analysis/:analysisId")
+  @ApiOperation({ summary: "Get one customer analysis snapshot" })
+  getCustomerAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<CustomerAnalysisDto> {
+    return this.engines.getCustomerAnalysis(req.user?.id ?? "", id, analysisId);
+  }
+
+  // 3.5.12: opportunity engine — gated synthesis, server-computed scores.
+  @Post("research/:id/opportunity-analysis")
+  @ApiOperation({ summary: "Generate ranked product opportunities (member+)" })
+  generateOpportunityAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateOpportunityAnalysisRequestSchema))
+    body: GenerateOpportunityAnalysisRequestInput,
+  ): Promise<OpportunityAnalysisDto> {
+    return this.engines.generateOpportunityAnalysis(
+      req.user?.id ?? "",
+      id,
+      body.runId ?? null,
+      body.framework,
+      body.humanScores,
+    );
+  }
+
+  @Get("research/:id/opportunity-analysis")
+  @ApiOperation({ summary: "List opportunity analysis snapshots for a session" })
+  listOpportunityAnalyses(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<OpportunityAnalysisDto[]> {
+    return this.engines.listOpportunityAnalyses(req.user?.id ?? "", id);
+  }
+
+  @Get("research/:id/opportunity-analysis/:analysisId")
+  @ApiOperation({ summary: "Get one opportunity analysis snapshot" })
+  getOpportunityAnalysis(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("analysisId") analysisId: string,
+  ): Promise<OpportunityAnalysisDto> {
+    return this.engines.getOpportunityAnalysis(req.user?.id ?? "", id, analysisId);
   }
 
   @Get("research/:id/sources")

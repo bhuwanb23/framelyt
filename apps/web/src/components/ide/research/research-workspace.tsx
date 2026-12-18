@@ -12,7 +12,9 @@ import type {
   ResearchFindingStatus,
   ResearchRunDto,
   CompetitorAnalysisDto,
+  CustomerAnalysisDto,
   CompetitorCompare,
+  OpportunityAnalysisDto,
   MarketAnalysisDto,
   MarketSizingFigure,
   ResearchRunStep,
@@ -40,12 +42,16 @@ import {
   executeResearchRunStep,
   extractSourceClaims,
   generateCompetitorAnalysis,
+  generateCustomerAnalysis,
   generateMarketAnalysis,
+  generateOpportunityAnalysis,
   getClaimHistory,
   getResearchEvidence,
   getResearchSession,
   listCompetitorAnalyses,
+  listCustomerAnalyses,
   listMarketAnalyses,
+  listOpportunityAnalyses,
   listResearchConnectors,
   listResearchFindings,
   listResearchRunSteps,
@@ -261,6 +267,14 @@ export function ResearchWorkspace({
   const [compareToId, setCompareToId] = useState("");
   const [competitorCompare, setCompetitorCompare] = useState<CompetitorCompare | null>(null);
 
+  // 3.5.11 customer engine snapshots.
+  const [customerAnalyses, setCustomerAnalyses] = useState<CustomerAnalysisDto[]>([]);
+  const [customerAnalysisId, setCustomerAnalysisId] = useState("");
+
+  // 3.5.12 opportunity engine snapshots.
+  const [opportunityAnalyses, setOpportunityAnalyses] = useState<OpportunityAnalysisDto[]>([]);
+  const [opportunityAnalysisId, setOpportunityAnalysisId] = useState("");
+
   const activeId = tabSessionId ?? selectedId;
   const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
   const active = detail && detail.id === activeId ? detail : activeFromList;
@@ -270,6 +284,12 @@ export function ResearchWorkspace({
     marketAnalyses.find((m) => m.id === marketAnalysisId) ?? marketAnalyses[0] ?? null;
   const selectedCompetitor =
     competitorAnalyses.find((c) => c.id === competitorAnalysisId) ?? competitorAnalyses[0] ?? null;
+  const selectedCustomer =
+    customerAnalyses.find((c) => c.id === customerAnalysisId) ?? customerAnalyses[0] ?? null;
+  const selectedOpportunity =
+    opportunityAnalyses.find((o) => o.id === opportunityAnalysisId) ??
+    opportunityAnalyses[0] ??
+    null;
   const claimTextById = new Map((evidence?.claims ?? []).map((c) => [c.id, c.text]));
 
   const reloadSessions = useCallback(async (): Promise<ResearchSessionDetail[]> => {
@@ -293,19 +313,30 @@ export function ResearchWorkspace({
       setEvidence(null);
       setMarketAnalyses([]);
       setCompetitorAnalyses([]);
+      setCustomerAnalyses([]);
+      setOpportunityAnalyses([]);
       return;
     }
     try {
-      const [sessionDetail, sourceRows, findingRows, runRows, repo, marketRows, competitorRows] =
-        await Promise.all([
-          getResearchSession(id),
-          listResearchSources(id),
-          listResearchFindings(id),
-          listResearchRuns(id),
-          getResearchEvidence(id).catch(() => null),
-          listMarketAnalyses(id).catch(() => []),
-          listCompetitorAnalyses(id).catch(() => []),
-        ]);
+      const [
+        sessionDetail,
+        sourceRows,
+        findingRows,
+        runRows,
+        repo,
+        marketRows,
+        competitorRows,
+        customerRows,
+      ] = await Promise.all([
+        getResearchSession(id),
+        listResearchSources(id),
+        listResearchFindings(id),
+        listResearchRuns(id),
+        getResearchEvidence(id).catch(() => null),
+        listMarketAnalyses(id).catch(() => []),
+        listCompetitorAnalyses(id).catch(() => []),
+        listCustomerAnalyses(id).catch(() => []),
+      ]);
       setDetail(sessionDetail);
       setSources(sourceRows ?? []);
       setFindings(findingRows ?? []);
@@ -313,6 +344,7 @@ export function ResearchWorkspace({
       setEvidence(repo);
       setMarketAnalyses(marketRows ?? []);
       setCompetitorAnalyses(competitorRows ?? []);
+      setCustomerAnalyses(customerRows ?? []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the investigation");
@@ -476,6 +508,17 @@ export function ResearchWorkspace({
       await refresh(sessionId);
       await refreshRunSteps(sessionId, runId);
       setNotice("Run cancelled. Captured sources and claims are preserved.");
+    });
+  };
+
+  const generateCustomer = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await generateCustomerAnalysis(sessionId);
+      setCustomerAnalyses((prev) => [created, ...prev]);
+      setCustomerAnalysisId(created.id);
+      setNotice(
+        "Customer analysis generated from verbatim quotes. Small samples are flagged — they are not generalized to a whole market.",
+      );
     });
   };
 
@@ -2280,6 +2323,133 @@ export function ResearchWorkspace({
                       ) : null}
                     </div>
                   ) : null}
+                </div>
+              ) : null}
+
+              {/* 3.5.11 Customer engine: verbatim quotes, recomputed counts */}
+              {active.capability === "CUSTOMER" ? (
+                <div className="mt-4" aria-label="Customer analysis">
+                  <h4 className="text-sm font-semibold">
+                    Customer analysis ({customerAnalyses.length})
+                  </h4>
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    Themes are linked to verbatim customer quotes with server-recomputed supporting
+                    counts. Participants are shown only when a source attributes them.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void generateCustomer(active.id)}
+                  >
+                    Generate customer analysis
+                  </button>
+                  {customerAnalyses.length > 1 ? (
+                    <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                      {customerAnalyses.map((analysis) => (
+                        <button
+                          key={analysis.id}
+                          type="button"
+                          className="rounded border px-1.5 py-0.5"
+                          style={{
+                            borderColor: "var(--border)",
+                            fontWeight: selectedCustomer?.id === analysis.id ? 600 : 400,
+                          }}
+                          onClick={() => setCustomerAnalysisId(analysis.id)}
+                        >
+                          {formatTime(analysis.createdAt)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {selectedCustomer ? (
+                    <div className="mt-2 text-xs">
+                      <p style={{ color: "var(--muted)" }}>
+                        Sample: {selectedCustomer.report.sampleSize.claims} claim(s) ·{" "}
+                        {selectedCustomer.report.sampleSize.sources} source(s) ·{" "}
+                        {selectedCustomer.report.sampleSize.participantsReported} participant(s)
+                        reported
+                      </p>
+                      {selectedCustomer.report.generalizationWarning ? (
+                        <p className="mt-1 font-medium text-amber-600" role="status">
+                          {selectedCustomer.report.generalizationWarning}
+                        </p>
+                      ) : null}
+                      {selectedCustomer.report.themes.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {selectedCustomer.report.themes.map((theme) => (
+                            <div
+                              key={theme.name}
+                              className="rounded border p-2"
+                              style={{ borderColor: "var(--border)" }}
+                            >
+                              <p className="font-medium">
+                                {theme.name} · {theme.sentiment} · {theme.supportingObservations}{" "}
+                                supporting observation(s)
+                              </p>
+                              <p className="mt-0.5">{theme.statement}</p>
+                              {theme.quotes.length > 0 ? (
+                                <ul className="mt-1 list-disc pl-4">
+                                  {theme.quotes.map((quote) => (
+                                    <li key={quote.claimId}>
+                                      “{quote.quote}”
+                                      {quote.participantName ? ` — ${quote.participantName}` : ""}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                      {[
+                        ["Pain points", selectedCustomer.report.painPoints],
+                        ["Jobs-to-be-done", selectedCustomer.report.jobsToBeDone],
+                        ["Contradictory feedback", selectedCustomer.report.contradictions],
+                      ].map(([title, items]) =>
+                        (items as typeof selectedCustomer.report.painPoints).length > 0 ? (
+                          <div className="mt-2" key={title as string}>
+                            <p className="font-medium">{title as string}</p>
+                            <ul className="mt-0.5 list-disc pl-4">
+                              {(items as typeof selectedCustomer.report.painPoints).map((item) => (
+                                <li key={item.statement}>{item.statement}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null,
+                      )}
+                      {selectedCustomer.report.segments.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Segments</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedCustomer.report.segments.map((segment) => (
+                              <li key={segment.name}>
+                                {segment.name} · {segment.sentiment} · {segment.claimIds.length}{" "}
+                                claim(s)
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                      {selectedCustomer.report.gaps.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="font-medium">Research gaps</p>
+                          <ul className="mt-0.5 list-disc pl-4">
+                            {selectedCustomer.report.gaps.map((gap) => (
+                              <li key={gap.area}>
+                                {gap.area}: {gap.reason} ({gap.observations} observation(s))
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      No customer analysis yet. Capture interview/feedback sources and extract
+                      claims first.
+                    </p>
+                  )}
                 </div>
               ) : null}
 
