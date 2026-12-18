@@ -245,6 +245,30 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(workbench).toContainText("Competitor pricing", { timeout: 15_000 });
   await expect(workbench).toContainText("Compare competitor pricing pages");
 
+  // 3.5.10: competitor engine on this COMPETITOR investigation. Add a source,
+  // extract grounded claims, generate profiles: the evidenced capability is
+  // VERIFIED with its quote; the unevidenced one stays UNVERIFIED (present,
+  // never rewritten as absent); pricing carries its retrieval stamp.
+  await workbench.getByLabel(/source kind/i).selectOption("EXTERNAL_URL");
+  await workbench.getByLabel(/source trust/i).selectOption("PRIMARY");
+  await fillSettled(workbench.getByLabel(/source title/i), "Rival pricing page");
+  await fillSettled(workbench.getByLabel(/source url/i), "https://rival.example/pricing");
+  await fillSettled(
+    workbench.getByLabel(/source excerpt/i),
+    "Paid pricing starts at twenty four dollars per user each month. A rival offers a free plan for teams of up to five people.",
+  );
+  await workbench.getByRole("button", { name: /^add source$/i }).click();
+  await expect(workbench).toContainText("Rival pricing page", { timeout: 15_000 });
+  await workbench.getByRole("button", { name: /extract claims from Rival pricing page/i }).click();
+  await expect(workbench).toContainText(/AI extracted/, { timeout: 15_000 });
+  await workbench.getByRole("button", { name: /generate competitor analysis/i }).click();
+  const competitor = workbench.getByLabel(/competitor analysis/i);
+  await expect(competitor).toContainText("Rival", { timeout: 15_000 });
+  await expect(competitor).toContainText("VERIFIED");
+  await expect(competitor).toContainText("Single sign-on");
+  await expect(competitor).toContainText("UNVERIFIED");
+  await expect(competitor).toContainText("Entry plan");
+
   // Both investigations stay open as research tabs.
   const tablist = page.getByRole("tablist", { name: /open tabs/i });
   await expect(tablist.getByRole("tab", { name: "India CRM market" })).toBeVisible({
@@ -265,7 +289,7 @@ test("research workspace: create, plan, approve, queue, sources, findings, brain
   await expect(columnA).toContainText("Sources: 2");
   await expect(columnA).toContainText("Findings: 1");
   await expect(columnB).toContainText("Competitor pricing");
-  await expect(columnB).toContainText("Sources: 0");
+  await expect(columnB).toContainText("Sources: 1"); // 3.5.10 segment added one source
   await workspace.getByRole("button", { name: /close compare/i }).click();
 
   // ---- Export JSON results ----

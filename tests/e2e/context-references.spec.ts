@@ -67,16 +67,38 @@ test("context references: attach, inspect, remove, refresh, and no leak across p
     status: "ACTIVE",
   });
 
+  // The @ chips read the Product Brain entity list; wait for that fetch so
+  // the click below cannot race the load (inspector renders either way).
+  const entitiesLoaded = page.waitForResponse(
+    (res) =>
+      res.url().includes(`/projects/${projectId}/entities`) && res.request().method() === "GET",
+    { timeout: 30_000 },
+  );
   await page.getByRole("link", { name: /open ide/i }).click();
   await expect(page.getByLabel(/ide shell/i)).toBeVisible();
+  await entitiesLoaded;
 
   const panel = page.getByLabel(/ai assistant panel/i).first();
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/CONTEXT INSPECTOR/)).toBeVisible({ timeout: 20_000 });
 
-  // Attach the requirement through the @ quick chip.
-  await panel.getByRole("button", { name: "@Requirement" }).first().click();
+  // Attach the requirement through the @ quick chip. The chip reads the
+  // asynchronously loaded brain entity list, so retry the click until the
+  // list has landed (an early click only shows a "no requirements" note).
   const chip = panel.getByRole("button", { name: /Remind students about due dates/ });
+  await expect
+    .poll(
+      async () => {
+        await panel
+          .getByRole("button", { name: "@Requirement" })
+          .first()
+          .click()
+          .catch(() => undefined);
+        return chip.count();
+      },
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(0);
   await expect(chip).toBeVisible({ timeout: 15_000 });
 
   // The inspector shows token usage and the attached source.

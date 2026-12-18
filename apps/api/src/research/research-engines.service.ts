@@ -5,6 +5,7 @@ import {
   marketReportSchema,
   parseJsonSafe,
   type CompetitorAnalysisDto,
+  type CompetitorCapability,
   type CompetitorCompare,
   type CompetitorProfile,
   type CompetitorReport,
@@ -219,40 +220,42 @@ export function validateCompetitorProfile(
   sourcesById: ReadonlyMap<string, SourceContext>,
 ): CompetitorProfile {
   const seenCapabilities = new Set<string>();
-  const capabilities = profile.capabilities.flatMap((capability) => {
-    const key = capability.name.trim().toLowerCase();
-    if (seenCapabilities.has(key)) return [];
-    seenCapabilities.add(key);
-    if (capability.status === "NOT_MENTIONED") {
-      return [{ name: capability.name, status: capability.status, evidence: [] }];
-    }
-    const evidence = capability.evidence.flatMap((item) => {
-      const claim = claimsById.get(item.claimId);
-      if (!claim || item.sourceId !== claim.sourceId) return [];
-      const haystack = normalizeGroundingText(`${claim.quote ?? ""} ${claim.text}`);
-      if (!haystack.includes(normalizeGroundingText(item.quote))) return [];
-      const source = sourcesById.get(claim.sourceId);
-      if (!source) return [];
+  const capabilities: CompetitorCapability[] = profile.capabilities.flatMap(
+    (capability): CompetitorCapability[] => {
+      const key = capability.name.trim().toLowerCase();
+      if (seenCapabilities.has(key)) return [];
+      seenCapabilities.add(key);
+      if (capability.status === "NOT_MENTIONED") {
+        return [{ name: capability.name, status: capability.status, evidence: [] }];
+      }
+      const evidence = capability.evidence.flatMap((item) => {
+        const claim = claimsById.get(item.claimId);
+        if (!claim || item.sourceId !== claim.sourceId) return [];
+        const haystack = normalizeGroundingText(`${claim.quote ?? ""} ${claim.text}`);
+        if (!haystack.includes(normalizeGroundingText(item.quote))) return [];
+        const source = sourcesById.get(claim.sourceId);
+        if (!source) return [];
+        return [
+          {
+            claimId: item.claimId,
+            quote: item.quote,
+            sourceId: item.sourceId,
+            retrievedAt: source.retrievedAt.toISOString(),
+          },
+        ];
+      });
       return [
         {
-          claimId: item.claimId,
-          quote: item.quote,
-          sourceId: item.sourceId,
-          retrievedAt: source.retrievedAt.toISOString(),
+          name: capability.name,
+          status:
+            capability.status === "VERIFIED" && evidence.length === 0
+              ? "UNVERIFIED"
+              : capability.status,
+          evidence,
         },
       ];
-    });
-    return [
-      {
-        name: capability.name,
-        status:
-          capability.status === "VERIFIED" && evidence.length === 0
-            ? "UNVERIFIED"
-            : capability.status,
-        evidence,
-      },
-    ];
-  });
+    },
+  );
   const pricing = profile.pricing.flatMap((row) => {
     if (!row.claimId) return [];
     const claim = claimsById.get(row.claimId);

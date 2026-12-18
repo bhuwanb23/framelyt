@@ -11,6 +11,8 @@ import type {
   ResearchFinding,
   ResearchFindingStatus,
   ResearchRunDto,
+  CompetitorAnalysisDto,
+  CompetitorCompare,
   MarketAnalysisDto,
   MarketSizingFigure,
   ResearchRunStep,
@@ -29,6 +31,7 @@ import {
   addResearchFinding,
   addResearchSource,
   cancelResearchRun,
+  compareCompetitorAnalyses,
   compareResearchSources,
   createResearchRun,
   createResearchSession,
@@ -36,10 +39,12 @@ import {
   executeResearchRun,
   executeResearchRunStep,
   extractSourceClaims,
+  generateCompetitorAnalysis,
   generateMarketAnalysis,
   getClaimHistory,
   getResearchEvidence,
   getResearchSession,
+  listCompetitorAnalyses,
   listMarketAnalyses,
   listResearchConnectors,
   listResearchFindings,
@@ -249,6 +254,13 @@ export function ResearchWorkspace({
   const [marketAnalyses, setMarketAnalyses] = useState<MarketAnalysisDto[]>([]);
   const [marketAnalysisId, setMarketAnalysisId] = useState("");
 
+  // 3.5.10 competitor engine snapshots + compare.
+  const [competitorAnalyses, setCompetitorAnalyses] = useState<CompetitorAnalysisDto[]>([]);
+  const [competitorAnalysisId, setCompetitorAnalysisId] = useState("");
+  const [compareFromId, setCompareFromId] = useState("");
+  const [compareToId, setCompareToId] = useState("");
+  const [competitorCompare, setCompetitorCompare] = useState<CompetitorCompare | null>(null);
+
   const activeId = tabSessionId ?? selectedId;
   const activeFromList = sessions.find((s) => s.id === activeId) ?? null;
   const active = detail && detail.id === activeId ? detail : activeFromList;
@@ -256,6 +268,8 @@ export function ResearchWorkspace({
   // 3.5.9: latest (or explicitly selected) market snapshot + claim lookup.
   const selectedMarket =
     marketAnalyses.find((m) => m.id === marketAnalysisId) ?? marketAnalyses[0] ?? null;
+  const selectedCompetitor =
+    competitorAnalyses.find((c) => c.id === competitorAnalysisId) ?? competitorAnalyses[0] ?? null;
   const claimTextById = new Map((evidence?.claims ?? []).map((c) => [c.id, c.text]));
 
   const reloadSessions = useCallback(async (): Promise<ResearchSessionDetail[]> => {
@@ -278,25 +292,27 @@ export function ResearchWorkspace({
       setRuns([]);
       setEvidence(null);
       setMarketAnalyses([]);
+      setCompetitorAnalyses([]);
       return;
     }
     try {
-      const [sessionDetail, sourceRows, findingRows, runRows, repo, marketRows] = await Promise.all(
-        [
+      const [sessionDetail, sourceRows, findingRows, runRows, repo, marketRows, competitorRows] =
+        await Promise.all([
           getResearchSession(id),
           listResearchSources(id),
           listResearchFindings(id),
           listResearchRuns(id),
           getResearchEvidence(id).catch(() => null),
           listMarketAnalyses(id).catch(() => []),
-        ],
-      );
+          listCompetitorAnalyses(id).catch(() => []),
+        ]);
       setDetail(sessionDetail);
       setSources(sourceRows ?? []);
       setFindings(findingRows ?? []);
       setRuns(runRows ?? []);
       setEvidence(repo);
       setMarketAnalyses(marketRows ?? []);
+      setCompetitorAnalyses(competitorRows ?? []);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the investigation");
@@ -460,6 +476,30 @@ export function ResearchWorkspace({
       await refresh(sessionId);
       await refreshRunSteps(sessionId, runId);
       setNotice("Run cancelled. Captured sources and claims are preserved.");
+    });
+  };
+
+  const generateCompetitor = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const created = await generateCompetitorAnalysis(sessionId);
+      setCompetitorAnalyses((prev) => {
+        if (prev[0] && !compareFromId) setCompareFromId(prev[0].id);
+        return [created, ...prev];
+      });
+      setCompetitorAnalysisId(created.id);
+      setCompareToId(created.id);
+      setCompetitorCompare(null);
+      setNotice(
+        "Competitor analysis generated. Capabilities without evidence stay UNVERIFIED or NOT_MENTIONED — never asserted absent.",
+      );
+    });
+  };
+
+  const runCompetitorCompare = async (sessionId: string): Promise<void> => {
+    await run(async () => {
+      const diff = await compareCompetitorAnalyses(sessionId, compareFromId, compareToId);
+      setCompetitorCompare(diff);
+      setNotice("Snapshots compared. On-demand diff only — no scheduled monitoring.");
     });
   };
 
@@ -1967,6 +2007,279 @@ export function ResearchWorkspace({
                       No market analysis yet. Capture sources, extract claims, then generate one.
                     </p>
                   )}
+                </div>
+              ) : null}
+
+              {/* 3.5.10 Competitor engine: grounded profiles + snapshot compare */}
+              {active.capability === "COMPETITOR" ? (
+                <div className="mt-4" aria-label="Competitor analysis">
+                  <h4 className="text-sm font-semibold">
+                    Competitor analysis ({competitorAnalyses.length})
+                  </h4>
+                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    Profiles synthesized only from grounded claims. VERIFIED means evidence was
+                    checked against the cited claim; UNVERIFIED and NOT_MENTIONED mean the evidence
+                    does not say — absence of evidence is never presented as absence of a feature.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    onClick={() => void generateCompetitor(active.id)}
+                  >
+                    Generate competitor analysis
+                  </button>
+                  {competitorAnalyses.length > 1 ? (
+                    <div className="mt-2 flex flex-wrap gap-1 text-xs">
+                      {competitorAnalyses.map((analysis) => (
+                        <button
+                          key={analysis.id}
+                          type="button"
+                          className="rounded border px-1.5 py-0.5"
+                          style={{
+                            borderColor: "var(--border)",
+                            fontWeight: selectedCompetitor?.id === analysis.id ? 600 : 400,
+                          }}
+                          onClick={() => setCompetitorAnalysisId(analysis.id)}
+                        >
+                          {formatTime(analysis.createdAt)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {selectedCompetitor ? (
+                    <div className="mt-2 space-y-3 text-xs">
+                      {selectedCompetitor.report.profiles.map((profile) => (
+                        <div
+                          key={profile.company}
+                          className="rounded border p-2"
+                          style={{ borderColor: "var(--border)" }}
+                          aria-label={`Competitor profile ${profile.company}`}
+                        >
+                          <p className="text-sm font-semibold">{profile.company}</p>
+                          {profile.product ? <p>Product: {profile.product}</p> : null}
+                          {profile.website ? <p>Website: {profile.website}</p> : null}
+                          {profile.targetAudience ? (
+                            <p>Audience: {profile.targetAudience}</p>
+                          ) : null}
+                          {profile.positioning ? <p>Positioning: {profile.positioning}</p> : null}
+                          {profile.capabilities.length > 0 ? (
+                            <table
+                              className="mt-2 w-full border-collapse"
+                              aria-label={`Capabilities of ${profile.company}`}
+                            >
+                              <thead>
+                                <tr>
+                                  <th
+                                    className="border px-1 py-0.5 text-left"
+                                    style={{ borderColor: "var(--border)" }}
+                                  >
+                                    Capability
+                                  </th>
+                                  <th
+                                    className="border px-1 py-0.5 text-left"
+                                    style={{ borderColor: "var(--border)" }}
+                                  >
+                                    Status
+                                  </th>
+                                  <th
+                                    className="border px-1 py-0.5 text-left"
+                                    style={{ borderColor: "var(--border)" }}
+                                  >
+                                    Evidence
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {profile.capabilities.map((capability) => (
+                                  <tr key={capability.name}>
+                                    <td
+                                      className="border px-1 py-0.5"
+                                      style={{ borderColor: "var(--border)" }}
+                                    >
+                                      {capability.name}
+                                    </td>
+                                    <td
+                                      className="border px-1 py-0.5 font-medium"
+                                      style={{
+                                        borderColor: "var(--border)",
+                                        color:
+                                          capability.status === "VERIFIED"
+                                            ? "var(--success, #15803d)"
+                                            : capability.status === "UNVERIFIED"
+                                              ? "var(--warning, #b45309)"
+                                              : "var(--muted)",
+                                        fontStyle:
+                                          capability.status === "NOT_MENTIONED"
+                                            ? "italic"
+                                            : "normal",
+                                      }}
+                                    >
+                                      {capability.status}
+                                    </td>
+                                    <td
+                                      className="border px-1 py-0.5"
+                                      style={{ borderColor: "var(--border)" }}
+                                    >
+                                      {capability.evidence.length === 0
+                                        ? "—"
+                                        : capability.evidence.map((item) => (
+                                            <span key={item.claimId} className="block">
+                                              “{item.quote}” · retrieved{" "}
+                                              {formatTime(item.retrievedAt)}
+                                            </span>
+                                          ))}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          ) : null}
+                          {profile.pricing.length > 0 ? (
+                            <div className="mt-2">
+                              <p className="font-medium">Pricing</p>
+                              <ul className="mt-0.5 list-disc pl-4">
+                                {profile.pricing.map((row) => (
+                                  <li key={row.label}>
+                                    {row.label}:{" "}
+                                    {row.amount === null
+                                      ? "amount not stated"
+                                      : `${row.currency ?? ""} ${row.amount.toLocaleString()}`.trim()}
+                                    {row.retrievedAt
+                                      ? ` · retrieved ${formatTime(row.retrievedAt)}`
+                                      : ""}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                          {profile.integrations.length > 0 ? (
+                            <p className="mt-2">
+                              <span className="font-medium">Integrations:</span>{" "}
+                              {profile.integrations.join(", ")}
+                            </p>
+                          ) : null}
+                          {profile.strengths.length > 0 ? (
+                            <div className="mt-2">
+                              <p className="font-medium">Strengths</p>
+                              <ul className="mt-0.5 list-disc pl-4">
+                                {profile.strengths.map((strength) => (
+                                  <li key={strength}>{strength}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                          {profile.weaknesses.length > 0 ? (
+                            <div className="mt-2">
+                              <p className="font-medium">Weaknesses</p>
+                              <ul className="mt-0.5 list-disc pl-4">
+                                {profile.weaknesses.map((weakness) => (
+                                  <li key={weakness}>{weakness}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                          <p className="mt-2" style={{ color: "var(--muted)" }}>
+                            Sources: {profile.sourceIds.length}
+                            {profile.lastVerifiedAt
+                              ? ` · Last verified ${formatTime(profile.lastVerifiedAt)}`
+                              : " · Not yet verified against a source"}
+                          </p>
+                        </div>
+                      ))}
+                      {selectedCompetitor.report.profiles.length === 0 ? (
+                        <p style={{ color: "var(--muted)" }}>
+                          No competitor profiles in this snapshot.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      No competitor analysis yet. Capture sources, extract claims, then generate
+                      one.
+                    </p>
+                  )}
+                  {competitorAnalyses.length >= 2 ? (
+                    <div className="mt-3 text-xs" aria-label="Compare competitor snapshots">
+                      <p className="font-medium">Compare snapshots (on-demand monitoring)</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <select
+                          aria-label="Compare from snapshot"
+                          value={compareFromId}
+                          onChange={(event) => setCompareFromId(event.target.value)}
+                          className="rounded border px-1 py-0.5"
+                        >
+                          <option value="">From…</option>
+                          {competitorAnalyses.map((analysis) => (
+                            <option key={analysis.id} value={analysis.id}>
+                              {formatTime(analysis.createdAt)}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Compare to snapshot"
+                          value={compareToId}
+                          onChange={(event) => setCompareToId(event.target.value)}
+                          className="rounded border px-1 py-0.5"
+                        >
+                          <option value="">To…</option>
+                          {competitorAnalyses.map((analysis) => (
+                            <option key={analysis.id} value={analysis.id}>
+                              {formatTime(analysis.createdAt)}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busy || !compareFromId || !compareToId}
+                          className="rounded border px-1.5 py-0.5 disabled:opacity-50"
+                          style={{ borderColor: "var(--border)" }}
+                          onClick={() => void runCompetitorCompare(active.id)}
+                        >
+                          Compare snapshots
+                        </button>
+                      </div>
+                      {competitorCompare ? (
+                        <div className="mt-2 space-y-1">
+                          {competitorCompare.profilesAdded.length > 0 ? (
+                            <p>Profiles added: {competitorCompare.profilesAdded.join(", ")}</p>
+                          ) : null}
+                          {competitorCompare.profilesRemoved.length > 0 ? (
+                            <p>Profiles removed: {competitorCompare.profilesRemoved.join(", ")}</p>
+                          ) : null}
+                          {competitorCompare.capabilityChanges.length > 0 ? (
+                            <ul className="list-disc pl-4">
+                              {competitorCompare.capabilityChanges.map((change) => (
+                                <li key={`${change.company}-${change.capability}`}>
+                                  {change.company} · {change.capability}: {change.from ?? "—"} →{" "}
+                                  {change.to ?? "—"}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                          {competitorCompare.pricingChanges.length > 0 ? (
+                            <ul className="list-disc pl-4">
+                              {competitorCompare.pricingChanges.map((change) => (
+                                <li key={`${change.company}-${change.label}`}>
+                                  {change.company} · {change.label}: {change.fromAmount ?? "—"}{" "}
+                                  {change.fromCurrency ?? ""} → {change.toAmount ?? "—"}{" "}
+                                  {change.toCurrency ?? ""}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                          {competitorCompare.profilesAdded.length === 0 &&
+                          competitorCompare.profilesRemoved.length === 0 &&
+                          competitorCompare.capabilityChanges.length === 0 &&
+                          competitorCompare.pricingChanges.length === 0 ? (
+                            <p style={{ color: "var(--muted)" }}>
+                              No changes between these snapshots.
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 

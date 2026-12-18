@@ -10680,4 +10680,238 @@ describe("API integration", () => {
       .send({ runId: null })
       .expect(404);
   }, 120000);
+  it("Subphase 3.5.10: competitor engine grounds VERIFIED capabilities in claim quotes, keeps not-mentioned as UNVERIFIED, stamps pricing retrieval, diffs snapshots, and enforces authz", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`comp-owner-${stamp}@example.com`, "Competitor Owner");
+    const viewerEmail = `comp-viewer-${stamp}@example.com`;
+    const outsiderEmail = `comp-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Competitor Viewer");
+    await register(outsiderEmail, "Competitor Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Competitor WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Competitor Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/research`)
+      .set("Cookie", owner)
+      .send({
+        title: "Rival tracking",
+        question: "What does the rival offer and charge?",
+        capability: "COMPETITOR",
+      })
+      .expect(201);
+    const sessionId = created.body.id as string;
+
+    // COMPETITOR blueprint seeding.
+    const planned = await api()
+      .post(`/api/v1/research/${sessionId}/plan`)
+      .set("Cookie", owner)
+      .expect(201);
+    const objectives = (planned.body.steps as Array<{ objective: string }>).map((s) => s.objective);
+    expect(objectives).toContain("Discover competitors and classify direct vs indirect rivals");
+    expect(objectives).toContain("Monitor competitors with snapshot compares");
+    expect(planned.body.coverageCriteria).toContain(
+      "Competitor capabilities resolved as VERIFIED, UNVERIFIED, or NOT_MENTIONED",
+    );
+
+    // No claims yet: refused.
+    await api()
+      .post(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(400);
+
+    const manual = await api()
+      .post(`/api/v1/research/${sessionId}/sources`)
+      .set("Cookie", owner)
+      .send({
+        kind: "EXTERNAL_URL",
+        url: "https://rival.example/pricing",
+        title: "Rival pricing page",
+        excerpt:
+          "Paid pricing starts at twenty four dollars per user each month. A rival offers a free plan for teams of up to five people.",
+        trust: "SECONDARY",
+      })
+      .expect(201);
+    const sourceRetrievedAt = manual.body.retrievedAt as string;
+    const extracted = await api()
+      .post(`/api/v1/research/${sessionId}/sources/${manual.body.id}/extract-claims`)
+      .set("Cookie", owner)
+      .expect(201);
+    const claimIds = (extracted.body.claims as Array<{ id: string }>).map((c) => c.id);
+    expect(claimIds.length).toBeGreaterThanOrEqual(1);
+
+    const generated = await api()
+      .post(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    expect(generated.body.kind).toBe("COMPETITOR");
+    const report = generated.body.report as {
+      profiles: Array<{
+        company: string;
+        capabilities: Array<{
+          name: string;
+          status: string;
+          evidence: Array<{
+            claimId: string;
+            quote: string;
+            sourceId: string;
+            retrievedAt: string;
+          }>;
+        }>;
+        pricing: Array<{
+          label: string;
+          amount: number | null;
+          claimId: string | null;
+          retrievedAt: string | null;
+        }>;
+        sourceIds: string[];
+        lastVerifiedAt: string | null;
+      }>;
+      generatedAt: string;
+    };
+    expect(report.profiles.length).toBe(1);
+    const rival = report.profiles[0]!;
+    expect(rival.company).toBe("Rival");
+    expect(rival.sourceIds).toEqual([manual.body.id]);
+
+    // VERIFIED capability: quote grounded in the cited claim, source-stamped.
+    const verifiedCap = rival.capabilities.find((c) => c.status === "VERIFIED")!;
+    expect(verifiedCap).toBeTruthy();
+    expect(verifiedCap.evidence.length).toBe(1);
+    expect(claimIds).toContain(verifiedCap.evidence[0]!.claimId);
+    expect(verifiedCap.evidence[0]!.quote.length).toBeGreaterThan(10);
+    expect(verifiedCap.evidence[0]!.sourceId).toBe(manual.body.id);
+    expect(verifiedCap.evidence[0]!.retrievedAt).toBe(sourceRetrievedAt);
+
+    // Asserted but unevidenced: downgraded to UNVERIFIED, still listed.
+    const sso = rival.capabilities.find((c) => c.name === "Single sign-on")!;
+    expect(sso).toBeTruthy();
+    expect(sso.status).toBe("UNVERIFIED");
+    expect(sso.evidence).toEqual([]);
+
+    // Explicit absence of mention stays NOT_MENTIONED with no evidence.
+    const mobile = rival.capabilities.find((c) => c.name === "Mobile apps")!;
+    expect(mobile.status).toBe("NOT_MENTIONED");
+    expect(mobile.evidence).toEqual([]);
+
+    // Pricing cites a claim and preserves the source retrieval stamp.
+    expect(rival.pricing.length).toBe(1);
+    expect(rival.pricing[0]!.label).toBe("Entry plan");
+    expect(claimIds).toContain(rival.pricing[0]!.claimId);
+    expect(rival.pricing[0]!.retrievedAt).toBe(sourceRetrievedAt);
+    expect(rival.lastVerifiedAt).toBe(sourceRetrievedAt);
+
+    // Snapshot round-trip + kind isolation.
+    const list = await api()
+      .get(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.length).toBe(1);
+    const fetched = await api()
+      .get(`/api/v1/research/${sessionId}/competitor-analysis/${generated.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(fetched.body.report.profiles[0].company).toBe("Rival");
+    const market = await api()
+      .post(`/api/v1/research/${sessionId}/market-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    await api()
+      .get(`/api/v1/research/${sessionId}/competitor-analysis/${market.body.id}`)
+      .set("Cookie", owner)
+      .expect(404);
+
+    // Compare: identical snapshots diff empty; missing params 400; unknown 404.
+    const second = await api()
+      .post(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", owner)
+      .send({ runId: null })
+      .expect(201);
+    const diff = await api()
+      .get(
+        `/api/v1/research/${sessionId}/competitor-analysis/compare?from=${generated.body.id}&to=${second.body.id}`,
+      )
+      .set("Cookie", owner)
+      .expect(200);
+    expect(diff.body.fromId).toBe(generated.body.id);
+    expect(diff.body.toId).toBe(second.body.id);
+    expect(diff.body.profilesAdded).toEqual([]);
+    expect(diff.body.profilesRemoved).toEqual([]);
+    expect(diff.body.capabilityChanges).toEqual([]);
+    expect(diff.body.pricingChanges).toEqual([]);
+    await api()
+      .get(`/api/v1/research/${sessionId}/competitor-analysis/compare`)
+      .set("Cookie", owner)
+      .expect(400);
+    await api()
+      .get(
+        `/api/v1/research/${sessionId}/competitor-analysis/compare?from=${generated.body.id}&to=does-not-exist`,
+      )
+      .set("Cookie", owner)
+      .expect(404);
+
+    // Authz: viewer read-only (compare is a read), outsider invisible.
+    await api()
+      .post(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", viewer)
+      .send({ runId: null })
+      .expect(403);
+    await api()
+      .get(
+        `/api/v1/research/${sessionId}/competitor-analysis/compare?from=${generated.body.id}&to=${second.body.id}`,
+      )
+      .set("Cookie", viewer)
+      .expect(200);
+    await api()
+      .get(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .post(`/api/v1/research/${sessionId}/competitor-analysis`)
+      .set("Cookie", outsider)
+      .send({ runId: null })
+      .expect(404);
+  }, 120000);
 });

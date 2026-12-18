@@ -4,6 +4,8 @@ import type {
   CreateResearchFindingInput,
   CreateResearchRequestInput,
   CreateResearchSourceInput,
+  CompetitorAnalysisDto,
+  CompetitorCompare,
   ExtractResearchClaimsResult,
   MarketAnalysisDto,
   ResearchClaim,
@@ -237,4 +239,26 @@ export function generateMarketAnalysis(sessionId: string): Promise<MarketAnalysi
 
 export function listMarketAnalyses(sessionId: string): Promise<MarketAnalysisDto[]> {
   return apiFetch<MarketAnalysisDto[]>(`/research/${sessionId}/market-analysis`);
+}
+
+/** 3.5.10: lean competitor engine snapshots + on-demand diff. */
+export function generateCompetitorAnalysis(sessionId: string): Promise<CompetitorAnalysisDto> {
+  return apiFetch<CompetitorAnalysisDto>(`/research/${sessionId}/competitor-analysis`, {
+    method: "POST",
+    body: JSON.stringify({ runId: null }),
+  });
+}
+
+export function listCompetitorAnalyses(sessionId: string): Promise<CompetitorAnalysisDto[]> {
+  return apiFetch<CompetitorAnalysisDto[]>(`/research/${sessionId}/competitor-analysis`);
+}
+
+export function compareCompetitorAnalyses(
+  sessionId: string,
+  fromId: string,
+  toId: string,
+): Promise<CompetitorCompare> {
+  return apiFetch<CompetitorCompare>(
+    `/research/${sessionId}/competitor-analysis/compare?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}`,
+  );
 }

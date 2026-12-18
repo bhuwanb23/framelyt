@@ -451,7 +451,8 @@ export class TestAiProvider implements AiProvider {
       const claimSource = new Map(
         [...source.matchAll(/CLAIMSOURCE ([\w-]+):\s*([\w-]+)/g)].map((m) => [m[1]!, m[2]!]),
       );
-      const sources = [...source.matchAll(/SOURCE ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
+      // Lookbehind avoids matching the SOURCE inside CLAIMSOURCE lines.
+      const sources = [...source.matchAll(/(?<![A-Z])SOURCE ([\w-]+):\s*([^\n]+)/g)].map((m) => ({
         id: m[1]!,
         title: m[2]!.trim(),
       }));
