@@ -29,6 +29,7 @@ import { AuthorizationService } from "../common/authorization.service.js";
 import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ProductBrainService } from "../product-brain/product-brain.service.js";
 import { FindingBrainService } from "./brain/finding-brain.service.js";
+import { concurrentCapExceeded } from "./runtime/budget-enforcer.js";
 import { toFindingDto, toSourceDto, type FindingRow, type SourceRow } from "./research.mappers.js";
 import { canonicalizeUrl, hashContent, normalizeSourceText, snapshotMode } from "./source-text.js";
 
@@ -1052,6 +1053,18 @@ export class ResearchService {
     }
     if (session.status !== "APPROVED") {
       throw new BadRequestException("Approve the plan before creating a run.");
+    }
+    // 3.5.21: concurrent-run cap per project (QUEUED + RUNNING).
+    const activeRuns = await prisma.researchRun.count({
+      where: {
+        status: { in: ["QUEUED", "RUNNING"] },
+        session: { projectId: session.projectId },
+      },
+    });
+    if (concurrentCapExceeded(activeRuns)) {
+      throw new BadRequestException(
+        "Too many active research runs in this project. Pause or cancel one before queueing another.",
+      );
     }
     // 3.5.3 persists the execution instance only. The autonomous research
     // agent runtime that picks up queued runs arrives in 3.5.8.

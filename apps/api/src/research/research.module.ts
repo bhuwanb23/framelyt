@@ -9,6 +9,13 @@ import { ProductBrainModule } from "../product-brain/product-brain.module.js";
 import { ResearchAcquisitionService } from "./research-acquisition.service.js";
 import { ResearchConnectorsService } from "./research-connectors.service.js";
 import { ResearchEnginesService } from "./research-engines.service.js";
+import { CompetitorEngineService } from "./engines/competitor-engine.service.js";
+import { CriticEngineService } from "./engines/critic-engine.service.js";
+import { CustomerEngineService } from "./engines/customer-engine.service.js";
+import { MarketEngineService } from "./engines/market-engine.service.js";
+import { OpportunityEngineService } from "./engines/opportunity-engine.service.js";
+import { TechnicalEngineService } from "./engines/technical-engine.service.js";
+import { VerificationEngineService } from "./engines/verification-engine.service.js";
 import { ResearchEvidenceService } from "./research-evidence.service.js";
 import { ResearchRuntimeService } from "./research-runtime.service.js";
 import { RelationshipsModule } from "../relationships/relationships.module.js";
@@ -52,6 +59,13 @@ import { ResearchReportService } from "./synthesis/report.service.js";
     ResearchEvidenceService,
     ResearchRuntimeService,
     ResearchEnginesService,
+    MarketEngineService,
+    CompetitorEngineService,
+    CustomerEngineService,
+    OpportunityEngineService,
+    TechnicalEngineService,
+    VerificationEngineService,
+    CriticEngineService,
     ResearchReportService,
     FindingBrainService,
     ResearchArtifactService,

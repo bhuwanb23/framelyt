@@ -28,6 +28,8 @@ import { ResearchAcquisitionService } from "./research-acquisition.service.js";
 import { ResearchEvidenceService } from "./research-evidence.service.js";
 import { ResearchService } from "./research.service.js";
 import { normalizeSourceText } from "./source-text.js";
+import { decideLimitStop } from "./runtime/budget-enforcer.js";
+import { summarizeRunUsage } from "./runtime/usage-recorder.js";
 
 type SessionRow = {
   id: string;
@@ -201,7 +203,7 @@ interface DerivedState {
  * keeps no in-memory cursor, so pause/resume and reload-resume are the
  * same code path as a fresh step call.
  */
-function deriveState(steps: StepRow[]): DerivedState {
+export function deriveState(steps: StepRow[]): DerivedState {
   const searchedQueries: string[] = [];
   const refineQueries: string[] = [];
   const fetchedUrls: string[] = [];
@@ -477,14 +479,29 @@ export class ResearchRuntimeService {
     const sourceCount = await prisma.researchSource.count({
       where: { sessionId: session.id },
     });
-    const limitReason: ResearchStopReason | null =
-      Date.now() - startedMs > limits.maxDurationMs
-        ? "TIME_EXHAUSTED"
-        : steps.length >= limits.maxSteps
-          ? "STEP_LIMIT"
-          : sourceCount >= limits.maxSources
-            ? "SOURCE_LIMIT"
-            : null;
+    // 3.5.21: unified budget enforcement — duration/steps/sources plus the
+    // session tool-call cap and token budget from recorded step usage.
+    // Partial results are preserved: a limit finishes the run with what
+    // was collected (see the finish sites below).
+    const usage = summarizeRunUsage(
+      steps.map((row) => ({
+        kind: row.kind,
+        detail: parseJsonSafe<Record<string, unknown>>(row.detailJson, {}),
+      })),
+    );
+    const sessionLimits = toLimits(session.limitsJson);
+    const limitReason: ResearchStopReason | null = decideLimitStop({
+      elapsedMs: Date.now() - startedMs,
+      maxDurationMs: limits.maxDurationMs,
+      stepsDone: steps.length,
+      maxSteps: limits.maxSteps,
+      sourceCount,
+      maxSources: limits.maxSources,
+      toolCallsUsed: usage.toolCalls,
+      maxToolCalls: sessionLimits.maxToolCalls,
+      tokensUsed: usage.tokensUsed,
+      tokenBudget: sessionLimits.tokenBudget,
+    });
 
     const finish = async (
       status: "COMPLETED" | "FAILED",
