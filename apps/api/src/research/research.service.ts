@@ -28,6 +28,7 @@ import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ProductBrainService } from "../product-brain/product-brain.service.js";
+import { FindingBrainService } from "./brain/finding-brain.service.js";
 import { toFindingDto, toSourceDto, type FindingRow, type SourceRow } from "./research.mappers.js";
 import { canonicalizeUrl, hashContent, normalizeSourceText, snapshotMode } from "./source-text.js";
 
@@ -752,6 +753,7 @@ export class ResearchService {
     @Inject(ProductBrainService) private readonly brain: ProductBrainService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
     @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
+    @Inject(FindingBrainService) private readonly findingBrain: FindingBrainService,
   ) {}
 
   private async loadSessionForRead(userId: string, sessionId: string) {
@@ -1282,66 +1284,13 @@ export class ResearchService {
     return toFindingDto(created as FindingRow);
   }
 
+  // 3.5.17: single-finding save delegates to FindingBrainService (dedupe +
+  // provenance source attachment); behaviour preserved for the legacy route.
   async saveFindingToBrain(
     userId: string,
     sessionId: string,
     findingId: string,
   ): Promise<ResearchFinding> {
-    const { session, project } = await this.loadSessionForWrite(userId, sessionId);
-    const finding = await prisma.researchFinding.findUnique({
-      where: { id: findingId },
-      include: {
-        evidence: {
-          include: {
-            source: { select: { title: true, url: true } },
-            claim: { select: { quote: true } },
-          },
-        },
-      },
-    });
-    if (!finding || finding.sessionId !== session.id) {
-      throw new NotFoundException("Finding not found");
-    }
-    if (finding.brainEntityId) {
-      return toFindingDto(finding as FindingRow);
-    }
-    const sourceLines = finding.evidence.map((e) => {
-      const quote = e.excerpt ?? e.claim?.quote ?? null;
-      return `- ${e.source.title}${e.source.url ? ` (${e.source.url})` : ""}${
-        quote ? ` — "${truncate(quote, 200)}"` : ""
-      }`;
-    });
-    const evidenceSummary = truncate(
-      [
-        finding.statement,
-        finding.notes ? `Notes: ${finding.notes}` : "",
-        `From research session "${session.title}" (${session.capability}, status ${finding.status}).`,
-        sourceLines.length > 0 ? `Sources:\n${sourceLines.join("\n")}` : "No sources linked.",
-      ]
-        .filter((part) => part.length > 0)
-        .join("\n\n"),
-      4000,
-    );
-    // Product Brain writes are DRAFT proposals; nothing becomes ACTIVE here.
-    const entity = await this.brain.createEntity(userId, session.projectId, {
-      type: "INSIGHT",
-      title: truncate(finding.statement, 140),
-      status: "DRAFT",
-      payload: { evidenceSummary },
-    });
-    const updated = await prisma.researchFinding.update({
-      where: { id: finding.id },
-      data: { brainEntityId: entity.id },
-      include: { evidence: { select: { sourceId: true, claimId: true, excerpt: true } } },
-    });
-    await writeAudit(
-      userId,
-      "research.finding.saved_to_brain",
-      "research_finding",
-      finding.id,
-      project.workspaceId,
-      { sessionId: session.id, entityId: entity.id },
-    );
-    return toFindingDto(updated as FindingRow);
+    return this.findingBrain.saveFinding(userId, sessionId, findingId);
   }
 }

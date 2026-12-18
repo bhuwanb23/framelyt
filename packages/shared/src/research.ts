@@ -19,3 +19,5 @@ export * from "./research/verification.js";
 export * from "./research/critic.js";
 export * from "./research/service.js";
 export * from "./research/report.js";
+export * from "./research/brain.js";
+export * from "./research/artifacts.js";
