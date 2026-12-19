@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
   emptyCanvasDocument,
-  validateCanvasDocument,
   validateDiagram,
   type CanvasDocument,
+  type DiagramLayoutMode,
 } from "@onesource/shared";
-import { duplicateCanvas, getCanvas, listCanvases, saveCanvasRevision } from "@/lib/api/canvas";
-import { ApiError } from "@/lib/api-client";
+import { duplicateCanvas, getCanvas, listCanvasComments, listCanvases } from "@/lib/api/canvas";
 import { FreeformCanvas, type CanvasTool } from "./freeform-canvas";
 import { StructuredDiagram } from "./structured-diagram";
 import { CanvasInspector } from "./canvas-inspector";
@@ -19,8 +18,9 @@ import { CanvasStudioDialogs, type CanvasStudioDialogState } from "./canvas-stud
 import { useCanvasLinks } from "./use-canvas-links";
 import { useCanvasSavePath } from "./use-canvas-save-path";
 import { CanvasSelectionBar } from "./canvas-selection-bar";
-import { alignedPositions, distributedPositions, elementLabel } from "@onesource/shared";
-import { useCanvasHistory, useCanvasSpawns } from "./use-canvas-actions";
+import { useCanvasActionEvents, useCanvasSearch } from "./use-canvas-ux";
+import { useCanvasHistory, useCanvasSelectionActions, useCanvasSpawns } from "./use-canvas-actions";
+import { useCanvasLoader } from "./use-canvas-loader";
 
 /**
  * 3.6.3: Canvas Studio shell.
@@ -39,20 +39,31 @@ export function CanvasStudio({
   artifactId: string;
   projectId: string;
 }): JSX.Element {
-  const [canvasId, setCanvasId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [canvasType, setCanvasType] = useState("");
-  const [document, setDocument] = useState<CanvasDocument>(emptyCanvasDocument());
-  const [revision, setRevision] = useState(1);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const {
+    canvasId,
+    title,
+    canvasType,
+    document,
+    setDocument,
+    revision,
+    setRevision,
+    loaded,
+    loadError,
+    viewMode,
+    setViewMode,
+  } = useCanvasLoader(artifactId, projectId);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [tool, setTool] = useState<CanvasTool>("select");
-  const [viewMode, setViewMode] = useState<"freeform" | "structured">("freeform");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // 3.6.20 lean UX state.
+  const [focusMode, setFocusMode] = useState(false);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [commentCount, setCommentCount] = useState(0);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [dialogs, setDialogs] = useState<CanvasStudioDialogState>({
     templates: false,
     ai: false,
@@ -69,40 +80,6 @@ export function CanvasStudio({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const docRef = useRef(document);
   docRef.current = document;
-  const revisionRef = useRef(revision);
-  revisionRef.current = revision;
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const summaries = await listCanvases(projectId);
-        const summary = summaries.find((s) => s.artifactId === artifactId);
-        if (!summary) {
-          if (!cancelled)
-            setLoadError(
-              "This artifact is not a canvas. Create one from the Explorer's Canvas section.",
-            );
-          return;
-        }
-        const dto = await getCanvas(summary.id);
-        if (cancelled) return;
-        setCanvasId(dto.id);
-        setTitle(dto.title);
-        setCanvasType(dto.canvasType);
-        setViewMode(dto.rendererType === "STRUCTURED_SVG" ? "structured" : "freeform");
-        setDocument(dto.document);
-        setRevision(dto.currentRevision);
-        setLoaded(true);
-      } catch {
-        if (!cancelled)
-          setLoadError("Could not load this canvas. Check your connection and reopen the tab.");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [artifactId, projectId]);
 
   const { undoStack, redoStack, undo, redo, recordSnapshot } = useCanvasHistory({
     docRef,
@@ -147,6 +124,36 @@ export function CanvasStudio({
 
   const links = useCanvasLinks(canvasId, loaded, revision);
 
+  // 3.6.16 badge: unresolved top-level comment count for the toolbar.
+  useEffect(() => {
+    if (!canvasId || !loaded) return;
+    let cancelled = false;
+    void listCanvasComments(canvasId)
+      .then((list) => {
+        if (!cancelled) setCommentCount(list.filter((c) => !c.resolvedAt).length);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [canvasId, loaded, revision]);
+
+  const search = useCanvasSearch(document, searchText, setSelectedIds);
+
+  useCanvasActionEvents(artifactId, {
+    "open-history": () => setDialog("history", true),
+    "open-comments": () => setDialog("comments", true),
+    "open-critique": () => setDialog("critique", true),
+    "open-export": () => setDialog("export", true),
+    "open-ai": () => setDialog("ai", true),
+    "add-node": () => spawn("node"),
+    layout: (detail) => {
+      if (detail.layout) applyLayout(detail.layout as DiagramLayoutMode);
+    },
+    "toggle-focus": () => setFocusMode((on) => !on),
+    "toggle-presentation": () => setPresentationMode((on) => !on),
+  });
+
   const handleAiApplied = useCallback(
     (dto: { document: CanvasDocument; currentRevision: number }) => {
       setDocument(dto.document);
@@ -165,6 +172,12 @@ export function CanvasStudio({
     setSelectedIds,
     setSelectedConnectionId,
     setTool,
+  });
+
+  const { onAlign, onDistribute, onZOrder } = useCanvasSelectionActions({
+    applyChange,
+    getDocument: () => docRef.current,
+    selectedIds,
   });
 
   const diagramWarnings = viewMode === "structured" ? validateDiagram(document, canvasType) : [];
@@ -214,30 +227,54 @@ export function CanvasStudio({
     : null;
 
   return (
-    <section aria-label="Canvas studio" className="relative flex min-h-0 flex-1 flex-col">
+    <section
+      ref={sectionRef}
+      aria-label="Canvas studio"
+      className="relative flex min-h-0 flex-1 flex-col"
+    >
       <style>{`.canvas-element:focus-visible{outline:2px solid #2563eb;outline-offset:2px}`}</style>
-      <CanvasToolbar
-        title={title}
-        canvasType={canvasType}
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        tool={tool}
-        onToolChange={setTool}
-        onSpawn={spawn}
-        onLayout={applyLayout}
-        canUndo={undoStack.length > 0}
-        canRedo={redoStack.length > 0}
-        onUndo={undo}
-        onRedo={redo}
-        onDuplicate={handleDuplicate}
-        statusText={statusText}
-        paletteOpen={paletteOpen}
-        onTogglePalette={() => setPaletteOpen((open) => !open)}
-        onOpenTemplates={() => setDialog("templates", true)}
-        onOpenAi={canvasId ? () => setDialogs((d) => ({ ...d, ai: !d.ai })) : undefined}
-        onOpenConvert={canvasId ? () => setDialog("convert", true) : undefined}
-        onOpenGenerate={() => setDialog("generate", true)}
-      />
+      {presentationMode ? null : (
+        <CanvasToolbar
+          title={title}
+          canvasType={canvasType}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          tool={tool}
+          onToolChange={setTool}
+          onSpawn={spawn}
+          onLayout={applyLayout}
+          canUndo={undoStack.length > 0}
+          canRedo={redoStack.length > 0}
+          onUndo={undo}
+          onRedo={redo}
+          onDuplicate={handleDuplicate}
+          statusText={statusText}
+          paletteOpen={paletteOpen}
+          onTogglePalette={() => setPaletteOpen((open) => !open)}
+          onOpenTemplates={() => setDialog("templates", true)}
+          onOpenAi={canvasId ? () => setDialogs((d) => ({ ...d, ai: !d.ai })) : undefined}
+          onOpenConvert={canvasId ? () => setDialog("convert", true) : undefined}
+          onOpenGenerate={() => setDialog("generate", true)}
+          onOpenHistory={canvasId ? () => setDialog("history", true) : undefined}
+          onOpenComments={canvasId ? () => setDialog("comments", true) : undefined}
+          commentCount={commentCount}
+          onOpenCritique={canvasId ? () => setDialog("critique", true) : undefined}
+          onOpenExport={canvasId ? () => setDialog("export", true) : undefined}
+          focusMode={focusMode}
+          onToggleFocus={() => setFocusMode((on) => !on)}
+          presentationMode={presentationMode}
+          onTogglePresent={() => {
+            setPresentationMode((on) => {
+              if (!on) void sectionRef.current?.requestFullscreen?.().catch(() => undefined);
+              return !on;
+            });
+          }}
+          searchText={searchText}
+          onSearchChange={setSearchText}
+          onSearchNext={search.next}
+          searchMatchCount={search.matchCount}
+        />
+      )}
       <CanvasStudioStatus
         notice={notice}
         warnings={diagramWarnings}
@@ -245,8 +282,14 @@ export function CanvasStudio({
         brokenCount={brokenLinks.length}
         onReviewStale={() => setDialog("ai", true)}
       />
+      {document.elements.length > 1500 ? (
+        <p role="note" className="border-b px-3 py-1 text-xs" style={{ color: "var(--muted)" }}>
+          Large canvas ({document.elements.length} elements): rendering and autosave may feel
+          slower. Consider splitting it into linked canvases.
+        </p>
+      ) : null}
       <div className="flex min-h-0 flex-1">
-        {paletteOpen ? (
+        {paletteOpen && !focusMode && !presentationMode ? (
           <aside
             aria-label="Elements palette panel"
             className="w-44 shrink-0 overflow-y-auto border-r"
@@ -281,30 +324,53 @@ export function CanvasStudio({
             onPlaceAt={(spec, world) => spawnSpec(spec, world)}
           />
         )}
-        <CanvasInspector
-          projectId={projectId}
-          linkState={selectedLink}
-          selected={selected}
-          selectedIds={selectedIds}
-          onChange={applyChange}
-          onDeleteDone={() => setSelectedIds([])}
-          selectedConnection={
-            document.connections.find((c) => c.id === selectedConnectionId) ?? null
-          }
-          onChangeConnection={(connId, mutate) =>
-            applyChange((doc) => {
-              const target = doc.connections.find((c) => c.id === connId);
-              if (target) mutate(target);
-            })
-          }
-          onDeleteConnection={(connId) => {
-            applyChange((doc) => {
-              doc.connections = doc.connections.filter((c) => c.id !== connId);
-            });
-            setSelectedConnectionId(null);
-          }}
-        />
+        {focusMode || presentationMode ? null : (
+          <CanvasInspector
+            projectId={projectId}
+            linkState={selectedLink}
+            selected={selected}
+            selectedIds={selectedIds}
+            onChange={applyChange}
+            onDeleteDone={() => setSelectedIds([])}
+            selectedConnection={
+              document.connections.find((c) => c.id === selectedConnectionId) ?? null
+            }
+            onChangeConnection={(connId, mutate) =>
+              applyChange((doc) => {
+                const target = doc.connections.find((c) => c.id === connId);
+                if (target) mutate(target);
+              })
+            }
+            onDeleteConnection={(connId) => {
+              applyChange((doc) => {
+                doc.connections = doc.connections.filter((c) => c.id !== connId);
+              });
+              setSelectedConnectionId(null);
+            }}
+          />
+        )}
       </div>
+      <CanvasSelectionBar
+        visible={selectedIds.length > 0 && !presentationMode && !dialogs.ai}
+        canDistribute={selectedIds.length >= 3}
+        onAlign={onAlign}
+        onDistribute={onDistribute}
+        onZOrder={onZOrder}
+        onAskAi={() => setDialog("ai", true)}
+      />
+      {presentationMode ? (
+        <button
+          type="button"
+          aria-label="Exit presentation"
+          className="absolute right-3 top-3 z-30 rounded border bg-background px-2 py-1 text-xs shadow"
+          onClick={() => {
+            setPresentationMode(false);
+            if (globalThis.document.fullscreenElement) void globalThis.document.exitFullscreen();
+          }}
+        >
+          Exit presentation
+        </button>
+      ) : null}
       <CanvasStudioDialogs
         open={dialogs}
         onClose={(which) => setDialog(which, false)}
@@ -318,6 +384,7 @@ export function CanvasStudio({
         selectedConnectionId={selectedConnectionId}
         staleElementIds={staleLinks.map((link) => link.elementId)}
         onAiApplied={handleAiApplied}
+        onOpenAiPanel={() => setDialog("ai", true)}
       />
     </section>
   );

@@ -9,6 +9,7 @@ import { TabBar } from "./tab-bar";
 import { GenericArtifactEditor } from "./generic-artifact-editor";
 import { DocumentEditor } from "../document/document-editor";
 import { CanvasStudio } from "../canvas/canvas-studio";
+import { CanvasErrorBoundary } from "../canvas/canvas-error-boundary";
 import { ResearchWorkspace } from "../research/research-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
@@ -65,7 +66,9 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
       if (kind === "canvas") {
         return (
           <div key={tab.id + keySuffix} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <CanvasStudio artifactId={artifactId} projectId={ide.projectId} />
+            <CanvasErrorBoundary key={artifactId} artifactId={artifactId}>
+              <CanvasStudio artifactId={artifactId} projectId={ide.projectId} />
+            </CanvasErrorBoundary>
           </div>
         );
       }

@@ -18,6 +18,9 @@ import { EdgeHitPaths } from "./structured-handles";
 import { usePaletteDrop, type PaletteSpec } from "./elements-palette";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
+import { useDiagramViewport } from "./use-diagram-viewport";
+import { SnapGuideLines } from "./canvas-snap-guides";
+import { documentBounds, snapDragOffset, type SnapGuide } from "@onesource/shared";
 
 /**
  * 3.6.3: infinite freeform viewport (custom SVG renderer).
@@ -61,12 +64,11 @@ export function FreeformCanvas({
   onPlaceAt?: (spec: PaletteSpec, world: { x: number; y: number }) => void;
 }): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [view, setView] = useState<CanvasViewport>({ x: 60, y: 40, k: 1 });
-  const [size, setSize] = useState<{ width: number; height: number }>({ width: 800, height: 600 });
   const [pan, setPan] = useState<{ startX: number; startY: number; vx: number; vy: number } | null>(
     null,
   );
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(
     null,
   );
@@ -89,67 +91,12 @@ export function FreeformCanvas({
     onRedo,
   });
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      setSize({ width: el.clientWidth, height: el.clientHeight });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const toWorld = useCallback(
-    (clientX: number, clientY: number) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return { x: 0, y: 0 };
-      return {
-        x: (clientX - rect.left - view.x) / view.k,
-        y: (clientY - rect.top - view.y) / view.k,
-      };
-    },
-    [view],
-  );
-
-  const fitToContent = useCallback(() => {
-    const els = docRef.current.elements;
-    if (els.length === 0) {
-      setView({ x: 60, y: 40, k: 1 });
-      return;
-    }
-    let minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity;
-    for (const el of els) {
-      const b = elementBounds(el);
-      minX = Math.min(minX, b.x);
-      minY = Math.min(minY, b.y);
-      maxX = Math.max(maxX, b.x + b.width);
-      maxY = Math.max(maxY, b.y + b.height);
-    }
-    const pad = 60;
-    const bw = Math.max(1, maxX - minX + pad * 2);
-    const bh = Math.max(1, maxY - minY + pad * 2);
-    const k = Math.min(size.width / bw, size.height / bh, 1.5);
-    setView({
-      k,
-      x: (size.width - bw * k) / 2 - (minX - pad) * k,
-      y: (size.height - bh * k) / 2 - (minY - pad) * k,
-    });
-  }, [size]);
-
-  const onWheel = (e: React.WheelEvent<SVGSVGElement>) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const wx = (mx - view.x) / view.k;
-    const wy = (my - view.y) / view.k;
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    const k = Math.min(4, Math.max(0.1, view.k * factor));
-    setView({ k, x: mx - wx * k, y: my - wy * k });
-  };
+  // 3.6.20: shared viewport hook (was an inline copy of the structured one).
+  const { view, setView, size, toWorld, onWheel, fitToContent } = useDiagramViewport({
+    containerRef,
+    getDoc: () => docRef.current,
+  });
+  void size;
 
   const onElementPointerDown = (el: CanvasElement, event: ReactPointerEvent<SVGGElement>) => {
     event.stopPropagation();
@@ -223,10 +170,10 @@ export function FreeformCanvas({
       return;
     }
     if (drag) {
-      setDrag({
-        ...drag,
-        offset: { dx: world.x - drag.startWorld.x, dy: world.y - drag.startWorld.y },
-      });
+      const raw = { dx: world.x - drag.startWorld.x, dy: world.y - drag.startWorld.y };
+      const snapped = snapDragOffset(docRef.current, drag.ids, raw);
+      setSnapGuides(snapped.guides);
+      setDrag({ ...drag, offset: { dx: snapped.dx, dy: snapped.dy } });
       return;
     }
     if (marquee) {
@@ -242,6 +189,7 @@ export function FreeformCanvas({
   };
 
   const onPointerUp = () => {
+    setSnapGuides([]);
     if (drag && (drag.offset.dx !== 0 || drag.offset.dy !== 0)) {
       const { dx, dy } = drag.offset;
       const ids = new Set(drag.ids);
@@ -343,6 +291,7 @@ export function FreeformCanvas({
               onPointerDown={onElementPointerDown}
             />
           ))}
+          <SnapGuideLines guides={snapGuides} bounds={documentBounds(document)} />
           {drawPoints && drawPoints.length > 0 ? (
             <polyline
               points={drawPoints.map((p) => `${p.x},${p.y}`).join(" ")}

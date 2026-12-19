@@ -9,10 +9,13 @@ import {
   type DragEvent as ReactDragEvent,
 } from "react";
 import {
+  documentBounds,
+  snapDragOffset,
   validateCanvasDocument,
   type CanvasConnection,
   type CanvasDocument,
   type CanvasElement,
+  type SnapGuide,
 } from "@onesource/shared";
 import { CanvasElementView, elementCenter } from "./canvas-elements";
 import {
@@ -22,7 +25,8 @@ import {
   type ConnectPreview,
 } from "./canvas-connections";
 import { useCanvasShortcuts } from "./use-canvas-shortcuts";
-import { EdgeHitPaths, NodePortHandles } from "./structured-handles";
+import { EdgeHitPaths, EdgeLabelEditor, NodePortHandles } from "./structured-handles";
+import { SnapGuideLines } from "./canvas-snap-guides";
 import { usePaletteDrop, type PaletteSpec } from "./elements-palette";
 import { CanvasZoomControls } from "./canvas-zoom-controls";
 import { useDiagramViewport } from "./use-diagram-viewport";
@@ -72,6 +76,7 @@ export function StructuredDiagram({
     startWorld: { x: number; y: number };
     offset: { dx: number; dy: number };
   } | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [pending, setPendingState] = useState<PendingPort | null>(null);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const [internalSelectedConnId, setInternalSelectedConnId] = useState<string | null>(null);
@@ -225,14 +230,15 @@ export function StructuredDiagram({
       return;
     }
     if (drag) {
-      setDrag({
-        ...drag,
-        offset: { dx: world.x - drag.startWorld.x, dy: world.y - drag.startWorld.y },
-      });
+      const raw = { dx: world.x - drag.startWorld.x, dy: world.y - drag.startWorld.y };
+      const snapped = snapDragOffset(document, drag.ids, raw);
+      setSnapGuides(snapped.guides);
+      setDrag({ ...drag, offset: { dx: snapped.dx, dy: snapped.dy } });
     }
   };
 
   const onPointerUp = (event: ReactPointerEvent<SVGSVGElement>) => {
+    setSnapGuides([]);
     if (drag && (drag.offset.dx !== 0 || drag.offset.dy !== 0)) {
       const { dx, dy } = drag.offset;
       const ids = new Set(drag.ids);
@@ -287,20 +293,6 @@ export function StructuredDiagram({
     setEditing(null);
   };
 
-  const editingConn = editing
-    ? document.connections.find((c) => c.id === editing.connId)
-    : undefined;
-  const editingMid = editingConn
-    ? (() => {
-        const f = byId.get(editingConn.fromElementId);
-        const t = byId.get(editingConn.toElementId);
-        if (!f || !t) return null;
-        const fc = elementCenter(f);
-        const tc = elementCenter(t);
-        return { x: (fc.x + tc.x) / 2, y: (fc.y + tc.y) / 2 };
-      })()
-    : null;
-
   return (
     <div
       ref={containerRef}
@@ -351,6 +343,7 @@ export function StructuredDiagram({
             pendingFromPortId={pending?.fromPortId}
             onPortPointerDown={onPortPointerDown}
           />
+          <SnapGuideLines guides={snapGuides} bounds={documentBounds(document)} />
         </g>
       </svg>
       {message ? (
@@ -366,27 +359,15 @@ export function StructuredDiagram({
           {message}
         </div>
       ) : null}
-      {editing && editingMid ? (
-        <input
-          aria-label="Edge label"
-          autoFocus
-          value={editing.value}
-          onChange={(e) => setEditing({ ...editing, value: e.target.value })}
-          onBlur={commitEditing}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commitEditing();
-            if (e.key === "Escape") setEditing(null);
-          }}
-          className="absolute z-10 w-40 rounded border px-1 py-0.5 text-xs"
-          style={{
-            left: view.x + editingMid.x * view.k - 80,
-            top: view.y + editingMid.y * view.k - 10,
-            borderColor: "var(--border)",
-            background: "var(--background)",
-            color: "var(--foreground)",
-          }}
-        />
-      ) : null}
+      <EdgeLabelEditor
+        document={document}
+        byId={byId}
+        editing={editing}
+        view={view}
+        onChange={(value) => setEditing((prev) => (prev ? { ...prev, value } : prev))}
+        onCommit={commitEditing}
+        onCancel={() => setEditing(null)}
+      />
       <CanvasZoomControls
         k={view.k}
         onZoomOut={() => setView((v) => ({ ...v, k: Math.max(0.1, v.k / 1.2) }))}

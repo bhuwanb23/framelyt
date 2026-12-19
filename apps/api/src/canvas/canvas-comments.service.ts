@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
   elementLabel,
@@ -9,7 +9,7 @@ import {
   type ReplyCanvasCommentRequestInput,
   type ResolveCanvasCommentRequestInput,
 } from "@onesource/shared";
-import type { AuthorizationService } from "../common/authorization.service.js";
+import { AuthorizationService } from "../common/authorization.service.js";
 import { currentCanvasDocument, loadCanvasRow } from "./canvas-ai-mapper.js";
 import { writeAudit } from "./canvas-mapper.js";
 
@@ -36,7 +36,7 @@ type CommentRow = {
 
 @Injectable()
 export class CanvasCommentsService {
-  constructor(private readonly authz: AuthorizationService) {}
+  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
 
   private toDto(row: CommentRow, labels: Map<string, string>): CanvasCommentDto {
     return {

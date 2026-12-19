@@ -2,8 +2,11 @@
 
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import {
+  alignedPositions,
   canvasDocumentSchema,
+  distributedPositions,
   layoutDiagram,
+  type AlignMode,
   type CanvasDocument,
   type CanvasElement,
   type DiagramLayoutMode,
@@ -110,4 +113,63 @@ export function useCanvasHistory({
   }, [docRef, setDocument, setDirty]);
 
   return { undoStack, redoStack, undo, redo, recordSnapshot };
+}
+
+/**
+ * 3.6.20 selection actions for the floating selection bar: align and
+ * distribute via the pure shared geometry (snap.ts), and z-order by
+ * reordering the element array (array order is paint order).
+ */
+export function useCanvasSelectionActions({
+  applyChange,
+  getDocument,
+  selectedIds,
+}: {
+  applyChange: (mutate: (doc: CanvasDocument) => void) => void;
+  getDocument: () => CanvasDocument;
+  selectedIds: string[];
+}) {
+  const applyPositions = useCallback(
+    (positions: Map<string, { x: number; y: number }>) =>
+      applyChange((doc) => {
+        for (const el of doc.elements) {
+          const pos = positions.get(el.id);
+          if (pos) el.position = pos;
+        }
+      }),
+    [applyChange],
+  );
+  const onAlign = useCallback(
+    (mode: AlignMode) => applyPositions(alignedPositions(getDocument(), selectedIds, mode)),
+    [applyPositions, getDocument, selectedIds],
+  );
+  const onDistribute = useCallback(
+    (axis: "horizontal" | "vertical") =>
+      applyPositions(distributedPositions(getDocument(), selectedIds, axis)),
+    [applyPositions, getDocument, selectedIds],
+  );
+  const onZOrder = useCallback(
+    (direction: "front" | "back" | "forward" | "backward") =>
+      applyChange((doc) => {
+        const chosen = doc.elements.filter((el) => selectedIds.includes(el.id));
+        const rest = doc.elements.filter((el) => !selectedIds.includes(el.id));
+        if (direction === "front") doc.elements = [...rest, ...chosen];
+        if (direction === "back") doc.elements = [...chosen, ...rest];
+        if (direction === "forward" || direction === "backward") {
+          const els = [...doc.elements];
+          const step = direction === "forward" ? 1 : -1;
+          const range = els.map((_, i) => i);
+          if (step === 1) range.reverse();
+          for (const i of range) {
+            const j = i + step;
+            if (j < 0 || j >= els.length) continue;
+            if (!selectedIds.includes(els[i]!.id) || selectedIds.includes(els[j]!.id)) continue;
+            [els[i], els[j]] = [els[j]!, els[i]!];
+          }
+          doc.elements = els;
+        }
+      }),
+    [applyChange, selectedIds],
+  );
+  return { onAlign, onDistribute, onZOrder };
 }

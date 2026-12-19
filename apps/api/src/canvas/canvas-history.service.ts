@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@onesource/database";
 import {
@@ -15,7 +15,7 @@ import {
   type SetRevisionLabelRequestInput,
   type VisualOperation,
 } from "@onesource/shared";
-import type { AuthorizationService } from "../common/authorization.service.js";
+import { AuthorizationService } from "../common/authorization.service.js";
 import { CanvasService } from "./canvas.service.js";
 import { currentCanvasDocument, loadCanvasRow } from "./canvas-ai-mapper.js";
 import { parseDocument, writeAudit } from "./canvas-mapper.js";
@@ -33,8 +33,8 @@ import { parseDocument, writeAudit } from "./canvas-mapper.js";
 @Injectable()
 export class CanvasHistoryService {
   constructor(
-    private readonly authz: AuthorizationService,
-    private readonly canvases: CanvasService,
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(CanvasService) private readonly canvases: CanvasService,
   ) {}
 
   private async auditBestEffort(

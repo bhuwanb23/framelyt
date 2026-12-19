@@ -1,0 +1,98 @@
+"use client";
+
+import type { JSX } from "react";
+import type { AlignMode } from "@onesource/shared";
+
+/**
+ * 3.6.20 floating selection bar: align/distribute (pure shared
+ * geometry), z-order (element array order = paint order), and a
+ * quick Ask-AI entry that seeds the AI panel with the selection.
+ */
+
+export type ZOrderDirection = "front" | "back" | "forward" | "backward";
+
+const ALIGN_BUTTONS: { mode: AlignMode; label: string }[] = [
+  { mode: "left", label: "Align left" },
+  { mode: "center", label: "Align centers" },
+  { mode: "right", label: "Align right" },
+  { mode: "top", label: "Align top" },
+  { mode: "middle", label: "Align middles" },
+  { mode: "bottom", label: "Align bottom" },
+];
+
+export function CanvasSelectionBar({
+  visible,
+  canDistribute,
+  onAlign,
+  onDistribute,
+  onZOrder,
+  onAskAi,
+}: {
+  visible: boolean;
+  canDistribute: boolean;
+  onAlign: (mode: AlignMode) => void;
+  onDistribute: (axis: "horizontal" | "vertical") => void;
+  onZOrder: (direction: ZOrderDirection) => void;
+  onAskAi: () => void;
+}): JSX.Element | null {
+  if (!visible) return null;
+  const buttonClass = "rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted";
+  return (
+    <div
+      role="toolbar"
+      aria-label="Selection actions"
+      className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded border bg-background px-2 py-1 shadow-lg"
+      style={{ borderColor: "var(--border)" }}
+    >
+      {ALIGN_BUTTONS.map((btn) => (
+        <button
+          key={btn.mode}
+          type="button"
+          className={buttonClass}
+          onClick={() => onAlign(btn.mode)}
+        >
+          {btn.label}
+        </button>
+      ))}
+      <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={!canDistribute}
+        onClick={() => onDistribute("horizontal")}
+      >
+        Distribute horizontally
+      </button>
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={!canDistribute}
+        onClick={() => onDistribute("vertical")}
+      >
+        Distribute vertically
+      </button>
+      <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+      <button type="button" className={buttonClass} onClick={() => onZOrder("front")}>
+        Bring to front
+      </button>
+      <button type="button" className={buttonClass} onClick={() => onZOrder("back")}>
+        Send to back
+      </button>
+      <button type="button" className={buttonClass} onClick={() => onZOrder("forward")}>
+        Bring forward
+      </button>
+      <button type="button" className={buttonClass} onClick={() => onZOrder("backward")}>
+        Send backward
+      </button>
+      <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+      <button
+        type="button"
+        aria-label="Ask AI about selection"
+        className={`${buttonClass} bg-blue-600 text-white hover:bg-blue-700`}
+        onClick={onAskAi}
+      >
+        Ask AI
+      </button>
+    </div>
+  );
+}

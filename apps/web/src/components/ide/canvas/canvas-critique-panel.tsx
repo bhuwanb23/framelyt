@@ -109,7 +109,7 @@ export function CanvasCritiquePanel({
       setReport(await resolveCritiqueFindings(canvasId, { findingIds: [findingId], resolved }));
     }, "Could not update the finding.");
 
-  const onDraftFix = (finding: CritiqueFinding) => {
+  const draftFixFor = (finding: CritiqueFinding) => {
     const fix = finding.suggestion
       ? `Address this critique finding: ${finding.message} Suggestion: ${finding.suggestion}`
       : `Address this critique finding: ${finding.message}`;
@@ -169,7 +169,7 @@ export function CanvasCritiquePanel({
                   key={finding.id}
                   finding={finding}
                   onToggleResolved={onToggleResolved}
-                  onDraftFix={onDraftFix}
+                  onDraftFix={draftFixFor}
                 />
               ))}
             </ul>

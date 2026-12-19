@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import PDFDocument from "pdfkit";
 import {
@@ -13,7 +13,7 @@ import {
   type CanvasExportResult,
   type ExportCanvasRequestInput,
 } from "@onesource/shared";
-import type { AuthorizationService } from "../common/authorization.service.js";
+import { AuthorizationService } from "../common/authorization.service.js";
 import { currentCanvasDocument, loadCanvasRow } from "./canvas-ai-mapper.js";
 import { parseDocument, writeAudit } from "./canvas-mapper.js";
 
@@ -121,7 +121,7 @@ function renderPdf(doc: CanvasDocument, transparent: boolean): Promise<Buffer> {
 
 @Injectable()
 export class CanvasExportService {
-  constructor(private readonly authz: AuthorizationService) {}
+  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
 
   async exportCanvas(
     userId: string,

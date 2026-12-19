@@ -66,6 +66,8 @@ export type PaletteContext = {
   renameCanvasByArtifactId: (artifactId: string) => void;
   duplicateCanvasByArtifactId: (artifactId: string) => Promise<void>;
   saveActiveCanvas: () => void;
+  /** 3.6.20: dispatch a framelyt:canvas-action to the active canvas studio. */
+  canvasAction: (action: string, layout?: string) => void;
   focusChatInput: () => void;
   focusExplorerSearch: () => void;
   openGlobalSearch: () => void;
@@ -261,6 +263,69 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       shortcut: "Ctrl+S",
       available: () => activeCanvasId(ctx) !== null,
       run: () => ctx.saveActiveCanvas(),
+    },
+    {
+      id: "canvas.history",
+      label: "Canvas history & branches",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-history"),
+    },
+    {
+      id: "canvas.comments",
+      label: "Canvas comments",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-comments"),
+    },
+    {
+      id: "canvas.critique",
+      label: "Run AI canvas critique",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-critique"),
+    },
+    {
+      id: "canvas.export",
+      label: "Export canvas",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-export"),
+    },
+    {
+      id: "canvas.addNode",
+      label: "Add node to canvas",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("add-node"),
+    },
+    {
+      id: "canvas.layoutTree",
+      label: "Apply tree layout",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("layout", "TREE"),
+    },
+    {
+      id: "canvas.layoutSwimlane",
+      label: "Apply swimlane layout",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("layout", "SWIMLANE"),
+    },
+    {
+      id: "canvas.focus",
+      label: "Toggle canvas focus mode",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("toggle-focus"),
+    },
+    {
+      id: "canvas.present",
+      label: "Present canvas",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("toggle-presentation"),
     },
     {
       id: "document.askAI",

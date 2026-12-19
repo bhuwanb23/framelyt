@@ -32,6 +32,19 @@ export function CanvasToolbar({
   onOpenAi,
   onOpenConvert,
   onOpenGenerate,
+  onOpenHistory,
+  onOpenComments,
+  commentCount,
+  onOpenCritique,
+  onOpenExport,
+  focusMode,
+  onToggleFocus,
+  presentationMode,
+  onTogglePresent,
+  searchText,
+  onSearchChange,
+  onSearchNext,
+  searchMatchCount,
 }: {
   title: string;
   canvasType: string;
@@ -53,6 +66,20 @@ export function CanvasToolbar({
   onOpenAi?: () => void;
   onOpenConvert?: () => void;
   onOpenGenerate?: () => void;
+  // 3.6.15-3.6.20 lifecycle + UX actions.
+  onOpenHistory?: () => void;
+  onOpenComments?: () => void;
+  commentCount?: number;
+  onOpenCritique?: () => void;
+  onOpenExport?: () => void;
+  focusMode?: boolean;
+  onToggleFocus?: () => void;
+  presentationMode?: boolean;
+  onTogglePresent?: () => void;
+  searchText?: string;
+  onSearchChange?: (text: string) => void;
+  onSearchNext?: () => void;
+  searchMatchCount?: number;
 }): JSX.Element {
   const toolButton = (value: CanvasTool, label: string) => (
     <button
@@ -136,6 +163,8 @@ export function CanvasToolbar({
           {plainButton("Layered", "Apply layered layout", () => onLayout("LAYERED"))}
           {plainButton("Grid", "Apply grid layout", () => onLayout("GRID"))}
           {plainButton("Radial", "Apply radial layout", () => onLayout("RADIAL"))}
+          {plainButton("Tree", "Apply tree layout", () => onLayout("TREE"))}
+          {plainButton("Swimlanes", "Apply swimlane layout", () => onLayout("SWIMLANE"))}
         </>
       ) : null}
       <span className="mx-1" style={{ color: "var(--border)" }}>
@@ -147,6 +176,16 @@ export function CanvasToolbar({
         : null}
       {onOpenAi ? plainButton("AI edit", "Open AI edit panel", onOpenAi) : null}
       {onOpenConvert ? plainButton("Convert", "Open conversion", onOpenConvert) : null}
+      {onOpenHistory ? plainButton("History", "Open canvas history", onOpenHistory) : null}
+      {onOpenComments
+        ? plainButton(
+            `Comments${commentCount ? ` (${commentCount})` : ""}`,
+            "Open canvas comments",
+            onOpenComments,
+          )
+        : null}
+      {onOpenCritique ? plainButton("Critique", "Run AI critique", onOpenCritique) : null}
+      {onOpenExport ? plainButton("Export", "Export canvas", onOpenExport) : null}
       {plainButton("Sticky", "Add sticky note", () => onSpawn("sticky"))}
       {plainButton("Text", "Add text", () => onSpawn("text"))}
       {plainButton("Shape", "Add shape", () => onSpawn("shape"))}
@@ -173,6 +212,41 @@ export function CanvasToolbar({
       {plainButton("Undo", "Undo", onUndo, !canUndo)}
       {plainButton("Redo", "Redo", onRedo, !canRedo)}
       {onDuplicate ? plainButton("Duplicate", "Duplicate canvas", onDuplicate) : null}
+      {onToggleFocus
+        ? plainButton(focusMode ? "Exit focus" : "Focus", "Toggle focus mode", onToggleFocus)
+        : null}
+      {onTogglePresent
+        ? plainButton(
+            presentationMode ? "Exit present" : "Present",
+            "Toggle presentation mode",
+            onTogglePresent,
+          )
+        : null}
+      {onSearchChange ? (
+        <span className="ml-1 flex items-center gap-1">
+          <input
+            aria-label="Search canvas"
+            className="w-36 rounded border bg-transparent px-1.5 py-1"
+            style={{ borderColor: "var(--border)" }}
+            value={searchText ?? ""}
+            placeholder="Search canvas"
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onSearchNext?.();
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Next search match"
+            className="rounded border px-1.5 py-1 disabled:opacity-40"
+            style={{ borderColor: "var(--border)" }}
+            disabled={!searchMatchCount}
+            onClick={onSearchNext}
+          >
+            Next{searchMatchCount ? ` (${searchMatchCount})` : ""}
+          </button>
+        </span>
+      ) : null}
       <span role="status" className="ml-auto" style={{ color: "var(--muted)" }}>
         {statusText}
       </span>

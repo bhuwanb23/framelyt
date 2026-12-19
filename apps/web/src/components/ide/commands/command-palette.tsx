@@ -157,6 +157,14 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           tabId && tabId.startsWith("artifact:") ? tabId.slice("artifact:".length) : undefined;
         window.dispatchEvent(new CustomEvent("framelyt:canvas-save", { detail: { artifactId } }));
       },
+      canvasAction: (action: string, layout?: string) => {
+        const tabId = ide.session.activeTabId;
+        const artifactId =
+          tabId && tabId.startsWith("artifact:") ? tabId.slice("artifact:".length) : undefined;
+        window.dispatchEvent(
+          new CustomEvent("framelyt:canvas-action", { detail: { action, artifactId, layout } }),
+        );
+      },
       saveActiveDocument: () => {
         if (ide.session.activeTabId) ide.requestSave(ide.session.activeTabId);
       },

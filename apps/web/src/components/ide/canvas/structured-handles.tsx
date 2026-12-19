@@ -1,7 +1,7 @@
 "use client";
 
 import type { JSX, PointerEvent as ReactPointerEvent } from "react";
-import type { CanvasDocument, CanvasElement } from "@onesource/shared";
+import { elementCenter, type CanvasDocument, type CanvasElement } from "@onesource/shared";
 import { elementBounds } from "./canvas-elements";
 import { connectionPath } from "./canvas-connections";
 
@@ -121,5 +121,59 @@ export function NodePortHandles({
           });
         })}
     </>
+  );
+}
+
+/**
+ * Inline edge-label editor (extracted from structured-diagram):
+ * absolutely-positioned input at the connection midpoint, converted
+ * from world to screen space with the current view transform.
+ */
+export function EdgeLabelEditor({
+  document,
+  byId,
+  editing,
+  view,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  document: CanvasDocument;
+  byId: Map<string, CanvasElement>;
+  editing: { connId: string; value: string } | null;
+  view: { x: number; y: number; k: number };
+  onChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}): JSX.Element | null {
+  if (!editing) return null;
+  const conn = document.connections.find((c) => c.id === editing.connId);
+  if (!conn) return null;
+  const from = byId.get(conn.fromElementId);
+  const to = byId.get(conn.toElementId);
+  if (!from || !to) return null;
+  const fc = elementCenter(from);
+  const tc = elementCenter(to);
+  const mid = { x: (fc.x + tc.x) / 2, y: (fc.y + tc.y) / 2 };
+  return (
+    <input
+      aria-label="Edge label"
+      autoFocus
+      value={editing.value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onCommit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onCommit();
+        if (e.key === "Escape") onCancel();
+      }}
+      className="absolute z-10 w-40 rounded border px-1 py-0.5 text-xs"
+      style={{
+        left: view.x + mid.x * view.k - 80,
+        top: view.y + mid.y * view.k - 10,
+        borderColor: "var(--border)",
+        background: "var(--background)",
+        color: "var(--foreground)",
+      }}
+    />
   );
 }

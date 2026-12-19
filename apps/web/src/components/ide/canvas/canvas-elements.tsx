@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type JSX, type PointerEvent } from "react";
-import type { CanvasElement } from "@onesource/shared";
+import { safeImageHref, type CanvasElement } from "@onesource/shared";
 import { ProductCardBody } from "./product-card";
 
 /**
@@ -106,7 +106,10 @@ function ImageElement({
   height: number;
 }): JSX.Element {
   const [failed, setFailed] = useState(false);
-  if (failed) {
+  // 3.6.21: render-time allowlist (shared with export) — non-http(s)
+  // hrefs become the placeholder instead of loading arbitrary schemes.
+  const safeUrl = safeImageHref(url);
+  if (failed || !safeUrl) {
     return (
       <g pointerEvents="none">
         <rect
@@ -130,7 +133,7 @@ function ImageElement({
   }
   return (
     <image
-      href={url}
+      href={safeUrl}
       width={width}
       height={height}
       preserveAspectRatio="xMidYMid slice"
