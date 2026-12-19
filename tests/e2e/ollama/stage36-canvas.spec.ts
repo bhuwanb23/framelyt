@@ -116,15 +116,15 @@ test("3.6 generate, edit+apply, selection reject, convert, critique, export", as
   const afterEdit = await nodeCount(page);
 
   // ---- Selection-scoped preview; rejecting leaves canvas untouched ----
-  await page
-    .getByRole("button", { name: /fit to content/i })
-    .first()
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
-  await page
-    .getByLabel(/Element node/)
-    .first()
-    .click();
+  // Playwright .click() on SVG nodes can spin on actionability under the
+  // open panel; use Fit + a real mouse click at the node center instead
+  // (the pattern the healthcare canvas spec proves).
+  await page.getByLabel("Fit to content").click();
+  await page.waitForTimeout(400);
+  const firstNode = page.getByLabel(/Element node/).first();
+  const nodeBox = await firstNode.boundingBox();
+  if (!nodeBox) throw new Error("first canvas node has no bounding box");
+  await page.mouse.click(nodeBox.x + nodeBox.width / 2, nodeBox.y + nodeBox.height / 2);
   await page.getByRole("button", { name: "Open AI edit panel" }).click();
   await expect(panel.getByLabel("Selection context")).toBeVisible({ timeout: 10_000 });
   await panel.getByRole("button", { name: /Preset: Identify missing edge cases/ }).click();

@@ -6,7 +6,7 @@ Framelyt is one workspace where a product manager and an AI agent research, defi
 
 Built with a real backend, a real editor workspace, and a permission-checked agent runtime.
 
-![Framelyt IDE workspace](assets/framelyt-ide-showcase.png)
+![Framelyt launch film: the lost thread, Ask mode with evidence, an approved plan, and staged changes in the IDE](assets/brag.gif)
 
 ---
 
@@ -261,6 +261,7 @@ Brand assets are editable SVG sources with PNG exports:
 | `assets/framelyt-architecture`  | Technical architecture             |
 | `assets/framelyt-product-brain` | Product Brain illustration         |
 | `assets/framelyt-ide-showcase`  | Main showcase image                |
+| `assets/brag.mp4` / `brag.gif`  | Launch film and its README GIF     |
 
 To regenerate the PNGs from the SVG sources:
 
