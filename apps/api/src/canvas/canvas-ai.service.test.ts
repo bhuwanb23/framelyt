@@ -67,16 +67,12 @@ vi.mock("@onesource/database", () => {
 });
 
 import { CanvasAiService } from "./canvas-ai.service.js";
-import { CanvasBrainService } from "./canvas-brain.service.js";
-import { CanvasConversionService } from "./canvas-conversion.service.js";
 
 /**
- * 3.6.8–3.6.14 API gate (mocked gateway, document-generation
- * precedent): generation assembles a valid editable document with
- * assumptions; edit previews mutate only a copy and stale
- * baseRevisions 409; selection scope rejects out-of-scope ops;
- * refresh stamps link versions; links report stale/broken; canvas
- * conversion produces a provenance-stamped document draft.
+ * 3.6.8–3.6.10 API gate (mocked gateway, document-generation precedent):
+ * generation assembles a valid editable document with assumptions; edit
+ * previews mutate only a copy, stale baseRevisions 409, and selection
+ * scope rejects out-of-scope ops. Links/conversions: sibling test file.
  */
 
 function flowDoc(): CanvasDocument {
@@ -247,34 +243,13 @@ function makeServices() {
       };
     },
   };
-  const documents = {
-    createDocument: async (_u: string, _p: string, input: Record<string, unknown>) => ({
-      id: "doc-1",
-      artifactId: "doc-art-1",
-      projectId: "proj-1",
-      workspaceId: "ws-1",
-      title: input["title"],
-      documentType: input["documentType"],
-      status: "DRAFT",
-      currentRevision: 1,
-      contentFormat: "JSON",
-      content: input["content"],
-      createdBy: "user-1",
-      updatedBy: "user-1",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }),
-  };
-  const args = [ai, context, authz, canvases] as never[];
-  const aiService = new CanvasAiService(...(args as [never, never, never, never]));
-  const brainService = new CanvasBrainService(authz as never);
-  const conversionService = new CanvasConversionService(
+  const aiService = new CanvasAiService(
     ai as never,
     context as never,
     authz as never,
-    documents as never,
+    canvases as never,
   );
-  return { aiService, brainService, conversionService };
+  return { aiService };
 }
 
 describe("3.6.8 AI generation", () => {
@@ -399,93 +374,5 @@ describe("3.6.9/3.6.10 AI editing", () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(state.savedRevisions).toHaveLength(0);
-  });
-});
-
-describe("3.6.11/3.6.12 brain links + refresh", () => {
-  it("resolves stale state with the latest change record", async () => {
-    seed();
-    const { brainService } = makeServices();
-    const links = await brainService.getLinks("user-1", "can-1");
-    expect(links).toHaveLength(1);
-    expect(links[0]?.stale).toBe(true);
-    expect(links[0]?.broken).toBe(false);
-    expect(links[0]?.entity?.version).toBe(3);
-    expect(links[0]?.latestChange?.fields).toContain("payload.mandatory");
-  });
-
-  it("refresh preview updates the node and stamps the synced version", async () => {
-    seed();
-    const { aiService } = makeServices();
-    state.nextData = {
-      operations: [
-        {
-          kind: "UPDATE_ELEMENT",
-          elementId: "verify",
-          patch: { content: { label: "Verify email (optional)" } },
-        },
-        {
-          kind: "LINK_ENTITY",
-          elementId: "verify",
-          productEntityId: "ent-1",
-          entityType: "REQUIREMENT",
-          linkMode: "PINNED",
-          referencedVersion: 3,
-          lastSyncedVersion: 3,
-        },
-      ],
-      summary: "Refreshed from requirement v3.",
-      assumptions: [],
-    };
-    const preview = await aiService.refreshPreview("user-1", "can-1", {
-      elementIds: ["verify"],
-      baseRevision: 2,
-    });
-    const verify = preview.previewDocument.elements.find((el) => el.id === "verify");
-    expect(verify?.lastSyncedVersion).toBe(3);
-    expect(verify?.type === "node" && verify.content.label).toBe("Verify email (optional)");
-    expect(state.savedRevisions).toHaveLength(0);
-  });
-});
-
-describe("3.6.13 conversion", () => {
-  it("previews a document draft with source provenance, then apply stamps it", async () => {
-    seed();
-    const { conversionService } = makeServices();
-    state.nextData = {
-      title: "Onboarding stories",
-      sections: [
-        { heading: "Verify email", level: 2, paragraphs: ["As a user I verify my email."] },
-      ],
-      assumptions: [],
-    };
-    const preview = await conversionService.convertPreview("user-1", "can-1", {
-      conversionKind: "USER_STORIES",
-      elementIds: ["verify"],
-    });
-    expect(preview.documentType).toBe("USER_STORIES");
-    expect(preview.sourceElementIds).toEqual(["verify"]);
-    expect(preview.content).toContain("Verify email");
-
-    const created = await conversionService.convertApply("user-1", "can-1", {
-      title: preview.title,
-      conversionKind: "USER_STORIES",
-      documentType: preview.documentType,
-      content: preview.content,
-      sourceElementIds: preview.sourceElementIds,
-    });
-    expect(created.artifactId).toBe("doc-art-1");
-    expect(state.documentUpdates[0]?.["data"]).toMatchObject({
-      sourceArtifactId: "art-1",
-      sourceElementIdsJson: JSON.stringify(["verify"]),
-    });
-  });
-
-  it("rejects conversions that do not fit the canvas type", async () => {
-    seed();
-    const { conversionService } = makeServices();
-    await expect(
-      conversionService.convertPreview("user-1", "can-1", { conversionKind: "FEATURE_LIST" }),
-    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

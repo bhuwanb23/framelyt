@@ -242,6 +242,9 @@ export class TestAiProvider implements AiProvider {
     } else if (source.includes("CANVAS_EDIT_JSON_REQUEST")) {
       const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
       const first = ids[0] ?? "unknown";
+      // Second edit against a doc that already has the fake node: suffix
+      // the new ids so the (correct) duplicate-id rejection does not fire.
+      const suffix = ids.includes("ai-added-node") ? "-2" : "";
       payload = {
         operations: [
           {
@@ -252,7 +255,7 @@ export class TestAiProvider implements AiProvider {
           {
             kind: "ADD_ELEMENT",
             element: {
-              id: "ai-added-node",
+              id: `ai-added-node${suffix}`,
               type: "node",
               position: { x: 900, y: 300 },
               content: { label: "AI-added step", nodeKind: "PROCESS" },
@@ -261,9 +264,9 @@ export class TestAiProvider implements AiProvider {
           {
             kind: "CONNECT",
             connection: {
-              id: "ai-edge-1",
+              id: suffix ? "ai-edge-2" : "ai-edge-1",
               fromElementId: first,
-              toElementId: "ai-added-node",
+              toElementId: `ai-added-node${suffix}`,
               kind: "CURVED",
               style: "SOLID",
               startArrow: "NONE",

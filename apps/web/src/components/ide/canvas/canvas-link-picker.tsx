@@ -49,9 +49,7 @@ export function CanvasLinkPicker({
     let cancelled = false;
     (async () => {
       try {
-        const rows = await apiFetch<ProductEntityDto[]>(
-          `/projects/${projectId}/entities?status=ACTIVE`,
-        );
+        const rows = await apiFetch<ProductEntityDto[]>(`/projects/${projectId}/entities`);
         if (!cancelled) setEntities(rows);
       } catch {
         if (!cancelled) setError("Could not load Product Brain entities.");

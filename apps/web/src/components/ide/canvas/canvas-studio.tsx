@@ -2,36 +2,22 @@
 
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
-  canvasDocumentSchema,
   emptyCanvasDocument,
-  layoutDiagram,
   validateCanvasDocument,
   validateDiagram,
   type CanvasDocument,
-  type CanvasElement,
-  type DiagramLayoutMode,
 } from "@onesource/shared";
-import {
-  duplicateCanvas,
-  getCanvas,
-  getCanvasLinks,
-  listCanvases,
-  saveCanvasRevision,
-} from "@/lib/api/canvas";
-import type { CanvasLinkDto } from "@onesource/shared";
+import { duplicateCanvas, getCanvas, listCanvases, saveCanvasRevision } from "@/lib/api/canvas";
 import { ApiError } from "@/lib/api-client";
 import { FreeformCanvas, type CanvasTool } from "./freeform-canvas";
 import { StructuredDiagram } from "./structured-diagram";
 import { CanvasInspector } from "./canvas-inspector";
 import { CanvasToolbar } from "./canvas-toolbar";
 import { ElementsPalette, type PaletteSpec } from "./elements-palette";
-import { buildCanvasElement } from "./spawn-element";
-import { TemplateGallery } from "./template-gallery";
-import { CanvasAiGenerateDialog } from "./canvas-ai-generate-dialog";
-import { CanvasAiPanel } from "./canvas-ai-panel";
-import { CanvasConvertDialog } from "./canvas-convert-dialog";
-import { useIde } from "@/features/ide/state/ide-context";
-import { DEFAULT_ELEMENT_SIZES } from "./canvas-elements";
+import { CanvasStudioStatus } from "./canvas-studio-status";
+import { CanvasStudioDialogs, type CanvasStudioDialogState } from "./canvas-studio-dialogs";
+import { useCanvasLinks } from "./use-canvas-links";
+import { useCanvasHistory, useCanvasSpawns } from "./use-canvas-actions";
 
 /**
  * 3.6.3: Canvas Studio shell.
@@ -64,16 +50,16 @@ export function CanvasStudio({
   const [tool, setTool] = useState<CanvasTool>("select");
   const [viewMode, setViewMode] = useState<"freeform" | "structured">("freeform");
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
-  const [convertOpen, setConvertOpen] = useState(false);
-  const [generateOpen, setGenerateOpen] = useState(false);
-  const [links, setLinks] = useState<CanvasLinkDto[]>([]);
-  const ide = useIde();
+  const [dialogs, setDialogs] = useState<CanvasStudioDialogState>({
+    templates: false,
+    ai: false,
+    convert: false,
+    generate: false,
+  });
+  const setDialog = (which: keyof CanvasStudioDialogState, open: boolean) =>
+    setDialogs((d) => ({ ...d, [which]: open }));
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [undoStack, setUndoStack] = useState<string[]>([]);
-  const [redoStack, setRedoStack] = useState<string[]>([]);
   const docRef = useRef(document);
   docRef.current = document;
   const revisionRef = useRef(revision);
@@ -111,45 +97,25 @@ export function CanvasStudio({
     };
   }, [artifactId, projectId]);
 
-  const applyChange = useCallback((mutate: (doc: CanvasDocument) => void) => {
-    setUndoStack((stack) => [...stack.slice(-49), JSON.stringify(docRef.current)]);
-    setRedoStack([]);
-    setDocument((prev) => {
-      const next = structuredClone(prev);
-      mutate(next);
-      return next;
-    });
-    setDirty(true);
-    setNotice(null);
-  }, []);
+  const { undoStack, redoStack, undo, redo, recordSnapshot } = useCanvasHistory({
+    docRef,
+    setDocument,
+    setDirty,
+  });
 
-  const undo = useCallback(() => {
-    setUndoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const previous = stack[stack.length - 1]!;
-      setRedoStack((redo) => [...redo, JSON.stringify(docRef.current)]);
-      const parsed = canvasDocumentSchema.safeParse(JSON.parse(previous) as unknown);
-      if (parsed.success) {
-        setDocument(parsed.data);
-        setDirty(true);
-      }
-      return stack.slice(0, -1);
-    });
-  }, []);
-
-  const redo = useCallback(() => {
-    setRedoStack((stack) => {
-      if (stack.length === 0) return stack;
-      const next = stack[stack.length - 1]!;
-      setUndoStack((undo) => [...undo, JSON.stringify(docRef.current)]);
-      const parsed = canvasDocumentSchema.safeParse(JSON.parse(next) as unknown);
-      if (parsed.success) {
-        setDocument(parsed.data);
-        setDirty(true);
-      }
-      return stack.slice(0, -1);
-    });
-  }, []);
+  const applyChange = useCallback(
+    (mutate: (doc: CanvasDocument) => void) => {
+      recordSnapshot();
+      setDocument((prev) => {
+        const next = structuredClone(prev);
+        mutate(next);
+        return next;
+      });
+      setDirty(true);
+      setNotice(null);
+    },
+    [recordSnapshot],
+  );
 
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -215,22 +181,7 @@ export function CanvasStudio({
     return () => window.removeEventListener("framelyt:canvas-save", handler);
   }, [artifactId, performSave]);
 
-  // 3.6.11/3.6.12: resolve Brain links on load and after each saved
-  // revision so stale/broken badges track entity changes on reopen.
-  useEffect(() => {
-    if (!loaded || !canvasId) return;
-    let cancelled = false;
-    getCanvasLinks(canvasId)
-      .then((rows) => {
-        if (!cancelled) setLinks(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setLinks([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loaded, canvasId, revision]);
+  const links = useCanvasLinks(canvasId, loaded, revision);
 
   const handleAiApplied = useCallback(
     (dto: { document: CanvasDocument; currentRevision: number }) => {
@@ -238,36 +189,19 @@ export function CanvasStudio({
       setRevision(dto.currentRevision);
       setDirty(false);
       setConflict(false);
-      setAiOpen(false);
+      setDialog("ai", false);
       setNotice(`AI changes saved as revision ${dto.currentRevision}`);
     },
     [],
   );
 
-  const spawnSpec = useCallback(
-    (spec: PaletteSpec, at?: { x: number; y: number }) => {
-      const n = docRef.current.elements.length;
-      const position = at ?? { x: 120 + (n % 5) * 40, y: 100 + (n % 4) * 40 };
-      const id = crypto.randomUUID();
-      const element = buildCanvasElement(spec, id, position, DEFAULT_ELEMENT_SIZES[spec.type]);
-      applyChange((doc) => {
-        doc.elements.push(element);
-      });
-      setSelectedIds([id]);
-      setSelectedConnectionId(null);
-      setTool("select");
-    },
-    [applyChange],
-  );
-
-  const spawn = useCallback((type: CanvasElement["type"]) => spawnSpec({ type }), [spawnSpec]);
-
-  const applyLayout = (mode: DiagramLayoutMode) => {
-    applyChange((doc) => {
-      const laid = layoutDiagram(doc, mode);
-      doc.elements = laid.elements;
-    });
-  };
+  const { spawnSpec, spawn, applyLayout } = useCanvasSpawns({
+    applyChange,
+    getDocument: () => docRef.current,
+    setSelectedIds,
+    setSelectedConnectionId,
+    setTool,
+  });
 
   const diagramWarnings = viewMode === "structured" ? validateDiagram(document, canvasType) : [];
 
@@ -335,50 +269,18 @@ export function CanvasStudio({
         statusText={statusText}
         paletteOpen={paletteOpen}
         onTogglePalette={() => setPaletteOpen((open) => !open)}
-        onOpenTemplates={() => setTemplatesOpen(true)}
-        onOpenAi={canvasId ? () => setAiOpen((open) => !open) : undefined}
-        onOpenConvert={canvasId ? () => setConvertOpen(true) : undefined}
-        onOpenGenerate={() => setGenerateOpen(true)}
+        onOpenTemplates={() => setDialog("templates", true)}
+        onOpenAi={canvasId ? () => setDialogs((d) => ({ ...d, ai: !d.ai })) : undefined}
+        onOpenConvert={canvasId ? () => setDialog("convert", true) : undefined}
+        onOpenGenerate={() => setDialog("generate", true)}
       />
-      {notice ? (
-        <p
-          className="border-b px-2 py-1 text-xs"
-          role="status"
-          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-        >
-          {notice}
-        </p>
-      ) : null}
-      {viewMode === "structured" && diagramWarnings.length > 0 ? (
-        <div
-          aria-label="Diagram warnings"
-          className="border-b px-2 py-1 text-xs"
-          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-        >
-          ⚠ {diagramWarnings.length} diagram warning{diagramWarnings.length > 1 ? "s" : ""}:{" "}
-          {diagramWarnings.join(" ")}
-        </div>
-      ) : null}
-      {staleLinks.length > 0 || brokenLinks.length > 0 ? (
-        <div
-          aria-label="Stale links"
-          className="border-b px-2 py-1 text-xs"
-          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-        >
-          ⚠ {staleLinks.length} stale link{staleLinks.length === 1 ? "" : "s"}
-          {brokenLinks.length > 0 ? `, ${brokenLinks.length} broken` : ""} — linked Product Brain
-          entities changed.{" "}
-          <button
-            type="button"
-            aria-label="Review stale links"
-            onClick={() => setAiOpen(true)}
-            className="rounded border px-1.5 py-0.5"
-            style={{ borderColor: "var(--border)" }}
-          >
-            Review
-          </button>
-        </div>
-      ) : null}
+      <CanvasStudioStatus
+        notice={notice}
+        warnings={diagramWarnings}
+        staleCount={staleLinks.length}
+        brokenCount={brokenLinks.length}
+        onReviewStale={() => setDialog("ai", true)}
+      />
       <div className="flex min-h-0 flex-1">
         {paletteOpen ? (
           <aside
@@ -439,67 +341,20 @@ export function CanvasStudio({
           }}
         />
       </div>
-      {templatesOpen ? (
-        <TemplateGallery
-          projectId={projectId}
-          onCreated={(dto) => {
-            ide.bumpDataVersion();
-            ide.openTab({
-              kind: "artifact",
-              id: `artifact:${dto.artifactId}`,
-              title: dto.title,
-              projectId,
-            });
-          }}
-          onClose={() => setTemplatesOpen(false)}
-        />
-      ) : null}
-      {aiOpen && canvasId ? (
-        <CanvasAiPanel
-          canvasId={canvasId}
-          baseRevision={revision}
-          document={document}
-          selected={selected}
-          selectedConnectionId={selectedConnectionId}
-          staleElementIds={staleLinks.map((link) => link.elementId)}
-          onApplied={handleAiApplied}
-          onClose={() => setAiOpen(false)}
-        />
-      ) : null}
-      {convertOpen && canvasId ? (
-        <CanvasConvertDialog
-          canvasId={canvasId}
-          canvasType={canvasType}
-          selectedIds={selectedIds}
-          onCreated={(createdArtifactId, createdTitle) => {
-            setConvertOpen(false);
-            ide.bumpDataVersion();
-            ide.openTab({
-              kind: "artifact",
-              id: `artifact:${createdArtifactId}`,
-              title: createdTitle,
-              projectId,
-            });
-          }}
-          onClose={() => setConvertOpen(false)}
-        />
-      ) : null}
-      {generateOpen ? (
-        <CanvasAiGenerateDialog
-          projectId={projectId}
-          onCreated={(dto) => {
-            setGenerateOpen(false);
-            ide.bumpDataVersion();
-            ide.openTab({
-              kind: "artifact",
-              id: `artifact:${dto.artifactId}`,
-              title: dto.title,
-              projectId,
-            });
-          }}
-          onClose={() => setGenerateOpen(false)}
-        />
-      ) : null}
+      <CanvasStudioDialogs
+        open={dialogs}
+        onClose={(which) => setDialog(which, false)}
+        projectId={projectId}
+        canvasId={canvasId}
+        canvasType={canvasType}
+        revision={revision}
+        document={document}
+        selected={selected}
+        selectedIds={selectedIds}
+        selectedConnectionId={selectedConnectionId}
+        staleElementIds={staleLinks.map((link) => link.elementId)}
+        onAiApplied={handleAiApplied}
+      />
     </section>
   );
 }

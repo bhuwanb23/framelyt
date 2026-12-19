@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type MutableRefObject } from "react";
+import { useEffect, useState } from "react";
 import type { CanvasLinkDto } from "@onesource/shared";
 import { getCanvasLinks } from "@/lib/api/canvas";
 
