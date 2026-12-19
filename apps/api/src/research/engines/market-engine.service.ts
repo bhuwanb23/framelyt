@@ -195,34 +195,86 @@ export class MarketEngineService {
         "Capture sources and extract claims before generating a market analysis.",
       );
     }
-    const result = await this.ai.generateStructured({
-      messages: [
-        {
-          role: "system",
-          content:
-            "You synthesize a market research report ONLY from the catalogued claims and sources. " +
-            "Return ONLY JSON matching this shape: " +
-            '{"landscape":"...","segments":[{"name":"...","description":"...","claimIds":["..."]}],' +
-            '"geography":[],"trends":[{"statement":"...","claimIds":["..."]}],"growthDrivers":[],' +
-            '"barriers":[],"regulatory":[],"opportunity":"...","sizing":{"tam":{},"sam":{},"som":{}}}. ' +
-            "Each sizing figure: {tier,label,type,amount,currency,claimId,sourceId,formula,inputs,note}. " +
-            "type is PUBLISHED (must cite a claimId from the catalog), CALCULATED (amount must equal the " +
-            "product of inputs; each input {label,value,kind CLAIM|SOURCE|ASSUMPTION,claimId,sourceId} traced), " +
-            "ASSUMPTION, or UNSUPPORTED (amount null). Never invent figures or claim ids.",
-        },
-        {
-          role: "user",
-          content: [
-            "RESEARCH_MARKET_JSON_REQUEST",
-            `Research question: ${session.question}`,
-            ...claims.map((claim) => `CLAIM ${claim.id}: ${claim.text}`),
-            ...sources.map((source) => `SOURCE ${source.id}: ${source.title}`),
-          ].join("\n"),
-        },
-      ],
-    });
-    const parsed = marketReportSchema.safeParse(result.data);
-    if (!parsed.success) {
+    const systemPrompt =
+      "You synthesize a market research report ONLY from the catalogued claims and sources. " +
+      "Return ONLY JSON matching this shape exactly (pretty-printed example):\n" +
+      [
+        "{",
+        '  "landscape": "paragraph grounded in the claims",',
+        '  "segments": [{"name": "...", "description": "...", "claimIds": ["<claim id>"]}],',
+        '  "geography": [{"name": "...", "description": "...", "claimIds": ["<claim id>"]}],',
+        '  "trends": [{"statement": "...", "claimIds": ["<claim id>"]}],',
+        '  "growthDrivers": [{"statement": "...", "claimIds": ["<claim id>"]}],',
+        '  "barriers": [{"statement": "...", "claimIds": ["<claim id>"]}],',
+        '  "regulatory": [{"statement": "...", "claimIds": ["<claim id>"]}],',
+        '  "opportunity": "paragraph grounded in the claims",',
+        '  "sizing": {',
+        '    "tam": {"tier": "TAM", "label": "Total addressable market", "type": "UNSUPPORTED", "amount": null, "currency": null, "claimId": null, "sourceId": null, "formula": null, "inputs": [], "note": "no numeric evidence in catalog"},',
+        '    "sam": {"tier": "SAM", "label": "Serviceable available market", "type": "UNSUPPORTED", "amount": null, "currency": null, "claimId": null, "sourceId": null, "formula": null, "inputs": [], "note": "no numeric evidence in catalog"},',
+        '    "som": {"tier": "SOM", "label": "Serviceable obtainable market", "type": "UNSUPPORTED", "amount": null, "currency": null, "claimId": null, "sourceId": null, "formula": null, "inputs": [], "note": "no numeric evidence in catalog"}',
+        "  }",
+        "}",
+      ].join("\n") +
+      "\nRules: trends, growthDrivers, barriers and regulatory items are OBJECTS with statement+claimIds, never bare strings. " +
+      "Segments and geography items are OBJECTS with name+description+claimIds. " +
+      "Each sizing figure is a FULL object whose tier matches its key (tam->TAM, sam->SAM, som->SOM). " +
+      "type is PUBLISHED (must cite a claimId from the catalog), CALCULATED (amount must equal the " +
+      "product of inputs; each input {label,value,kind CLAIM|SOURCE|ASSUMPTION,claimId,sourceId} traced), " +
+      "ASSUMPTION, or UNSUPPORTED (amount null). If the catalog has no numeric market evidence, keep all " +
+      "three figures UNSUPPORTED exactly as shown. Never invent figures or claim ids.";
+    const userPrompt = [
+      "RESEARCH_MARKET_JSON_REQUEST",
+      `Research question: ${session.question}`,
+      ...claims.map((claim) => `CLAIM ${claim.id}: ${claim.text}`),
+      ...sources.map((source) => `SOURCE ${source.id}: ${source.title}`),
+    ].join("\n");
+    // Bounded repair rounds (Ollama E2E hardening, mirrors research plan):
+    // local 9B models frequently miss this strict shape on the first pass.
+    let parsed: ReturnType<typeof marketReportSchema.safeParse> | null = null;
+    let feedback: string[] = [];
+    for (let attempt = 0; attempt < 3 && !parsed?.success; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[research-market] schema mismatch, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
+      }
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          maxTokens: 6000,
+          messages: [
+            { role: "system", content: systemPrompt },
+            {
+              role: "user",
+              content:
+                feedback.length > 0
+                  ? `${userPrompt}\n\nYour previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only.`
+                  : userPrompt,
+            },
+          ],
+        });
+      } catch (error) {
+        const code =
+          error !== null &&
+          typeof error === "object" &&
+          "code" in error &&
+          typeof (error as { code?: unknown }).code === "string"
+            ? (error as { code: string }).code
+            : "AI_PROVIDER_ERROR";
+        if (attempt >= 2) throw error;
+        feedback = [
+          `Previous reply was not usable (${code}). Return ONLY one compact JSON object matching the shape exactly.`,
+        ];
+        continue;
+      }
+      parsed = marketReportSchema.safeParse(result.data);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+      }
+    }
+    if (!parsed?.success) {
       throw new BadRequestException(
         "AI market synthesis returned an invalid report. Nothing was saved.",
       );

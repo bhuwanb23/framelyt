@@ -19,10 +19,15 @@ function paragraph(text: string): PmNode {
   return { type: "paragraph", content: [{ type: "text", text }] };
 }
 
-function citationChip(entityId: string, label: string, excerpt: string): PmNode {
+function citationChip(entityId: string, label: string, excerpt: string, blockId: string): PmNode {
   return {
     type: "reference",
     attrs: {
+      // Document validation requires every block node to carry a stable,
+      // unique attrs.id (previously only findings saved to the Product
+      // Brain hit this path, so report generation failed after a brain
+      // save; the same finding can appear in several sections).
+      id: blockId,
       entityId,
       entityType: "SOURCE",
       label,
@@ -46,7 +51,14 @@ export function buildReportDocument(
     for (const findingId of s.findingIds) {
       const entityId = brainEntityByFindingId.get(findingId);
       if (entityId) {
-        content.push(citationChip(entityId, "Brain finding", `Research finding ${findingId}`));
+        content.push(
+          citationChip(
+            entityId,
+            "Brain finding",
+            `Research finding ${findingId}`,
+            `ref-${entityId}-${s.key}`,
+          ),
+        );
       }
     }
     if (s.sourceIds.length > 0) {
