@@ -57,6 +57,11 @@ export default defineConfig({
                   OPENAI_API_KEY: "ollama",
                   AI_DEFAULT_MODEL: "mimo-v2.6:9b",
                   AI_TIMEOUT_MS: "300000",
+                  // Never let a polluted shell env silently fall back to the
+                  // fake provider mid-spec: empty disables the gateway
+                  // fallback (config.get(...) || undefined).
+                  AI_FALLBACK_PROVIDER: "",
+                  AI_FALLBACK_MODEL: "",
                 }
               : { AI_PROVIDER: "test" }),
           },

@@ -45,6 +45,7 @@ const DOCUMENT_SHAPE = [
   "Required JSON shape (exact field names):",
   '{"title":"Document title","sections":[{"heading":"Section heading","level":2,"paragraphs":["First paragraph text."]}],"references":[{"label":"Source title"}],"assumptions":["..."]}',
   "Each section must use paragraphs (array of strings), never a single content string. level is 1, 2, or 3. Keep 2-4 sections, 1-3 short paragraphs each.",
+  "Every section is an object {heading, level, paragraphs} and every reference is an object {label} — never plain strings inside those arrays.",
 ].join("\n");
 
 const SECTION_SHAPE = [
@@ -145,27 +146,29 @@ export class DocumentGenerationService {
         content: `${context.userPrompt}${templateInstruction}\n${DOCUMENT_SHAPE}\n${GENERATE_MARKER}`,
       },
     ];
-    const result = await this.ai.generateStructured({ messages });
+    let result = await this.ai.generateStructured({ messages });
     let parsed = generateDocumentOutputSchema.safeParse(result.data);
-    if (!parsed.success) {
-      // Ollama validation Phase 3: local models deviate stochastically
-      // (~1 in 14 replies). One bounded repair retry feeds the validation
-      // issues back; schemas stay strict, nothing persists on double-fail.
+    // Ollama validation Phase 3: local models deviate stochastically
+    // (measured ~50% clean first-try for this prompt on MiMo; failures are
+    // type slips like string sections/references). Three bounded repair
+    // rounds feed validation issues back; schemas stay strict, nothing
+    // persists on final failure.
+    for (let attempt = 0; attempt < 3 && !parsed.success; attempt++) {
       const issues = parsed.error.issues
         .map((i) => `${i.path.join(".")}: ${i.message}`)
         .join("; ")
         .slice(0, 800);
-      console.warn(`[doc-gen] schema mismatch, repairing once: ${issues}`);
-      const repaired = await this.ai.generateStructured({
+      console.warn(`[doc-gen] schema mismatch, repair ${attempt + 1}/3: ${issues}`);
+      result = await this.ai.generateStructured({
         messages: [
           ...messages,
           {
             role: "user" as const,
-            content: `Your previous JSON failed validation (${issues}). Return corrected JSON only, exactly the required shape, no prose.`,
+            content: `Your previous JSON failed validation (${issues}). Return corrected JSON only, exactly the required shape, no prose. Every section must be an object {"heading","level","paragraphs"} and every reference an object {"label"} — never plain strings.`,
           },
         ],
       });
-      parsed = generateDocumentOutputSchema.safeParse(repaired.data);
+      parsed = generateDocumentOutputSchema.safeParse(result.data);
     }
     if (!parsed.success) {
       throw new BadRequestException(

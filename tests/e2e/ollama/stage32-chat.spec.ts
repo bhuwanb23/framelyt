@@ -230,6 +230,9 @@ test("3.2 approval gate: staged change applies only on approve, reject preserves
   const keepId = await makeArtifact("Gate brief", "Original gate wording");
   await propose(keepId, "Rewritten gate wording");
 
+  // The panel loads approvals on open; reload so the staged change appears.
+  await page.reload();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByText(/PENDING APPROVALS \(1\)/)).toBeVisible({ timeout: 60_000 });
   // Before any human action the canonical content is untouched.
   const before = (await apiCall(request, headers, "GET", `/artifacts/${keepId}`)).json as {

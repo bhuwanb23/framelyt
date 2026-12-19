@@ -85,7 +85,10 @@ const PLAN_SYSTEM_PROMPT = [
   "artifact.create_draft toolInput.type must be exactly one of DOCUMENT, DIAGRAM, CANVAS, ROADMAP, PRESENTATION, REPORT, DATASET (use DOCUMENT for PRDs, specs, and text documents; never invent values like 'prd'). Its contentFormat, when supplied, must be TEXT, JSON, or MARKDOWN.",
   "toolInput MUST contain every required argument for the first tool, with concrete values copied from the supplied context. If a required value (such as an id) does not appear in the context, do NOT choose that tool for the step: pick a tool whose inputs you can fully supply yourself (knowledge.search with query, product_entity.search with type, artifact.create_draft with type/title/content).",
   "artifact.read needs toolInput.artifactId set to an artifact id that appears verbatim in the supplied context; never invent ids. product_entity.read needs toolInput.entityId the same way. When no ids are available, prefer knowledge.search and product_entity.search steps.",
+  "workflow.submit_review needs toolInput.artifactId of a real artifact id from the context; never invent one for an artifact a step merely plans to create. When unsure, end the plan at the draft step instead of submitting.",
   "effort.estimate is plain text such as '10 minutes' or '1 hour'. effort.uncertainty is low, medium, or high.",
+  "Keep every text field concise: objective under 200 characters, expectedOutput and completionCondition under 300, each assumption and risk one short sentence. Prefer 2-4 steps.",
+  'Example (format and brevity only): {"summary":"Draft the PRD from research.","assumptions":["Research may be thin."],"risks":["Quotes may be missing."],"steps":[{"id":"step-1","objective":"Search existing customer research","dependencies":[],"requiredTools":["knowledge.search"],"toolInput":{"query":"customer research findings"},"expectedOutput":"Relevant sources with titles","risks":["No sources found"],"completionCondition":"At least one source collected","effort":{"estimate":"10 minutes","uncertainty":"low"}}]}',
   "Use only the project facts and sources in the prompt. If a fact is missing, state it as an assumption or a risk. Internal workspace sources only. No web research.",
   "Nothing runs now. This plan is a proposal for a person to edit, approve, or discard.",
 ].join("\n");
@@ -314,25 +317,35 @@ export class ChatService {
     let structured = await run(messages);
     const candidateOf = (s: typeof structured): unknown =>
       s.data ?? parseJsonSafe<unknown>(s.rawText, null);
-    let parsed = chatPlanSchema.safeParse(candidateOf(structured));
-    if (parsed.success) {
-      const issues = [...this.planStepInputIssues(parsed.data)];
+    const collectIssues = (candidate: unknown): string[] => {
+      const attempt = chatPlanSchema.safeParse(candidate);
+      if (!attempt.success) {
+        return attempt.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).slice(0, 12);
+      }
+      const issues = [...this.planStepInputIssues(attempt.data)];
       try {
-        this.validatePlan(parsed.data);
+        this.validatePlan(attempt.data);
       } catch (error) {
         issues.push(error instanceof Error ? error.message : "Plan validation failed.");
       }
-      if (issues.length > 0) {
-        console.warn(`[chat-plan] repair round: ${issues.join("; ").slice(0, 800)}`);
-        structured = await run([
-          ...messages,
-          {
-            role: "user",
-            content: `Your previous plan JSON had problems: ${issues.join(" ")} Return a corrected plan JSON only, with complete toolInput for every step's first tool. No prose.`,
-          },
-        ]);
-        parsed = chatPlanSchema.safeParse(candidateOf(structured));
-      }
+      return issues;
+    };
+    let parsed = chatPlanSchema.safeParse(candidateOf(structured));
+    let issues = collectIssues(candidateOf(structured));
+    if (issues.length > 0) {
+      console.warn(`[chat-plan] repair round: ${issues.join("; ").slice(0, 800)}`);
+      structured = await run([
+        ...messages,
+        {
+          role: "user",
+          content: `Your previous plan JSON had problems: ${issues.join(" ")} Return a corrected plan JSON only, with complete toolInput for every step's first tool and concise fields. No prose.`,
+        },
+      ]);
+      parsed = chatPlanSchema.safeParse(candidateOf(structured));
+      issues = collectIssues(candidateOf(structured));
+    }
+    if (issues.length > 0) {
+      console.warn(`[chat-plan] still invalid after repair: ${issues.join("; ").slice(0, 800)}`);
     }
     if (!parsed.success) {
       throw new BadRequestException("The model did not return a valid plan. Try again.");

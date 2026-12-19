@@ -29,6 +29,16 @@ import { DocumentsService } from "./documents.service.js";
 const EDIT_MARKER = "DOCUMENT_EDIT_JSON_REQUEST";
 const MAX_CONTENT_CHARS = 256_000;
 
+// Explicit op shape (Ollama validation Phase 3): without it a real model
+// cannot guess the ProseMirror node envelope and every proposal fails
+// schema validation (0/3 in pre-fix API probes). Fake provider knew by marker.
+const EDIT_SHAPE = [
+  "Required JSON shape (exact field names):",
+  '{"ops":[{"type":"replace_block","blockId":"<selected block id>","node":{"type":"paragraph","content":[{"type":"text","text":"Rewritten text."}]}}]}',
+  'insert_after uses the same op shape. delete_block has no node: {"type":"delete_block","blockId":"<id>"}.',
+  'node.type is "paragraph" or "heading" (heading also needs attrs {"level":1-3}); omit attrs for paragraphs. Use ONLY the selected block ids above. Return 1-3 ops.',
+].join("\n");
+
 // Internal model-output schema (unknown keys stripped).
 const editOutputSchema = z.object({
   ops: z.array(documentEditOpSchema).min(1).max(20),
@@ -258,6 +268,7 @@ export class DocumentEditService {
       ACTION_INSTRUCTIONS[input.action],
       input.instruction ? `Additional instruction: ${input.instruction}` : "",
       "Return structured ops (replace_block / insert_after / delete_block) only.",
+      EDIT_SHAPE,
       `Selected block ids: ${input.blockIds.join(", ")}`,
       `Selected text:\n${selectedText}`,
       referencedContext ? `Referenced context:\n${referencedContext}` : "",
@@ -265,23 +276,50 @@ export class DocumentEditService {
       .filter(Boolean)
       .join("\n");
 
-    const result = await this.ai.generateStructured({
-      messages: [
-        {
-          role: "system",
-          content:
-            "You propose structured document edits as JSON ops anchored to block ids. Never invent block ids.",
-        },
-        { role: "user", content: `${instruction}\n${EDIT_MARKER}` },
-      ],
-    });
-    const parsedOutput = editOutputSchema.safeParse(result.data);
-    if (!parsedOutput.success) {
-      throw new BadRequestException("AI returned an invalid edit proposal. Nothing was staged.");
+    const messages: Array<{ role: "system" | "user"; content: string }> = [
+      {
+        role: "system",
+        content:
+          "You propose structured document edits as JSON ops anchored to block ids. Never invent block ids.",
+      },
+      { role: "user", content: `${instruction}\n${EDIT_MARKER}` },
+    ];
+    // Ollama validation Phase 3: one bounded repair round — schema slips and
+    // anchor violations (unknown/outside-selection ids) feed back verbatim.
+    let ops: DocumentEditOp[] | null = null;
+    let proposedContent = "";
+    let lastError = "AI returned an invalid edit proposal. Nothing was staged.";
+    for (let attempt = 0; attempt < 2 && ops === null; attempt++) {
+      const result = await this.ai.generateStructured({ messages });
+      const parsedOutput = editOutputSchema.safeParse(result.data);
+      if (!parsedOutput.success) {
+        const issues = parsedOutput.error.issues
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join("; ")
+          .slice(0, 800);
+        console.warn(`[doc-edit] schema mismatch (attempt ${attempt + 1}/2): ${issues}`);
+        messages.push({
+          role: "user",
+          content: `Your previous JSON failed validation (${issues}). Return corrected JSON only, exactly the required ops shape, using only the selected block ids. No prose.`,
+        });
+        continue;
+      }
+      try {
+        this.validateOps(parsedOutput.data.ops, parsed, new Set(input.blockIds));
+        proposedContent = this.assembleProposed(parsed, parsedOutput.data.ops);
+        ops = parsedOutput.data.ops;
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : lastError;
+        console.warn(`[doc-edit] anchoring failed (attempt ${attempt + 1}/2): ${lastError}`);
+        messages.push({
+          role: "user",
+          content: `Your previous ops were rejected: ${lastError} Return corrected JSON only, targeting ONLY the selected block ids listed above. No prose.`,
+        });
+      }
     }
-    const ops = parsedOutput.data.ops;
-    this.validateOps(ops, parsed, new Set(input.blockIds));
-    const proposedContent = this.assembleProposed(parsed, ops);
+    if (ops === null) {
+      throw new BadRequestException(lastError);
+    }
 
     const staged = await this.staged.proposeEdit({
       userId,
