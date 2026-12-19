@@ -82,6 +82,9 @@ const PLAN_SYSTEM_PROMPT = [
   "requiredTools may use only: workspace.read, project.read, product_entity.search, product_entity.read, artifact.read, knowledge.search, relationship.read, artifact.create_draft, artifact.update_draft, change.propose, workflow.submit_review, product_entity.create_draft, requirement.propose, evidence.link, research_summary.create_draft, task_candidates.propose, plan.create_draft.",
   "Write tools (artifact.create_draft, artifact.update_draft) are proposals only. They run later, and only after a person approves the plan.",
   "toolInput holds the arguments for the first tool in requiredTools when the plan runs: knowledge.search needs query; product_entity.search accepts type; artifact.create_draft needs type, title, content.",
+  "artifact.create_draft toolInput.type must be exactly one of DOCUMENT, DIAGRAM, CANVAS, ROADMAP, PRESENTATION, REPORT, DATASET (use DOCUMENT for PRDs, specs, and text documents; never invent values like 'prd'). Its contentFormat, when supplied, must be TEXT, JSON, or MARKDOWN.",
+  "toolInput MUST contain every required argument for the first tool, with concrete values copied from the supplied context. If a required value (such as an id) does not appear in the context, do NOT choose that tool for the step: pick a tool whose inputs you can fully supply yourself (knowledge.search with query, product_entity.search with type, artifact.create_draft with type/title/content).",
+  "artifact.read needs toolInput.artifactId set to an artifact id that appears verbatim in the supplied context; never invent ids. product_entity.read needs toolInput.entityId the same way. When no ids are available, prefer knowledge.search and product_entity.search steps.",
   "effort.estimate is plain text such as '10 minutes' or '1 hour'. effort.uncertainty is low, medium, or high.",
   "Use only the project facts and sources in the prompt. If a fact is missing, state it as an assumption or a risk. Internal workspace sources only. No web research.",
   "Nothing runs now. This plan is a proposal for a person to edit, approve, or discard.",
@@ -241,6 +244,101 @@ export class ChatService {
       state.set(id, 2);
     };
     for (const step of plan.steps) visit(step.id);
+  }
+
+  /**
+   * Mirror of the executor's per-step toolInput requirements
+   * (planStepsForAgent), as non-throwing issues for generation-time repair.
+   * Real local models stochastically omit toolInput fields; one bounded
+   * repair round at generation beats failing later at Run-with-Agent time.
+   */
+  private planStepInputIssues(plan: ChatPlan): string[] {
+    const issues: string[] = [];
+    for (const step of plan.steps) {
+      const tool = step.requiredTools[0];
+      if (!tool) continue;
+      const input = step.toolInput ?? {};
+      const needString = (field: string): void => {
+        const value = input[field];
+        if (typeof value !== "string" || value.trim().length === 0) {
+          issues.push(`Step ${step.id} (${tool}) is missing toolInput.${field}.`);
+        }
+      };
+      if (tool === "knowledge.search") needString("query");
+      else if (tool === "product_entity.read") needString("entityId");
+      else if (tool === "artifact.read") needString("artifactId");
+      else if (tool === "artifact.create_draft") {
+        needString("type");
+        needString("title");
+        needString("content");
+        const ARTIFACT_TYPES = [
+          "DOCUMENT",
+          "DIAGRAM",
+          "CANVAS",
+          "ROADMAP",
+          "PRESENTATION",
+          "REPORT",
+          "DATASET",
+        ];
+        if (typeof input.type === "string" && !ARTIFACT_TYPES.includes(input.type.trim())) {
+          issues.push(
+            `Step ${step.id} (artifact.create_draft) toolInput.type must be one of ${ARTIFACT_TYPES.join(", ")}; got ${JSON.stringify(input.type)}.`,
+          );
+        }
+      } else if (tool === "artifact.update_draft") {
+        needString("artifactId");
+        if (typeof input.expectedVersion !== "number") {
+          issues.push(
+            `Step ${step.id} (artifact.update_draft) is missing toolInput.expectedVersion.`,
+          );
+        }
+      }
+    }
+    return issues;
+  }
+
+  private async generateValidatedPlan(args: {
+    provider?: string;
+    model?: string;
+    userPrompt: string;
+  }): Promise<{
+    plan: ChatPlan;
+    structured: Awaited<ReturnType<AiGatewayService["generateStructured"]>>;
+  }> {
+    const messages: Array<{ role: "system" | "user"; content: string }> = [
+      { role: "system", content: PLAN_SYSTEM_PROMPT },
+      { role: "user", content: `${args.userPrompt}\n\nPLAN_JSON_REQUEST` },
+    ];
+    const run = (msgs: typeof messages) =>
+      this.ai.generateStructured({ provider: args.provider, model: args.model, messages: msgs });
+    let structured = await run(messages);
+    const candidateOf = (s: typeof structured): unknown =>
+      s.data ?? parseJsonSafe<unknown>(s.rawText, null);
+    let parsed = chatPlanSchema.safeParse(candidateOf(structured));
+    if (parsed.success) {
+      const issues = [...this.planStepInputIssues(parsed.data)];
+      try {
+        this.validatePlan(parsed.data);
+      } catch (error) {
+        issues.push(error instanceof Error ? error.message : "Plan validation failed.");
+      }
+      if (issues.length > 0) {
+        console.warn(`[chat-plan] repair round: ${issues.join("; ").slice(0, 800)}`);
+        structured = await run([
+          ...messages,
+          {
+            role: "user",
+            content: `Your previous plan JSON had problems: ${issues.join(" ")} Return a corrected plan JSON only, with complete toolInput for every step's first tool. No prose.`,
+          },
+        ]);
+        parsed = chatPlanSchema.safeParse(candidateOf(structured));
+      }
+    }
+    if (!parsed.success) {
+      throw new BadRequestException("The model did not return a valid plan. Try again.");
+    }
+    this.validatePlan(parsed.data);
+    return { plan: parsed.data, structured };
   }
 
   private planStepsForAgent(plan: ChatPlan) {
@@ -585,21 +683,12 @@ export class ChatService {
     let latencyMs: number | undefined;
     try {
       if (input.mode === "PLAN") {
-        const structured = await this.ai.generateStructured({
+        const { plan: parsedPlan, structured } = await this.generateValidatedPlan({
           provider: callProvider,
           model: callModel,
-          messages: [
-            { role: "system", content: PLAN_SYSTEM_PROMPT },
-            { role: "user", content: `${built.userPrompt}\n\nPLAN_JSON_REQUEST` },
-          ],
+          userPrompt: built.userPrompt,
         });
-        const candidate = structured.data ?? parseJsonSafe<unknown>(structured.rawText, null);
-        const parsed = chatPlanSchema.safeParse(candidate);
-        if (!parsed.success) {
-          throw new BadRequestException("The model did not return a valid plan. Try again.");
-        }
-        this.validatePlan(parsed.data);
-        plan = parsed.data;
+        plan = parsedPlan;
         provider = structured.provider;
         model = structured.model;
         usage = structured.usage;
@@ -980,22 +1069,13 @@ export class ChatService {
         await this.emitStreamEvent(mid, projectId, conversationId, mid, "agent.status", {
           state: "planning",
         });
-        const structured = await this.ai.generateStructured({
+        const { plan: parsedPlan, structured } = await this.generateValidatedPlan({
           provider: args.input.provider,
           model: args.input.model,
-          messages: [
-            { role: "system", content: PLAN_SYSTEM_PROMPT },
-            { role: "user", content: `${args.built.userPrompt}\n\nPLAN_JSON_REQUEST` },
-          ],
+          userPrompt: args.built.userPrompt,
         });
         if (args.signal.aborted) throw new Error("cancelled");
-        const candidate = structured.data ?? parseJsonSafe<unknown>(structured.rawText, null);
-        const parsed = chatPlanSchema.safeParse(candidate);
-        if (!parsed.success) {
-          throw new BadRequestException("The model did not return a valid plan. Try again.");
-        }
-        this.validatePlan(parsed.data);
-        plan = parsed.data;
+        plan = parsedPlan;
         provider = structured.provider;
         model = structured.model;
         usage = structured.usage;

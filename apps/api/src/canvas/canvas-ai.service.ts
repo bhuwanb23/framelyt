@@ -110,24 +110,46 @@ export class CanvasAiService {
       tokenBudget: 4000,
     });
 
+    const messages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: [
+          context.userPrompt,
+          `Requested diagram type: ${input.canvasType ?? "infer from the request"}.`,
+          GENERATE_SHAPE,
+          GENERATE_MARKER,
+        ].join("\n"),
+      },
+    ];
     const result = await this.ai.generateStructured({
       provider: input.provider,
       model: input.model,
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: [
-            context.userPrompt,
-            `Requested diagram type: ${input.canvasType ?? "infer from the request"}.`,
-            GENERATE_SHAPE,
-            GENERATE_MARKER,
-          ].join("\n"),
-        },
-      ],
+      messages,
     });
 
-    const parsed = generatedDiagramOutputSchema.safeParse(result.data);
+    let parsed = generatedDiagramOutputSchema.safeParse(result.data);
+    if (!parsed.success) {
+      // Ollama validation Phase 3: one bounded repair retry (see document
+      // generation service) — local models deviate stochastically.
+      const issues = parsed.error.issues
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ")
+        .slice(0, 800);
+      console.warn(`[canvas-gen] schema mismatch, repairing once: ${issues}`);
+      const repaired = await this.ai.generateStructured({
+        provider: input.provider,
+        model: input.model,
+        messages: [
+          ...messages,
+          {
+            role: "user" as const,
+            content: `Your previous JSON failed validation (${issues}). Return corrected JSON only, exactly the required shape, no prose.`,
+          },
+        ],
+      });
+      parsed = generatedDiagramOutputSchema.safeParse(repaired.data);
+    }
     if (!parsed.success) throw this.invalidOutput("generation");
     const output = parsed.data;
     const canvasType = input.canvasType ?? output.canvasType ?? "USER_FLOW";

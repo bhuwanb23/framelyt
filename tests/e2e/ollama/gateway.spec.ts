@@ -63,7 +63,7 @@ function codeOf(body: unknown): string | undefined {
 // (environment) from product failures in every test below.
 test.beforeAll(async () => {
   const res = await fetch(OLLAMA_TAGS, { signal: AbortSignal.timeout(10_000) });
-  expect(res.ok(), "Ollama must be reachable on :11434 (start the Ollama app)").toBeTruthy();
+  expect(res.ok, "Ollama must be reachable on :11434 (start the Ollama app)").toBeTruthy();
   const body = (await res.json()) as { models?: Array<{ name: string }> };
   const names = (body.models ?? []).map((m) => m.name);
   expect(names, `model ${MODEL} must be pulled (ollama pull ${MODEL})`).toContain(MODEL);
