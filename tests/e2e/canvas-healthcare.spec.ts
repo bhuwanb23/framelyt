@@ -87,20 +87,26 @@ test("3.6.22: healthcare appointment scenario steps 1-11", async ({ page, reques
   await expect(aiPanel.getByLabel("Proposed operations")).toBeVisible({ timeout: 20_000 });
   await aiPanel.getByRole("button", { name: "Apply AI changes" }).click();
   await expect(page.getByLabel(/Element node/)).toHaveCount(7, { timeout: 20_000 });
-  await expect(page.getByText("AI-added step")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel("Structured diagram").getByText("AI-added step")).toBeVisible({
+    timeout: 15_000,
+  });
 
   // Step 4: link the new node to the canonical requirement (pinned).
-  await page
-    .getByLabel(/Element node/)
-    .last()
-    .click();
+  // Fit first so the appended node is inside the viewport for a real click.
+  await page.getByLabel("Fit to content").click();
+  await page.waitForTimeout(400);
+  const addedNode = page.getByLabel(/Element node/).last();
+  const addedBox = await addedNode.boundingBox();
+  if (!addedBox) throw new Error("added node has no bounding box");
+  await page.mouse.click(addedBox.x + addedBox.width / 2, addedBox.y + addedBox.height / 2);
   await page.getByLabel("Product Brain entity").selectOption(entityId);
   await page.getByLabel("Link mode").selectOption("PINNED");
   await page.getByRole("button", { name: "Link entity" }).click();
+  // Wait for the link autosave (revision 3) so the reload below reads it.
   await expect(
     page
       .getByRole("status")
-      .filter({ hasText: /Saved revision/ })
+      .filter({ hasText: /Saved revision 3/ })
       .first(),
   ).toBeVisible({ timeout: 20_000 });
 
@@ -188,7 +194,9 @@ test("3.6.22: healthcare appointment scenario steps 1-11", async ({ page, reques
   const history = page.getByRole("complementary", { name: "Canvas history" });
   await expect(history).toBeVisible({ timeout: 10_000 });
   await history.locator("li", { hasText: "v1" }).getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("AI-added step")).toHaveCount(0, { timeout: 25_000 });
+  await expect(page.getByLabel("Structured diagram").getByText("AI-added step")).toHaveCount(0, {
+    timeout: 25_000,
+  });
   await expect(page.getByLabel(/Element node/)).toHaveCount(6, { timeout: 20_000 });
 
   // Step 11: security — anonymous 401, outsider 404, no content exposed.

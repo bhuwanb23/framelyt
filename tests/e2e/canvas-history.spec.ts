@@ -90,7 +90,9 @@ test("3.6.15: named snapshots, copy-forward restore, compare, and branch", async
   await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 20_000 });
   const explorer = page.getByLabel(/project explorer/i);
   await explorer.getByText("Versioned Flow").first().click();
-  await expect(page.getByText("Verify")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel("Structured diagram").getByText("Verify")).toBeVisible({
+    timeout: 20_000,
+  });
 
   await page.getByRole("button", { name: "Open canvas history" }).click();
   const panel = page.getByRole("complementary", { name: "Canvas history" });
@@ -110,7 +112,9 @@ test("3.6.15: named snapshots, copy-forward restore, compare, and branch", async
 
   // Restore v1: copy-forward — Verify disappears, history keeps both.
   await panel.locator("li", { hasText: "v1" }).getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText("Verify")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByLabel("Structured diagram").getByText("Verify")).toHaveCount(0, {
+    timeout: 20_000,
+  });
   await expect(page.getByRole("status").filter({ hasText: /Saved revision/ })).toBeVisible({
     timeout: 20_000,
   });

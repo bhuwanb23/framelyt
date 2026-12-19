@@ -106,7 +106,7 @@ test("3.6.19: critique merges deterministic + AI findings; resolve sticks; Draft
 
   // Resolve the first finding; it stays resolved after panel reopen.
   const firstBox = panel.getByRole("checkbox", { name: /Mark finding resolved/ }).first();
-  await firstBox.check();
+  await firstBox.click();
   await expect(firstBox).toBeChecked({ timeout: 15_000 });
   await panel.getByRole("button", { name: "Close critique panel" }).click();
   await page.getByRole("button", { name: "Run AI critique" }).click();

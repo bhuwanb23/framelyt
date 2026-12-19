@@ -41,58 +41,62 @@ export function CanvasSelectionBar({
     <div
       role="toolbar"
       aria-label="Selection actions"
-      className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded border bg-background px-2 py-1 shadow-lg"
-      style={{ borderColor: "var(--border)" }}
+      className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2"
     >
-      {ALIGN_BUTTONS.map((btn) => (
+      <div
+        className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded border bg-background px-2 py-1 shadow-lg"
+        style={{ borderColor: "var(--border)" }}
+      >
+        {ALIGN_BUTTONS.map((btn) => (
+          <button
+            key={btn.mode}
+            type="button"
+            className={buttonClass}
+            onClick={() => onAlign(btn.mode)}
+          >
+            {btn.label}
+          </button>
+        ))}
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
         <button
-          key={btn.mode}
           type="button"
           className={buttonClass}
-          onClick={() => onAlign(btn.mode)}
+          disabled={!canDistribute}
+          onClick={() => onDistribute("horizontal")}
         >
-          {btn.label}
+          Distribute horizontally
         </button>
-      ))}
-      <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
-      <button
-        type="button"
-        className={buttonClass}
-        disabled={!canDistribute}
-        onClick={() => onDistribute("horizontal")}
-      >
-        Distribute horizontally
-      </button>
-      <button
-        type="button"
-        className={buttonClass}
-        disabled={!canDistribute}
-        onClick={() => onDistribute("vertical")}
-      >
-        Distribute vertically
-      </button>
-      <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
-      <button type="button" className={buttonClass} onClick={() => onZOrder("front")}>
-        Bring to front
-      </button>
-      <button type="button" className={buttonClass} onClick={() => onZOrder("back")}>
-        Send to back
-      </button>
-      <button type="button" className={buttonClass} onClick={() => onZOrder("forward")}>
-        Bring forward
-      </button>
-      <button type="button" className={buttonClass} onClick={() => onZOrder("backward")}>
-        Send backward
-      </button>
-      <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
-      <button
-        type="button"
-        aria-label="Ask AI about selection"
-        className={`${buttonClass} bg-blue-600 text-white hover:bg-blue-700`}
-        onClick={onAskAi}
-      >
-        Ask AI
-      </button>
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={!canDistribute}
+          onClick={() => onDistribute("vertical")}
+        >
+          Distribute vertically
+        </button>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+        <button type="button" className={buttonClass} onClick={() => onZOrder("front")}>
+          Bring to front
+        </button>
+        <button type="button" className={buttonClass} onClick={() => onZOrder("back")}>
+          Send to back
+        </button>
+        <button type="button" className={buttonClass} onClick={() => onZOrder("forward")}>
+          Bring forward
+        </button>
+        <button type="button" className={buttonClass} onClick={() => onZOrder("backward")}>
+          Send backward
+        </button>
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+        <button
+          type="button"
+          aria-label="Ask AI about selection"
+          className={`${buttonClass} bg-blue-600 text-white hover:bg-blue-700`}
+          onClick={onAskAi}
+        >
+          Ask AI
+        </button>
+      </div>
     </div>
   );
 }

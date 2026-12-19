@@ -107,11 +107,14 @@ test("3.6.20: search cycling, selection-bar align, focus and presentation modes"
   await expect(bar).toBeVisible({ timeout: 10_000 });
 
   // Multi-select with Shift, align left, verify server-side positions lock.
+  // Fit first so every node is inside the viewport for a real mouse click.
+  await page.getByLabel("Fit to content").click();
+  await page.waitForTimeout(400);
+  const firstNode = page.getByLabel(/Element node/).first();
+  const box = await firstNode.boundingBox();
+  if (!box) throw new Error("first node has no bounding box");
   await page.keyboard.down("Shift");
-  await page
-    .getByLabel(/Element node/)
-    .first()
-    .click();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.up("Shift");
   await bar.getByRole("button", { name: "Align left" }).click();
   await expect

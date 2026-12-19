@@ -13,8 +13,8 @@ CREATE TABLE "canvas_comments" (
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "canvas_comments_canvasId_fkey" FOREIGN KEY ("canvasId") REFERENCES "canvases" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT "canvas_comments_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "canvas_comments" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT "canvas_comments_authorId_fkey" FOREIGN KEY ("authorId") REFERENCES "user" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT "canvas_comments_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "user" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    CONSTRAINT "canvas_comments_authorId_fkey" FOREIGN KEY ("authorId") REFERENCES "users" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "canvas_comments_resolvedById_fkey" FOREIGN KEY ("resolvedById") REFERENCES "users" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- CreateIndex
