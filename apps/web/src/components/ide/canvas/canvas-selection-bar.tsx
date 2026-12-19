@@ -4,7 +4,8 @@ import type { JSX } from "react";
 import type { AlignMode } from "@onesource/shared";
 
 /**
- * 3.6.20 floating selection bar: align/distribute (pure shared
+ * 3.6.20 selection bar (in-flow strip below the diagram row, so it
+ * never overlays the inspector or zoom controls): align/distribute (pure shared
  * geometry), z-order (element array order = paint order), and a
  * quick Ask-AI entry that seeds the AI panel with the selection.
  */
@@ -41,7 +42,7 @@ export function CanvasSelectionBar({
     <div
       role="toolbar"
       aria-label="Selection actions"
-      className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2"
+      className="pointer-events-none flex w-full shrink-0 justify-center px-1 py-1"
     >
       <div
         className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded border bg-background px-2 py-1 shadow-lg"

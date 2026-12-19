@@ -55,6 +55,21 @@ const SYSTEM_CONTRACT = [
   "For edits, use only element and connection ids present in the supplied summary, plus new ids you invent for ADD operations.",
 ].join(" ");
 
+/**
+ * Explicit output shape for generation (Ollama validation Phase 3): the
+ * contract alone left real models to invent a scene-graph shape (positions,
+ * styles, `connections`) that the strict schema rejects. The fake provider
+ * knew the shape by marker; real models need it spelled out. Proven against
+ * mimo-v2.6:9b (schema-exact reply) before landing here.
+ */
+const GENERATE_SHAPE = [
+  "Required JSON shape (exact field names, no extra fields):",
+  '{"canvasType":"USER_FLOW","nodes":[{"key":"short_id","label":"Node label","nodeKind":"PROCESS"}],"edges":[{"fromKey":"short_id","toKey":"other_id","label":"optional"}],"assumptions":["..."],"sourceReferences":[]}',
+  "canvasType must be one of: FREEFORM, FLOWCHART, USER_FLOW, MIND_MAP, USER_JOURNEY, ARCHITECTURE, DEPENDENCY_GRAPH, OPPORTUNITY_TREE, PROCESS_MAP, CUSTOM (pick the closest).",
+  "nodeKind must be one of: START, END, PROCESS, DECISION, SUBPROCESS, DOCUMENT, DATABASE, TERMINAL, INPUT_OUTPUT, CUSTOM.",
+  "Every edge fromKey/toKey must equal a node key. Keep labels short. 3-8 nodes. No positions, sizes, or styling fields.",
+].join("\n");
+
 @Injectable()
 export class CanvasAiService {
   constructor(
@@ -105,6 +120,7 @@ export class CanvasAiService {
           content: [
             context.userPrompt,
             `Requested diagram type: ${input.canvasType ?? "infer from the request"}.`,
+            GENERATE_SHAPE,
             GENERATE_MARKER,
           ].join("\n"),
         },

@@ -1212,6 +1212,36 @@ interface OpenAiChatResponse {
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
 
+/**
+ * Parse a structured reply that may carry prose or markdown fences around
+ * the JSON object (common with local models despite JSON mode). Extraction
+ * only — every service still validates the parsed value against its zod
+ * schema, so this never weakens a contract. Throws when no JSON object can
+ * be recovered.
+ */
+function parseJsonObjectReply(text: string): unknown {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    // fall through to extraction
+  }
+  const fencedText = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
+  if (fencedText) {
+    try {
+      return JSON.parse(fencedText) as unknown;
+    } catch {
+      // fall through to outermost-brace extraction
+    }
+  }
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+  }
+  throw new Error("no JSON object in provider reply");
+}
+
 // 1.9.2: OpenAI-compatible adapter over fetch. One real adapter first. No SDK lock-in.
 export class OpenAiCompatibleProvider implements AiProvider {
   readonly id: AiProviderId = "openai-compatible";
@@ -1267,6 +1297,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
   private async postChat(
     input: GenerateInput,
     tools?: Array<{ name: string; description?: string; parameters?: unknown }>,
+    opts?: { structured?: boolean },
   ): Promise<OpenAiChatResponse> {
     const model = this.modelId(input.model);
     const runOnce = async (attempt: number, signal: AbortSignal): Promise<OpenAiChatResponse> => {
@@ -1275,6 +1306,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
         model,
         messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
         ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+        // Ollama validation Phase 0.2: structured calls only. MiMo follows
+        // bare JSON for tiny prompts but wraps/truncates against the large
+        // canvas/document contracts; json_object mode constrains the reply
+        // to a single JSON object. Never sent for text/stream/tool calls.
+        ...(opts?.structured ? { response_format: { type: "json_object" } } : {}),
         // 3.2.8: function-tool definitions in the OpenAI wire shape.
         ...(tools && tools.length > 0
           ? {
@@ -1356,16 +1392,106 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 
   async *stream(input: GenerateInput): AsyncIterable<string> {
-    // Simple buffered stream: one chunk. Real token streaming can come later.
-    const result = await this.generate(input);
-    yield result.text;
+    // Real token streaming (Ollama validation Phase 1.3/3): request SSE from
+    // the OpenAI-compatible endpoint and yield each delta as it arrives, so
+    // chat surfaces render incrementally instead of after full generation.
+    // Endpoints/models that ignore `stream:true` fall back to one buffered
+    // chunk. No retry here: a half-consumed stream cannot be replayed — the
+    // gateway's first-chunk fallback covers failures before any output.
+    const model = this.modelId(input.model);
+    const body = {
+      model,
+      messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
+      ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+      stream: true,
+    };
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: input.signal ?? AbortSignal.timeout(input.timeoutMs ?? this.timeoutMs),
+      });
+    } catch (error) {
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        error instanceof Error ? error.message : "AI request failed",
+      );
+    }
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        `AI provider returned ${res.status}. ${detail.slice(0, 300)}`,
+        res.status,
+      );
+    }
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("text/event-stream") || !res.body) {
+      const data = (await res.json()) as OpenAiChatResponse;
+      const text = data.choices?.[0]?.message?.content ?? "";
+      if (text.length > 0) yield text;
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx = buffer.indexOf("\n");
+        while (idx >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          idx = buffer.indexOf("\n");
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") return;
+          try {
+            const parsed = JSON.parse(payload) as {
+              choices?: Array<{ delta?: { content?: unknown } }>;
+            };
+            const content = parsed.choices?.[0]?.delta?.content;
+            if (typeof content === "string" && content.length > 0) yield content;
+          } catch {
+            // Keep-alive or partial frame: skip, the stream continues.
+          }
+        }
+      }
+    } catch (error) {
+      if (error instanceof AiProviderError) throw error;
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        error instanceof Error ? error.message : "AI stream failed",
+      );
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   async generateStructured<T>(input: GenerateInput): Promise<StructuredResult<T>> {
-    const result = await this.generate(input);
+    const reply = await this.postChat(input, undefined, { structured: true });
+    const choice = reply.choices?.[0];
+    const text = choice?.message?.content ?? "";
+    const usage: Usage = {
+      promptTokens: reply.usage?.prompt_tokens ?? 0,
+      completionTokens: reply.usage?.completion_tokens ?? 0,
+      totalTokens: reply.usage?.total_tokens ?? 0,
+    };
+    const result = {
+      text,
+      usage,
+      model: reply.model ?? this.modelId(input.model),
+    };
     let data: T;
     try {
-      data = JSON.parse(result.text) as T;
+      data = parseJsonObjectReply(text) as T;
     } catch {
       throw new AiProviderError(
         "AI_INVALID_STRUCTURED_OUTPUT",
@@ -1511,13 +1637,30 @@ export class ModelRegistry {
   }
 }
 
+/** True when the base URL points at a local Ollama server (loopback :11434). */
+function isLocalOllamaUrl(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const url = new URL(baseUrl);
+    return (
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1") &&
+      url.port === "11434"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function createRegistry(config: AiConfig): { registry: ModelRegistry; active: AiProvider } {
   const test = new TestAiProvider();
+  const localOllama = isLocalOllamaUrl(config.openaiBaseUrl);
   const openai = new OpenAiCompatibleProvider(
     config.openaiApiKey ?? "",
     config.openaiBaseUrl ?? "https://api.openai.com/v1",
     config.defaultModel ?? "gpt-4o-mini",
-    config.timeoutMs ?? 60000,
+    // Local 9B inference is far slower than a hosted API; give loopback
+    // Ollama a generous default timeout when none is configured.
+    config.timeoutMs ?? (localOllama ? 180000 : 60000),
     config.maxRetries ?? 2,
   );
   const anthropic = new StubProvider("anthropic", "Anthropic");
@@ -1532,7 +1675,15 @@ export function createRegistry(config: AiConfig): { registry: ModelRegistry; act
     active = anthropic.isConfigured() ? anthropic : test;
   } else if (wanted === "google") {
     active = google.isConfigured() ? google : test;
-  } else if (openai.isConfigured()) {
+  } else if (localOllama && openai.isConfigured()) {
+    // Ollama local default: AI_PROVIDER unset, but the base URL points at a
+    // loopback Ollama and a (placeholder) key is present — the developer
+    // intends the local model. Without env at all (CI/unit tests) we keep
+    // the deterministic test provider below.
+    active = openai;
+  } else if (openai.isConfigured() && (config.openaiBaseUrl ?? "").trim().length > 0) {
+    // Existing behaviour: an explicitly configured base URL + key selects
+    // the OpenAI-compatible provider even without AI_PROVIDER.
     active = openai;
   }
   return { registry, active };

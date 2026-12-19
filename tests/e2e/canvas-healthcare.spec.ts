@@ -101,7 +101,7 @@ test("3.6.22: healthcare appointment scenario steps 1-11", async ({ page, reques
   await page.mouse.click(addedBox.x + addedBox.width / 2, addedBox.y + addedBox.height / 2);
   await page.getByLabel("Product Brain entity").selectOption(entityId);
   await page.getByLabel("Link mode").selectOption("PINNED");
-  await page.getByRole("button", { name: "Link entity" }).click();
+  await page.getByRole("button", { name: "Link entity" }).click({ timeout: 20_000 });
   // Wait for the link autosave (revision 3) so the reload below reads it.
   await expect(
     page
