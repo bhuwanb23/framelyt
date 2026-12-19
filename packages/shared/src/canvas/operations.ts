@@ -47,7 +47,7 @@ export const visualOperationSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("SET_LAYOUT"),
-      layout: z.enum(["LAYERED", "GRID", "RADIAL"]),
+      layout: z.enum(["LAYERED", "GRID", "RADIAL", "TREE", "SWIMLANE"]),
       elementIds: z.array(idSchema).max(20000).optional(),
     })
     .strict(),
