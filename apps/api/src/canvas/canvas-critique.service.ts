@@ -29,6 +29,32 @@ import { writeAudit } from "./canvas-mapper.js";
  */
 
 const CRITIQUE_MARKER = "CANVAS_CRITIQUE_JSON_REQUEST";
+
+/**
+ * Explicit output shape for critique findings (Ollama validation Phase 3):
+ * category/severity are closed enums the model must pick from verbatim.
+ */
+const CRITIQUE_SHAPE = [
+  "Required JSON shape (exact field names, no extra fields):",
+  '{"findings":[{"category":"MISSING_STEPS","severity":"warning","elementIds":["<id from summary>"],"message":"specific finding","evidence":"what in the diagram supports it","suggestion":"concrete fix"}]}',
+  "category must be one of: MISSING_STEPS, INVALID_DEPENDENCIES, UNCLEAR_TRANSITIONS, DUPLICATE_FLOWS, " +
+    "CONTRADICTORY_PATHS, ACCESSIBILITY, REQUIREMENT_COVERAGE, UX_FRICTION, TECHNICAL_FEASIBILITY, STRUCTURAL. " +
+    "severity must be one of: info, warning, error. elementIds are ids copied verbatim from the Canvas summary. " +
+    "Return at most 8 findings, fewer if the diagram is sound. No other fields anywhere.",
+].join("\n");
+
+/** Error code for transport-level structured failures (invalid JSON etc.). */
+function providerErrorCode(error: unknown): string {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    return (error as { code: string }).code;
+  }
+  return "AI_PROVIDER_ERROR";
+}
 const SYSTEM_CONTRACT = [
   "You critique structured canvas diagrams as JSON.",
   "Return ONLY the requested JSON shape: findings with a category, severity, element ids from the supplied summary, a message, and an optional suggestion.",
@@ -105,26 +131,62 @@ export class CanvasCritiqueService {
         "Critique this canvas diagram for missing steps, dead ends, and unclear transitions.",
       tokenBudget: 3000,
     });
-    const result = await this.ai.generateStructured({
-      provider: input.provider,
-      model: input.model,
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: [
-            context.userPrompt,
-            `Canvas summary:\n${summarizeDocumentForAi(document)}`,
-            input.prompt ? `Critique focus: ${input.prompt}` : "",
-            CRITIQUE_MARKER,
-          ]
-            .filter(Boolean)
-            .join("\n"),
-        },
-      ],
-    });
-    const parsed = critiqueAiOutputSchema.safeParse(result.data);
-    if (!parsed.success) {
+    const baseMessages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: [
+          context.userPrompt,
+          `Canvas summary:\n${summarizeDocumentForAi(document)}`,
+          input.prompt ? `Critique focus: ${input.prompt}` : "",
+          CRITIQUE_SHAPE,
+          CRITIQUE_MARKER,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      },
+    ];
+    // Bounded repair rounds (Ollama validation Phase 3).
+    let parsed: ReturnType<typeof critiqueAiOutputSchema.safeParse> | null = null;
+    let feedback: string[] = [];
+    for (let attempt = 0; attempt < 3 && !parsed?.success; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[canvas-critique] schema mismatch, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
+      }
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          provider: input.provider,
+          model: input.model,
+          maxTokens: 4000,
+          messages:
+            feedback.length > 0
+              ? [
+                  ...baseMessages,
+                  {
+                    role: "user" as const,
+                    content: `Your previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only, exactly the required shape.`,
+                  },
+                ]
+              : baseMessages,
+        });
+      } catch (error) {
+        if (attempt >= 2) throw error;
+        feedback = [
+          `Previous reply was not usable (${providerErrorCode(error)}). Return ONLY one compact JSON object matching the shape exactly.`,
+        ];
+        continue;
+      }
+      parsed = critiqueAiOutputSchema.safeParse(result.data);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+      }
+    }
+    if (!parsed?.success) {
       throw new BadRequestException(
         "AI critique returned an invalid structure. Nothing was saved.",
       );

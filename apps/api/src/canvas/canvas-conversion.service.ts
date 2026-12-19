@@ -17,6 +17,7 @@ import {
   type FromArtifactPreviewRequestInput,
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
+import { GENERATE_SHAPE } from "./canvas-ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { ContextService } from "../context/context.service.js";
 import { DocumentsService } from "../documents/documents.service.js";
@@ -59,6 +60,31 @@ const convertOutputSchema = z.object({
     .max(50),
   assumptions: z.array(z.string().trim().max(1000)).max(50).default([]),
 });
+
+/**
+ * Explicit output shape for canvas->document conversion (Ollama validation
+ * Phase 3): sections items are objects {heading, level, paragraphs[]};
+ * models left to guess emit bare strings that the schema rejects.
+ */
+const CONVERT_SHAPE = [
+  "Required JSON shape (exact field names, no extra fields):",
+  '{"title":"short document title","sections":[{"heading":"Section heading","level":2,"paragraphs":["paragraph text","another paragraph"]}],"assumptions":["..."]}',
+  "Rules: sections items are OBJECTS with heading and a paragraphs array of plain strings — never bare strings in sections. " +
+    "1-6 sections, 1-3 short paragraphs each, grounded only in the source elements. No other fields anywhere.",
+].join("\n");
+
+/** Error code for transport-level structured failures (invalid JSON etc.). */
+function providerErrorCode(error: unknown): string {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    return (error as { code: string }).code;
+  }
+  return "AI_PROVIDER_ERROR";
+}
 
 const SYSTEM_CONTRACT = [
   "You convert between product canvases and documents as JSON.",
@@ -134,25 +160,60 @@ export class CanvasConversionService {
       prompt: `Convert canvas "${artifact.title}" (${canvas.canvasType}) into ${definition.title}.`,
       tokenBudget: 3000,
     });
-    const result = await this.ai.generateStructured({
-      provider: input.provider,
-      model: input.model,
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: [
-            context.userPrompt,
-            `Conversion: ${definition.title}. ${definition.guidance}`,
-            `Source elements:\n${sourceText}`,
-            CONVERT_MARKER,
-          ].join("\n"),
-        },
-      ],
-    });
-
-    const parsed = convertOutputSchema.safeParse(result.data);
-    if (!parsed.success) {
+    const baseMessages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: [
+          context.userPrompt,
+          `Conversion: ${definition.title}. ${definition.guidance}`,
+          `Source elements:\n${sourceText}`,
+          CONVERT_SHAPE,
+          CONVERT_MARKER,
+        ].join("\n"),
+      },
+    ];
+    // Bounded repair rounds (Ollama validation Phase 3).
+    let parsed: ReturnType<typeof convertOutputSchema.safeParse> | null = null;
+    let feedback: string[] = [];
+    for (let attempt = 0; attempt < 3 && !parsed?.success; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[canvas-convert] schema mismatch, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
+      }
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          provider: input.provider,
+          model: input.model,
+          maxTokens: 6000,
+          messages:
+            feedback.length > 0
+              ? [
+                  ...baseMessages,
+                  {
+                    role: "user" as const,
+                    content: `Your previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only, exactly the required shape.`,
+                  },
+                ]
+              : baseMessages,
+        });
+      } catch (error) {
+        if (attempt >= 2) throw error;
+        feedback = [
+          `Previous reply was not usable (${providerErrorCode(error)}). Return ONLY one compact JSON object matching the shape exactly.`,
+        ];
+        continue;
+      }
+      parsed = convertOutputSchema.safeParse(result.data);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+      }
+    }
+    if (!parsed?.success) {
       throw new BadRequestException("AI conversion returned an invalid draft. Nothing was saved.");
     }
     const output = parsed.data;
@@ -247,26 +308,61 @@ export class CanvasConversionService {
       prompt: `Convert document "${artifact.title}" into a diagram.`,
       tokenBudget: 3000,
     });
-    const result = await this.ai.generateStructured({
-      provider: input.provider,
-      model: input.model,
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: [
-            context.userPrompt,
-            `Requested diagram type: ${input.canvasType ?? "infer from the document"}.`,
-            "For each edge set provenance: EXPLICIT when the document states the relationship, INFERRED when you derive it, MISSING when a needed relationship is absent from the document (still emit the edge, labelled as missing).",
-            `Document text:\n${sourceText}`,
-            FROM_ARTIFACT_MARKER,
-          ].join("\n"),
-        },
-      ],
-    });
-
-    const parsed = generatedDiagramOutputSchema.safeParse(result.data);
-    if (!parsed.success) {
+    const baseMessages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: [
+          context.userPrompt,
+          `Requested diagram type: ${input.canvasType ?? "infer from the document"}.`,
+          "For each edge set provenance: EXPLICIT when the document states the relationship, INFERRED when you derive it, MISSING when a needed relationship is absent from the document (still emit the edge, labelled as missing).",
+          `Document text:\n${sourceText}`,
+          GENERATE_SHAPE,
+          FROM_ARTIFACT_MARKER,
+        ].join("\n"),
+      },
+    ];
+    // Bounded repair rounds (Ollama validation Phase 3).
+    let parsed: ReturnType<typeof generatedDiagramOutputSchema.safeParse> | null = null;
+    let feedback: string[] = [];
+    for (let attempt = 0; attempt < 3 && !parsed?.success; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[canvas-from-artifact] schema mismatch, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
+      }
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          provider: input.provider,
+          model: input.model,
+          maxTokens: 6000,
+          messages:
+            feedback.length > 0
+              ? [
+                  ...baseMessages,
+                  {
+                    role: "user" as const,
+                    content: `Your previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only, exactly the required shape.`,
+                  },
+                ]
+              : baseMessages,
+        });
+      } catch (error) {
+        if (attempt >= 2) throw error;
+        feedback = [
+          `Previous reply was not usable (${providerErrorCode(error)}). Return ONLY one compact JSON object matching the shape exactly.`,
+        ];
+        continue;
+      }
+      parsed = generatedDiagramOutputSchema.safeParse(result.data);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+      }
+    }
+    if (!parsed?.success) {
       throw new BadRequestException(
         "AI conversion returned an invalid diagram. Nothing was saved.",
       );

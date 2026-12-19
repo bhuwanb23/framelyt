@@ -62,13 +62,47 @@ const SYSTEM_CONTRACT = [
  * knew the shape by marker; real models need it spelled out. Proven against
  * mimo-v2.6:9b (schema-exact reply) before landing here.
  */
-const GENERATE_SHAPE = [
+export const GENERATE_SHAPE = [
   "Required JSON shape (exact field names, no extra fields):",
   '{"canvasType":"USER_FLOW","nodes":[{"key":"short_id","label":"Node label","nodeKind":"PROCESS"}],"edges":[{"fromKey":"short_id","toKey":"other_id","label":"optional"}],"assumptions":["..."],"sourceReferences":[]}',
   "canvasType must be one of: FREEFORM, FLOWCHART, USER_FLOW, MIND_MAP, USER_JOURNEY, ARCHITECTURE, DEPENDENCY_GRAPH, OPPORTUNITY_TREE, PROCESS_MAP, CUSTOM (pick the closest).",
   "nodeKind must be one of: START, END, PROCESS, DECISION, SUBPROCESS, DOCUMENT, DATABASE, TERMINAL, INPUT_OUTPUT, CUSTOM.",
   "Every edge fromKey/toKey must equal a node key. Keep labels short. 3-8 nodes. No positions, sizes, or styling fields.",
 ].join("\n");
+
+/**
+ * Explicit output shape for edit/refresh operations (Ollama validation
+ * Phase 3): aiEditOutputSchema is a strict discriminated union the fake
+ * provider knew by marker. Real models need the exact op shapes spelled
+ * out (probe: schema-invalid on first pass without this block).
+ */
+const EDIT_SHAPE = [
+  "Required JSON shape (exact field names, no extra fields):",
+  '{"operations":[{"kind":"UPDATE_ELEMENT","elementId":"<id from summary>","patch":{"content":{"label":"New label"}}}],"summary":"one sentence describing the edit","assumptions":[]}',
+  "Other operation kinds you may use:",
+  '{"kind":"ADD_ELEMENT","element":{"id":"new_step","type":"node","position":{"x":300,"y":200},"content":{"label":"New step","nodeKind":"PROCESS"}}}',
+  '{"kind":"CONNECT","connection":{"id":"conn_new","fromElementId":"<existing id>","toElementId":"new_step"}}',
+  '{"kind":"REMOVE_ELEMENT","elementId":"<id from summary>"}',
+  '{"kind":"LINK_ENTITY","elementId":"<id>","productEntityId":"<entity id>","entityType":"REQUIREMENT","linkMode":"LIVE","referencedVersion":3,"lastSyncedVersion":3}',
+  "Rules: copy element and connection ids verbatim from the Canvas summary (the id after 'Element'). " +
+    'To rename a node use UPDATE_ELEMENT with patch {"content":{"label":"..."}} — never a top-level "label" field. ' +
+    'patch must be a non-empty object. ADD_ELEMENT needs element.id (new short snake_case), type "node", ' +
+    "position {x,y} numbers, content {label, nodeKind}. nodeKind must be one of: START, END, PROCESS, DECISION, " +
+    "SUBPROCESS, DOCUMENT, DATABASE, TERMINAL, INPUT_OUTPUT, CUSTOM. 1-4 operations. No other fields anywhere.",
+].join("\n");
+
+/** Error code for transport-level structured failures (invalid JSON etc.). */
+function providerErrorCode(error: unknown): string {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    return (error as { code: string }).code;
+  }
+  return "AI_PROVIDER_ERROR";
+}
 
 @Injectable()
 export class CanvasAiService {
@@ -222,42 +256,91 @@ export class CanvasAiService {
       ? `Operate only on these elements (selection and their direct neighbors): ${[...scope.allowedTargetIds].join(", ")}.`
       : "Operate on the elements listed below.";
 
-    const result = await this.ai.generateStructured({
-      provider: input.provider,
-      model: input.model,
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: [
-            context.userPrompt,
-            `Canvas summary:\n${summary}`,
-            `Edit request: ${input.prompt}`,
-            scopeLine,
-            EDIT_MARKER,
-          ].join("\n"),
-        },
-      ],
-    });
-
-    const parsed = aiEditOutputSchema.safeParse(result.data);
-    if (!parsed.success) throw this.invalidOutput("editing");
-    const output = parsed.data;
-    const batch: VisualOperationBatch = {
-      baseRevision: artifact.currentVersion,
-      operations: output.operations,
-    };
-    let previewDocument;
-    try {
-      previewDocument = applyVisualOperations(document, batch, {
-        allowedTargetIds: scope?.allowedTargetIds ?? null,
-      });
-    } catch (error) {
-      if (error instanceof CanvasOperationError) {
-        throw new BadRequestException(`AI edit rejected: ${error.message} Nothing was saved.`);
+    const baseMessages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: [
+          context.userPrompt,
+          `Canvas summary:\n${summary}`,
+          `Edit request: ${input.prompt}`,
+          scopeLine,
+          EDIT_SHAPE,
+          EDIT_MARKER,
+        ].join("\n"),
+      },
+    ];
+    // Bounded repair rounds (Ollama validation Phase 3): transport
+    // failures, schema failures, and applier rejections all feed back.
+    let parsed: ReturnType<typeof aiEditOutputSchema.safeParse> | null = null;
+    let previewDocument: ReturnType<typeof applyVisualOperations> | undefined;
+    let feedback: string[] = [];
+    let lastApplyError: string | null = null;
+    for (let attempt = 0; attempt < 3 && !previewDocument; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[canvas-edit] invalid proposal, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
       }
-      throw error;
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          provider: input.provider,
+          model: input.model,
+          maxTokens: 6000,
+          messages:
+            feedback.length > 0
+              ? [
+                  ...baseMessages,
+                  {
+                    role: "user" as const,
+                    content: `Your previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only, exactly the required shape.`,
+                  },
+                ]
+              : baseMessages,
+        });
+      } catch (error) {
+        if (attempt >= 2) throw this.invalidOutput("editing");
+        feedback = [
+          `Previous reply was not usable (${providerErrorCode(error)}). Return ONLY one compact JSON object matching the shape exactly.`,
+        ];
+        continue;
+      }
+      parsed = aiEditOutputSchema.safeParse(result.data);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+        continue;
+      }
+      const batch: VisualOperationBatch = {
+        baseRevision: artifact.currentVersion,
+        operations: parsed.data.operations,
+      };
+      try {
+        previewDocument = applyVisualOperations(document, batch, {
+          allowedTargetIds: scope?.allowedTargetIds ?? null,
+        });
+        lastApplyError = null;
+      } catch (error) {
+        if (error instanceof CanvasOperationError) {
+          lastApplyError = error.message;
+          feedback = [
+            `The operations were rejected when applied: ${error.message} Use only ids from the summary and the exact operation shapes.`,
+          ];
+          parsed = null;
+          continue;
+        }
+        throw error;
+      }
     }
+    if (!parsed?.success || !previewDocument) {
+      if (lastApplyError) {
+        throw new BadRequestException(`AI edit rejected: ${lastApplyError} Nothing was saved.`);
+      }
+      throw this.invalidOutput("editing");
+    }
+    const output = parsed.data;
 
     await this.audit(userId, canvasId, workspaceId, "canvas.ai_edit_preview", {
       baseRevision: artifact.currentVersion,
@@ -363,42 +446,90 @@ export class CanvasAiService {
       prompt: "Refresh stale linked elements after Product Brain changes.",
       tokenBudget: 3000,
     });
-    const result = await this.ai.generateStructured({
-      provider: input.provider,
-      model: input.model,
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: [
-            context.userPrompt,
-            `Stale linked elements:\n${blocks.join("\n\n")}`,
-            `Canvas summary:\n${summarizeDocumentForAi(document, scope)}`,
-            "Update each stale element to reflect the latest linked entity state, and include a LINK_ENTITY operation stamping lastSyncedVersion/referencedVersion to the entity's current version.",
-            REFRESH_MARKER,
-          ].join("\n"),
-        },
-      ],
-    });
-
-    const parsed = aiEditOutputSchema.safeParse(result.data);
-    if (!parsed.success) throw this.invalidOutput("refresh");
-    const output = parsed.data;
-    const batch: VisualOperationBatch = {
-      baseRevision: artifact.currentVersion,
-      operations: output.operations,
-    };
-    let previewDocument;
-    try {
-      previewDocument = applyVisualOperations(document, batch, {
-        allowedTargetIds: scope.allowedTargetIds,
-      });
-    } catch (error) {
-      if (error instanceof CanvasOperationError) {
-        throw new BadRequestException(`AI refresh rejected: ${error.message} Nothing was saved.`);
+    const baseMessages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: [
+          context.userPrompt,
+          `Stale linked elements:\n${blocks.join("\n\n")}`,
+          `Canvas summary:\n${summarizeDocumentForAi(document, scope)}`,
+          'Update each stale element to reflect the latest linked entity state (for node text use UPDATE_ELEMENT with patch {"content":{"label":"..."}}), and include a LINK_ENTITY operation stamping lastSyncedVersion/referencedVersion to the entity\'s current version with entityType equal to the entity type shown.',
+          EDIT_SHAPE,
+          REFRESH_MARKER,
+        ].join("\n"),
+      },
+    ];
+    // Bounded repair rounds (Ollama validation Phase 3), mirroring edit.
+    let parsed: ReturnType<typeof aiEditOutputSchema.safeParse> | null = null;
+    let previewDocument: ReturnType<typeof applyVisualOperations> | undefined;
+    let feedback: string[] = [];
+    let lastApplyError: string | null = null;
+    for (let attempt = 0; attempt < 3 && !previewDocument; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[canvas-refresh] invalid proposal, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
       }
-      throw error;
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          provider: input.provider,
+          model: input.model,
+          maxTokens: 6000,
+          messages:
+            feedback.length > 0
+              ? [
+                  ...baseMessages,
+                  {
+                    role: "user" as const,
+                    content: `Your previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only, exactly the required shape.`,
+                  },
+                ]
+              : baseMessages,
+        });
+      } catch (error) {
+        if (attempt >= 2) throw this.invalidOutput("refresh");
+        feedback = [
+          `Previous reply was not usable (${providerErrorCode(error)}). Return ONLY one compact JSON object matching the shape exactly.`,
+        ];
+        continue;
+      }
+      parsed = aiEditOutputSchema.safeParse(result.data);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+        continue;
+      }
+      const batch: VisualOperationBatch = {
+        baseRevision: artifact.currentVersion,
+        operations: parsed.data.operations,
+      };
+      try {
+        previewDocument = applyVisualOperations(document, batch, {
+          allowedTargetIds: scope.allowedTargetIds,
+        });
+        lastApplyError = null;
+      } catch (error) {
+        if (error instanceof CanvasOperationError) {
+          lastApplyError = error.message;
+          feedback = [
+            `The operations were rejected when applied: ${error.message} Use only ids from the summary and the exact operation shapes.`,
+          ];
+          parsed = null;
+          continue;
+        }
+        throw error;
+      }
     }
+    if (!parsed?.success || !previewDocument) {
+      if (lastApplyError) {
+        throw new BadRequestException(`AI refresh rejected: ${lastApplyError} Nothing was saved.`);
+      }
+      throw this.invalidOutput("refresh");
+    }
+    const output = parsed.data;
 
     await this.audit(userId, canvasId, workspaceId, "canvas.ai_refresh_preview", {
       baseRevision: artifact.currentVersion,
