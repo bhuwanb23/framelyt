@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { idSchema } from "../schemas.js";
 import type { CanvasDocument } from "./connection.js";
 import type { CanvasElement } from "./element.js";
 import { elementRect, documentBounds, type ElementRect } from "./geometry.js";
@@ -304,3 +306,27 @@ export function buildCanvasMermaid(doc: CanvasDocument): string {
 }
 
 export type { ElementRect };
+
+/** 3.6.18 export contracts. PNG is rasterized client-side from the
+ * server SVG (no native imaging dependency); the server renders
+ * SVG/PDF/JSON/Mermaid. `contentBase64` is uniform across formats so
+ * the web client downloads with one code path. */
+export const canvasExportFormatSchema = z.enum(["SVG", "PDF", "JSON", "MERMAID"]);
+export type CanvasExportFormat = z.infer<typeof canvasExportFormatSchema>;
+
+export const exportCanvasRequestSchema = z
+  .object({
+    format: canvasExportFormatSchema,
+    revision: z.number().int().min(1).optional(),
+    elementIds: z.array(idSchema).max(5000).optional(),
+    transparent: z.boolean().optional(),
+  })
+  .strict();
+export type ExportCanvasRequestInput = z.infer<typeof exportCanvasRequestSchema>;
+
+export const canvasExportResultSchema = z.object({
+  filename: z.string().min(1).max(300),
+  contentType: z.string().min(1).max(100),
+  contentBase64: z.string().min(1),
+});
+export type CanvasExportResult = z.infer<typeof canvasExportResultSchema>;

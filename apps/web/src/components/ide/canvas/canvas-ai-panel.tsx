@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 import {
   describeVisualOperation,
   elementLabel,
@@ -34,6 +34,7 @@ export function CanvasAiPanel({
   selected,
   selectedConnectionId,
   staleElementIds,
+  seedPrompt,
   onApplied,
   onClose,
 }: {
@@ -43,10 +44,15 @@ export function CanvasAiPanel({
   selected: CanvasElement[];
   selectedConnectionId: string | null;
   staleElementIds: string[];
+  /** 3.6.19: critique "Draft fix" seeds the prompt (panel still previews). */
+  seedPrompt?: string;
   onApplied: (dto: CanvasDto) => void;
   onClose: () => void;
 }): JSX.Element {
   const [prompt, setPrompt] = useState("");
+  useEffect(() => {
+    if (seedPrompt) setPrompt(seedPrompt);
+  }, [seedPrompt]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<AiEditPreviewDto | null>(null);

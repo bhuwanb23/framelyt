@@ -36,6 +36,9 @@ model User {
   qualityReports DocumentQualityReport[] @relation("QualityReportCreator")
   authoredComments DocumentComment[] @relation("CommentAuthor")
   resolvedComments DocumentComment[] @relation("CommentResolver")
+  authoredCanvasComments CanvasComment[] @relation("CanvasCommentAuthor")
+  resolvedCanvasComments CanvasComment[] @relation("CanvasCommentResolver")
+  createdCanvasReports CanvasQualityReport[] @relation("CanvasQualityReportCreator")
   ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
   agentRuns AgentRun[] @relation("RunCreator")
   proposedChanges StagedChange[] @relation("ChangeProposer")
@@ -287,11 +290,59 @@ model Canvas {
   artifact     Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
   canvasType   String   @default("FREEFORM") // FREEFORM | FLOWCHART | USER_FLOW | MIND_MAP | USER_JOURNEY | ARCHITECTURE | DEPENDENCY_GRAPH | OPPORTUNITY_TREE | PROCESS_MAP | CUSTOM
   rendererType String   @default("FREEFORM_SVG") // FREEFORM_SVG | STRUCTURED_SVG
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  // 3.6.15 lean branches: duplicate-backed canvas stamped with the source
+  // artifact id + branch name (mirrors Document branches, 3.4.18). Content
+  // and revisions stay in the Artifact Engine — no parallel revision system.
+  branchOfArtifactId String?
+  branchName         String?
+  comments           CanvasComment[]
+  qualityReports     CanvasQualityReport[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([canvasType])
+  @@index([branchOfArtifactId])
   @@map("canvases")
+}
+
+// 3.6.16: canvas collaboration comments, anchored to elements (mirrors
+// DocumentComment threads from 3.4.16). Async-only by design.
+model CanvasComment {
+  id           String    @id @default(cuid())
+  canvasId     String
+  canvas       Canvas    @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  elementId    String?
+  parentId     String?
+  parent       CanvasComment?  @relation("CanvasCommentThreads", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      CanvasComment[] @relation("CanvasCommentThreads")
+  authorId     String
+  author       User      @relation("CanvasCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  body         String
+  mentionsJson String    @default("[]")
+  resolvedAt   DateTime?
+  resolvedById String?
+  resolver     User?     @relation("CanvasCommentResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([canvasId, createdAt])
+  @@map("canvas_comments")
+}
+
+// 3.6.19: persisted AI critique reports (mirrors DocumentQualityReport).
+model CanvasQualityReport {
+  id            String   @id @default(cuid())
+  canvasId      String
+  canvas        Canvas   @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  findingsJson  String   @default("[]")
+  resolvedJson  String   @default("[]")
+  createdBy     String
+  creator       User     @relation("CanvasQualityReportCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([canvasId, createdAt])
+  @@map("canvas_quality_reports")
 }
 
 // 3.4.16: structured document feedback (threads anchored to blocks).

@@ -4,10 +4,15 @@ import { AiModule } from "../ai/ai.module.js";
 import { ContextModule } from "../context/context.module.js";
 import { DocumentsModule } from "../documents/documents.module.js";
 import { CanvasController } from "./canvas.controller.js";
+import { CanvasLifecycleController } from "./canvas-lifecycle.controller.js";
 import { CanvasService } from "./canvas.service.js";
 import { CanvasAiService } from "./canvas-ai.service.js";
 import { CanvasBrainService } from "./canvas-brain.service.js";
 import { CanvasConversionService } from "./canvas-conversion.service.js";
+import { CanvasHistoryService } from "./canvas-history.service.js";
+import { CanvasCommentsService } from "./canvas-comments.service.js";
+import { CanvasCritiqueService } from "./canvas-critique.service.js";
+import { CanvasExportService } from "./canvas-export.service.js";
 
 /**
  * 3.6.2: Canvas Studio domain module. Persistence rides the Artifact
@@ -20,8 +25,17 @@ import { CanvasConversionService } from "./canvas-conversion.service.js";
  */
 @Module({
   imports: [AuthModule, AiModule, ContextModule, DocumentsModule],
-  controllers: [CanvasController],
-  providers: [CanvasService, CanvasAiService, CanvasBrainService, CanvasConversionService],
+  controllers: [CanvasController, CanvasLifecycleController],
+  providers: [
+    CanvasService,
+    CanvasAiService,
+    CanvasBrainService,
+    CanvasConversionService,
+    CanvasHistoryService,
+    CanvasCommentsService,
+    CanvasCritiqueService,
+    CanvasExportService,
+  ],
   exports: [CanvasService],
 })
 export class CanvasModule {}

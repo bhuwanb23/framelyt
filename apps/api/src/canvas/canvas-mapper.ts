@@ -23,6 +23,9 @@ export type CanvasRow = {
   artifactId: string;
   canvasType: string;
   rendererType: string;
+  // 3.6.15: optional so pre-branch fixtures/rows stay valid.
+  branchOfArtifactId?: string | null;
+  branchName?: string | null;
   createdAt: Date;
   updatedAt: Date;
 };

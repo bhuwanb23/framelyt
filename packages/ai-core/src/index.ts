@@ -214,7 +214,41 @@ export class TestAiProvider implements AiProvider {
     // Generation returns keyed nodes/edges; editing echoes real element
     // ids parsed from the prompt summary; refresh targets the named
     // stale element and stamps the current entity version from the prompt.
-    if (source.includes("CANVAS_REFRESH_JSON_REQUEST")) {
+    if (source.includes("CANVAS_CRITIQUE_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
+      const first = ids[0] ?? "unknown";
+      const second = ids[1] ?? first;
+      payload = {
+        findings: [
+          {
+            category: "MISSING_STEPS",
+            severity: "warning",
+            elementIds: [first],
+            message:
+              "Payment failure recovery looks missing: no retry or alternate-payment step after a failed payment.",
+            evidence: "The flow ends a failed payment without a recovery branch.",
+            suggestion: "Add a payment-retry step with an alternate payment method.",
+          },
+          {
+            category: "UNCLEAR_TRANSITIONS",
+            severity: "info",
+            elementIds: [second],
+            message:
+              "Cancellation path is unclear: the diagram does not say whether a cancelled appointment releases the slot.",
+            suggestion: "Label the cancellation outcome and link it back to slot availability.",
+          },
+          {
+            category: "UX_FRICTION",
+            severity: "warning",
+            elementIds: [first, second],
+            message:
+              "Rescheduling may force the patient to restart the booking flow instead of editing the existing appointment.",
+            suggestion:
+              "Add a reschedule-in-place step that keeps the selected doctor and time context.",
+          },
+        ],
+      };
+    } else if (source.includes("CANVAS_REFRESH_JSON_REQUEST")) {
       const elementId = source.match(/Refresh element:\s*(\S+)/)?.[1] ?? "unknown";
       const entityId = source.match(/Linked entity:\s*(\S+)/)?.[1] ?? "unknown-entity";
       const entityType = source.match(/Entity type:\s*(\w+)/)?.[1] ?? "REQUIREMENT";

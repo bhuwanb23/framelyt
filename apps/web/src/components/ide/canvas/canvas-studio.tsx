@@ -17,6 +17,9 @@ import { ElementsPalette, type PaletteSpec } from "./elements-palette";
 import { CanvasStudioStatus } from "./canvas-studio-status";
 import { CanvasStudioDialogs, type CanvasStudioDialogState } from "./canvas-studio-dialogs";
 import { useCanvasLinks } from "./use-canvas-links";
+import { useCanvasSavePath } from "./use-canvas-save-path";
+import { CanvasSelectionBar } from "./canvas-selection-bar";
+import { alignedPositions, distributedPositions, elementLabel } from "@onesource/shared";
 import { useCanvasHistory, useCanvasSpawns } from "./use-canvas-actions";
 
 /**
@@ -55,6 +58,10 @@ export function CanvasStudio({
     ai: false,
     convert: false,
     generate: false,
+    history: false,
+    comments: false,
+    critique: false,
+    export: false,
   });
   const setDialog = (which: keyof CanvasStudioDialogState, open: boolean) =>
     setDialogs((d) => ({ ...d, [which]: open }));
@@ -117,69 +124,26 @@ export function CanvasStudio({
     [recordSnapshot],
   );
 
-  const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
-  const savingRef = useRef(false);
-
-  // Shared save path: debounced autosave and the command palette's
-  // canvas.save (3.6.5, via the framelyt:canvas-save event) flush
-  // through here. Validation mirrors the server rule set so an
-  // invalid graph explains itself locally instead of bouncing off
-  // the API. A change landing mid-flight keeps dirty set (the
-  // snapshot comparison) so the effect saves it as the next revision.
-  const performSave = useCallback(
-    async (snapshot: CanvasDocument) => {
-      if (!canvasId || savingRef.current || !dirtyRef.current) return;
-      const errors = validateCanvasDocument(snapshot);
-      if (errors.length > 0) {
-        setNotice(`Not saved: ${errors[0]}`);
-        return;
-      }
-      const snapshotJson = JSON.stringify(snapshot);
-      savingRef.current = true;
-      setSaving(true);
-      try {
-        const dto = await saveCanvasRevision(canvasId, {
-          expectedRevision: revisionRef.current,
-          document: snapshot,
-        });
-        setRevision(dto.currentRevision);
-        if (JSON.stringify(docRef.current) === snapshotJson) setDirty(false);
-        setNotice(`Saved revision ${dto.currentRevision}`);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          setConflict(true);
-          setNotice(
-            "This canvas changed elsewhere. Reload the tab before editing again — your local edits are kept on screen, not saved over theirs.",
-          );
-        } else {
-          setNotice("Autosave failed; your edits are kept locally. Retrying on the next change.");
-        }
-      } finally {
-        savingRef.current = false;
-        setSaving(false);
-      }
+  // 3.6.15: save path extracted (autosave + palette save + draft
+  // recovery) so lifecycle features fit the line budget.
+  useCanvasSavePath({
+    canvasId,
+    artifactId,
+    document,
+    dirty,
+    loaded,
+    conflict,
+    revision,
+    setRevision,
+    setDirty,
+    setConflict,
+    setSaving,
+    setNotice,
+    onRecoverDraft: (draft) => {
+      setDocument(draft);
+      setDirty(true);
     },
-    [canvasId],
-  );
-
-  useEffect(() => {
-    if (!loaded || !dirty || conflict || !canvasId) return;
-    const timer = setTimeout(() => {
-      void performSave(document);
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [document, dirty, conflict, loaded, canvasId, performSave]);
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ artifactId?: string }>).detail;
-      if (detail?.artifactId && detail.artifactId !== artifactId) return;
-      void performSave(docRef.current);
-    };
-    window.addEventListener("framelyt:canvas-save", handler);
-    return () => window.removeEventListener("framelyt:canvas-save", handler);
-  }, [artifactId, performSave]);
+  });
 
   const links = useCanvasLinks(canvasId, loaded, revision);
 

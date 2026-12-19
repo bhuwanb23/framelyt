@@ -1,12 +1,24 @@
 import type {
+  AdoptElementsPreviewDto,
+  AdoptElementsPreviewRequestInput,
   AiEditPreviewDto,
   AiEditPreviewRequestInput,
   AiRefreshPreviewRequestInput,
   CanvasDto,
+  BranchCanvasRequestInput,
+  CanvasActivityEntry,
+  CanvasBranchSummary,
+  CanvasCommentDto,
+  CanvasDocumentDiffDto,
+  CanvasExportResult,
   CanvasLinkDto,
   CanvasRevisionDetail,
   CanvasRevisionSummary,
   CanvasSummaryDto,
+  CompareCanvasesRequestInput,
+  CreateCanvasCommentRequestInput,
+  CritiqueCanvasRequestInput,
+  CritiqueReportDto,
   ConvertCanvasApplyRequestInput,
   ConvertCanvasPreviewDto,
   ConvertCanvasPreviewRequestInput,
@@ -17,9 +29,15 @@ import type {
   FromArtifactPreviewDto,
   FromArtifactPreviewRequestInput,
   GenerateDiagramPreviewDto,
+  ExportCanvasRequestInput,
   GenerateDiagramRequestInput,
   InstantiateCanvasFromTemplateRequestInput,
+  ReplyCanvasCommentRequestInput,
+  ResolveCanvasCommentRequestInput,
+  ResolveCritiqueFindingsRequestInput,
+  RestoreCanvasRevisionRequestInput,
   SaveCanvasRevisionRequestInput,
+  SetRevisionLabelRequestInput,
   UpdateCanvasRequestInput,
   VisualOperationBatch,
 } from "@onesource/shared";
@@ -172,6 +190,153 @@ export function fromArtifactPreview(
   input: FromArtifactPreviewRequestInput,
 ): Promise<FromArtifactPreviewDto> {
   return apiFetch<FromArtifactPreviewDto>(`/projects/${projectId}/canvases/from-artifact-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// --- 3.6.15 history / branching -----------------------------------------
+
+export function restoreCanvasRevision(
+  canvasId: string,
+  version: number,
+  input: RestoreCanvasRevisionRequestInput,
+): Promise<CanvasDto> {
+  return apiFetch<CanvasDto>(`/canvases/${canvasId}/revisions/${version}/restore`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function setCanvasRevisionLabel(
+  canvasId: string,
+  version: number,
+  input: SetRevisionLabelRequestInput,
+): Promise<CanvasRevisionSummary> {
+  return apiFetch<CanvasRevisionSummary>(`/canvases/${canvasId}/revisions/${version}/label`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function compareCanvasRevisions(
+  canvasId: string,
+  left: number,
+  right: number,
+): Promise<CanvasDocumentDiffDto> {
+  return apiFetch<CanvasDocumentDiffDto>(
+    `/canvases/${canvasId}/revisions/${left}/compare/${right}`,
+  );
+}
+
+export function compareCanvases(
+  input: CompareCanvasesRequestInput,
+): Promise<CanvasDocumentDiffDto> {
+  return apiFetch<CanvasDocumentDiffDto>(`/canvases/compare`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createCanvasBranch(
+  canvasId: string,
+  input: BranchCanvasRequestInput,
+): Promise<CanvasBranchSummary> {
+  return apiFetch<CanvasBranchSummary>(`/canvases/${canvasId}/branches`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listCanvasBranches(canvasId: string): Promise<CanvasBranchSummary[]> {
+  return apiFetch<CanvasBranchSummary[]>(`/canvases/${canvasId}/branches`);
+}
+
+export function adoptElementsPreview(
+  canvasId: string,
+  input: AdoptElementsPreviewRequestInput,
+): Promise<AdoptElementsPreviewDto> {
+  return apiFetch<AdoptElementsPreviewDto>(`/canvases/${canvasId}/adopt-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// --- 3.6.16 comments + activity ------------------------------------------
+
+export function listCanvasComments(canvasId: string): Promise<CanvasCommentDto[]> {
+  return apiFetch<CanvasCommentDto[]>(`/canvases/${canvasId}/comments`);
+}
+
+export function createCanvasComment(
+  canvasId: string,
+  input: CreateCanvasCommentRequestInput,
+): Promise<CanvasCommentDto> {
+  return apiFetch<CanvasCommentDto>(`/canvases/${canvasId}/comments`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function replyCanvasComment(
+  canvasId: string,
+  commentId: string,
+  input: ReplyCanvasCommentRequestInput,
+): Promise<CanvasCommentDto> {
+  return apiFetch<CanvasCommentDto>(`/canvases/${canvasId}/comments/${commentId}/replies`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function resolveCanvasComment(
+  canvasId: string,
+  commentId: string,
+  input: ResolveCanvasCommentRequestInput,
+): Promise<CanvasCommentDto> {
+  return apiFetch<CanvasCommentDto>(`/canvases/${canvasId}/comments/${commentId}/resolve`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listCanvasActivity(canvasId: string): Promise<CanvasActivityEntry[]> {
+  return apiFetch<CanvasActivityEntry[]>(`/canvases/${canvasId}/activity`);
+}
+
+// --- 3.6.19 critique ------------------------------------------------------
+
+export function critiqueCanvas(
+  canvasId: string,
+  input: CritiqueCanvasRequestInput,
+): Promise<CritiqueReportDto> {
+  return apiFetch<CritiqueReportDto>(`/canvases/${canvasId}/critique`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getCanvasCritique(canvasId: string): Promise<CritiqueReportDto | null> {
+  return apiFetch<CritiqueReportDto | null>(`/canvases/${canvasId}/critique`);
+}
+
+export function resolveCritiqueFindings(
+  canvasId: string,
+  input: ResolveCritiqueFindingsRequestInput,
+): Promise<CritiqueReportDto> {
+  return apiFetch<CritiqueReportDto>(`/canvases/${canvasId}/critique/resolve`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// --- 3.6.18 export --------------------------------------------------------
+
+export function exportCanvas(
+  canvasId: string,
+  input: ExportCanvasRequestInput,
+): Promise<CanvasExportResult> {
+  return apiFetch<CanvasExportResult>(`/canvases/${canvasId}/export`, {
     method: "POST",
     body: JSON.stringify(input),
   });
