@@ -155,7 +155,7 @@ test("3.6 healthcare capstone on MiMo: generate, edit, link, stale, refresh", as
   await expect(aiPanel.getByLabel("Proposed operations")).toBeVisible({ timeout: 300_000 });
   await aiPanel.getByRole("button", { name: "Apply AI changes" }).click();
   await expect(page.locator('div[aria-label="Stale links"]')).toHaveCount(0, {
-    timeout: 60_000,
+    timeout: 120_000,
   });
 });
 

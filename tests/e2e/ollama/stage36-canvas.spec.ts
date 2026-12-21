@@ -84,7 +84,7 @@ test("3.6 generate, edit+apply, selection reject, convert, critique, export", as
   await dialog.getByLabel("Generated canvas title").fill("Signup Flow");
   await dialog.getByRole("button", { name: "Generate preview" }).click();
   await expect(dialog.getByLabel("Generation assumptions")).toBeVisible({
-    timeout: 300_000,
+    timeout: 420_000,
   });
   await dialog.getByRole("button", { name: "Create generated diagram" }).click();
   await expect(page.getByLabel("Structured diagram")).toBeVisible({ timeout: 20_000 });
@@ -134,14 +134,19 @@ test("3.6 generate, edit+apply, selection reject, convert, critique, export", as
   await expect.poll(() => nodeCount(page), { timeout: 15_000 }).toBe(afterEdit);
 
   // ---- Convert canvas -> document ----
-  await page.getByRole("button", { name: "Open conversion" }).click();
+  // The floating AI panel overlays the toolbar (intercepted clicks spin
+  // until test timeout) — close it before toolbar actions.
+  await page.getByRole("button", { name: "Close AI panel" }).click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Open conversion" }).click({ timeout: 20_000 });
   const convDialog = page.getByLabel("Convert canvas to document");
   await expect(convDialog).toBeVisible({ timeout: 10_000 });
   await convDialog.getByRole("button", { name: "Preview conversion" }).click();
-  await expect(convDialog.getByLabel("Conversion preview")).toContainText(
-    "Converted from the selected canvas elements.",
-    { timeout: 300_000 },
-  );
+  // Semantic: the preview renders real converted content (the fake
+  // provider's subtitle string does not exist on the real-model path).
+  const convPreview = convDialog.getByLabel("Conversion preview");
+  await expect
+    .poll(async () => (await convPreview.innerText()).trim().length, { timeout: 300_000 })
+    .toBeGreaterThan(80);
   await convDialog.getByRole("button", { name: "Create converted document" }).click();
   await expect
     .poll(
@@ -155,7 +160,16 @@ test("3.6 generate, edit+apply, selection reject, convert, critique, export", as
     .toBeGreaterThanOrEqual(1);
 
   // ---- Critique: MiMo findings merge into a persisted report ----
-  await page.getByRole("button", { name: "Run AI critique" }).click();
+  // Creating the converted document navigates to it; reopen the canvas.
+  // Explorer items are buttons named e.g. "Signup FlowDRAFT" (title+status);
+  // the lookahead excludes the converted document "Signup Flow - ...".
+  await page
+    .getByLabel(/project explorer/i)
+    .getByRole("button", { name: /^Signup Flow(?! -)/ })
+    .first()
+    .click({ timeout: 20_000 });
+  await expect(page.getByLabel("Structured diagram")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Run AI critique" }).click({ timeout: 20_000 });
   const critiquePanel = page.getByRole("complementary", { name: "Canvas critique" });
   await expect(critiquePanel).toBeVisible({ timeout: 10_000 });
   await critiquePanel.getByRole("button", { name: "Run critique" }).click();
@@ -174,7 +188,7 @@ test("3.6 generate, edit+apply, selection reject, convert, critique, export", as
   await page.getByRole("button", { name: "Export canvas" }).click();
   const exportDialog = page.getByRole("dialog", { name: "Export canvas" });
   await expect(exportDialog).toBeVisible({ timeout: 10_000 });
-  await exportDialog.getByLabel(/SVG \(vector\)/).check();
+  await exportDialog.getByLabel(/SVG \(vector\)/).click({ timeout: 20_000 });
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 60_000 }),
     exportDialog.getByRole("button", { name: "Download" }).click(),

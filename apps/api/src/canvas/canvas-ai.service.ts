@@ -159,6 +159,9 @@ export class CanvasAiService {
     const result = await this.ai.generateStructured({
       provider: input.provider,
       model: input.model,
+      // Cap tokens: an uncapped local model occasionally rambles past the
+      // provider timeout (observed in Ollama E2E); diagram JSON is small.
+      maxTokens: 4000,
       messages,
     });
 
@@ -174,6 +177,7 @@ export class CanvasAiService {
       const repaired = await this.ai.generateStructured({
         provider: input.provider,
         model: input.model,
+        maxTokens: 4000,
         messages: [
           ...messages,
           {
@@ -405,6 +409,10 @@ export class CanvasAiService {
     const byId = new Map(document.elements.map((el) => [el.id, el] as const));
 
     const blocks: string[] = [];
+    const entityByElement = new Map<
+      string,
+      { entityId: string; entityType: string; version: number }
+    >();
     for (const elementId of input.elementIds) {
       const el = byId.get(elementId);
       if (!el) throw new BadRequestException(`Unknown element "${elementId}".`);
@@ -417,6 +425,11 @@ export class CanvasAiService {
       if (!entity || entity.projectId !== artifact.projectId) {
         throw new BadRequestException(`Element "${elementId}" links to a missing entity.`);
       }
+      entityByElement.set(elementId, {
+        entityId: entity.id,
+        entityType: entity.type,
+        version: entity.version,
+      });
       const change = await prisma.changeRecord.findFirst({
         where: { subject: "ENTITY", subjectId: entity.id },
         orderBy: { createdAt: "desc" },
@@ -521,6 +534,31 @@ export class CanvasAiService {
           continue;
         }
         throw error;
+      }
+      // A refresh that omits the LINK_ENTITY version stamp leaves the
+      // element stale forever; treat it as invalid and repair (observed
+      // stochastic omission on the local model in Ollama E2E).
+      const currentParsed = parsed;
+      if (previewDocument && currentParsed?.success) {
+        const missing = [...entityByElement.entries()].find(([elementId, expected]) => {
+          return !currentParsed.data.operations.some(
+            (op) =>
+              op.kind === "LINK_ENTITY" &&
+              op.elementId === elementId &&
+              op.productEntityId === expected.entityId &&
+              (op.lastSyncedVersion === expected.version ||
+                op.referencedVersion === expected.version),
+          );
+        });
+        if (missing) {
+          const [elementId, expected] = missing;
+          feedback = [
+            `Missing LINK_ENTITY stamp for element "${elementId}". Include exactly: {"kind":"LINK_ENTITY","elementId":"${elementId}","productEntityId":"${expected.entityId}","entityType":"${expected.entityType}","linkMode":"LIVE","referencedVersion":${expected.version},"lastSyncedVersion":${expected.version}}.`,
+          ];
+          previewDocument = undefined;
+          parsed = null;
+          continue;
+        }
       }
     }
     if (!parsed?.success || !previewDocument) {

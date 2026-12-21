@@ -315,7 +315,8 @@ export class CanvasConversionService {
         content: [
           context.userPrompt,
           `Requested diagram type: ${input.canvasType ?? "infer from the document"}.`,
-          "For each edge set provenance: EXPLICIT when the document states the relationship, INFERRED when you derive it, MISSING when a needed relationship is absent from the document (still emit the edge, labelled as missing).",
+          "For each edge set provenance: EXPLICIT when the document states the relationship, INFERRED when you derive it, MISSING when a needed relationship is absent from the document (still emit the edge, labelled as missing). " +
+            "Edge objects may only contain fromKey, toKey, label, provenance and sourceBlockId — never a 'sourceReference' key on an edge (document references belong only in the top-level sourceReferences array).",
           `Document text:\n${sourceText}`,
           GENERATE_SHAPE,
           FROM_ARTIFACT_MARKER,

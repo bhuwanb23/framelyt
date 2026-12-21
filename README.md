@@ -199,6 +199,10 @@ The code is a TypeScript monorepo with strict typing, Prettier, Husky, and Turbo
 
 ---
 
+## Local Ollama (default AI provider)
+
+Local/dev runs default to a local Ollama model (`mimo-v2.6:9b`) via the OpenAI-compatible adapter: pull the model (`ollama pull mimo-v2.6:9b`), then copy `.env.example` — it already sets `AI_PROVIDER=openai-compatible`, `OPENAI_BASE_URL=http://localhost:11434/v1`, `OPENAI_API_KEY=ollama`, and `AI_TIMEOUT_MS=180000`. With no env at all, the API also auto-selects the adapter when the base URL is a loopback `:11434` URL with a key present. For the deterministic fake provider (tests/CI), set `AI_PROVIDER=test`. Real-model E2E specs live in `tests/e2e/ollama/` and run serially with `OLLAMA_E2E=1`; evidence and deferrals are recorded in `plans/stage-3-feature-development/90-ollama-mimo-e2e-validation.md`.
+
 ## Status
 
 Framelyt is an active build. The core is working and tested, and later stages are planned in detail.
