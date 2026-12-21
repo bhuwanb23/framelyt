@@ -55,6 +55,33 @@ export type RequirementScope = z.infer<typeof requirementScopeSchema>;
 export const requirementPrioritySchema = z.enum(["MUST", "SHOULD", "COULD", "WONT"]);
 export type RequirementPriority = z.infer<typeof requirementPrioritySchema>;
 
+/**
+ * 3.8.13 prioritization. MoSCoW is the priority enum itself
+ * (MUST/SHOULD/COULD/WONT); these optional models sit alongside it.
+ * `score` is server-computed from the inputs: RICE = reach*impact*confidence/effort,
+ * ICE = impact*confidence*ease, IMPACT_EFFORT = impact/effort, CUSTOM = customScore.
+ * confidence is 0..1; impact/ease are 0..10 team-chosen scales.
+ */
+export const prioritizationMethodSchema = z.enum(["RICE", "ICE", "IMPACT_EFFORT", "CUSTOM"]);
+export type PrioritizationMethod = z.infer<typeof prioritizationMethodSchema>;
+
+export const prioritizationSchema = z
+  .object({
+    method: prioritizationMethodSchema,
+    reach: z.number().min(0).max(1_000_000).optional(),
+    impact: z.number().min(0).max(10).optional(),
+    confidence: z.number().min(0).max(1).optional(),
+    effort: z.number().positive().max(10_000).optional(),
+    ease: z.number().min(0).max(10).optional(),
+    customScore: z.number().min(0).max(1_000_000).optional(),
+    score: z.number().min(0).max(1_000_000).optional(),
+    explanation: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+export type Prioritization = z.infer<typeof prioritizationSchema>;
+export const prioritizationInputSchema = prioritizationSchema.omit({ score: true });
+export type PrioritizationInput = z.infer<typeof prioritizationInputSchema>;
+
 export const verificationMethodSchema = z.enum(["TEST", "INSPECTION", "ANALYSIS", "DEMONSTRATION"]);
 export type VerificationMethod = z.infer<typeof verificationMethodSchema>;
 
@@ -90,6 +117,7 @@ export const requirementDtoSchema = z.object({
   lifecycle: requirementLifecycleSchema,
   priority: requirementPrioritySchema.optional(),
   scope: requirementScopeSchema,
+  prioritization: prioritizationSchema.optional(),
   parentId: idSchema.nullable(),
   rationale: z.string().nullable(),
   businessObjective: z.string().nullable(),
@@ -118,6 +146,7 @@ export const createRequirementInputSchema = z
     reqType: requirementTypeSchema.optional(),
     priority: requirementPrioritySchema.optional(),
     scope: requirementScopeSchema.optional(),
+    prioritization: prioritizationInputSchema.optional(),
     parentId: idSchema.nullable().optional(),
     rationale: optionalText.optional(),
     businessObjective: optionalText.optional(),
@@ -145,6 +174,7 @@ export const updateRequirementInputSchema = z
     lifecycle: requirementLifecycleSchema.optional(),
     priority: requirementPrioritySchema.nullable().optional(),
     scope: requirementScopeSchema.optional(),
+    prioritization: prioritizationInputSchema.nullable().optional(),
     parentId: idSchema.nullable().optional(),
     rationale: optionalText.nullable().optional(),
     businessObjective: optionalText.nullable().optional(),
@@ -181,3 +211,49 @@ export const requirementRevisionSummarySchema = z.object({
   createdAt: timestampSchema,
 });
 export type RequirementRevisionSummary = z.infer<typeof requirementRevisionSummarySchema>;
+
+// ---- 3.8.13 scope warnings & bulk prioritization ----
+
+/** In-scope (or MUST) requirement depending on an out-of-scope/deferred/candidate one. */
+export const scopeWarningSchema = z
+  .object({
+    requirementId: idSchema,
+    requirementKey: z.string(),
+    requirementTitle: z.string(),
+    requirementScope: requirementScopeSchema,
+    dependsOnId: idSchema,
+    dependsOnKey: z.string(),
+    dependsOnTitle: z.string(),
+    dependsOnScope: requirementScopeSchema,
+    severity: z.enum(["ERROR", "WARNING"]),
+    message: z.string(),
+  })
+  .strict();
+export type ScopeWarning = z.infer<typeof scopeWarningSchema>;
+
+export const bulkPrioritizeInputSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            id: idSchema,
+            scope: requirementScopeSchema.optional(),
+            priority: requirementPrioritySchema.nullable().optional(),
+            prioritization: prioritizationInputSchema.nullable().optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+export type BulkPrioritizeInput = z.infer<typeof bulkPrioritizeInputSchema>;
+
+export const bulkPrioritizeResultSchema = z
+  .object({
+    updated: z.array(requirementDtoSchema),
+    skipped: z.array(z.object({ id: idSchema, reason: z.string() }).strict()),
+  })
+  .strict();
+export type BulkPrioritizeResult = z.infer<typeof bulkPrioritizeResultSchema>;

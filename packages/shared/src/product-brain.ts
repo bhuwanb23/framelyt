@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idSchema, timestampSchema } from "./schemas.js";
 import {
   acceptanceCriterionSchema,
+  prioritizationSchema,
   requirementLifecycleSchema,
   requirementOriginSchema,
   requirementRiskLevelSchema,
@@ -75,6 +76,7 @@ export const requirementPayloadSchema = z
     reqType: requirementTypeSchema.optional(),
     lifecycle: requirementLifecycleSchema.optional(),
     scope: requirementScopeSchema.optional(),
+    prioritization: prioritizationSchema.optional(),
     parentId: idSchema.nullable().optional(),
     rationale: optionalText.optional(),
     businessObjective: optionalText.optional(),

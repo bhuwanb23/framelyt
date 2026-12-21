@@ -9,12 +9,15 @@ import {
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { createRequirement, listRequirements } from "@/lib/api/requirements";
+import { RequirementsAgentPanel } from "./requirements-agent-panel";
 import { RequirementsCapturePanel } from "./requirements-capture-panel";
 import { RequirementsDedupePanel } from "./requirements-dedupe-panel";
 import { RequirementsDependenciesPanel } from "./requirements-dependencies-panel";
 import { RequirementsEditorPanel } from "./requirements-editor-panel";
 import { RequirementsHierarchyPanel } from "./requirements-hierarchy-panel";
+import { RequirementsPrioritizationPanel } from "./requirements-prioritization-panel";
 import { RequirementsQualityPanel } from "./requirements-quality-panel";
+import { RequirementsScopeWarningsPanel } from "./requirements-scope-warnings-panel";
 import { RequirementsTraceabilityPanel } from "./requirements-traceability-panel";
 
 const REQ_TYPES: RequirementType[] = [
@@ -45,6 +48,7 @@ export function RequirementsWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [lifecycleFilter, setLifecycleFilter] = useState<string>("");
+  const [scopeFilter, setScopeFilter] = useState<string>("");
 
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -57,6 +61,8 @@ export function RequirementsWorkspace() {
   searchRef.current = search;
   const lifecycleRef = useRef(lifecycleFilter);
   lifecycleRef.current = lifecycleFilter;
+  const scopeRef = useRef(scopeFilter);
+  scopeRef.current = scopeFilter;
   const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
@@ -68,6 +74,8 @@ export function RequirementsWorkspace() {
       const rows = await listRequirements(projectId, {
         search: searchRef.current.trim() || undefined,
         lifecycle: (lifecycleRef.current || undefined) as RequirementLifecycle | undefined,
+        scope: (scopeRef.current || undefined) as
+          "IN_SCOPE" | "OUT_OF_SCOPE" | "CANDIDATE" | "DEFERRED" | "UNDER_REVIEW" | undefined,
       });
       if (seq === loadSeqRef.current) setRequirements(rows);
     } catch {
@@ -79,7 +87,7 @@ export function RequirementsWorkspace() {
 
   useEffect(() => {
     void load();
-  }, [load, search, lifecycleFilter]);
+  }, [load, search, lifecycleFilter, scopeFilter]);
 
   const selected = useMemo(
     () => requirements.find((r) => r.id === selectedId) ?? null,

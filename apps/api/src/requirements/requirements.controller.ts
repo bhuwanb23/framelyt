@@ -13,19 +13,24 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   bulkCreateRequirementsInputSchema,
+  bulkPrioritizeInputSchema,
   createRequirementInputSchema,
   requirementListQuerySchema,
   updateRequirementInputSchema,
   type BulkCreateRequirementsInput,
   type BulkCreateRequirementsResult,
+  type BulkPrioritizeInput,
+  type BulkPrioritizeResult,
   type CreateRequirementInput,
   type RequirementDto,
   type RequirementHierarchyNode,
   type RequirementListQuery,
+  type ScopeWarning,
   type UpdateRequirementInput,
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { PrioritizationService } from "./prioritization.service.js";
 import { RequirementsService } from "./requirements.service.js";
 
 /**
@@ -39,7 +44,10 @@ import { RequirementsService } from "./requirements.service.js";
 @UseGuards(AuthGuard)
 @Controller()
 export class RequirementsController {
-  constructor(@Inject(RequirementsService) private readonly requirements: RequirementsService) {}
+  constructor(
+    @Inject(RequirementsService) private readonly requirements: RequirementsService,
+    @Inject(PrioritizationService) private readonly prioritization: PrioritizationService,
+  ) {}
 
   @Post("projects/:id/requirements")
   @ApiOperation({ summary: "Create a requirement (member+)" })
@@ -79,6 +87,25 @@ export class RequirementsController {
     @Param("id") projectId: string,
   ): Promise<RequirementHierarchyNode[]> {
     return this.requirements.getHierarchy(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:id/requirements/bulk-prioritize")
+  @ApiOperation({ summary: "Bulk-update scope/priority/prioritization (member+)" })
+  bulkPrioritize(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(bulkPrioritizeInputSchema)) body: BulkPrioritizeInput,
+  ): Promise<BulkPrioritizeResult> {
+    return this.prioritization.bulkPrioritize(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/requirements/scope-warnings")
+  @ApiOperation({ summary: "Scope dependency warnings (3.8.13)" })
+  scopeWarnings(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<ScopeWarning[]> {
+    return this.prioritization.getScopeWarnings(req.user?.id ?? "", projectId);
   }
 
   @Get("requirements/:id")

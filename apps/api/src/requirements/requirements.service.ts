@@ -21,6 +21,7 @@ import {
   type UpdateRequirementInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { withComputedScore } from "./prioritization-score.js";
 import {
   lifecycleToEntityStatus,
   parsePayload,
@@ -135,6 +136,9 @@ export class RequirementsService {
       origin: input.origin ?? "EXPLICIT",
     };
     if (input.priority !== undefined) base.priority = input.priority;
+    if (input.prioritization !== undefined) {
+      base.prioritization = withComputedScore(input.prioritization);
+    }
     if (input.parentId) base.parentId = input.parentId;
     setOrDelete(base, "rationale", input.rationale);
     setOrDelete(base, "businessObjective", input.businessObjective);
@@ -254,6 +258,10 @@ export class RequirementsService {
     setOrDelete(merged, "reqType", input.reqType);
     setOrDelete(merged, "priority", input.priority);
     setOrDelete(merged, "scope", input.scope);
+    if (input.prioritization !== undefined) {
+      if (input.prioritization === null) delete merged.prioritization;
+      else merged.prioritization = withComputedScore(input.prioritization);
+    }
     setOrDelete(merged, "parentId", input.parentId);
     setOrDelete(merged, "rationale", input.rationale);
     setOrDelete(merged, "businessObjective", input.businessObjective);

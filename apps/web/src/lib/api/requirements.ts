@@ -16,7 +16,10 @@ import type {
   RequirementHierarchyNode,
   RequirementListQuery,
   RequirementQualityAnalysis,
+  RequirementToolCall,
+  RequirementToolResult,
   ResolvePairInput,
+  ScopeWarning,
   RevisePreviewInput,
   ReviseRequirementOutput,
   TraceabilityRow,
@@ -185,4 +188,20 @@ export function removeEvidence(id: string, refId: string): Promise<RequirementEv
 
 export function getTraceability(projectId: string): Promise<TraceabilityRow[]> {
   return apiFetch<TraceabilityRow[]>(`/projects/${projectId}/requirements/traceability`);
+}
+
+// ---- Wave D: scope warnings & agent tools ----
+
+export function getScopeWarnings(projectId: string): Promise<ScopeWarning[]> {
+  return apiFetch<ScopeWarning[]>(`/projects/${projectId}/requirements/scope-warnings`);
+}
+
+export function runRequirementTool(
+  projectId: string,
+  call: RequirementToolCall,
+): Promise<RequirementToolResult> {
+  return apiFetch<RequirementToolResult>(
+    `/projects/${projectId}/requirements/agent-tools`,
+    json(call),
+  );
 }

@@ -5,7 +5,10 @@ import { DedupeService } from "./dedupe.service.js";
 import { DependenciesController } from "./dependencies.controller.js";
 import { DependenciesService } from "./dependencies.service.js";
 import { IntelligenceController } from "./intelligence.controller.js";
+import { PrioritizationService } from "./prioritization.service.js";
 import { QualityService } from "./quality.service.js";
+import { RequirementToolsController } from "./requirement-tools.controller.js";
+import { RequirementToolsService } from "./requirement-tools.service.js";
 import { RequirementsAiController } from "./requirements-ai.controller.js";
 import { RequirementsAiService } from "./requirements-ai.service.js";
 import { RequirementsController } from "./requirements.controller.js";
@@ -19,6 +22,7 @@ import { TraceabilityService } from "./traceability.service.js";
     RequirementsAiController,
     IntelligenceController,
     DependenciesController,
+    RequirementToolsController,
   ],
   providers: [
     RequirementsService,
@@ -27,6 +31,8 @@ import { TraceabilityService } from "./traceability.service.js";
     DedupeService,
     DependenciesService,
     TraceabilityService,
+    PrioritizationService,
+    RequirementToolsService,
   ],
   exports: [
     RequirementsService,

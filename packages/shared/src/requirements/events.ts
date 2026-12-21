@@ -9,6 +9,7 @@ export const REQUIREMENT_EVENT = {
   superseded: "requirement.superseded",
   archived: "requirement.archived",
   dependencyChanged: "requirement.dependency.changed",
+  agentTool: "requirement.agent_tool",
 } as const;
 
 export type RequirementEventName = (typeof REQUIREMENT_EVENT)[keyof typeof REQUIREMENT_EVENT];
@@ -22,4 +23,5 @@ export const REQUIREMENT_EVENTS: RequirementEventName[] = [
   REQUIREMENT_EVENT.superseded,
   REQUIREMENT_EVENT.archived,
   REQUIREMENT_EVENT.dependencyChanged,
+  REQUIREMENT_EVENT.agentTool,
 ];

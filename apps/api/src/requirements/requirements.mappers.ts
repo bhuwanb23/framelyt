@@ -1,5 +1,6 @@
 import type {
   AcceptanceCriterion,
+  Prioritization,
   RequirementDto,
   RequirementLifecycle,
   RequirementScope,
@@ -101,6 +102,42 @@ function criteriaArray(value: unknown): AcceptanceCriterion[] {
   return out;
 }
 
+const PRIORITIZATION_METHODS = ["RICE", "ICE", "IMPACT_EFFORT", "CUSTOM"] as const;
+
+function numOrUndef(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** Defensive parse of the optional 3.8.13 prioritization block. */
+export function parsePrioritization(value: unknown): Prioritization | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const p = value as Record<string, unknown>;
+  if (
+    typeof p.method !== "string" ||
+    !(PRIORITIZATION_METHODS as readonly string[]).includes(p.method)
+  ) {
+    return undefined;
+  }
+  const out: Prioritization = { method: p.method as Prioritization["method"] };
+  const reach = numOrUndef(p.reach);
+  if (reach !== undefined) out.reach = reach;
+  const impact = numOrUndef(p.impact);
+  if (impact !== undefined) out.impact = impact;
+  const confidence = numOrUndef(p.confidence);
+  if (confidence !== undefined) out.confidence = confidence;
+  const effort = numOrUndef(p.effort);
+  if (effort !== undefined) out.effort = effort;
+  const ease = numOrUndef(p.ease);
+  if (ease !== undefined) out.ease = ease;
+  const customScore = numOrUndef(p.customScore);
+  if (customScore !== undefined) out.customScore = customScore;
+  const score = numOrUndef(p.score);
+  if (score !== undefined) out.score = score;
+  if (typeof p.explanation === "string" && p.explanation.length > 0)
+    out.explanation = p.explanation;
+  return out;
+}
+
 /** Entity status column is only DRAFT|ACTIVE|ARCHIVED; lifecycle lives in the payload. */
 export function lifecycleToEntityStatus(
   lifecycle: RequirementLifecycle,
@@ -129,6 +166,7 @@ export function toRequirementDto(row: RequirementEntityRow): RequirementDto {
     lifecycle: pick(p.lifecycle, LIFECYCLES, legacyLifecycle(row.status)),
     priority: pick(p.priority, ["MUST", "SHOULD", "COULD", "WONT"] as const, "SHOULD"),
     scope: pick(p.scope, SCOPES, "CANDIDATE"),
+    prioritization: parsePrioritization(p.prioritization),
     parentId: stringOrNull(p.parentId),
     rationale: stringOrNull(p.rationale),
     businessObjective: stringOrNull(p.businessObjective),
