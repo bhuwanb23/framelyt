@@ -80,6 +80,8 @@ export const conceptEvidenceRefSchema = z
     refId: idSchema,
     label: z.string().trim().min(1).max(240),
     note: z.string().trim().max(480).optional(),
+    /** Server-stamped at attach time; baseline for deterministic stale detection (3.7.15). */
+    attachedAt: timestampSchema.optional(),
   })
   .strict();
 export type ConceptEvidenceRef = z.infer<typeof conceptEvidenceRefSchema>;

@@ -11,6 +11,7 @@ export * from "./canvas/template.js";
 export * from "./canvas/diagram-layout.js";
 export * from "./canvas/diagram-validation.js";
 export * from "./canvas/template-builders.js";
+export * from "./canvas/template-helpers.js";
 export * from "./canvas/ai.js";
 export * from "./canvas/apply-operations.js";
 export * from "./canvas/selection-context.js";

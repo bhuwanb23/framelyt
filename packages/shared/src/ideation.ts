@@ -5,3 +5,4 @@ export * from "./ideation/core.js";
 export * from "./ideation/uncertainty.js";
 export * from "./ideation/ai.js";
 export * from "./ideation/events.js";
+export * from "./ideation/integrations.js";

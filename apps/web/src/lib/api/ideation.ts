@@ -1,6 +1,7 @@
 import type {
   AssumptionsOutput,
   Assumption,
+  AttachEvidenceInput,
   BrainstormOutput,
   BrainstormPreviewInput,
   BulkCreateAssumptionsInput,
@@ -10,6 +11,10 @@ import type {
   CompareInput,
   Concept,
   ConceptVariant,
+  ConvertApplyInput,
+  ConvertPreview,
+  ConvertPreviewInput,
+  ConvertResult,
   CreateAssumptionInput,
   CreateBranchInput,
   CreateConceptInput,
@@ -18,6 +23,7 @@ import type {
   CreateIdeaInput,
   CreateVariantInput,
   Evaluation,
+  EvidenceHealthItem,
   Experiment,
   ExploreOutput,
   ExplorePreviewInput,
@@ -25,8 +31,10 @@ import type {
   Idea,
   IdeaBranch,
   IdeaDetail,
+  LaunchResearchInput,
   OverrideScoreInput,
   PriorityRanking,
+  RemoveEvidenceInput,
   UpdateAssumptionInput,
   UpdateBranchInput,
   UpdateConceptInput,
@@ -35,6 +43,7 @@ import type {
   UpdateIdeaInput,
   ValidationPlanOutput,
   ValidationPreviewInput,
+  VisualizeConceptInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -274,6 +283,66 @@ export function validationPreview(
   input: ValidationPreviewInput,
 ): Promise<ValidationPlanOutput> {
   return apiFetch<ValidationPlanOutput>(`/concepts/${conceptId}/validation-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// ── Wave E: canvas, evidence, research launch, conversion ──
+
+export function attachEvidence(conceptId: string, input: AttachEvidenceInput): Promise<Concept> {
+  return apiFetch<Concept>(`/concepts/${conceptId}/evidence`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeEvidence(conceptId: string, input: RemoveEvidenceInput): Promise<Concept> {
+  return apiFetch<Concept>(`/concepts/${conceptId}/evidence/remove`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function evidenceHealth(conceptId: string): Promise<EvidenceHealthItem[]> {
+  return apiFetch<EvidenceHealthItem[]>(`/concepts/${conceptId}/evidence-health`);
+}
+
+export function visualizeConcept(
+  conceptId: string,
+  input: VisualizeConceptInput,
+): Promise<{ artifactId: string; canvasId: string; concept: Concept }> {
+  return apiFetch<{ artifactId: string; canvasId: string; concept: Concept }>(
+    `/concepts/${conceptId}/visualize`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function launchResearchSession(
+  ideaId: string,
+  input: LaunchResearchInput,
+): Promise<{ sessionId: string; title: string }> {
+  return apiFetch<{ sessionId: string; title: string }>(`/ideas/${ideaId}/research-session`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function convertPreview(
+  conceptId: string,
+  input: ConvertPreviewInput,
+): Promise<ConvertPreview> {
+  return apiFetch<ConvertPreview>(`/concepts/${conceptId}/convert-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function convertConcept(
+  conceptId: string,
+  input: ConvertApplyInput,
+): Promise<ConvertResult> {
+  return apiFetch<ConvertResult>(`/concepts/${conceptId}/convert`, {
     method: "POST",
     body: JSON.stringify(input),
   });

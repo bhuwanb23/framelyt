@@ -16,6 +16,7 @@ import {
   type UpdateConceptInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { IdeationService } from "./ideation.service.js";
 import { toConceptDto } from "./ideation.mappers.js";
 
 async function writeAudit(
@@ -43,7 +44,10 @@ function normalizeTitle(title: string): string {
  */
 @Injectable()
 export class ConceptService {
-  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(IdeationService) private readonly revisions: IdeationService,
+  ) {}
 
   private async loadConceptForRead(userId: string, conceptId: string) {
     const concept = await prisma.concept.findUnique({ where: { id: conceptId } });
@@ -118,7 +122,9 @@ export class ConceptService {
         source: "manual",
       },
     );
-    return toConceptDto(row as never);
+    const dto = toConceptDto(row as never);
+    await this.revisions.recordRevision("CONCEPT", row.id, row.ideaId, row.version, dto, userId);
+    return dto;
   }
 
   /** Bulk apply (3.7.6): dedupes against existing titles and within the batch; returns created + skipped titles. */

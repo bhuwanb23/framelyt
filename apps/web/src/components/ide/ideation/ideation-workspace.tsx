@@ -13,6 +13,7 @@ import {
 import { IdeationBranchPanel } from "./ideation-branch-panel";
 import { IdeationConceptsPanel } from "./ideation-concepts-panel";
 import { IdeationEvaluatePanel } from "./ideation-evaluate-panel";
+import { IdeationIntegrationsPanel } from "./ideation-integrations-panel";
 import { IdeationValidationPanel } from "./ideation-validation-panel";
 
 /**
@@ -362,6 +363,17 @@ export function IdeationWorkspace(): JSX.Element {
             />
             <IdeationEvaluatePanel idea={idea} concepts={detail?.concepts ?? []} />
             <IdeationValidationPanel
+              concepts={detail?.concepts ?? []}
+              onChanged={() => {
+                if (selectedId) {
+                  void getIdeaDetail(selectedId)
+                    .then(setDetail)
+                    .catch(() => undefined);
+                }
+              }}
+            />
+            <IdeationIntegrationsPanel
+              idea={idea}
               concepts={detail?.concepts ?? []}
               onChanged={() => {
                 if (selectedId) {

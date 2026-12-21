@@ -265,6 +265,29 @@ export const revisionSummarySchema = z
   .strict();
 export type RevisionSummary = z.infer<typeof revisionSummarySchema>;
 
+/** One field-level diff entry between two revision snapshots (3.7.17). */
+export const revisionDiffItemSchema = z
+  .object({
+    field: z.string().min(1).max(80),
+    from: z.string().max(2000),
+    to: z.string().max(2000),
+  })
+  .strict();
+export type RevisionDiffItem = z.infer<typeof revisionDiffItemSchema>;
+
+/** Activity feed entry (3.7.18) projected from audit rows. */
+export const activityItemSchema = z
+  .object({
+    id: idSchema,
+    action: z.string().min(1).max(120),
+    entity: z.string().min(1).max(80),
+    entityId: idSchema,
+    actorId: idSchema.nullable(),
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type ActivityItem = z.infer<typeof activityItemSchema>;
+
 /** Comments + mentions on ideas/concepts (3.7.18), mirroring the document-comments pattern. */
 export const ideationCommentSchema = z
   .object({

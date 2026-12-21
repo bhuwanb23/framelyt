@@ -39,16 +39,25 @@ async function writeAudit(
 export class IdeationService {
   constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
 
-  /** Snapshot helper hook for 3.7.17 revision history (no-op until history ships). */
+  /** 3.7.17: immutable revision snapshot (full DTO JSON at this version). */
   async recordRevision(
-    _subjectKind: "IDEA" | "CONCEPT",
-    _subjectId: string,
-    _ideaId: string | null,
-    _version: number,
-    _snapshot: unknown,
-    _actorId: string,
+    subjectKind: "IDEA" | "CONCEPT",
+    subjectId: string,
+    ideaId: string | null,
+    version: number,
+    snapshot: unknown,
+    actorId: string,
   ): Promise<void> {
-    // Wave F (3.7.17) fills this in; Wave A keeps the contract stable.
+    await prisma.ideationRevision.create({
+      data: {
+        subjectKind,
+        subjectId,
+        ideaId,
+        version,
+        snapshot: JSON.stringify(snapshot),
+        createdById: actorId,
+      },
+    });
   }
 
   private async loadIdeaForRead(userId: string, ideaId: string) {
@@ -84,7 +93,9 @@ export class IdeationService {
     await writeAudit(userId, IDEATION_EVENT.ideaCreated, "idea", row.id, project.workspaceId, {
       title: row.title,
     });
-    return toIdeaDto(row as never) as Idea;
+    const dto = toIdeaDto(row as never) as Idea;
+    await this.recordRevision("IDEA", row.id, row.id, row.version, dto, userId);
+    return dto;
   }
 
   async listIdeas(userId: string, projectId: string): Promise<Idea[]> {
@@ -142,6 +153,8 @@ export class IdeationService {
     await writeAudit(userId, IDEATION_EVENT.ideaUpdated, "idea", row.id, project.workspaceId, {
       status: row.status,
     });
-    return toIdeaDto(row as never) as Idea;
+    const dto = toIdeaDto(row as never) as Idea;
+    await this.recordRevision("IDEA", row.id, row.id, row.version, dto, userId);
+    return dto;
   }
 }
