@@ -44,6 +44,13 @@ import type {
   ValidationPlanOutput,
   ValidationPreviewInput,
   VisualizeConceptInput,
+  ActivityItem,
+  ConceptDecision,
+  CreateCommentInput,
+  CreateDecisionInput,
+  IdeationComment,
+  RevisionDiffItem,
+  RevisionSummary,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -345,5 +352,79 @@ export function convertConcept(
   return apiFetch<ConvertResult>(`/concepts/${conceptId}/convert`, {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+// ── Wave F: history, decisions, comments, activity ──
+
+export function listIdeaRevisions(ideaId: string): Promise<RevisionSummary[]> {
+  return apiFetch<RevisionSummary[]>(`/ideas/${ideaId}/revisions`);
+}
+
+export function listConceptRevisions(conceptId: string): Promise<RevisionSummary[]> {
+  return apiFetch<RevisionSummary[]>(`/concepts/${conceptId}/revisions`);
+}
+
+export function diffIdeaRevisions(
+  ideaId: string,
+  from: number,
+  to: number,
+): Promise<RevisionDiffItem[]> {
+  return apiFetch<RevisionDiffItem[]>(`/ideas/${ideaId}/revisions/${from}/diff/${to}`);
+}
+
+export function diffConceptRevisions(
+  conceptId: string,
+  from: number,
+  to: number,
+): Promise<RevisionDiffItem[]> {
+  return apiFetch<RevisionDiffItem[]>(`/concepts/${conceptId}/revisions/${from}/diff/${to}`);
+}
+
+export function restoreIdeaRevision(ideaId: string, version: number): Promise<Idea> {
+  return apiFetch<Idea>(`/ideas/${ideaId}/revisions/${version}/restore`, { method: "POST" });
+}
+
+export function restoreConceptRevision(conceptId: string, version: number): Promise<Concept> {
+  return apiFetch<Concept>(`/concepts/${conceptId}/revisions/${version}/restore`, {
+    method: "POST",
+  });
+}
+
+export function createDecision(
+  conceptId: string,
+  input: CreateDecisionInput,
+): Promise<ConceptDecision> {
+  return apiFetch<ConceptDecision>(`/concepts/${conceptId}/decisions`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listConceptDecisions(conceptId: string): Promise<ConceptDecision[]> {
+  return apiFetch<ConceptDecision[]>(`/concepts/${conceptId}/decisions`);
+}
+
+export function listIdeaActivity(ideaId: string): Promise<ActivityItem[]> {
+  return apiFetch<ActivityItem[]>(`/ideas/${ideaId}/activity`);
+}
+
+export function listIdeaComments(ideaId: string): Promise<IdeationComment[]> {
+  return apiFetch<IdeationComment[]>(`/ideas/${ideaId}/comments`);
+}
+
+export function createIdeaComment(
+  ideaId: string,
+  input: CreateCommentInput,
+): Promise<IdeationComment> {
+  return apiFetch<IdeationComment>(`/ideas/${ideaId}/comments`, {
+    method: "POST",
+    body: JSON.stringify({ ...input, ideaId }),
+  });
+}
+
+export function resolveComment(commentId: string, resolve: boolean): Promise<IdeationComment> {
+  return apiFetch<IdeationComment>(`/comments/${commentId}/resolve?resolve=${resolve}`, {
+    method: "PATCH",
   });
 }

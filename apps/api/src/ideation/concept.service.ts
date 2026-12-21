@@ -158,7 +158,9 @@ export class ConceptService {
           createdById: userId,
         },
       });
-      created.push(toConceptDto(row as never));
+      const dto = toConceptDto(row as never);
+      created.push(dto);
+      await this.revisions.recordRevision("CONCEPT", row.id, row.ideaId, row.version, dto, userId);
       await writeAudit(
         userId,
         IDEATION_EVENT.conceptGenerated,
@@ -234,6 +236,8 @@ export class ConceptService {
       title: row.title,
       status: row.status,
     });
-    return toConceptDto(row as never);
+    const dto = toConceptDto(row as never);
+    await this.revisions.recordRevision("CONCEPT", row.id, row.ideaId, row.version, dto, userId);
+    return dto;
   }
 }

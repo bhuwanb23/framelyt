@@ -10,6 +10,7 @@ import {
   type UpdateBranchInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { IdeationService } from "./ideation.service.js";
 import { toBranchDto, toConceptDto, toVariantDto } from "./ideation.mappers.js";
 
 /** Prisma Json columns may hand back a parsed array or a JSON string; normalize both. */
@@ -47,7 +48,10 @@ async function writeAudit(
  */
 @Injectable()
 export class BranchService {
-  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(IdeationService) private readonly revisions: IdeationService,
+  ) {}
 
   private async loadIdea(userId: string, ideaId: string, write: boolean) {
     const idea = await prisma.idea.findUnique({ where: { id: ideaId } });
@@ -190,6 +194,15 @@ export class BranchService {
         variantId: variant.id,
       },
     );
-    return toConceptDto(created as never);
+    const dto = toConceptDto(created as never);
+    await this.revisions.recordRevision(
+      "CONCEPT",
+      created.id,
+      created.ideaId,
+      created.version,
+      dto,
+      userId,
+    );
+    return dto;
   }
 }

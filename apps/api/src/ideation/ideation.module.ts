@@ -13,7 +13,10 @@ import { ConceptController } from "./concept.controller.js";
 import { ConceptService } from "./concept.service.js";
 import { EvaluationController } from "./evaluation.controller.js";
 import { EvaluationService } from "./evaluation.service.js";
+import { CommentService } from "./comment.service.js";
 import { ConversionService } from "./conversion.service.js";
+import { HistoryController } from "./history.controller.js";
+import { HistoryService } from "./history.service.js";
 import { IdeationAiService } from "./ideation-ai.service.js";
 import { IdeationController } from "./ideation.controller.js";
 import { IdeationService } from "./ideation.service.js";
@@ -40,6 +43,7 @@ import { UncertaintyService } from "./uncertainty.service.js";
     EvaluationController,
     UncertaintyController,
     IntegrationsController,
+    HistoryController,
   ],
   providers: [
     IdeationService,
@@ -50,6 +54,8 @@ import { UncertaintyService } from "./uncertainty.service.js";
     UncertaintyService,
     IntegrationService,
     ConversionService,
+    HistoryService,
+    CommentService,
   ],
   exports: [
     IdeationService,
@@ -60,6 +66,8 @@ import { UncertaintyService } from "./uncertainty.service.js";
     UncertaintyService,
     IntegrationService,
     ConversionService,
+    HistoryService,
+    CommentService,
   ],
 })
 export class IdeationModule {}

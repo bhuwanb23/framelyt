@@ -1,12 +1,16 @@
 import type {
+  ActivityItem,
   Assumption,
   Concept,
+  ConceptDecision,
   ConceptVariant,
   Evaluation,
   Experiment,
   Hypothesis,
   Idea,
   IdeaBranch,
+  IdeationComment,
+  RevisionSummary,
 } from "@onesource/shared";
 
 /**
@@ -150,6 +154,55 @@ export function toExperimentDto(row: Row): Experiment {
     version: typeof row.version === "number" ? row.version : 1,
     createdAt: row.createdAt as Experiment["createdAt"],
     updatedAt: row.updatedAt as Experiment["updatedAt"],
+  };
+}
+
+export function toRevisionSummaryDto(row: Row): RevisionSummary {
+  return {
+    id: str(row.id),
+    subjectKind: row.subjectKind as RevisionSummary["subjectKind"],
+    subjectId: str(row.subjectId),
+    version: typeof row.version === "number" ? row.version : 1,
+    createdById: strOrNull(row.createdById),
+    createdAt: row.createdAt as RevisionSummary["createdAt"],
+  };
+}
+
+export function toDecisionDto(row: Row): ConceptDecision {
+  return {
+    id: str(row.id),
+    conceptId: str(row.conceptId),
+    ideaId: str(row.ideaId),
+    outcome: row.outcome as ConceptDecision["outcome"],
+    rationale: str(row.rationale),
+    decidedById: strOrNull(row.decidedById),
+    createdAt: row.createdAt as ConceptDecision["createdAt"],
+  };
+}
+
+export function toCommentDto(row: Row): IdeationComment {
+  return {
+    id: str(row.id),
+    ideaId: strOrNull(row.ideaId),
+    conceptId: strOrNull(row.conceptId),
+    parentId: strOrNull(row.parentId),
+    authorId: strOrNull(row.authorId),
+    body: str(row.body),
+    mentions: parseArray<string>(row.mentions),
+    resolvedAt: (row.resolvedAt as IdeationComment["resolvedAt"]) ?? null,
+    createdAt: row.createdAt as IdeationComment["createdAt"],
+    updatedAt: row.updatedAt as IdeationComment["updatedAt"],
+  };
+}
+
+export function toActivityDto(row: Row): ActivityItem {
+  return {
+    id: str(row.id),
+    action: str(row.action),
+    entity: str(row.entity),
+    entityId: str(row.entityId),
+    actorId: strOrNull(row.actorId),
+    createdAt: row.createdAt as ActivityItem["createdAt"],
   };
 }
 
