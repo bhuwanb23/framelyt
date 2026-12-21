@@ -11,6 +11,7 @@ import { DocumentEditor } from "../document/document-editor";
 import { CanvasStudio } from "../canvas/canvas-studio";
 import { CanvasErrorBoundary } from "../canvas/canvas-error-boundary";
 import { ResearchWorkspace } from "../research/research-workspace";
+import { IdeationWorkspace } from "../ideation/ideation-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { EntityPreview } from "../preview/entity-preview";
@@ -106,6 +107,8 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           children
         ) : tab.title === "Research" ? (
           <ResearchWorkspace />
+        ) : tab.title === "Ideation" ? (
+          <IdeationWorkspace />
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
             This section arrives with its own feature phase. The shell proves layout, tabs, and

@@ -38,6 +38,7 @@ model User {
   resolvedComments DocumentComment[] @relation("CommentResolver")
   authoredCanvasComments CanvasComment[] @relation("CanvasCommentAuthor")
   resolvedCanvasComments CanvasComment[] @relation("CanvasCommentResolver")
+  createdIdeas Idea[] @relation("IdeaCreator")
   createdCanvasReports CanvasQualityReport[] @relation("CanvasQualityReportCreator")
   ingestedChunks KnowledgeChunk[] @relation("ChunkCreator")
   agentRuns AgentRun[] @relation("RunCreator")
@@ -166,6 +167,7 @@ model Project {
   chatConversations ChatConversation[]
   chatMemories    ChatConversationMemory[]
   researchSessions ResearchSession[]
+  ideas            Idea[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1040,4 +1042,240 @@ model ResearchAnalysis {
   @@index([sessionId, kind, createdAt])
   @@index([runId])
   @@map("research_analyses")
+}
+
+// ── Stage 3.7 AI Ideation & Innovation Studio ──────────────────────────────
+// Dedicated ideation tables (3.7.2). Ideas are first-class entities linked to
+// Project; concepts link out to Product Brain entities / artifacts instead of
+// adding ProductEntity.type values. String-typed status fields per repo
+// convention; JSON payloads stored as Json strings.
+
+model Idea {
+  id             String   @id @default(cuid())
+  projectId      String
+  workspaceId    String
+  title          String
+  rawDescription String
+  problemArea    String?
+  targetAudience String?
+  constraints    Json     @default("[]")
+  clarifications Json     @default("[]")
+  // ENUM RAW | EXPLORING | STRUCTURED | UNDER_REVIEW | VALIDATING | SELECTED | REJECTED | ARCHIVED
+  status         String   @default("RAW")
+  version        Int      @default(1)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator   User?     @relation("IdeaCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  concepts  Concept[]
+  branches  IdeaBranch[]
+  revisions IdeationRevision[]
+
+  @@index([projectId, status])
+  @@map("ideas")
+}
+
+model Concept {
+  id                  String   @id @default(cuid())
+  ideaId              String
+  projectId           String
+  branchId            String?
+  title               String
+  problem             String
+  targetUsers         String   @default("")
+  solution            String
+  valueProposition    String   @default("")
+  capabilities        Json     @default("[]")
+  differentiation     String   @default("")
+  evidence            Json     @default("[]")
+  risks               Json     @default("[]")
+  openQuestions       Json     @default("[]")
+  // ENUM DRAFT | DEVELOPING | UNDER_REVIEW | VALIDATING | SELECTED | REJECTED | ARCHIVED
+  status              String   @default("DRAFT")
+  version             Int      @default(1)
+  convertedArtifactId String?
+  canvasArtifactId    String?
+  createdById         String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  idea        Idea             @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  branch      IdeaBranch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  variants    ConceptVariant[]
+  assumptions Assumption[]
+  hypotheses  Hypothesis[]
+  evaluations Evaluation[]
+  experiments Experiment[]
+  decisions   ConceptDecision[]
+
+  @@index([ideaId, status])
+  @@map("concepts")
+}
+
+model IdeaBranch {
+  id          String   @id @default(cuid())
+  ideaId      String
+  title       String
+  summary     String   @default("")
+  // ENUM ACTIVE | MERGED | ARCHIVED
+  status      String   @default("ACTIVE")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  idea     Idea      @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  concepts Concept[]
+
+  @@index([ideaId])
+  @@map("idea_branches")
+}
+
+model ConceptVariant {
+  id                String   @id @default(cuid())
+  conceptId         String
+  title             String
+  positioning       String   @default("")
+  description       String
+  // ENUM DRAFT | PROMOTED | ARCHIVED
+  status            String   @default("DRAFT")
+  promotedConceptId String?
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@index([conceptId])
+  @@map("concept_variants")
+}
+
+model Assumption {
+  id        String   @id @default(cuid())
+  conceptId String?
+  ideaId    String?
+  statement String
+  category  String?
+  // ENUM OPEN | TESTING | VALIDATED | INVALIDATED
+  status    String   @default("OPEN")
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  concept Concept? @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@index([conceptId])
+  @@index([ideaId])
+  @@map("assumptions")
+}
+
+model Hypothesis {
+  id           String   @id @default(cuid())
+  conceptId    String
+  statement    String
+  successMetric String?
+  // ENUM OPEN | TESTING | VALIDATED | INVALIDATED
+  status       String   @default("OPEN")
+  version      Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  concept     Concept      @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  experiments Experiment[]
+
+  @@index([conceptId])
+  @@map("hypotheses")
+}
+
+model Evaluation {
+  id         String   @id @default(cuid())
+  conceptId  String
+  // ENUM CHALLENGE | COMPARISON
+  kind       String
+  criteria   Json     @default("[]")
+  findings   Json     @default("[]")
+  scores     Json     @default("[]")
+  summary    String   @default("")
+  createdById String?
+  createdAt  DateTime @default(now())
+
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@index([conceptId, kind])
+  @@map("evaluations")
+}
+
+model Experiment {
+  id            String   @id @default(cuid())
+  conceptId     String
+  hypothesisId  String?
+  title         String
+  method        String
+  successMetric String
+  effort        String   @default("")
+  risk          String   @default("")
+  // ENUM PROPOSED | RUNNING | COMPLETED | ABANDONED
+  status        String   @default("PROPOSED")
+  learning      String?
+  version       Int      @default(1)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  concept    Concept     @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  hypothesis Hypothesis? @relation(fields: [hypothesisId], references: [id], onDelete: SetNull)
+
+  @@index([conceptId])
+  @@map("experiments")
+}
+
+model ConceptDecision {
+  id          String   @id @default(cuid())
+  conceptId   String
+  ideaId      String
+  // ENUM SELECTED | REJECTED | DEFERRED
+  outcome     String
+  rationale   String
+  decidedById String?
+  createdAt   DateTime @default(now())
+
+  concept Concept @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+
+  @@index([conceptId])
+  @@index([ideaId])
+  @@map("concept_decisions")
+}
+
+model IdeationRevision {
+  id          String   @id @default(cuid())
+  // ENUM IDEA | CONCEPT
+  subjectKind String
+  subjectId   String
+  ideaId      String?
+  version     Int
+  snapshot    Json
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  idea Idea? @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+
+  @@index([subjectKind, subjectId, version])
+  @@map("ideation_revisions")
+}
+
+model IdeationComment {
+  id        String    @id @default(cuid())
+  ideaId    String?
+  conceptId String?
+  parentId  String?
+  authorId  String?
+  body      String
+  mentions  Json      @default("[]")
+  resolvedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([ideaId, createdAt])
+  @@index([conceptId, createdAt])
+  @@map("ideation_comments")
 }

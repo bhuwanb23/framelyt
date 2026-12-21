@@ -402,6 +402,131 @@ export class TestAiProvider implements AiProvider {
         assumptions: ["Fake provider output: assumptions are illustrative in tests."],
       };
     }
+    // Stage 3.7: deterministic fake ideation outputs (same marker pattern).
+    // Compare extracts concept ids ("Concept <id>:") and criteria
+    // (Criterion "<name>") from the service prompt, like QUALITY blocks.
+    if (source.includes("IDEATION_CLARIFY_JSON_REQUEST")) {
+      payload = {
+        questions: [
+          "Who exactly is this for, and what do they do today instead?",
+          "What would success look like in the first three months?",
+          "What constraints (time, budget, team) bound this idea?",
+        ],
+        assumptions: [
+          "Fake provider output: the target audience is reachable.",
+          "Fake provider output: the problem is frequent enough to matter.",
+        ],
+        restatedProblem: "Fake provider restatement of the problem for tests.",
+      };
+    } else if (source.includes("IDEATION_EXPLORE_JSON_REQUEST")) {
+      payload = {
+        directions: [
+          {
+            title: "Narrow wedge",
+            summary: "Start with the smallest audience slice that feels the problem weekly.",
+            rationale: "Fake provider direction (test).",
+          },
+          {
+            title: "Adjacent job",
+            summary: "Frame the idea around the job users hire the current workaround for.",
+            rationale: "Fake provider direction (test).",
+          },
+        ],
+        questions: ["Which adjacent job matters most?"],
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    } else if (source.includes("IDEATION_BRAINSTORM_JSON_REQUEST")) {
+      payload = {
+        concepts: [
+          {
+            title: "Option A (fake AI)",
+            problem: "Users struggle with the current workaround.",
+            targetUsers: "Early adopters",
+            solution: "A focused tool that removes the workaround steps.",
+            valueProposition: "Saves hours every week.",
+            capabilities: ["Guided setup", "Templates"],
+            differentiation: "Built for the specific job, not general purpose.",
+            risks: ["Adoption risk"],
+            openQuestions: ["Pricing?"],
+          },
+          {
+            title: "Option B (fake AI)",
+            problem: "Users struggle with the current workaround.",
+            targetUsers: "Small teams",
+            solution: "A collaborative workspace around the same workflow.",
+            valueProposition: "Shared visibility for the whole team.",
+            capabilities: ["Sharing", "Comments"],
+            differentiation: "Collaboration-first positioning.",
+            risks: ["Scope risk"],
+            openQuestions: ["Permissions model?"],
+          },
+        ],
+      };
+    } else if (source.includes("IDEATION_CHALLENGE_JSON_REQUEST")) {
+      payload = {
+        findings: [
+          {
+            title: "Unproven willingness to pay",
+            detail: "No evidence yet that users would pay for this.",
+            severity: "HIGH",
+          },
+          {
+            title: "Narrow initial audience",
+            detail: "The wedge audience may be too small to sustain the idea.",
+            severity: "MEDIUM",
+          },
+        ],
+        summary: "Fake provider challenge (test): two findings to review.",
+      };
+    } else if (source.includes("IDEATION_COMPARE_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/Concept\s+([A-Za-z0-9_-]+):/g)].map((m) => m[1] ?? "");
+      const uniqueIds = [...new Set(ids)].filter(Boolean).slice(0, 6);
+      const criteria = [...source.matchAll(/Criterion\s+"([^"]+)"/g)].map((m) => m[1] ?? "");
+      const uniqueCriteria = [...new Set(criteria)].filter(Boolean).slice(0, 12);
+      const useCriteria = uniqueCriteria.length > 0 ? uniqueCriteria : ["Problem clarity"];
+      payload = {
+        rows: (uniqueIds.length > 0 ? uniqueIds : ["fake-concept"]).map((conceptId, i) => ({
+          conceptId,
+          scores: useCriteria.map((criterion, j) => ({
+            criterion,
+            aiScore: Math.max(0, Math.min(10, 7 - i - (j % 2))),
+            rationale: "Fake provider score rationale (test).",
+          })),
+        })),
+      };
+    } else if (source.includes("IDEATION_ASSUMPTIONS_JSON_REQUEST")) {
+      payload = {
+        assumptions: [
+          {
+            statement: "Fake provider assumption: users face this problem weekly.",
+            category: "DEMAND",
+          },
+          {
+            statement: "Fake provider assumption: distribution channel is reachable.",
+            category: "GO_TO_MARKET",
+          },
+        ],
+      };
+    } else if (source.includes("IDEATION_VALIDATION_JSON_REQUEST")) {
+      payload = {
+        experiments: [
+          {
+            title: "Fake validation experiment (test)",
+            method: "Interview five target users about the current workaround.",
+            successMetric: "At least 3 describe the same painful step unprompted.",
+            effort: "1 week",
+            risk: "Recruitment may skew friendly.",
+          },
+          {
+            title: "Fake landing-page test (test)",
+            method: "Publish a one-page description and measure sign-ups.",
+            successMetric: "Sign-up conversion above 5%.",
+            effort: "2-3 days",
+            risk: "Traffic source unclear.",
+          },
+        ],
+      };
+    }
     // 3.4.15: deterministic fake quality critique. The quality service
     // lists blocks as "block <id>: <text>"; anchor findings to the
     // first two block ids found.
