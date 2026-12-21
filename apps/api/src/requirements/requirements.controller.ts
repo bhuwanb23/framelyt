@@ -12,11 +12,15 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  bulkCreateRequirementsInputSchema,
   createRequirementInputSchema,
   requirementListQuerySchema,
   updateRequirementInputSchema,
+  type BulkCreateRequirementsInput,
+  type BulkCreateRequirementsResult,
   type CreateRequirementInput,
   type RequirementDto,
+  type RequirementHierarchyNode,
   type RequirementListQuery,
   type UpdateRequirementInput,
 } from "@onesource/shared";
@@ -55,6 +59,26 @@ export class RequirementsController {
     @Query(new ZodValidationPipe(requirementListQuerySchema)) query: RequirementListQuery,
   ): Promise<RequirementDto[]> {
     return this.requirements.listRequirements(req.user?.id ?? "", projectId, query);
+  }
+
+  @Post("projects/:id/requirements/bulk")
+  @ApiOperation({ summary: "Bulk-create requirements from a preview (member+)" })
+  bulkCreate(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(bulkCreateRequirementsInputSchema))
+    body: BulkCreateRequirementsInput,
+  ): Promise<BulkCreateRequirementsResult> {
+    return this.requirements.bulkCreateRequirements(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/requirements/hierarchy")
+  @ApiOperation({ summary: "Requirement parent/child hierarchy tree" })
+  hierarchy(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<RequirementHierarchyNode[]> {
+    return this.requirements.getHierarchy(req.user?.id ?? "", projectId);
   }
 
   @Get("requirements/:id")

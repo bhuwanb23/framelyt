@@ -11,8 +11,11 @@ import {
   parseEntityPayload,
   REQUIREMENT_EVENT,
   REQUIREMENT_LIFECYCLE_TRANSITIONS,
+  type BulkCreateRequirementsInput,
+  type BulkCreateRequirementsResult,
   type CreateRequirementInput,
   type RequirementDto,
+  type RequirementHierarchyNode,
   type RequirementLifecycle,
   type RequirementListQuery,
   type UpdateRequirementInput,
@@ -316,5 +319,102 @@ export class RequirementsService {
       }
     }
     return toRequirementDto(fresh);
+  }
+
+  /**
+   * 3.8.4/3.8.5 apply path: bulk-create from preview selections. Exact
+   * normalized-title duplicates against existing requirements are skipped
+   * (reported, never silently merged). Evidence excerpts stamp SourceReference rows.
+   */
+  async bulkCreateRequirements(
+    userId: string,
+    projectId: string,
+    input: BulkCreateRequirementsInput,
+  ): Promise<BulkCreateRequirementsResult> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create requirements");
+    if (project.status === "ARCHIVED") {
+      throw new ConflictException(
+        "This project is archived. Restore it before creating requirements.",
+      );
+    }
+    const normalize = (t: string) => t.trim().toLowerCase().replace(/\s+/g, " ");
+    const existing = await prisma.productEntity.findMany({
+      where: { projectId, type: "REQUIREMENT" },
+      select: { title: true },
+      take: 500,
+    });
+    const seen = new Set(existing.map((e) => normalize(e.title)));
+    const created: RequirementDto[] = [];
+    const skippedTitles: string[] = [];
+    for (const item of input.requirements) {
+      const norm = normalize(item.title);
+      if (seen.has(norm)) {
+        skippedTitles.push(item.title);
+        continue;
+      }
+      const dto = await this.createRequirement(userId, projectId, {
+        title: item.title,
+        description: item.description,
+        reqType: item.reqType,
+        priority: item.priority,
+        scope: item.scope,
+        parentId: item.parentId,
+        rationale: item.rationale,
+        businessObjective: item.businessObjective,
+        targetUser: item.targetUser,
+        riskLevel: item.riskLevel,
+        verificationMethod: item.verificationMethod,
+        openQuestions: item.openQuestions,
+        origin: item.origin,
+        criteriaException: item.criteriaException,
+        acceptanceCriteria: item.acceptanceCriteria,
+      });
+      seen.add(norm);
+      if (item.sourceExcerpt || item.sourceLocation) {
+        await prisma.sourceReference.create({
+          data: {
+            entityId: dto.id,
+            sourceId: null,
+            sourceLocation: item.sourceLocation ?? "Imported source",
+            excerpt: item.sourceExcerpt ?? null,
+            verificationStatus: "UNVERIFIED",
+            createdBy: userId,
+          },
+        });
+      }
+      created.push(dto);
+    }
+    return { created, skippedTitles };
+  }
+
+  /** 3.8.6: parent/child tree from the flat list. Orphans and cycle leftovers surface as roots. */
+  async getHierarchy(userId: string, projectId: string): Promise<RequirementHierarchyNode[]> {
+    const all = await this.listRequirements(userId, projectId, {});
+    const nodes = new Map<string, RequirementHierarchyNode>(
+      all.map((r) => [r.id, { requirement: r, children: [] }]),
+    );
+    const roots: RequirementHierarchyNode[] = [];
+    for (const r of all) {
+      const node = nodes.get(r.id)!;
+      const parent = r.parentId ? nodes.get(r.parentId) : undefined;
+      if (parent && parent !== node) parent.children.push(node);
+      else roots.push(node);
+    }
+    const reachable = new Set<string>();
+    const visit = (node: RequirementHierarchyNode): void => {
+      if (reachable.has(node.requirement.id)) return;
+      reachable.add(node.requirement.id);
+      node.children.forEach(visit);
+    };
+    roots.forEach(visit);
+    for (const r of all) {
+      if (!reachable.has(r.id)) {
+        const node = nodes.get(r.id)!;
+        roots.push(node);
+        visit(node);
+      }
+    }
+    return roots;
   }
 }

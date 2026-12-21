@@ -1,7 +1,16 @@
 import type {
+  BulkCreateRequirementsInput,
+  BulkCreateRequirementsResult,
   CreateRequirementInput,
+  ExtractPreviewInput,
+  ExtractRequirementsOutput,
+  GeneratePreviewInput,
+  GenerateRequirementsOutput,
   RequirementDto,
+  RequirementHierarchyNode,
   RequirementListQuery,
+  RevisePreviewInput,
+  ReviseRequirementOutput,
   UpdateRequirementInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
@@ -45,4 +54,45 @@ export function updateRequirement(
     ...json(input),
     method: "PATCH",
   });
+}
+
+export function bulkCreateRequirements(
+  projectId: string,
+  input: BulkCreateRequirementsInput,
+): Promise<BulkCreateRequirementsResult> {
+  return apiFetch<BulkCreateRequirementsResult>(
+    `/projects/${projectId}/requirements/bulk`,
+    json(input),
+  );
+}
+
+export function getHierarchy(projectId: string): Promise<RequirementHierarchyNode[]> {
+  return apiFetch<RequirementHierarchyNode[]>(`/projects/${projectId}/requirements/hierarchy`);
+}
+
+export function extractPreview(
+  projectId: string,
+  input: ExtractPreviewInput,
+): Promise<ExtractRequirementsOutput> {
+  return apiFetch<ExtractRequirementsOutput>(
+    `/projects/${projectId}/requirements/extract-preview`,
+    json(input),
+  );
+}
+
+export function generatePreview(
+  projectId: string,
+  input: GeneratePreviewInput,
+): Promise<GenerateRequirementsOutput> {
+  return apiFetch<GenerateRequirementsOutput>(
+    `/projects/${projectId}/requirements/generate-preview`,
+    json(input),
+  );
+}
+
+export function revisePreview(
+  id: string,
+  input: RevisePreviewInput,
+): Promise<ReviseRequirementOutput> {
+  return apiFetch<ReviseRequirementOutput>(`/requirements/${id}/revise-preview`, json(input));
 }

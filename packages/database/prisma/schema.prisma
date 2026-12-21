@@ -172,6 +172,7 @@ model Project {
   requirementRevisions RequirementRevision[]
   requirementBaselines RequirementBaseline[]
   requirementReviews RequirementReview[]
+  requirementAnalyses RequirementAnalysis[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -207,6 +208,7 @@ model ProductEntity {
   incomingRelationships Relationship[] @relation("RelTarget")
   requirementRevisions RequirementRevision[] @relation("RequirementRevisions")
   requirementReviews   RequirementReview[]   @relation("RequirementReviews")
+  requirementAnalyses  RequirementAnalysis[] @relation("RequirementAnalyses")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1324,6 +1326,23 @@ model RequirementBaseline {
 
   @@index([projectId])
   @@map("requirement_baselines")
+}
+
+model RequirementAnalysis {
+  id          String   @id @default(cuid())
+  entityId    String?
+  projectId   String
+  // ENUM QUALITY | DEDUPE
+  kind        String
+  resultJson  String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  entity  ProductEntity? @relation("RequirementAnalyses", fields: [entityId], references: [id], onDelete: Cascade)
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, kind, createdAt])
+  @@map("requirement_analyses")
 }
 
 model RequirementBaselineItem {

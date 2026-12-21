@@ -8,7 +8,10 @@ import {
   type RequirementType,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
-import { createRequirement, listRequirements, updateRequirement } from "@/lib/api/requirements";
+import { createRequirement, listRequirements } from "@/lib/api/requirements";
+import { RequirementsCapturePanel } from "./requirements-capture-panel";
+import { RequirementsEditorPanel } from "./requirements-editor-panel";
+import { RequirementsHierarchyPanel } from "./requirements-hierarchy-panel";
 
 const REQ_TYPES: RequirementType[] = [
   "BUSINESS",
@@ -22,12 +25,11 @@ const REQ_TYPES: RequirementType[] = [
 ];
 const LIFECYCLES = Object.keys(REQUIREMENT_LIFECYCLE_TRANSITIONS) as RequirementLifecycle[];
 const PRIORITIES = ["", "MUST", "SHOULD", "COULD", "WONT"] as const;
-const SCOPES = ["IN_SCOPE", "OUT_OF_SCOPE", "CANDIDATE", "DEFERRED", "UNDER_REVIEW"] as const;
 
 /**
- * Stage 3.8 Requirements Studio (Wave A shell): navigator with capture +
- * search/list, workbench with the basic detail editor. The structured
- * editor, hierarchy tree and criteria UI land in Wave B (3.8.6–3.8.8).
+ * Stage 3.8 Requirements Studio: navigator (capture/search/list) on the
+ * left; workbench stacks hierarchy, the structured editor, and the
+ * capture/generate panel. Wave A shell + Wave B creation flows.
  */
 export function RequirementsWorkspace() {
   const ide = useIde();
@@ -40,19 +42,10 @@ export function RequirementsWorkspace() {
   const [search, setSearch] = useState("");
   const [lifecycleFilter, setLifecycleFilter] = useState<string>("");
 
-  // Create form
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newType, setNewType] = useState<RequirementType>("FUNCTIONAL");
   const [newPriority, setNewPriority] = useState<string>("SHOULD");
-
-  // Edit form (mirrors the selected requirement)
-  const [editTitle, setEditTitle] = useState("");
-  const [editDescription, setEditDescription] = useState("");
-  const [editLifecycle, setEditLifecycle] = useState<RequirementLifecycle>("DRAFT");
-  const [editPriority, setEditPriority] = useState<string>("");
-  const [editScope, setEditScope] = useState<string>("CANDIDATE");
-  const [editParentId, setEditParentId] = useState<string>("");
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -80,15 +73,14 @@ export function RequirementsWorkspace() {
     [requirements, selectedId],
   );
 
-  useEffect(() => {
-    if (!selected) return;
-    setEditTitle(selected.title);
-    setEditDescription(selected.description);
-    setEditLifecycle(selected.lifecycle);
-    setEditPriority(selected.priority ?? "");
-    setEditScope(selected.scope);
-    setEditParentId(selected.parentId ?? "");
-  }, [selected]);
+  const hierarchyRefreshKey = useMemo(
+    () => requirements.map((r) => `${r.id}:${r.version}:${r.parentId ?? ""}`).join("|"),
+    [requirements],
+  );
+
+  const handleChanged = useCallback((dto: RequirementDto) => {
+    setRequirements((prev) => prev.map((r) => (r.id === dto.id ? dto : r)));
+  }, []);
 
   async function handleCreate() {
     if (!projectId || !newTitle.trim() || !newDescription.trim()) return;
@@ -106,25 +98,6 @@ export function RequirementsWorkspace() {
       setNewDescription("");
     } catch {
       setError("Could not create the requirement. Check the fields and try again.");
-    }
-  }
-
-  async function handleSave() {
-    if (!selected) return;
-    setError(null);
-    try {
-      const updated = await updateRequirement(selected.id, {
-        title: editTitle.trim() || undefined,
-        description: editDescription.trim() || undefined,
-        lifecycle: editLifecycle,
-        priority: (editPriority || null) as "MUST" | "SHOULD" | "COULD" | "WONT" | null,
-        scope: editScope as (typeof SCOPES)[number],
-        parentId: editParentId || null,
-        expectedVersion: selected.version,
-      });
-      setRequirements((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    } catch {
-      setError("Could not save. The requirement may have changed — reload and try again.");
     }
   }
 
@@ -266,113 +239,21 @@ export function RequirementsWorkspace() {
       </nav>
 
       <section aria-label="Requirements workbench" className="flex-1 overflow-y-auto p-4">
-        {!selected ? (
-          <p className="text-sm text-muted-foreground">
-            Select a requirement to inspect it, or capture a new one.
-          </p>
-        ) : (
-          <div aria-label="Requirement detail" className="flex max-w-2xl flex-col gap-3">
-            <div className="flex items-baseline gap-2">
-              <h2 className="text-base font-semibold">{selected.key || "REQ-?"}</h2>
-              <span className="text-xs text-muted-foreground">
-                {selected.lifecycle} · version {selected.version}
-              </span>
-            </div>
-            <label className="text-xs text-muted-foreground" htmlFor="req-edit-title">
-              Title
-            </label>
-            <input
-              id="req-edit-title"
-              className="rounded border px-2 py-1 text-sm"
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-            />
-            <label className="text-xs text-muted-foreground" htmlFor="req-edit-description">
-              Description
-            </label>
-            <textarea
-              id="req-edit-description"
-              className="rounded border px-2 py-1 text-sm"
-              rows={4}
-              value={editDescription}
-              onChange={(e) => setEditDescription(e.target.value)}
-            />
-            <label className="text-xs text-muted-foreground" htmlFor="req-edit-lifecycle">
-              Lifecycle
-            </label>
-            <select
-              id="req-edit-lifecycle"
-              className="rounded border px-2 py-1 text-sm"
-              value={editLifecycle}
-              onChange={(e) => setEditLifecycle(e.target.value as RequirementLifecycle)}
-            >
-              {LIFECYCLES.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
-            <label className="text-xs text-muted-foreground" htmlFor="req-edit-priority">
-              Priority
-            </label>
-            <select
-              id="req-edit-priority"
-              className="rounded border px-2 py-1 text-sm"
-              value={editPriority}
-              onChange={(e) => setEditPriority(e.target.value)}
-            >
-              {PRIORITIES.map((p) => (
-                <option key={p || "none"} value={p}>
-                  {p || "None"}
-                </option>
-              ))}
-            </select>
-            <label className="text-xs text-muted-foreground" htmlFor="req-edit-scope">
-              Scope
-            </label>
-            <select
-              id="req-edit-scope"
-              className="rounded border px-2 py-1 text-sm"
-              value={editScope}
-              onChange={(e) => setEditScope(e.target.value)}
-            >
-              {SCOPES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <label className="text-xs text-muted-foreground" htmlFor="req-edit-parent">
-              Parent requirement
-            </label>
-            <select
-              id="req-edit-parent"
-              className="rounded border px-2 py-1 text-sm"
-              value={editParentId}
-              onChange={(e) => setEditParentId(e.target.value)}
-            >
-              <option value="">(none)</option>
-              {requirements
-                .filter((r) => r.id !== selected.id)
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.key} {r.title}
-                  </option>
-                ))}
-            </select>
-            <p className="text-xs text-muted-foreground">
-              {selected.acceptanceCriteria.length} acceptance criteria · origin {selected.origin} ·
-              updated {selected.updatedAt.slice(0, 10)}
-            </p>
-            <button
-              type="button"
-              className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
-              onClick={() => void handleSave()}
-            >
-              Save requirement
-            </button>
-          </div>
-        )}
+        <div className="flex flex-col gap-4">
+          <RequirementsHierarchyPanel
+            projectId={projectId}
+            refreshKey={hierarchyRefreshKey}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+          />
+          <RequirementsEditorPanel
+            requirement={selected}
+            siblings={requirements}
+            onChanged={handleChanged}
+            onListChanged={() => void load()}
+          />
+          <RequirementsCapturePanel projectId={projectId} onCreated={() => void load()} />
+        </div>
       </section>
     </div>
   );

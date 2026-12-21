@@ -1,2 +1,3 @@
 export * from "./requirements/core.js";
 export * from "./requirements/events.js";
+export * from "./requirements/ai.js";
