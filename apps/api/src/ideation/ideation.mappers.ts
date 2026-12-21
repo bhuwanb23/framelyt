@@ -1,4 +1,13 @@
-import type { Concept, ConceptVariant, Idea, IdeaBranch } from "@onesource/shared";
+import type {
+  Assumption,
+  Concept,
+  ConceptVariant,
+  Evaluation,
+  Experiment,
+  Hypothesis,
+  Idea,
+  IdeaBranch,
+} from "@onesource/shared";
 
 /**
  * Stage 3.7 row → DTO mapping. JSON columns are stored as strings in SQLite;
@@ -82,6 +91,65 @@ export function toBranchDto(row: Row): IdeaBranch {
     createdById: strOrNull(row.createdById),
     createdAt: row.createdAt as IdeaBranch["createdAt"],
     updatedAt: row.updatedAt as IdeaBranch["updatedAt"],
+  };
+}
+
+export function toEvaluationDto(row: Row): Evaluation {
+  return {
+    id: str(row.id),
+    conceptId: str(row.conceptId),
+    kind: row.kind as Evaluation["kind"],
+    criteria: parseArray<string>(row.criteria),
+    findings: parseArray<Evaluation["findings"][number]>(row.findings),
+    scores: parseArray<Evaluation["scores"][number]>(row.scores),
+    summary: str(row.summary),
+    createdById: strOrNull(row.createdById),
+    createdAt: row.createdAt as Evaluation["createdAt"],
+  };
+}
+
+export function toAssumptionDto(row: Row): Assumption {
+  return {
+    id: str(row.id),
+    conceptId: strOrNull(row.conceptId),
+    ideaId: strOrNull(row.ideaId),
+    statement: str(row.statement),
+    category: strOrNull(row.category),
+    status: row.status as Assumption["status"],
+    version: typeof row.version === "number" ? row.version : 1,
+    createdAt: row.createdAt as Assumption["createdAt"],
+    updatedAt: row.updatedAt as Assumption["updatedAt"],
+  };
+}
+
+export function toHypothesisDto(row: Row): Hypothesis {
+  return {
+    id: str(row.id),
+    conceptId: str(row.conceptId),
+    statement: str(row.statement),
+    successMetric: strOrNull(row.successMetric),
+    status: row.status as Hypothesis["status"],
+    version: typeof row.version === "number" ? row.version : 1,
+    createdAt: row.createdAt as Hypothesis["createdAt"],
+    updatedAt: row.updatedAt as Hypothesis["updatedAt"],
+  };
+}
+
+export function toExperimentDto(row: Row): Experiment {
+  return {
+    id: str(row.id),
+    conceptId: str(row.conceptId),
+    hypothesisId: strOrNull(row.hypothesisId),
+    title: str(row.title),
+    method: str(row.method),
+    successMetric: str(row.successMetric),
+    effort: str(row.effort),
+    risk: str(row.risk),
+    status: row.status as Experiment["status"],
+    learning: strOrNull(row.learning),
+    version: typeof row.version === "number" ? row.version : 1,
+    createdAt: row.createdAt as Experiment["createdAt"],
+    updatedAt: row.updatedAt as Experiment["updatedAt"],
   };
 }
 

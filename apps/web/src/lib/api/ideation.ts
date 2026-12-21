@@ -3,13 +3,22 @@ import type {
   BrainstormPreviewInput,
   BulkCreateConceptsInput,
   ClarifyOutput,
+  CompareInput,
   Concept,
+  ConceptVariant,
+  CreateBranchInput,
   CreateConceptInput,
   CreateIdeaInput,
+  CreateVariantInput,
+  Evaluation,
   ExploreOutput,
   ExplorePreviewInput,
   Idea,
+  IdeaBranch,
   IdeaDetail,
+  OverrideScoreInput,
+  PriorityRanking,
+  UpdateBranchInput,
   UpdateConceptInput,
   UpdateIdeaInput,
 } from "@onesource/shared";
@@ -83,6 +92,74 @@ export function brainstormPreview(
 ): Promise<BrainstormOutput> {
   return apiFetch<BrainstormOutput>(`/ideas/${ideaId}/brainstorm-preview`, {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// ── Wave C: branches, variants, evaluations ──
+
+export function createBranch(ideaId: string, input: CreateBranchInput): Promise<IdeaBranch> {
+  return apiFetch<IdeaBranch>(`/ideas/${ideaId}/branches`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listBranches(ideaId: string): Promise<IdeaBranch[]> {
+  return apiFetch<IdeaBranch[]>(`/ideas/${ideaId}/branches`);
+}
+
+export function updateBranch(branchId: string, input: UpdateBranchInput): Promise<IdeaBranch> {
+  return apiFetch<IdeaBranch>(`/branches/${branchId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createVariant(
+  conceptId: string,
+  input: CreateVariantInput,
+): Promise<ConceptVariant> {
+  return apiFetch<ConceptVariant>(`/concepts/${conceptId}/variants`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listVariants(conceptId: string): Promise<ConceptVariant[]> {
+  return apiFetch<ConceptVariant[]>(`/concepts/${conceptId}/variants`);
+}
+
+export function promoteVariant(variantId: string): Promise<Concept> {
+  return apiFetch<Concept>(`/variants/${variantId}/promote`, { method: "POST" });
+}
+
+export function runChallenge(conceptId: string): Promise<Evaluation> {
+  return apiFetch<Evaluation>(`/concepts/${conceptId}/challenge`, { method: "POST" });
+}
+
+export function runComparison(ideaId: string, input: CompareInput): Promise<Evaluation[]> {
+  return apiFetch<Evaluation[]>(`/ideas/${ideaId}/compare`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listPriorities(ideaId: string): Promise<PriorityRanking[]> {
+  return apiFetch<PriorityRanking[]>(`/ideas/${ideaId}/priorities`);
+}
+
+export function listEvaluations(conceptId: string, kind?: string): Promise<Evaluation[]> {
+  const qs = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+  return apiFetch<Evaluation[]>(`/concepts/${conceptId}/evaluations${qs}`);
+}
+
+export function overrideScore(
+  evaluationId: string,
+  input: OverrideScoreInput,
+): Promise<Evaluation> {
+  return apiFetch<Evaluation>(`/evaluations/${evaluationId}/scores`, {
+    method: "PATCH",
     body: JSON.stringify(input),
   });
 }

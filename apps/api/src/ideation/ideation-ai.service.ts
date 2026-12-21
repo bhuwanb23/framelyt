@@ -1,29 +1,33 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   brainstormOutputSchema,
+  challengeOutputSchema,
   clarifyOutputSchema,
+  compareOutputSchema,
   exploreOutputSchema,
   type BrainstormOutput,
   type BrainstormPreviewInput,
+  type ChallengeOutput,
   type ClarifyOutput,
+  type CompareOutput,
+  type Concept,
   type ExploreOutput,
   type ExplorePreviewInput,
   type Idea,
 } from "@onesource/shared";
+import { AiGatewayService } from "../ai/ai.service.js";
+import { ContextService } from "../context/context.service.js";
+import { IdeationService } from "./ideation.service.js";
+
 /** Minimal structural schema surface for the repair loop (zod input/output generics vary with defaults). */
 interface StructuredSchema<T> {
-  safeParse(
-    data: unknown,
-  ):
+  safeParse(data: unknown):
     | { success: true; data: T }
     | {
         success: false;
         error: { issues: Array<{ path: Array<string | number>; message: string }> };
       };
 }
-import { AiGatewayService } from "../ai/ai.service.js";
-import { ContextService } from "../context/context.service.js";
-import { IdeationService } from "./ideation.service.js";
 
 function providerErrorCode(error: unknown): string {
   return error !== null &&
@@ -70,11 +74,37 @@ const BRAINSTORM_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (n
 }
 Rules: "concepts" is a JSON ARRAY of objects; "capabilities", "risks" and "openQuestions" are JSON ARRAYS of strings, never bare strings. Make each concept genuinely distinct (different audience, wedge, or business shape). Every string under 400 characters.`;
 
+const CHALLENGE_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no markdown fences, no commentary):
+{
+  "findings": [
+    { "title": "short finding name", "detail": "what could be wrong and why", "severity": "HIGH" }
+  ],
+  "summary": "one-paragraph summary of the critique"
+}
+Rules: "findings" is a JSON ARRAY of objects; "severity" is exactly "LOW", "MEDIUM" or "HIGH". Critique the concept's assumptions, risks and gaps — surface weaknesses to investigate, never a pass/fail verdict. Every string under 400 characters.`;
+
+const COMPARE_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no markdown fences, no commentary):
+{
+  "rows": [
+    {
+      "conceptId": "the concept id exactly as given",
+      "scores": [
+        { "criterion": "the criterion name exactly as given", "aiScore": 7, "rationale": "evidence-based reason" }
+      ]
+    }
+  ]
+}
+Rules: one row per concept, one score per criterion; "aiScore" is a number from 0 to 10; copy concept ids and criterion names EXACTLY as given. Scores are advisory candidates with rationale, never verdicts.`;
+
 /**
  * Stage 3.7 AI surfaces. Pattern inherited from 3.4/3.6 + the Ollama sweep:
  * exact pretty-printed shape block, bounded repair rounds (transport →
  * schema feedback), token cap, preview → approve → apply. Nothing here
  * persists without an explicit user action in the service layer.
+ *
+ * Prompt-marker rule: the deterministic fake provider echoes only the tail
+ * after the last "User request:\\n", so every marker line goes LAST in the
+ * user prompt (learned at 3.7.5 explore).
  */
 @Injectable()
 export class IdeationAiService {
@@ -144,6 +174,21 @@ export class IdeationAiService {
     ].filter(Boolean);
   }
 
+  private conceptLines(concept: Concept): string[] {
+    return [
+      `Title: ${concept.title}`,
+      `Problem: ${concept.problem}`,
+      concept.targetUsers ? `Target users: ${concept.targetUsers}` : "",
+      `Solution: ${concept.solution}`,
+      concept.valueProposition ? `Value proposition: ${concept.valueProposition}` : "",
+      concept.capabilities.length > 0 ? `Capabilities: ${concept.capabilities.join("; ")}` : "",
+      concept.differentiation ? `Differentiation: ${concept.differentiation}` : "",
+      concept.risks.length > 0 ? `Known risks: ${concept.risks.join("; ")}` : "",
+      concept.openQuestions.length > 0 ? `Open questions: ${concept.openQuestions.join("; ")}` : "",
+      `Evidence links: ${concept.evidence.length}`,
+    ].filter(Boolean);
+  }
+
   /** 3.7.4: clarifying questions preview for a raw idea. Not persisted. */
   async clarifyPreview(userId: string, ideaId: string): Promise<ClarifyOutput> {
     const detail = await this.ideas.getIdeaDetail(userId, ideaId);
@@ -183,8 +228,6 @@ export class IdeationAiService {
       "retrieved project context supplied by the user. Directions are options to " +
       "consider, never verdicts. Never declare the idea good or bad.\n" +
       EXPLORE_SHAPE;
-    // Marker LAST: the fake provider echoes only the tail after the last
-    // "User request:\n" (estimateText), which the embedded context contains.
     const userPrompt = [
       promptText,
       input.focus ? `Steering focus: ${input.focus}` : "",
@@ -235,6 +278,100 @@ export class IdeationAiService {
       userPrompt,
       brainstormOutputSchema,
       5000,
+    );
+  }
+
+  /** 3.7.9: AI critique for Challenge Mode (deterministic checks are merged server-side). */
+  async challengePreview(concept: Concept): Promise<ChallengeOutput> {
+    const systemPrompt =
+      "You are a rigorous but fair critic of an early product concept. Surface the " +
+      "weakest assumptions and risks a founder should investigate first. Findings are " +
+      "candidates for review, never verdicts.\n" +
+      CHALLENGE_SHAPE;
+    const userPrompt = [
+      ...this.conceptLines(concept),
+      "IDEATION_CHALLENGE_JSON_REQUEST",
+      "Return the JSON object only.",
+    ].join("\n");
+    return this.runStructured(
+      "ideation-challenge",
+      systemPrompt,
+      userPrompt,
+      challengeOutputSchema,
+      3000,
+    );
+  }
+
+  /** 3.7.10: advisory scores per concept per criterion for comparison. */
+  async comparePreview(concepts: Concept[], criteria: string[]): Promise<CompareOutput> {
+    const systemPrompt =
+      "You score early product concepts against shared criteria so a human can compare " +
+      "them. Every score needs a concrete rationale citing the concept text. Scores are " +
+      "advisory candidates a human may override.\n" +
+      COMPARE_SHAPE;
+    const conceptBlocks = concepts.map(
+      (c) => `Concept ${c.id}: ${c.title}\n${this.conceptLines(c).join("\n")}`,
+    );
+    const userPrompt = [
+      ...conceptBlocks,
+      ...criteria.map((criterion) => `Criterion "${criterion}"`),
+      "IDEATION_COMPARE_JSON_REQUEST",
+      "Return the JSON object only.",
+    ].join("\n");
+    return this.runStructured(
+      "ideation-compare",
+      systemPrompt,
+      userPrompt,
+      compareOutputSchema,
+      4000,
+    );
+  }
+
+  /** 3.7.12: extract assumption candidates from a concept. Preview only. */
+  async assumptionsPreview(concept: Concept): Promise<AssumptionsOutput> {
+    const systemPrompt =
+      "You extract the unproven assumptions an early product concept depends on, " +
+      "each as one testable statement with a short category (e.g. DEMAND, VALUE, " +
+      "FEASIBILITY, GO_TO_MARKET). Candidates for human review, never facts.\n" +
+      ASSUMPTIONS_SHAPE;
+    const userPrompt = [
+      ...this.conceptLines(concept),
+      "IDEATION_ASSUMPTIONS_JSON_REQUEST",
+      "Return the JSON object only.",
+    ].join("\n");
+    return this.runStructured(
+      "ideation-assumptions",
+      systemPrompt,
+      userPrompt,
+      assumptionsOutputSchema,
+      2500,
+    );
+  }
+
+  /** 3.7.13: propose validation experiments for a concept (optionally scoped to a hypothesis). */
+  async validationPreview(
+    concept: Concept,
+    hypothesisStatement?: string,
+  ): Promise<ValidationPlanOutput> {
+    const systemPrompt =
+      "You plan small, cheap validation experiments for an early product concept. " +
+      "Each experiment has a concrete method, a measurable success metric, an effort " +
+      "estimate and an honest risk note. Proposals for human approval, never launches.\n" +
+      VALIDATION_SHAPE;
+    const userPrompt = [
+      ...this.conceptLines(concept),
+      hypothesisStatement ? `Hypothesis to validate: ${hypothesisStatement}` : "",
+      "IDEATION_VALIDATION_JSON_REQUEST",
+      "Return the JSON object only.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    return this.runStructured(
+      "ideation-validation",
+      systemPrompt,
+      userPrompt,
+      validationPlanOutputSchema,
+      3500,
     );
   }
 }

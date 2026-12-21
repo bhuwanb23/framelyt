@@ -57,6 +57,24 @@ export const updateAssumptionInputSchema = z
   .strict();
 export type UpdateAssumptionInput = z.infer<typeof updateAssumptionInputSchema>;
 
+/** Apply step for AI assumption extraction (3.7.12): create several assumptions at once. */
+export const bulkCreateAssumptionsInputSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            statement: z.string().trim().min(1).max(1000),
+            category: z.string().trim().max(120).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(10),
+  })
+  .strict();
+export type BulkCreateAssumptionsInput = z.infer<typeof bulkCreateAssumptionsInputSchema>;
+
 export const hypothesisSchema = z
   .object({
     id: idSchema,
@@ -119,6 +137,36 @@ export const createExperimentInputSchema = z
   })
   .strict();
 export type CreateExperimentInput = z.infer<typeof createExperimentInputSchema>;
+
+/** Apply step for the validation planner (3.7.13): create planned experiments at once. */
+export const bulkCreateExperimentsInputSchema = z
+  .object({
+    hypothesisId: idSchema.optional(),
+    items: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(240),
+            method: z.string().trim().min(1).max(4000),
+            successMetric: z.string().trim().min(1).max(1000),
+            effort: z.string().trim().max(480).default(""),
+            risk: z.string().trim().max(1000).default(""),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(6),
+  })
+  .strict();
+export type BulkCreateExperimentsInput = z.infer<typeof bulkCreateExperimentsInputSchema>;
+
+/** 3.7.13 validation plan preview request: optionally scoped to one hypothesis. */
+export const validationPreviewInputSchema = z
+  .object({
+    hypothesisId: idSchema.optional(),
+  })
+  .strict();
+export type ValidationPreviewInput = z.infer<typeof validationPreviewInputSchema>;
 
 export const updateExperimentInputSchema = z
   .object({

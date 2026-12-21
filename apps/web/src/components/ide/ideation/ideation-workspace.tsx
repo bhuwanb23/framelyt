@@ -10,7 +10,9 @@ import {
   listIdeas,
   updateIdea,
 } from "@/lib/api/ideation";
+import { IdeationBranchPanel } from "./ideation-branch-panel";
 import { IdeationConceptsPanel } from "./ideation-concepts-panel";
+import { IdeationEvaluatePanel } from "./ideation-evaluate-panel";
 
 /**
  * Stage 3.7.3/3.7.4: Ideation workspace — capture raw ideas, clarify them with
@@ -346,6 +348,18 @@ export function IdeationWorkspace(): JSX.Element {
                 }
               }}
             />
+            <IdeationBranchPanel
+              idea={idea}
+              concepts={detail?.concepts ?? []}
+              onChanged={() => {
+                if (selectedId) {
+                  void getIdeaDetail(selectedId)
+                    .then(setDetail)
+                    .catch(() => undefined);
+                }
+              }}
+            />
+            <IdeationEvaluatePanel idea={idea} concepts={detail?.concepts ?? []} />
           </div>
         )}
       </div>
