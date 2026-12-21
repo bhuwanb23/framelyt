@@ -11,11 +11,33 @@ import { EvaluationService } from "./evaluation.service.js";
 import { IdeationAiService } from "./ideation-ai.service.js";
 import { IdeationController } from "./ideation.controller.js";
 import { IdeationService } from "./ideation.service.js";
+import { UncertaintyController } from "./uncertainty.controller.js";
+import { UncertaintyService } from "./uncertainty.service.js";
 
 @Module({
   imports: [AuthModule, AiModule, ContextModule],
-  controllers: [IdeationController, ConceptController, BranchController, EvaluationController],
-  providers: [IdeationService, IdeationAiService, ConceptService, BranchService, EvaluationService],
-  exports: [IdeationService, IdeationAiService, ConceptService, BranchService, EvaluationService],
+  controllers: [
+    IdeationController,
+    ConceptController,
+    BranchController,
+    EvaluationController,
+    UncertaintyController,
+  ],
+  providers: [
+    IdeationService,
+    IdeationAiService,
+    ConceptService,
+    BranchService,
+    EvaluationService,
+    UncertaintyService,
+  ],
+  exports: [
+    IdeationService,
+    IdeationAiService,
+    ConceptService,
+    BranchService,
+    EvaluationService,
+    UncertaintyService,
+  ],
 })
 export class IdeationModule {}

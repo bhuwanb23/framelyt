@@ -1,10 +1,13 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
+  assumptionsOutputSchema,
   brainstormOutputSchema,
   challengeOutputSchema,
   clarifyOutputSchema,
   compareOutputSchema,
   exploreOutputSchema,
+  validationPlanOutputSchema,
+  type AssumptionsOutput,
   type BrainstormOutput,
   type BrainstormPreviewInput,
   type ChallengeOutput,
@@ -14,6 +17,7 @@ import {
   type ExploreOutput,
   type ExplorePreviewInput,
   type Idea,
+  type ValidationPlanOutput,
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { ContextService } from "../context/context.service.js";
@@ -82,6 +86,28 @@ const CHALLENGE_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no
   "summary": "one-paragraph summary of the critique"
 }
 Rules: "findings" is a JSON ARRAY of objects; "severity" is exactly "LOW", "MEDIUM" or "HIGH". Critique the concept's assumptions, risks and gaps — surface weaknesses to investigate, never a pass/fail verdict. Every string under 400 characters.`;
+
+const ASSUMPTIONS_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no markdown fences, no commentary):
+{
+  "assumptions": [
+    { "statement": "one testable assumption", "category": "DEMAND" }
+  ]
+}
+Rules: "assumptions" is a JSON ARRAY of objects; "category" is a short uppercase label. 3-6 assumptions. Every string under 300 characters.`;
+
+const VALIDATION_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no markdown fences, no commentary):
+{
+  "experiments": [
+    {
+      "title": "short experiment name",
+      "method": "concrete steps to run it",
+      "successMetric": "what result would support the hypothesis",
+      "effort": "time/resources needed",
+      "risk": "what could skew or waste the test"
+    }
+  ]
+}
+Rules: "experiments" is a JSON ARRAY of objects. Prefer the cheapest test that could disprove the idea. Every string under 400 characters.`;
 
 const COMPARE_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no markdown fences, no commentary):
 {

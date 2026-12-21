@@ -1,26 +1,40 @@
 import type {
+  AssumptionsOutput,
+  Assumption,
   BrainstormOutput,
   BrainstormPreviewInput,
+  BulkCreateAssumptionsInput,
   BulkCreateConceptsInput,
+  BulkCreateExperimentsInput,
   ClarifyOutput,
   CompareInput,
   Concept,
   ConceptVariant,
+  CreateAssumptionInput,
   CreateBranchInput,
   CreateConceptInput,
+  CreateExperimentInput,
+  CreateHypothesisInput,
   CreateIdeaInput,
   CreateVariantInput,
   Evaluation,
+  Experiment,
   ExploreOutput,
   ExplorePreviewInput,
+  Hypothesis,
   Idea,
   IdeaBranch,
   IdeaDetail,
   OverrideScoreInput,
   PriorityRanking,
+  UpdateAssumptionInput,
   UpdateBranchInput,
   UpdateConceptInput,
+  UpdateExperimentInput,
+  UpdateHypothesisInput,
   UpdateIdeaInput,
+  ValidationPlanOutput,
+  ValidationPreviewInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -160,6 +174,107 @@ export function overrideScore(
 ): Promise<Evaluation> {
   return apiFetch<Evaluation>(`/evaluations/${evaluationId}/scores`, {
     method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+// ── Wave D: assumptions, hypotheses, experiments ──
+
+export function createAssumptionForConcept(
+  conceptId: string,
+  input: CreateAssumptionInput,
+): Promise<Assumption> {
+  return apiFetch<Assumption>(`/concepts/${conceptId}/assumptions`, {
+    method: "POST",
+    body: JSON.stringify({ ...input, conceptId }),
+  });
+}
+
+export function bulkCreateAssumptions(
+  conceptId: string,
+  input: BulkCreateAssumptionsInput,
+): Promise<Assumption[]> {
+  return apiFetch<Assumption[]>(`/concepts/${conceptId}/assumptions/bulk`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listAssumptions(conceptId: string): Promise<Assumption[]> {
+  return apiFetch<Assumption[]>(`/concepts/${conceptId}/assumptions`);
+}
+
+export function updateAssumption(id: string, input: UpdateAssumptionInput): Promise<Assumption> {
+  return apiFetch<Assumption>(`/assumptions/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function assumptionsPreview(conceptId: string): Promise<AssumptionsOutput> {
+  return apiFetch<AssumptionsOutput>(`/concepts/${conceptId}/assumptions-preview`, {
+    method: "POST",
+  });
+}
+
+export function createHypothesis(
+  conceptId: string,
+  input: CreateHypothesisInput,
+): Promise<Hypothesis> {
+  return apiFetch<Hypothesis>(`/concepts/${conceptId}/hypotheses`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listHypotheses(conceptId: string): Promise<Hypothesis[]> {
+  return apiFetch<Hypothesis[]>(`/concepts/${conceptId}/hypotheses`);
+}
+
+export function updateHypothesis(id: string, input: UpdateHypothesisInput): Promise<Hypothesis> {
+  return apiFetch<Hypothesis>(`/hypotheses/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createExperiment(
+  conceptId: string,
+  input: CreateExperimentInput,
+): Promise<Experiment> {
+  return apiFetch<Experiment>(`/concepts/${conceptId}/experiments`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function bulkCreateExperiments(
+  conceptId: string,
+  input: BulkCreateExperimentsInput,
+): Promise<Experiment[]> {
+  return apiFetch<Experiment[]>(`/concepts/${conceptId}/experiments/bulk`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listExperiments(conceptId: string): Promise<Experiment[]> {
+  return apiFetch<Experiment[]>(`/concepts/${conceptId}/experiments`);
+}
+
+export function updateExperiment(id: string, input: UpdateExperimentInput): Promise<Experiment> {
+  return apiFetch<Experiment>(`/experiments/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function validationPreview(
+  conceptId: string,
+  input: ValidationPreviewInput,
+): Promise<ValidationPlanOutput> {
+  return apiFetch<ValidationPlanOutput>(`/concepts/${conceptId}/validation-preview`, {
+    method: "POST",
     body: JSON.stringify(input),
   });
 }
