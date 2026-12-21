@@ -159,10 +159,11 @@ export class EvaluationService {
     await writeAudit(
       userId,
       IDEATION_EVENT.conceptEvaluated,
-      "evaluation",
-      row.id,
+      "concept",
+      concept.id,
       project.workspaceId,
       {
+        evaluationId: row.id,
         conceptId: concept.id,
         kind: "CHALLENGE",
         findings: findings.length,
@@ -213,10 +214,11 @@ export class EvaluationService {
       await writeAudit(
         userId,
         IDEATION_EVENT.conceptEvaluated,
-        "evaluation",
-        row.id,
+        "concept",
+        concept.id,
         project.workspaceId,
         {
+          evaluationId: row.id,
           conceptId: concept.id,
           kind: "COMPARISON",
           criteria: criteria.length,
