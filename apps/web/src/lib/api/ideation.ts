@@ -1,8 +1,16 @@
 import type {
+  BrainstormOutput,
+  BrainstormPreviewInput,
+  BulkCreateConceptsInput,
   ClarifyOutput,
+  Concept,
+  CreateConceptInput,
   CreateIdeaInput,
+  ExploreOutput,
+  ExplorePreviewInput,
   Idea,
   IdeaDetail,
+  UpdateConceptInput,
   UpdateIdeaInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
@@ -33,4 +41,48 @@ export function updateIdea(ideaId: string, input: UpdateIdeaInput): Promise<Idea
 
 export function clarifyPreview(ideaId: string): Promise<ClarifyOutput> {
   return apiFetch<ClarifyOutput>(`/ideas/${ideaId}/clarify-preview`, { method: "POST" });
+}
+
+export function createConcept(ideaId: string, input: CreateConceptInput): Promise<Concept> {
+  return apiFetch<Concept>(`/ideas/${ideaId}/concepts`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function bulkCreateConcepts(
+  ideaId: string,
+  input: BulkCreateConceptsInput,
+): Promise<{ created: Concept[]; skippedTitles: string[] }> {
+  return apiFetch<{ created: Concept[]; skippedTitles: string[] }>(
+    `/ideas/${ideaId}/concepts/bulk`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function updateConcept(conceptId: string, input: UpdateConceptInput): Promise<Concept> {
+  return apiFetch<Concept>(`/concepts/${conceptId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function explorePreview(ideaId: string, input: ExplorePreviewInput): Promise<ExploreOutput> {
+  return apiFetch<ExploreOutput>(`/ideas/${ideaId}/explore-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function brainstormPreview(
+  ideaId: string,
+  input: BrainstormPreviewInput,
+): Promise<BrainstormOutput> {
+  return apiFetch<BrainstormOutput>(`/ideas/${ideaId}/brainstorm-preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }

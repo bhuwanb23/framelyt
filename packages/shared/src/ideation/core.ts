@@ -47,6 +47,17 @@ export const conceptStatusSchema = z.enum([
 ]);
 export type ConceptStatus = z.infer<typeof conceptStatusSchema>;
 
+/** Legal concept transitions (3.7.7); SELECTED/REJECTED also via decisions (3.7.17). */
+export const CONCEPT_STATUS_TRANSITIONS: Record<ConceptStatus, ConceptStatus[]> = {
+  DRAFT: ["DEVELOPING", "ARCHIVED"],
+  DEVELOPING: ["UNDER_REVIEW", "ARCHIVED"],
+  UNDER_REVIEW: ["VALIDATING", "DEVELOPING", "SELECTED", "REJECTED", "ARCHIVED"],
+  VALIDATING: ["UNDER_REVIEW", "SELECTED", "REJECTED", "ARCHIVED"],
+  SELECTED: ["ARCHIVED"],
+  REJECTED: ["ARCHIVED"],
+  ARCHIVED: [],
+};
+
 export const branchStatusSchema = z.enum(["ACTIVE", "MERGED", "ARCHIVED"]);
 export type BranchStatus = z.infer<typeof branchStatusSchema>;
 
@@ -168,6 +179,15 @@ export const createConceptInputSchema = z
   .strict();
 export type CreateConceptInput = z.infer<typeof createConceptInputSchema>;
 
+/** Apply step for brainstorm/explore selections (3.7.6): create several concepts at once; server dedupes by title. */
+export const bulkCreateConceptsInputSchema = z
+  .object({
+    branchId: idSchema.optional(),
+    drafts: z.array(conceptDraftSchema).min(1).max(6),
+  })
+  .strict();
+export type BulkCreateConceptsInput = z.infer<typeof bulkCreateConceptsInputSchema>;
+
 export const updateConceptInputSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
@@ -206,6 +226,15 @@ export const createBranchInputSchema = z
   })
   .strict();
 export type CreateBranchInput = z.infer<typeof createBranchInputSchema>;
+
+export const updateBranchInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    summary: z.string().trim().max(2000).optional(),
+    status: branchStatusSchema.optional(),
+  })
+  .strict();
+export type UpdateBranchInput = z.infer<typeof updateBranchInputSchema>;
 
 export const conceptVariantSchema = z
   .object({

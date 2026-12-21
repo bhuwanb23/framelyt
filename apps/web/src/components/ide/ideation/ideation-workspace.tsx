@@ -10,6 +10,7 @@ import {
   listIdeas,
   updateIdea,
 } from "@/lib/api/ideation";
+import { IdeationConceptsPanel } from "./ideation-concepts-panel";
 
 /**
  * Stage 3.7.3/3.7.4: Ideation workspace — capture raw ideas, clarify them with
@@ -334,14 +335,17 @@ export function IdeationWorkspace(): JSX.Element {
                 </button>
               </div>
             ) : null}
-            <div aria-label="Idea concepts">
-              <p className="font-medium">Concepts</p>
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
-                {detail && detail.concepts.length > 0
-                  ? `${detail.concepts.length} concept(s) — explore opens next wave.`
-                  : "No concepts yet. Explore arrives in the next wave."}
-              </p>
-            </div>
+            <IdeationConceptsPanel
+              idea={idea}
+              concepts={detail?.concepts ?? []}
+              onChanged={() => {
+                if (selectedId) {
+                  void getIdeaDetail(selectedId)
+                    .then(setDetail)
+                    .catch(() => undefined);
+                }
+              }}
+            />
           </div>
         )}
       </div>

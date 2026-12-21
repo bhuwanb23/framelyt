@@ -149,6 +149,32 @@ export const validationPlanOutputSchema = z
   .strict();
 export type ValidationPlanOutput = z.infer<typeof validationPlanOutputSchema>;
 
+/** 3.7.5 explore preview request: optional steering focus. */
+export const explorePreviewInputSchema = z
+  .object({
+    focus: z.string().trim().max(480).optional(),
+  })
+  .strict();
+export type ExplorePreviewInput = z.infer<typeof explorePreviewInputSchema>;
+
+/** 3.7.6 brainstorm preview request: optional steering focus + alternatives count (1–6). */
+export const brainstormPreviewInputSchema = z
+  .object({
+    focus: z.string().trim().max(480).optional(),
+    count: z.number().int().min(1).max(6).default(3),
+  })
+  .strict();
+export type BrainstormPreviewInput = z.infer<typeof brainstormPreviewInputSchema>;
+
+/** 3.7.10 comparison request: 2–6 concepts vs shared criteria (defaults applied server-side). */
+export const compareInputSchema = z
+  .object({
+    conceptIds: z.array(z.string().trim().min(1)).min(2).max(6),
+    criteria: z.array(z.string().trim().min(1).max(120)).min(1).max(12).optional(),
+  })
+  .strict();
+export type CompareInput = z.infer<typeof compareInputSchema>;
+
 /** Default comparison criteria (3.7.10) when the user does not supply their own. */
 export const DEFAULT_COMPARISON_CRITERIA = [
   "Problem clarity",

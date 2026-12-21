@@ -1,14 +1,17 @@
 import { Module } from "@nestjs/common";
 import { AiModule } from "../ai/ai.module.js";
 import { AuthModule } from "../auth/auth.module.js";
+import { ContextModule } from "../context/context.module.js";
+import { ConceptController } from "./concept.controller.js";
+import { ConceptService } from "./concept.service.js";
 import { IdeationAiService } from "./ideation-ai.service.js";
 import { IdeationController } from "./ideation.controller.js";
 import { IdeationService } from "./ideation.service.js";
 
 @Module({
-  imports: [AuthModule, AiModule],
-  controllers: [IdeationController],
-  providers: [IdeationService, IdeationAiService],
-  exports: [IdeationService, IdeationAiService],
+  imports: [AuthModule, AiModule, ContextModule],
+  controllers: [IdeationController, ConceptController],
+  providers: [IdeationService, IdeationAiService, ConceptService],
+  exports: [IdeationService, IdeationAiService, ConceptService],
 })
 export class IdeationModule {}
