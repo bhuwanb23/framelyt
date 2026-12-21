@@ -1,15 +1,40 @@
 import { Module } from "@nestjs/common";
 import { AiModule } from "../ai/ai.module.js";
 import { AuthModule } from "../auth/auth.module.js";
+import { DedupeService } from "./dedupe.service.js";
+import { DependenciesController } from "./dependencies.controller.js";
+import { DependenciesService } from "./dependencies.service.js";
+import { IntelligenceController } from "./intelligence.controller.js";
+import { QualityService } from "./quality.service.js";
 import { RequirementsAiController } from "./requirements-ai.controller.js";
 import { RequirementsAiService } from "./requirements-ai.service.js";
 import { RequirementsController } from "./requirements.controller.js";
 import { RequirementsService } from "./requirements.service.js";
+import { TraceabilityService } from "./traceability.service.js";
 
 @Module({
   imports: [AuthModule, AiModule],
-  controllers: [RequirementsController, RequirementsAiController],
-  providers: [RequirementsService, RequirementsAiService],
-  exports: [RequirementsService, RequirementsAiService],
+  controllers: [
+    RequirementsController,
+    RequirementsAiController,
+    IntelligenceController,
+    DependenciesController,
+  ],
+  providers: [
+    RequirementsService,
+    RequirementsAiService,
+    QualityService,
+    DedupeService,
+    DependenciesService,
+    TraceabilityService,
+  ],
+  exports: [
+    RequirementsService,
+    RequirementsAiService,
+    QualityService,
+    DedupeService,
+    DependenciesService,
+    TraceabilityService,
+  ],
 })
 export class RequirementsModule {}

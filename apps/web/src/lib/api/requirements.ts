@@ -1,16 +1,25 @@
 import type {
+  AttachRequirementEvidenceInput,
   BulkCreateRequirementsInput,
   BulkCreateRequirementsResult,
+  CreateDependencyInput,
   CreateRequirementInput,
+  DedupeScan,
   ExtractPreviewInput,
   ExtractRequirementsOutput,
   GeneratePreviewInput,
   GenerateRequirementsOutput,
+  RequirementDependencies,
+  RequirementDependency,
   RequirementDto,
+  RequirementEvidenceItem,
   RequirementHierarchyNode,
   RequirementListQuery,
+  RequirementQualityAnalysis,
+  ResolvePairInput,
   RevisePreviewInput,
   ReviseRequirementOutput,
+  TraceabilityRow,
   UpdateRequirementInput,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
@@ -95,4 +104,85 @@ export function revisePreview(
   input: RevisePreviewInput,
 ): Promise<ReviseRequirementOutput> {
   return apiFetch<ReviseRequirementOutput>(`/requirements/${id}/revise-preview`, json(input));
+}
+
+// ---- Wave C: quality / dedupe ----
+
+export function runQualityAnalysis(id: string): Promise<RequirementQualityAnalysis> {
+  return apiFetch<RequirementQualityAnalysis>(`/requirements/${id}/quality-analysis`, json({}));
+}
+
+export function listQualityAnalyses(id: string): Promise<RequirementQualityAnalysis[]> {
+  return apiFetch<RequirementQualityAnalysis[]>(`/requirements/${id}/quality-analyses`);
+}
+
+export function resolveQualityFinding(
+  id: string,
+  analysisId: string,
+  findingId: string,
+  resolved: boolean,
+): Promise<RequirementQualityAnalysis> {
+  return apiFetch<RequirementQualityAnalysis>(
+    `/requirements/${id}/quality-analyses/${analysisId}/findings/${findingId}/resolve`,
+    { ...json({ resolved }), method: "PATCH" },
+  );
+}
+
+export function runDedupeScan(projectId: string): Promise<DedupeScan> {
+  return apiFetch<DedupeScan>(`/projects/${projectId}/requirements/dedupe-scan`, json({}));
+}
+
+export function getLatestDedupe(projectId: string): Promise<DedupeScan | null> {
+  return apiFetch<DedupeScan | null>(`/projects/${projectId}/requirements/dedupe`);
+}
+
+export function resolveDedupePair(
+  projectId: string,
+  pairId: string,
+  input: ResolvePairInput,
+): Promise<DedupeScan> {
+  return apiFetch<DedupeScan>(`/projects/${projectId}/requirements/dedupe/${pairId}/resolve`, {
+    ...json(input),
+    method: "PATCH",
+  });
+}
+
+// ---- Wave C: dependencies ----
+
+export function addDependency(
+  id: string,
+  input: CreateDependencyInput,
+): Promise<RequirementDependency> {
+  return apiFetch<RequirementDependency>(`/requirements/${id}/dependencies`, json(input));
+}
+
+export function listDependencies(id: string): Promise<RequirementDependencies> {
+  return apiFetch<RequirementDependencies>(`/requirements/${id}/dependencies`);
+}
+
+export function removeDependency(depId: string): Promise<RequirementDependency> {
+  return apiFetch<RequirementDependency>(`/dependencies/${depId}`, { method: "DELETE" });
+}
+
+// ---- Wave C: evidence & traceability ----
+
+export function attachEvidence(
+  id: string,
+  input: AttachRequirementEvidenceInput,
+): Promise<RequirementEvidenceItem> {
+  return apiFetch<RequirementEvidenceItem>(`/requirements/${id}/evidence`, json(input));
+}
+
+export function listEvidence(id: string): Promise<RequirementEvidenceItem[]> {
+  return apiFetch<RequirementEvidenceItem[]>(`/requirements/${id}/evidence`);
+}
+
+export function removeEvidence(id: string, refId: string): Promise<RequirementEvidenceItem> {
+  return apiFetch<RequirementEvidenceItem>(`/requirements/${id}/evidence/${refId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getTraceability(projectId: string): Promise<TraceabilityRow[]> {
+  return apiFetch<TraceabilityRow[]>(`/projects/${projectId}/requirements/traceability`);
 }

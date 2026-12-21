@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   REQUIREMENT_LIFECYCLE_TRANSITIONS,
   type RequirementDto,
@@ -10,8 +10,12 @@ import {
 import { useIde } from "@/features/ide/state/ide-context";
 import { createRequirement, listRequirements } from "@/lib/api/requirements";
 import { RequirementsCapturePanel } from "./requirements-capture-panel";
+import { RequirementsDedupePanel } from "./requirements-dedupe-panel";
+import { RequirementsDependenciesPanel } from "./requirements-dependencies-panel";
 import { RequirementsEditorPanel } from "./requirements-editor-panel";
 import { RequirementsHierarchyPanel } from "./requirements-hierarchy-panel";
+import { RequirementsQualityPanel } from "./requirements-quality-panel";
+import { RequirementsTraceabilityPanel } from "./requirements-traceability-panel";
 
 const REQ_TYPES: RequirementType[] = [
   "BUSINESS",
@@ -47,26 +51,35 @@ export function RequirementsWorkspace() {
   const [newType, setNewType] = useState<RequirementType>("FUNCTIONAL");
   const [newPriority, setNewPriority] = useState<string>("SHOULD");
 
+  // Latest-value refs + a sequence guard: a fetch that started before a
+  // create/search change must never overwrite fresher list state.
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  const lifecycleRef = useRef(lifecycleFilter);
+  lifecycleRef.current = lifecycleFilter;
+  const loadSeqRef = useRef(0);
+
   const load = useCallback(async () => {
     if (!projectId) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const rows = await listRequirements(projectId, {
-        search: search.trim() || undefined,
-        lifecycle: (lifecycleFilter || undefined) as RequirementLifecycle | undefined,
+        search: searchRef.current.trim() || undefined,
+        lifecycle: (lifecycleRef.current || undefined) as RequirementLifecycle | undefined,
       });
-      setRequirements(rows);
+      if (seq === loadSeqRef.current) setRequirements(rows);
     } catch {
-      setError("Could not load requirements. Try again.");
+      if (seq === loadSeqRef.current) setError("Could not load requirements. Try again.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [projectId, search, lifecycleFilter]);
+  }, [projectId]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, search, lifecycleFilter]);
 
   const selected = useMemo(
     () => requirements.find((r) => r.id === selectedId) ?? null,
@@ -83,7 +96,11 @@ export function RequirementsWorkspace() {
   }, []);
 
   async function handleCreate() {
-    if (!projectId || !newTitle.trim() || !newDescription.trim()) return;
+    if (!projectId) return;
+    if (!newTitle.trim() || !newDescription.trim()) {
+      setError("A title and description are required to create a requirement.");
+      return;
+    }
     setError(null);
     try {
       const created = await createRequirement(projectId, {
@@ -96,6 +113,9 @@ export function RequirementsWorkspace() {
       setSelectedId(created.id);
       setNewTitle("");
       setNewDescription("");
+      // Reconcile with the server under the latest filters; the sequence
+      // guard in load() discards any fetch started before this create.
+      void load();
     } catch {
       setError("Could not create the requirement. Check the fields and try again.");
     }
@@ -252,6 +272,14 @@ export function RequirementsWorkspace() {
             onChanged={handleChanged}
             onListChanged={() => void load()}
           />
+          <RequirementsQualityPanel requirement={selected} />
+          <RequirementsDependenciesPanel requirement={selected} siblings={requirements} />
+          <RequirementsTraceabilityPanel
+            projectId={projectId}
+            requirement={selected}
+            refreshKey={hierarchyRefreshKey}
+          />
+          <RequirementsDedupePanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
           <RequirementsCapturePanel projectId={projectId} onCreated={() => void load()} />
         </div>
       </section>

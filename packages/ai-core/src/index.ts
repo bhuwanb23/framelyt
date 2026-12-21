@@ -621,11 +621,49 @@ export class TestAiProvider implements AiProvider {
         }
       }
       payload = revisePayload;
+    } else if (source.includes("REQUIREMENT_QUALITY_JSON_REQUEST")) {
+      // Stage 3.8.9: deterministic fake quality critique (test).
+      payload = {
+        findings: [
+          {
+            dimension: "AMBIGUITY",
+            title: "Subjective quality term",
+            detail: "Fake provider finding: the wording is not measurable as written.",
+            severity: "HIGH",
+            suggestion: "State a measurable target chosen by the team.",
+          },
+          {
+            dimension: "TESTABILITY",
+            title: "No verifiable completion condition",
+            detail: "Fake provider finding: completion cannot be checked objectively yet.",
+            severity: "MEDIUM",
+          },
+        ],
+        summary: "Fake provider quality critique (test).",
+      };
+    } else if (source.includes("REQUIREMENT_DEDUPE_JSON_REQUEST")) {
+      // Stage 3.8.10: deterministic fake pair verdicts; pair labels are
+      // extracted from the service prompt like COMPARE ids.
+      const labels = [...source.matchAll(/Pair\s+(P\d+):/g)].map((m) => m[1] ?? "");
+      const uniqueLabels = [...new Set(labels)].filter(Boolean).slice(0, 20);
+      payload = {
+        verdicts: uniqueLabels.map((pair, i) => ({
+          pair,
+          kind: i === 0 ? "DUPLICATE" : i === 1 ? "CONFLICT" : "RELATED",
+          confidence: Math.max(0.5, 0.9 - i * 0.1),
+          explanation: "Fake provider verdict (test).",
+        })),
+      };
     }
     // 3.4.15: deterministic fake quality critique. The quality service
     // lists blocks as "block <id>: <text>"; anchor findings to the
-    // first two block ids found.
-    if (source.includes("QUALITY_JSON_REQUEST")) {
+    // first two block ids found. Guarded: the Stage 3.8 requirements
+    // marker REQUIREMENT_QUALITY_JSON_REQUEST contains this substring
+    // and must not be overwritten by the document-critique shape.
+    if (
+      source.includes("QUALITY_JSON_REQUEST") &&
+      !source.includes("REQUIREMENT_QUALITY_JSON_REQUEST")
+    ) {
       const ids = [...source.matchAll(/block\s+([A-Za-z0-9_-]+):/g)].map((m) => m[1] ?? "");
       const unique = [...new Set(ids)].filter(Boolean).slice(0, 2);
       payload = {
