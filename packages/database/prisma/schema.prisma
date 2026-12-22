@@ -176,6 +176,8 @@ model Project {
   requirementComments RequirementComment[]
   requirementBranches RequirementBranch[]
   requirementSavedFilters RequirementSavedFilter[]
+  roadmapRevisions RoadmapRevision[]
+  capacityPlans    CapacityPlan[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -214,6 +216,7 @@ model ProductEntity {
   requirementAnalyses  RequirementAnalysis[] @relation("RequirementAnalyses")
   requirementComments  RequirementComment[]  @relation("RequirementComments")
   requirementBranchItems RequirementBranchItem[] @relation("RequirementBranchItems")
+  roadmapRevisions RoadmapRevision[] @relation("RoadmapRevisions")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1312,6 +1315,64 @@ model RequirementRevision {
   @@unique([entityId, version])
   @@index([entityId])
   @@map("requirement_revisions")
+}
+
+// Stage 3.9: roadmap immutable revision snapshots (mirror RequirementRevision).
+model RoadmapRevision {
+  id           String   @id @default(cuid())
+  entityId     String
+  projectId    String
+  version      Int
+  snapshotJson String
+  changeReason String?
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  entity  ProductEntity @relation("RoadmapRevisions", fields: [entityId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, version])
+  @@index([entityId])
+  @@map("roadmap_revisions")
+}
+
+// Stage 3.9.11: capacity plans and dated availability/allocation entries.
+model CapacityPlan {
+  id          String   @id @default(cuid())
+  projectId   String
+  workspaceId String
+  name        String
+  unit        String   @default("PERSON_DAYS") // HOURS | PERSON_DAYS | DAYS
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entries CapacityEntry[]
+
+  @@index([projectId])
+  @@map("capacity_plans")
+}
+
+model CapacityEntry {
+  id             String   @id @default(cuid())
+  capacityPlanId String
+  userId         String
+  role           String?
+  periodStart    String // ISO date (YYYY-MM-DD) the entry applies to
+  kind           String // AVAILABILITY | ALLOCATION | HOLIDAY | COMMITMENT
+  value          Float    @default(0)
+  itemId         String?
+  note           String?
+  createdById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  capacityPlan CapacityPlan @relation(fields: [capacityPlanId], references: [id], onDelete: Cascade)
+
+  @@index([capacityPlanId])
+  @@index([userId])
+  @@map("capacity_entries")
 }
 
 model RequirementBaseline {

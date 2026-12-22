@@ -31,6 +31,7 @@ const ENTITY_GROUPS: Record<string, string[]> = {
   Ideation: ["INSIGHT", "OPPORTUNITY"],
   Strategy: ["GOAL", "PRODUCT"],
   Requirements: ["REQUIREMENT"],
+  Roadmaps: ["ROADMAP", "ROADMAP_ITEM"],
   Tasks: ["TASK"],
   Decisions: ["DECISION"],
   Analytics: ["METRIC"],

@@ -1,0 +1,219 @@
+import { z } from "zod";
+import { idSchema, timestampSchema } from "../schemas.js";
+
+// Stage 3.9.1/3.9.2: Roadmap domain contracts. Canonical identity lives on
+// ProductEntity rows (types ROADMAP / ROADMAP_ITEM); payload extensions in
+// product-brain.ts carry these fields. The Roadmap domain owns planning
+// structures/items/milestones/releases/capacity assumptions; the Product
+// Brain owns cross-domain identity and relationships.
+
+export const roadmapPlanningHorizonSchema = z.enum(["QUARTER", "HALF_YEAR", "YEAR", "CUSTOM"]);
+export type RoadmapPlanningHorizon = z.infer<typeof roadmapPlanningHorizonSchema>;
+
+export const roadmapItemTypeSchema = z.enum([
+  "INITIATIVE",
+  "FEATURE",
+  "MILESTONE",
+  "RELEASE",
+  "DELIVERABLE",
+]);
+export type RoadmapItemType = z.infer<typeof roadmapItemTypeSchema>;
+
+/** Blueprint §6 planning states (item lifecycle, payload-carried). */
+export const roadmapItemStatusSchema = z.enum([
+  "PROPOSED",
+  "PLANNED",
+  "IN_PROGRESS",
+  "BLOCKED",
+  "COMPLETED",
+  "CANCELLED",
+]);
+export type RoadmapItemStatus = z.infer<typeof roadmapItemStatusSchema>;
+
+/** Validated estimate units (§6/§15): never mix points with time implicitly. */
+export const estimateUnitSchema = z.enum(["HOURS", "PERSON_DAYS", "DAYS"]);
+export type EstimateUnit = z.infer<typeof estimateUnitSchema>;
+
+/** Confidence in a milestone/release date (§12: target ≠ committed). */
+export const dateConfidenceSchema = z.enum(["LOW", "MEDIUM", "HIGH"]);
+export type DateConfidence = z.infer<typeof dateConfidenceSchema>;
+
+export const nowNextLaterSchema = z.enum(["NOW", "NEXT", "LATER"]);
+export type NowNextLater = z.infer<typeof nowNextLaterSchema>;
+
+export const readinessCriterionSchema = z
+  .object({
+    id: idSchema,
+    text: z.string().trim().min(1).max(500),
+    done: z.boolean(),
+  })
+  .strict();
+export type ReadinessCriterion = z.infer<typeof readinessCriterionSchema>;
+
+// ---- DTOs ----
+
+const dtoBase = {
+  workspaceId: idSchema,
+  projectId: idSchema,
+  entityStatus: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]),
+  version: z.number().int().min(1),
+  createdBy: idSchema,
+  updatedBy: idSchema,
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+};
+
+export const roadmapDtoSchema = z
+  .object({
+    id: idSchema,
+    title: z.string().trim().min(1).max(300),
+    description: z.string().trim().max(4000).nullable(),
+    planningHorizon: roadmapPlanningHorizonSchema.nullable(),
+    ownerId: idSchema.nullable(),
+    templateKey: z.string().trim().max(80).nullable(),
+    ...dtoBase,
+  })
+  .strict();
+export type RoadmapDto = z.infer<typeof roadmapDtoSchema>;
+
+export const roadmapItemDtoSchema = z
+  .object({
+    id: idSchema,
+    roadmapId: idSchema,
+    parentId: idSchema.nullable(),
+    title: z.string().trim().min(1).max(300),
+    description: z.string().trim().max(4000).nullable(),
+    itemType: roadmapItemTypeSchema,
+    planningStatus: roadmapItemStatusSchema,
+    priority: z.number().min(0).max(10000).nullable(),
+    startDate: timestampSchema.nullable(),
+    endDate: timestampSchema.nullable(),
+    estimateValue: z.number().min(0).max(100000).nullable(),
+    estimateUnit: estimateUnitSchema.nullable(),
+    ownerId: idSchema.nullable(),
+    nowNextLater: nowNextLaterSchema.nullable(),
+    targetDate: timestampSchema.nullable(),
+    committedDate: timestampSchema.nullable(),
+    dateConfidence: dateConfidenceSchema.nullable(),
+    dateApproved: z.boolean(),
+    readinessCriteria: z.array(readinessCriterionSchema).max(50),
+    /** Derived from Relationship rows (Wave D writes; read view from Wave A is []). */
+    dependencyIds: z.array(idSchema).max(500),
+    /** Derived requirement links (Wave C); empty until linked. */
+    requirementIds: z.array(idSchema).max(500),
+    ...dtoBase,
+  })
+  .strict();
+export type RoadmapItemDto = z.infer<typeof roadmapItemDtoSchema>;
+
+export const roadmapHierarchyNodeSchema: z.ZodType<unknown> = z.lazy(() =>
+  z
+    .object({
+      item: roadmapItemDtoSchema,
+      children: z.array(roadmapHierarchyNodeSchema),
+    })
+    .strict(),
+);
+export type RoadmapHierarchyNode = {
+  item: RoadmapItemDto;
+  children: RoadmapHierarchyNode[];
+};
+
+// ---- Inputs ----
+
+export const createRoadmapInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300),
+    description: z.string().trim().max(4000).optional(),
+    planningHorizon: roadmapPlanningHorizonSchema.optional(),
+    ownerId: idSchema.nullable().optional(),
+  })
+  .strict();
+export type CreateRoadmapInput = z.infer<typeof createRoadmapInputSchema>;
+
+export const updateRoadmapInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300).optional(),
+    description: z.string().trim().max(4000).nullable().optional(),
+    planningHorizon: roadmapPlanningHorizonSchema.nullable().optional(),
+    ownerId: idSchema.nullable().optional(),
+    expectedVersion: z.number().int().min(1),
+  })
+  .strict();
+export type UpdateRoadmapInput = z.infer<typeof updateRoadmapInputSchema>;
+
+export const createRoadmapItemInputSchema = z
+  .object({
+    roadmapId: idSchema,
+    title: z.string().trim().min(1).max(300),
+    description: z.string().trim().max(4000).optional(),
+    itemType: roadmapItemTypeSchema,
+    parentId: idSchema.nullable().optional(),
+    priority: z.number().min(0).max(10000).optional(),
+    startDate: timestampSchema.optional(),
+    endDate: timestampSchema.optional(),
+    estimateValue: z.number().min(0).max(100000).optional(),
+    estimateUnit: estimateUnitSchema.optional(),
+    ownerId: idSchema.nullable().optional(),
+    nowNextLater: nowNextLaterSchema.optional(),
+    targetDate: timestampSchema.optional(),
+    committedDate: timestampSchema.optional(),
+    dateConfidence: dateConfidenceSchema.optional(),
+  })
+  .strict();
+export type CreateRoadmapItemInput = z.infer<typeof createRoadmapItemInputSchema>;
+
+export const updateRoadmapItemInputSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300).optional(),
+    description: z.string().trim().max(4000).nullable().optional(),
+    parentId: idSchema.nullable().optional(),
+    planningStatus: roadmapItemStatusSchema.optional(),
+    priority: z.number().min(0).max(10000).nullable().optional(),
+    startDate: timestampSchema.nullable().optional(),
+    endDate: timestampSchema.nullable().optional(),
+    estimateValue: z.number().min(0).max(100000).nullable().optional(),
+    estimateUnit: estimateUnitSchema.nullable().optional(),
+    ownerId: idSchema.nullable().optional(),
+    nowNextLater: nowNextLaterSchema.nullable().optional(),
+    targetDate: timestampSchema.nullable().optional(),
+    committedDate: timestampSchema.nullable().optional(),
+    dateConfidence: dateConfidenceSchema.nullable().optional(),
+    dateApproved: z.boolean().optional(),
+    readinessCriteria: z.array(readinessCriterionSchema).max(50).optional(),
+    expectedVersion: z.number().int().min(1),
+  })
+  .strict();
+export type UpdateRoadmapItemInput = z.infer<typeof updateRoadmapItemInputSchema>;
+
+export const roadmapListQuerySchema = z
+  .object({
+    search: z.string().trim().max(200).optional(),
+  })
+  .strict();
+export type RoadmapListQuery = z.infer<typeof roadmapListQuerySchema>;
+
+// ---- Scenario contracts (defined in 3.9.1; implementation deferred to 3.9.13) ----
+
+export const roadmapScenarioDtoSchema = z
+  .object({
+    id: idSchema,
+    roadmapId: idSchema,
+    name: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(4000).nullable(),
+    status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]),
+    createdBy: idSchema,
+    createdAt: timestampSchema,
+    updatedAt: timestampSchema,
+  })
+  .strict();
+export type RoadmapScenarioDto = z.infer<typeof roadmapScenarioDtoSchema>;
+
+export const createRoadmapScenarioInputSchema = z
+  .object({
+    roadmapId: idSchema,
+    name: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(4000).optional(),
+  })
+  .strict();
+export type CreateRoadmapScenarioInput = z.infer<typeof createRoadmapScenarioInputSchema>;
