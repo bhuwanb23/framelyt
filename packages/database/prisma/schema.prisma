@@ -173,6 +173,9 @@ model Project {
   requirementBaselines RequirementBaseline[]
   requirementReviews RequirementReview[]
   requirementAnalyses RequirementAnalysis[]
+  requirementComments RequirementComment[]
+  requirementBranches RequirementBranch[]
+  requirementSavedFilters RequirementSavedFilter[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -209,6 +212,8 @@ model ProductEntity {
   requirementRevisions RequirementRevision[] @relation("RequirementRevisions")
   requirementReviews   RequirementReview[]   @relation("RequirementReviews")
   requirementAnalyses  RequirementAnalysis[] @relation("RequirementAnalyses")
+  requirementComments  RequirementComment[]  @relation("RequirementComments")
+  requirementBranchItems RequirementBranchItem[] @relation("RequirementBranchItems")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1377,4 +1382,79 @@ model RequirementReview {
 
   @@index([entityId])
   @@map("requirement_reviews")
+}
+
+model RequirementComment {
+  id         String    @id @default(cuid())
+  entityId   String
+  projectId  String
+  parentId   String?
+  authorId   String
+  body       String
+  mentions   Json      @default("[]")
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  entity  ProductEntity @relation("RequirementComments", fields: [entityId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([entityId, createdAt])
+  @@index([projectId])
+  @@map("requirement_comments")
+}
+
+model RequirementBranch {
+  id          String   @id @default(cuid())
+  projectId   String
+  workspaceId String
+  name        String
+  description String   @default("")
+  // ENUM ACTIVE | MERGED | ARCHIVED
+  status      String   @default("ACTIVE")
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items   RequirementBranchItem[]
+
+  @@index([projectId])
+  @@map("requirement_branches")
+}
+
+model RequirementBranchItem {
+  id               String   @id @default(cuid())
+  branchId         String
+  requirementId    String
+  scopeOverride    String?
+  priorityOverride String?
+  note             String?
+  createdById      String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  branch      RequirementBranch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  requirement ProductEntity     @relation("RequirementBranchItems", fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@unique([branchId, requirementId])
+  @@index([branchId])
+  @@map("requirement_branch_items")
+}
+
+model RequirementSavedFilter {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  name      String
+  search    String?
+  lifecycle String?
+  scope     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, userId])
+  @@map("requirement_saved_filters")
 }

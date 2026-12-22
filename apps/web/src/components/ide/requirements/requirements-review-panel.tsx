@@ -2,11 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type {
+  MemberDto,
   RequirementDto,
   RequirementReviewAction,
   RequirementReviewDto,
 } from "@onesource/shared";
-import { listReviews, recordReview } from "@/lib/api/requirements";
+import { useIde } from "@/features/ide/state/ide-context";
+import {
+  listReviews,
+  listWorkspaceMembers,
+  recordReview,
+  updateRequirement,
+} from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
 const labelCls = "text-xs text-muted-foreground";
@@ -36,6 +43,24 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
   const [reviews, setReviews] = useState<RequirementReviewDto[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [members, setMembers] = useState<MemberDto[]>([]);
+  const [assigning, setAssigning] = useState(false);
+  const { workspaceId } = useIde();
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await listWorkspaceMembers(workspaceId);
+        if (!cancelled) setMembers(rows);
+      } catch {
+        if (!cancelled) setMembers([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
 
   const reqId = requirement?.id;
   const version = requirement?.version;
@@ -79,6 +104,29 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
     }
   }
 
+  async function assignReviewer(userId: string) {
+    setAssigning(true);
+    setError(null);
+    try {
+      onChanged(
+        await updateRequirement(req.id, {
+          assignedReviewerId: userId || null,
+          expectedVersion: req.version,
+        }),
+      );
+    } catch {
+      setError("Could not assign the reviewer — reload and try again.");
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  const assigneeOptions = req.assignedReviewerId
+    ? members.some((m) => m.userId === req.assignedReviewerId)
+      ? members
+      : [{ userId: req.assignedReviewerId, name: "Assigned user", email: "" }, ...members]
+    : members;
+
   return (
     <div aria-label="Requirement review" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Review &amp; approval</h3>
@@ -88,6 +136,24 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
           ? " — a reviewer moves it to IN_REVIEW from the editor lifecycle select."
           : ""}
       </p>
+      <label className={labelCls} htmlFor="req-assigned-reviewer">
+        Assigned reviewer
+      </label>
+      <select
+        id="req-assigned-reviewer"
+        className={inputCls}
+        value={req.assignedReviewerId ?? ""}
+        disabled={assigning}
+        onChange={(e) => void assignReviewer(e.target.value)}
+      >
+        <option value="">(unassigned)</option>
+        {assigneeOptions.map((m) => (
+          <option key={m.userId} value={m.userId}>
+            {m.name}
+            {m.email ? ` (${m.email})` : ""}
+          </option>
+        ))}
+      </select>
       {req.lifecycle === "IN_REVIEW" && gated ? (
         <p className="text-xs text-destructive">
           Approval is gated: add acceptance criteria or record the exception first.

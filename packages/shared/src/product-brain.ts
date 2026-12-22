@@ -82,6 +82,7 @@ export const requirementPayloadSchema = z
     businessObjective: optionalText.optional(),
     targetUser: z.string().trim().max(300).optional(),
     ownerId: idSchema.nullable().optional(),
+    assignedReviewerId: idSchema.nullable().optional(),
     releaseTarget: z.string().trim().max(120).optional(),
     riskLevel: requirementRiskLevelSchema.optional(),
     verificationMethod: verificationMethodSchema.optional(),

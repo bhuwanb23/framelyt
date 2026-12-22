@@ -172,6 +172,7 @@ export function toRequirementDto(row: RequirementEntityRow): RequirementDto {
     businessObjective: stringOrNull(p.businessObjective),
     targetUser: stringOrNull(p.targetUser),
     ownerId: stringOrNull(p.ownerId),
+    assignedReviewerId: stringOrNull(p.assignedReviewerId),
     releaseTarget: stringOrNull(p.releaseTarget),
     riskLevel:
       p.riskLevel === "LOW" || p.riskLevel === "MEDIUM" || p.riskLevel === "HIGH"

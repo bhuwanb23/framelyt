@@ -267,6 +267,7 @@ export class RequirementsService {
     setOrDelete(merged, "businessObjective", input.businessObjective);
     setOrDelete(merged, "targetUser", input.targetUser);
     setOrDelete(merged, "ownerId", input.ownerId);
+    setOrDelete(merged, "assignedReviewerId", input.assignedReviewerId);
     setOrDelete(merged, "releaseTarget", input.releaseTarget);
     setOrDelete(merged, "riskLevel", input.riskLevel);
     setOrDelete(merged, "verificationMethod", input.verificationMethod);

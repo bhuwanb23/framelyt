@@ -14,6 +14,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   bulkCreateRequirementsInputSchema,
   bulkPrioritizeInputSchema,
+  bulkTransitionInputSchema,
   createRequirementInputSchema,
   requirementListQuerySchema,
   updateRequirementInputSchema,
@@ -21,6 +22,8 @@ import {
   type BulkCreateRequirementsResult,
   type BulkPrioritizeInput,
   type BulkPrioritizeResult,
+  type BulkTransitionInput,
+  type BulkTransitionResult,
   type CreateRequirementInput,
   type RequirementDto,
   type RequirementHierarchyNode,
@@ -97,6 +100,16 @@ export class RequirementsController {
     @Body(new ZodValidationPipe(bulkPrioritizeInputSchema)) body: BulkPrioritizeInput,
   ): Promise<BulkPrioritizeResult> {
     return this.prioritization.bulkPrioritize(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/requirements/bulk-transition")
+  @ApiOperation({ summary: "Bulk lifecycle transitions with per-item results (member+)" })
+  bulkTransition(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(bulkTransitionInputSchema)) body: BulkTransitionInput,
+  ): Promise<BulkTransitionResult> {
+    return this.prioritization.bulkTransition(req.user?.id ?? "", projectId, body);
   }
 
   @Get("projects/:id/requirements/scope-warnings")

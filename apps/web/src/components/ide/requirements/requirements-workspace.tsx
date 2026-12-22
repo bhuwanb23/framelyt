@@ -14,7 +14,11 @@ import { RequirementsCapturePanel } from "./requirements-capture-panel";
 import { RequirementsDedupePanel } from "./requirements-dedupe-panel";
 import { RequirementsDependenciesPanel } from "./requirements-dependencies-panel";
 import { RequirementsEditorPanel } from "./requirements-editor-panel";
+import { RequirementsBranchesPanel } from "./requirements-branches-panel";
+import { RequirementsBulkPanel } from "./requirements-bulk-panel";
+import { RequirementsCommentsPanel } from "./requirements-comments-panel";
 import { RequirementsExportPanel } from "./requirements-export-panel";
+import { RequirementsSavedFiltersPanel } from "./requirements-saved-filters-panel";
 import { RequirementsHierarchyPanel } from "./requirements-hierarchy-panel";
 import { RequirementsBaselinePanel } from "./requirements-baseline-panel";
 import { RequirementsHistoryPanel } from "./requirements-history-panel";
@@ -290,6 +294,16 @@ export function RequirementsWorkspace() {
 
       <section aria-label="Requirements workbench" className="flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-4">
+          <RequirementsSavedFiltersPanel
+            projectId={projectId}
+            filters={{ search, lifecycle: lifecycleFilter, scope: scopeFilter }}
+            onApply={(f) => {
+              setSearch(f.search);
+              setLifecycleFilter(f.lifecycle);
+              setScopeFilter(f.scope);
+            }}
+            refreshKey={hierarchyRefreshKey}
+          />
           <RequirementsHierarchyPanel
             projectId={projectId}
             refreshKey={hierarchyRefreshKey}
@@ -306,6 +320,12 @@ export function RequirementsWorkspace() {
           <RequirementsReviewPanel requirement={selected} onChanged={handleChanged} />
           <RequirementsHistoryPanel requirement={selected} onChanged={handleChanged} />
           <RequirementsImpactPanel requirement={selected} />
+          <RequirementsCommentsPanel requirement={selected} />
+          <RequirementsBulkPanel
+            projectId={projectId}
+            siblings={requirements}
+            onListChanged={() => void load()}
+          />
           <RequirementsQualityPanel requirement={selected} />
           <RequirementsDependenciesPanel requirement={selected} siblings={requirements} />
           <RequirementsTraceabilityPanel
@@ -317,6 +337,12 @@ export function RequirementsWorkspace() {
           <RequirementsScopeWarningsPanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
           <RequirementsBaselinePanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
           <RequirementsExportPanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
+          <RequirementsBranchesPanel
+            projectId={projectId}
+            siblings={requirements}
+            refreshKey={hierarchyRefreshKey}
+            onListChanged={() => void load()}
+          />
           <RequirementsAgentPanel
             projectId={projectId}
             siblings={requirements}

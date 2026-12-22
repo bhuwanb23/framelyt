@@ -218,6 +218,9 @@ export class HistoryService {
       ...(typeof p.ownerId === "string" || p.ownerId === null
         ? { ownerId: p.ownerId as string | null }
         : {}),
+      ...(typeof p.assignedReviewerId === "string" || p.assignedReviewerId === null
+        ? { assignedReviewerId: p.assignedReviewerId as string | null }
+        : {}),
       ...(typeof p.releaseTarget === "string" || p.releaseTarget === null
         ? { releaseTarget: p.releaseTarget as string | null }
         : {}),

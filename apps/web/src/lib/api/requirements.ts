@@ -7,6 +7,15 @@ import type {
   CreateDependencyInput,
   CreateHandoffDocumentInput,
   DocumentDto,
+  AddRequirementBranchItemInput,
+  BulkTransitionInput,
+  BulkTransitionResult,
+  CreateRequirementBranchInput,
+  CreateRequirementCommentInput,
+  CreateRequirementSavedFilterInput,
+  MemberDto,
+  MergeRequirementBranchInput,
+  MergeRequirementBranchResult,
   CreateRequirementInput,
   DedupeScan,
   ExtractPreviewInput,
@@ -26,6 +35,13 @@ import type {
   RequirementExportInput,
   RequirementExportResult,
   RequirementIntegrationList,
+  RequirementActivityEntry,
+  RequirementBranchCompare,
+  RequirementBranchDetail,
+  RequirementBranchItemDto,
+  RequirementBranchSummary,
+  RequirementCommentDto,
+  RequirementSavedFilterDto,
   RequirementHierarchyNode,
   RequirementListQuery,
   RequirementQualityAnalysis,
@@ -307,6 +323,119 @@ export function createHandoffDocument(
 ): Promise<DocumentDto> {
   return apiFetch<DocumentDto>(
     `/projects/${projectId}/requirements/handoff-documents`,
+    json(input),
+  );
+}
+
+// ---- Wave G: comments, activity, saved filters, branches, bulk ----
+
+export function listWorkspaceMembers(workspaceId: string): Promise<MemberDto[]> {
+  return apiFetch<MemberDto[]>(`/workspaces/${workspaceId}/members`);
+}
+
+export function listComments(id: string): Promise<RequirementCommentDto[]> {
+  return apiFetch<RequirementCommentDto[]>(`/requirements/${id}/comments`);
+}
+
+export function createComment(
+  id: string,
+  input: CreateRequirementCommentInput,
+): Promise<RequirementCommentDto> {
+  return apiFetch<RequirementCommentDto>(`/requirements/${id}/comments`, json(input));
+}
+
+export function resolveComment(id: string, commentId: string): Promise<RequirementCommentDto> {
+  return apiFetch<RequirementCommentDto>(`/requirements/${id}/comments/${commentId}/resolve`, {
+    method: "POST",
+  });
+}
+
+export function getRequirementActivity(id: string): Promise<RequirementActivityEntry[]> {
+  return apiFetch<RequirementActivityEntry[]>(`/requirements/${id}/activity`);
+}
+
+export function createSavedFilter(
+  projectId: string,
+  input: CreateRequirementSavedFilterInput,
+): Promise<RequirementSavedFilterDto> {
+  return apiFetch<RequirementSavedFilterDto>(
+    `/projects/${projectId}/requirements/saved-filters`,
+    json(input),
+  );
+}
+
+export function listSavedFilters(projectId: string): Promise<RequirementSavedFilterDto[]> {
+  return apiFetch<RequirementSavedFilterDto[]>(`/projects/${projectId}/requirements/saved-filters`);
+}
+
+export function deleteSavedFilter(projectId: string, filterId: string): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(
+    `/projects/${projectId}/requirements/saved-filters/${filterId}`,
+    { method: "DELETE" },
+  );
+}
+
+export function bulkTransition(
+  projectId: string,
+  input: BulkTransitionInput,
+): Promise<BulkTransitionResult> {
+  return apiFetch<BulkTransitionResult>(
+    `/projects/${projectId}/requirements/bulk-transition`,
+    json(input),
+  );
+}
+
+export function createBranch(
+  projectId: string,
+  input: CreateRequirementBranchInput,
+): Promise<RequirementBranchSummary> {
+  return apiFetch<RequirementBranchSummary>(
+    `/projects/${projectId}/requirements/branches`,
+    json(input),
+  );
+}
+
+export function listBranches(projectId: string): Promise<RequirementBranchSummary[]> {
+  return apiFetch<RequirementBranchSummary[]>(`/projects/${projectId}/requirements/branches`);
+}
+
+export function getBranch(branchId: string): Promise<RequirementBranchDetail> {
+  return apiFetch<RequirementBranchDetail>(`/requirements/branches/${branchId}`);
+}
+
+export function addBranchItem(
+  branchId: string,
+  input: AddRequirementBranchItemInput,
+): Promise<RequirementBranchItemDto> {
+  return apiFetch<RequirementBranchItemDto>(
+    `/requirements/branches/${branchId}/items`,
+    json(input),
+  );
+}
+
+export function removeBranchItem(branchId: string, itemId: string): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(`/requirements/branches/${branchId}/items/${itemId}`, {
+    method: "DELETE",
+  });
+}
+
+export function compareBranch(
+  branchId: string,
+  againstBranchId?: string | null,
+): Promise<RequirementBranchCompare> {
+  return apiFetch<RequirementBranchCompare>(`/requirements/branches/${branchId}/compare`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ againstBranchId: againstBranchId ?? null }),
+  });
+}
+
+export function mergeBranch(
+  branchId: string,
+  input: MergeRequirementBranchInput,
+): Promise<MergeRequirementBranchResult> {
+  return apiFetch<MergeRequirementBranchResult>(
+    `/requirements/branches/${branchId}/merge`,
     json(input),
   );
 }

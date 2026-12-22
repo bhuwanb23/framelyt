@@ -2,12 +2,19 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type {
+  RequirementActivityEntry,
   RequirementDto,
   RequirementRevisionDetail,
   RequirementRevisionDiff,
   RequirementRevisionSummary,
 } from "@onesource/shared";
-import { diffRevisions, getRevision, listRevisions, restoreRevision } from "@/lib/api/requirements";
+import {
+  diffRevisions,
+  getRequirementActivity,
+  getRevision,
+  listRevisions,
+  restoreRevision,
+} from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
 const labelCls = "text-xs text-muted-foreground";
@@ -35,6 +42,7 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
   const [diff, setDiff] = useState<RequirementRevisionDiff | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<RequirementActivityEntry[]>([]);
 
   const reqId = requirement?.id;
   const version = requirement?.version;
@@ -44,6 +52,11 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
       setRevisions(await listRevisions(reqId));
     } catch {
       setRevisions([]);
+    }
+    try {
+      setActivity(await getRequirementActivity(reqId));
+    } catch {
+      setActivity([]);
     }
   }, [reqId]);
 
@@ -193,6 +206,25 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
           ))}
         </div>
       ) : null}
+      <div aria-label="Activity timeline" className="flex flex-col gap-1 border-t pt-2">
+        <h4 className="text-sm font-medium">Activity</h4>
+        {activity.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No activity recorded yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-0.5">
+            {activity.map((a, i) => (
+              <li key={`${a.refId ?? "x"}-${i}`} className="text-xs">
+                <span className="font-medium">{a.kind}</span>{" "}
+                <span className="text-muted-foreground">
+                  {new Date(a.at).toLocaleString()}
+                  {a.actorId ? ` · ${a.actorId.slice(0, 8)}…` : ""}
+                </span>{" "}
+                {a.summary}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

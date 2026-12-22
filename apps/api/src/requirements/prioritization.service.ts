@@ -3,6 +3,8 @@ import { prisma } from "@onesource/database";
 import type {
   BulkPrioritizeInput,
   BulkPrioritizeResult,
+  BulkTransitionInput,
+  BulkTransitionResult,
   RequirementDto,
   ScopeWarning,
 } from "@onesource/shared";
@@ -53,6 +55,49 @@ export class PrioritizationService {
         skipped.push({
           id: item.id,
           reason: e instanceof Error ? e.message : "Update failed",
+        });
+      }
+    }
+    return { updated, skipped };
+  }
+
+  /**
+   * Stage 3.8.20 bulk lifecycle transitions: same version-checked pattern as
+   * bulk-prioritize. Invalid transitions (e.g. DRAFT→APPROVED), archived
+   * requirements, and cross-project ids are skipped with reasons; the
+   * operation is safe to re-run (stale items skip, applied items report
+   * their transition error rather than double-applying).
+   */
+  async bulkTransition(
+    userId: string,
+    projectId: string,
+    input: BulkTransitionInput,
+  ): Promise<BulkTransitionResult> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "bulk-transition requirements");
+    const updated: RequirementDto[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    for (const item of input.items) {
+      try {
+        const current = await this.requirements.getRequirement(userId, item.id);
+        if (current.projectId !== projectId) {
+          skipped.push({ id: item.id, reason: "Requirement is not in this project" });
+          continue;
+        }
+        if (current.lifecycle === item.lifecycle) {
+          skipped.push({ id: item.id, reason: `Already ${item.lifecycle}` });
+          continue;
+        }
+        const dto = await this.requirements.updateRequirement(userId, item.id, {
+          lifecycle: item.lifecycle,
+          changeReason: "Bulk lifecycle transition (3.8.20)",
+          expectedVersion: current.version,
+        });
+        updated.push(dto);
+      } catch (e) {
+        skipped.push({
+          id: item.id,
+          reason: e instanceof Error ? e.message : "Transition failed",
         });
       }
     }
