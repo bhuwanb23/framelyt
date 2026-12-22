@@ -45,7 +45,31 @@ const para = (text: string): PmNode => ({
   type: "paragraph",
   content: [{ type: "text", text }],
 });
-const docJson = (nodes: PmNode[]): string => JSON.stringify({ type: "doc", content: nodes });
+const BLOCK_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "blockquote",
+  "codeBlock",
+]);
+// 3.5.22: Document Studio requires stable attrs.id on block nodes.
+const docJson = (nodes: PmNode[]): string =>
+  JSON.stringify({
+    type: "doc",
+    content: nodes.map((node, i) =>
+      BLOCK_TYPES.has(String(node["type"]))
+        ? {
+            ...node,
+            attrs: {
+              ...((node["attrs"] as Record<string, unknown> | undefined) ?? {}),
+              id: `block-${i + 1}`,
+            },
+          }
+        : node,
+    ),
+  });
 
 function lineage(sessionId: string, findings: WorkflowFinding[]): PmNode[] {
   const sources = [...new Set(findings.flatMap((f) => f.sourceTitles))];

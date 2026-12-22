@@ -24,6 +24,14 @@ import { DocumentsService } from "./documents.service.js";
 
 const QUALITY_MARKER = "QUALITY_JSON_REQUEST";
 
+// Explicit critique shape with enum values (Ollama validation Phase 3):
+// the bare field list left real models guessing dimension/severity strings.
+const QUALITY_SHAPE = [
+  "Required JSON shape (exact field names):",
+  '{"findings":[{"dimension":"CLARITY","severity":"warning","blockId":"<listed block id or null>","message":"What is wrong.","evidence":"Short quote or paraphrase.","suggestion":"Concrete fix."}]}',
+  "dimension must be one of COMPLETENESS, CLARITY, TESTABILITY, CONSISTENCY, EVIDENCE, SCOPE, FEASIBILITY, TRACEABILITY, FRESHNESS, READABILITY. severity must be error, warning, or info. Use only block ids from the listing, or null. Return at most 10 findings; an empty findings array is acceptable.",
+].join("\n");
+
 /**
  * 3.4.15: Document Quality Intelligence. Deterministic rules run locally
  * and carry explicit evidence; the optional AI critique is labeled
@@ -287,20 +295,38 @@ export class QualityService {
         )
         .max(30),
     });
-    const result = await this.ai.generateStructured({
-      messages: [
-        {
-          role: "system",
-          content:
-            "You critique product documents. Return only JSON findings with evidence; never invent block ids.",
-        },
-        {
-          role: "user",
-          content: `${listing}\nReturn JSON findings (dimension, severity, blockId or null, message, evidence, suggestion).\n${QUALITY_MARKER}`,
-        },
-      ],
-    });
-    const parsedOutput = outputSchema.safeParse(result.data);
+    const messages: Array<{ role: "system" | "user"; content: string }> = [
+      {
+        role: "system",
+        content:
+          "You critique product documents. Return only JSON findings with evidence; never invent block ids.",
+      },
+      {
+        role: "user",
+        content: `${listing}\n${QUALITY_SHAPE}\n${QUALITY_MARKER}`,
+      },
+    ];
+    // Ollama validation Phase 3: one bounded repair round on schema slips.
+    let parsedOutput = outputSchema.safeParse(
+      (await this.ai.generateStructured({ messages })).data,
+    );
+    if (!parsedOutput.success) {
+      const issues = parsedOutput.error.issues
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ")
+        .slice(0, 800);
+      console.warn(`[doc-quality] schema mismatch, repairing once: ${issues}`);
+      const repaired = await this.ai.generateStructured({
+        messages: [
+          ...messages,
+          {
+            role: "user",
+            content: `Your previous JSON failed validation (${issues}). Return corrected JSON only, exactly the required findings shape. No prose.`,
+          },
+        ],
+      });
+      parsedOutput = outputSchema.safeParse(repaired.data);
+    }
     if (!parsedOutput.success) {
       throw new BadRequestException("AI critique returned invalid output.");
     }

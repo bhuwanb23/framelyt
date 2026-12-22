@@ -6,7 +6,7 @@ Framelyt is one workspace where a product manager and an AI agent research, defi
 
 Built with a real backend, a real editor workspace, and a permission-checked agent runtime.
 
-![Framelyt IDE workspace](assets/framelyt-ide-showcase.png)
+![Framelyt launch film: the lost thread, Ask mode with evidence, an approved plan, and staged changes in the IDE](assets/brag.gif)
 
 ---
 
@@ -199,6 +199,10 @@ The code is a TypeScript monorepo with strict typing, Prettier, Husky, and Turbo
 
 ---
 
+## Local Ollama (default AI provider)
+
+Local/dev runs default to a local Ollama model (`mimo-v2.6:9b`) via the OpenAI-compatible adapter: pull the model (`ollama pull mimo-v2.6:9b`), then copy `.env.example` — it already sets `AI_PROVIDER=openai-compatible`, `OPENAI_BASE_URL=http://localhost:11434/v1`, `OPENAI_API_KEY=ollama`, and `AI_TIMEOUT_MS=180000`. With no env at all, the API also auto-selects the adapter when the base URL is a loopback `:11434` URL with a key present. For the deterministic fake provider (tests/CI), set `AI_PROVIDER=test`. Real-model E2E specs live in `tests/e2e/ollama/` and run serially with `OLLAMA_E2E=1`; evidence and deferrals are recorded in `plans/stage-3-feature-development/90-ollama-mimo-e2e-validation.md`.
+
 ## Status
 
 Framelyt is an active build. The core is working and tested, and later stages are planned in detail.
@@ -261,6 +265,7 @@ Brand assets are editable SVG sources with PNG exports:
 | `assets/framelyt-architecture`  | Technical architecture             |
 | `assets/framelyt-product-brain` | Product Brain illustration         |
 | `assets/framelyt-ide-showcase`  | Main showcase image                |
+| `assets/brag.mp4` / `brag.gif`  | Launch film and its README GIF     |
 
 To regenerate the PNGs from the SVG sources:
 

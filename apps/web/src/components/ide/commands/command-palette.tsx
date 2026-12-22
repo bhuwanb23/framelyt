@@ -8,7 +8,8 @@ import { useProjects } from "@/features/ide/hooks/use-ide-projects";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { createDocument, duplicateDocument } from "@/lib/api/documents";
-import type { DocumentType } from "@onesource/shared";
+import { createCanvas, duplicateCanvas, listCanvases, updateCanvas } from "@/lib/api/canvas";
+import type { CanvasType, DocumentType } from "@onesource/shared";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { buildCommands, filterCommands, type IdeCommand, type PaletteContext } from "./registry";
 import { cn } from "@/lib/utils";
@@ -102,6 +103,67 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           title: copy.title,
           projectId: ide.projectId,
         });
+      },
+      canvases: artifacts
+        .filter((artifact) => artifact.type === "CANVAS" || artifact.type === "DIAGRAM")
+        .map((artifact) => ({
+          id: artifact.id,
+          title: artifact.title,
+          canvasType: artifact.type,
+          status: artifact.status,
+        })),
+      createStudioCanvas: async (canvasType) => {
+        const created = await createCanvas(ide.projectId, {
+          canvasType: canvasType as CanvasType,
+          title: `Untitled ${canvasType.replace(/_/g, " ")}`,
+        });
+        ide.bumpDataVersion();
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${created.artifactId}`,
+          title: created.title,
+          projectId: ide.projectId,
+        });
+      },
+      renameCanvasByArtifactId: (artifactId) => {
+        void (async () => {
+          const summary = artifacts.find((artifact) => artifact.id === artifactId);
+          const next = window.prompt("New canvas title", summary?.title ?? "");
+          const title = next?.trim();
+          if (!title || !summary || title === summary.title) return;
+          const rows = await listCanvases(ide.projectId);
+          const canvas = rows.find((row) => row.artifactId === artifactId);
+          if (!canvas) return;
+          await updateCanvas(canvas.id, { title });
+          ide.bumpDataVersion();
+        })();
+      },
+      duplicateCanvasByArtifactId: async (artifactId) => {
+        const rows = await listCanvases(ide.projectId);
+        const canvas = rows.find((row) => row.artifactId === artifactId);
+        if (!canvas) return;
+        const copy = await duplicateCanvas(canvas.id);
+        ide.bumpDataVersion();
+        ide.openTab({
+          kind: "artifact",
+          id: `artifact:${copy.artifactId}`,
+          title: copy.title,
+          projectId: ide.projectId,
+        });
+      },
+      saveActiveCanvas: () => {
+        const tabId = ide.session.activeTabId;
+        const artifactId =
+          tabId && tabId.startsWith("artifact:") ? tabId.slice("artifact:".length) : undefined;
+        window.dispatchEvent(new CustomEvent("framelyt:canvas-save", { detail: { artifactId } }));
+      },
+      canvasAction: (action: string, layout?: string) => {
+        const tabId = ide.session.activeTabId;
+        const artifactId =
+          tabId && tabId.startsWith("artifact:") ? tabId.slice("artifact:".length) : undefined;
+        window.dispatchEvent(
+          new CustomEvent("framelyt:canvas-action", { detail: { action, artifactId, layout } }),
+        );
       },
       saveActiveDocument: () => {
         if (ide.session.activeTabId) ide.requestSave(ide.session.activeTabId);

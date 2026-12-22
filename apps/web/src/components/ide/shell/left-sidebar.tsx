@@ -41,14 +41,18 @@ export function LeftSidebar(): JSX.Element {
               <button
                 key={section}
                 type="button"
-                onClick={() =>
+                onClick={() => {
                   ide.openTab({
                     kind: "section",
                     id: tabId,
                     title: section,
                     projectId: ide.projectId,
-                  })
-                }
+                  });
+                  // 3.6.5: Canvas nav also reveals the Explorer canvas section.
+                  if (section === "Canvas") {
+                    window.dispatchEvent(new CustomEvent("framelyt:reveal-canvas-section"));
+                  }
+                }}
                 aria-current={activeId === tabId ? "page" : undefined}
                 className={cn(
                   "rounded px-2 py-1 text-left text-sm sm:block sm:w-full",

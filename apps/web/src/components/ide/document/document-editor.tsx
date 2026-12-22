@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useReducer, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, type JSX } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -78,6 +78,9 @@ import {
   type AiBlockTintMap,
 } from "./tiptap-extensions";
 import { EditorToolbar } from "./editor-toolbar";
+import { ConvertToDiagramButton } from "./convert-to-diagram-button";
+import { InsertCanvasEmbedButton } from "../canvas/canvas-embed-button";
+import { CanvasEmbedRenderer } from "../canvas/canvas-embed-renderer";
 import { SelectionToolbar } from "./selection-toolbar";
 import { DocumentOutline, outlineFromDoc, type OutlineEntry } from "./document-outline";
 import { SaveStatus, type SaveStatusKind } from "./save-status";
@@ -551,6 +554,27 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       .run();
     void refreshResolutions();
   };
+
+  // 3.6.18: insert a live/pinned canvas embed (rendered by CanvasEmbedRenderer).
+  const insertCanvasEmbedNode = (
+    embedArtifactId: string,
+    pinnedVersion: number | null,
+    label: string,
+  ): void => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    caretAfterAtomSelection(ed);
+    ed.chain()
+      .focus()
+      .insertContent({
+        type: "embeddedArtifact",
+        attrs: { artifactId: embedArtifactId, pinnedVersion, label },
+      })
+      .run();
+    void refreshResolutions();
+  };
+
+  const getEditorDom = useCallback(() => editorRef.current?.view?.dom ?? null, []);
 
   const applyRemote = (dto: DocumentDto, silentSaveIfIdsAdded: boolean): void => {
     const ed = editorRef.current;
@@ -1377,6 +1401,14 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {!focusMode ? (
         <div className="mt-3">
           <EditorToolbar editor={editor} />
+          <ConvertToDiagramButton
+            artifactId={artifactId}
+            getProjectId={() => projectIdRef.current}
+          />
+          <InsertCanvasEmbedButton
+            getProjectId={() => projectIdRef.current}
+            onInsert={insertCanvasEmbedNode}
+          />
         </div>
       ) : null}
 
@@ -1388,6 +1420,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           style={{ borderColor: "var(--border)" }}
         >
           <EditorContent editor={editor} />
+          <CanvasEmbedRenderer projectId={saved?.projectId ?? ""} getEditorDom={getEditorDom} />
         </div>
         {!focusMode ? (
           <div className="hidden lg:block">

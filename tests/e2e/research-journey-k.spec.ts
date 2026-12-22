@@ -115,7 +115,13 @@ test("journey K: outsider gets 404 on every research surface, no leakage", async
         ? await request.get(url, { headers: outsiderHeaders })
         : await request.post(url, {
             headers: outsiderHeaders,
-            data: method.includes("reports") ? { type: "EXECUTIVE_SUMMARY" } : {},
+            // Valid-shape bodies so the request reaches the service authz
+            // check (404) instead of dying at schema validation (400).
+            data: url.includes("/reports")
+              ? { type: "EXECUTIVE_SUMMARY" }
+              : url.includes("save-to-brain")
+                ? { findingIds: ["finding-does-not-exist"] }
+                : {},
           });
     expect(res.status(), `${method} ${url}`).toBe(404);
     const body = await res.text();

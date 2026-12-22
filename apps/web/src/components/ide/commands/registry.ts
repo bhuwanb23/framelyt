@@ -26,6 +26,10 @@ export function getExtraCommands(): IdeCommand[] {
   return extraCommands;
 }
 
+import { buildDynamicCommands } from "./registry-dynamic";
+
+export { buildDynamicCommands };
+
 export type PaletteContext = {
   openTab: (tab: { kind: "artifact" | "entity" | "section"; id: string; title: string }) => void;
   setActiveTabId: (id: string | null) => void;
@@ -56,6 +60,14 @@ export type PaletteContext = {
   saveActiveDocument: () => void;
   showDocumentHistory: (artifactId: string) => void;
   notifyDocumentExport: (artifactId: string) => void;
+  // 3.6.5: Canvas Studio commands (`id` values are artifact ids).
+  canvases: { id: string; title: string; canvasType: string; status: string }[];
+  createStudioCanvas: (canvasType: string) => Promise<void>;
+  renameCanvasByArtifactId: (artifactId: string) => void;
+  duplicateCanvasByArtifactId: (artifactId: string) => Promise<void>;
+  saveActiveCanvas: () => void;
+  /** 3.6.20: dispatch a framelyt:canvas-action to the active canvas studio. */
+  canvasAction: (action: string, layout?: string) => void;
   focusChatInput: () => void;
   focusExplorerSearch: () => void;
   openGlobalSearch: () => void;
@@ -79,6 +91,14 @@ function activeDocumentId(ctx: PaletteContext): string | null {
   if (!tabId || !tabId.startsWith("artifact:")) return null;
   const artifactId = tabId.slice("artifact:".length);
   return ctx.documents.some((doc) => doc.id === artifactId) ? artifactId : null;
+}
+
+/** 3.6.5: artifact id of the active tab when it is a canvas, else null. */
+function activeCanvasId(ctx: PaletteContext): string | null {
+  const tabId = ctx.activeTabId;
+  if (!tabId || !tabId.startsWith("artifact:")) return null;
+  const artifactId = tabId.slice("artifact:".length);
+  return ctx.canvases.some((canvas) => canvas.id === artifactId) ? artifactId : null;
 }
 
 /** Built-in commands that do not depend on one record. */
@@ -223,6 +243,91 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       run: () => ctx.saveActiveDocument(),
     },
     {
+      id: "canvas.create",
+      label: "Create canvas",
+      category: "Canvas",
+      available: hasProject,
+      run: () => void ctx.createStudioCanvas("FREEFORM"),
+    },
+    {
+      id: "canvas.create-diagram",
+      label: "Create diagram",
+      category: "Canvas",
+      available: hasProject,
+      run: () => void ctx.createStudioCanvas("FLOWCHART"),
+    },
+    {
+      id: "canvas.save",
+      label: "Save canvas",
+      category: "Canvas",
+      shortcut: "Ctrl+S",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.saveActiveCanvas(),
+    },
+    {
+      id: "canvas.history",
+      label: "Canvas history & branches",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-history"),
+    },
+    {
+      id: "canvas.comments",
+      label: "Canvas comments",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-comments"),
+    },
+    {
+      id: "canvas.critique",
+      label: "Run AI canvas critique",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-critique"),
+    },
+    {
+      id: "canvas.export",
+      label: "Export canvas",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("open-export"),
+    },
+    {
+      id: "canvas.addNode",
+      label: "Add node to canvas",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("add-node"),
+    },
+    {
+      id: "canvas.layoutTree",
+      label: "Apply tree layout",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("layout", "TREE"),
+    },
+    {
+      id: "canvas.layoutSwimlane",
+      label: "Apply swimlane layout",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("layout", "SWIMLANE"),
+    },
+    {
+      id: "canvas.focus",
+      label: "Toggle canvas focus mode",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("toggle-focus"),
+    },
+    {
+      id: "canvas.present",
+      label: "Present canvas",
+      category: "Canvas",
+      available: () => activeCanvasId(ctx) !== null,
+      run: () => ctx.canvasAction("toggle-presentation"),
+    },
+    {
       id: "document.askAI",
       label: "Ask AI about document",
       category: "Documents",
@@ -240,104 +345,6 @@ export function buildStaticCommands(ctx: PaletteContext): IdeCommand[] {
       run: () => ctx.setActiveTabId("section:Overview"),
     },
   ];
-  return commands;
-}
-
-/** One command per project, artifact, entity, and recent tab. */
-export function buildDynamicCommands(ctx: PaletteContext): IdeCommand[] {
-  const commands: IdeCommand[] = [];
-
-  for (const project of ctx.projects) {
-    if (project.id === ctx.projectId) continue;
-    commands.push({
-      id: `project.open:${project.id}`,
-      label: `Open project: ${project.name}`,
-      category: "Projects",
-      available: () => true,
-      run: () => ctx.pushRoute(`/workspace/${ctx.workspaceId}/projects/${project.id}`),
-    });
-  }
-
-  const documentIds = new Set(ctx.documents.map((doc) => doc.id));
-
-  for (const artifact of ctx.artifacts) {
-    if (artifact.status === "ARCHIVED") continue;
-    // 3.4.4: documents get their own command set below.
-    if (documentIds.has(artifact.id)) continue;
-    commands.push({
-      id: `artifact.open:${artifact.id}`,
-      label: `Open artifact: ${artifact.title}`,
-      category: "Artifacts",
-      available: () => ctx.hasProject,
-      run: () =>
-        ctx.openTab({ kind: "artifact", id: `artifact:${artifact.id}`, title: artifact.title }),
-    });
-  }
-
-  for (const entity of ctx.entities) {
-    if (entity.status === "ARCHIVED") continue;
-    commands.push({
-      id: `entity.open:${entity.id}`,
-      label: `Open record: ${entity.title}`,
-      category: "Product Brain",
-      available: () => ctx.hasProject,
-      run: () => ctx.openTab({ kind: "entity", id: `entity:${entity.id}`, title: entity.title }),
-    });
-  }
-
-  for (const doc of ctx.documents) {
-    if (doc.status === "ARCHIVED") continue;
-    const artifactId = doc.id;
-    commands.push(
-      {
-        id: `document.open:${artifactId}`,
-        label: `Open document: ${doc.title}`,
-        category: "Documents",
-        available: () => ctx.hasProject,
-        run: () =>
-          ctx.openTab({ kind: "artifact", id: `artifact:${artifactId}`, title: doc.title }),
-      },
-      {
-        id: `document.rename:${artifactId}`,
-        label: `Rename document: ${doc.title}`,
-        category: "Documents",
-        available: () => ctx.hasProject,
-        run: () => ctx.renameDocumentById(artifactId),
-      },
-      {
-        id: `document.duplicate:${artifactId}`,
-        label: `Duplicate document: ${doc.title}`,
-        category: "Documents",
-        available: () => ctx.hasProject,
-        run: () => void ctx.duplicateDocumentById(artifactId),
-      },
-      {
-        id: `document.showHistory:${artifactId}`,
-        label: `Document history: ${doc.title}`,
-        category: "Documents",
-        available: () => ctx.hasProject,
-        run: () => ctx.showDocumentHistory(artifactId),
-      },
-      {
-        id: `document.export:${artifactId}`,
-        label: `Export document: ${doc.title}`,
-        category: "Documents",
-        available: () => ctx.hasProject,
-        run: () => ctx.notifyDocumentExport(artifactId),
-      },
-    );
-  }
-
-  for (const tab of ctx.recentTabs) {
-    commands.push({
-      id: `recent.open:${tab.id}`,
-      label: `Open recent tab: ${tab.title}`,
-      category: "Recent",
-      available: () => true,
-      run: () => ctx.setActiveTabId(tab.id),
-    });
-  }
-
   return commands;
 }
 

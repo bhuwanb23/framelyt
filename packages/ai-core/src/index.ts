@@ -210,6 +210,170 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.6.8–3.6.14: deterministic fake canvas AI (same marker pattern).
+    // Generation returns keyed nodes/edges; editing echoes real element
+    // ids parsed from the prompt summary; refresh targets the named
+    // stale element and stamps the current entity version from the prompt.
+    if (source.includes("CANVAS_CRITIQUE_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
+      const first = ids[0] ?? "unknown";
+      const second = ids[1] ?? first;
+      payload = {
+        findings: [
+          {
+            category: "MISSING_STEPS",
+            severity: "warning",
+            elementIds: [first],
+            message:
+              "Payment failure recovery looks missing: no retry or alternate-payment step after a failed payment.",
+            evidence: "The flow ends a failed payment without a recovery branch.",
+            suggestion: "Add a payment-retry step with an alternate payment method.",
+          },
+          {
+            category: "UNCLEAR_TRANSITIONS",
+            severity: "info",
+            elementIds: [second],
+            message:
+              "Cancellation path is unclear: the diagram does not say whether a cancelled appointment releases the slot.",
+            suggestion: "Label the cancellation outcome and link it back to slot availability.",
+          },
+          {
+            category: "UX_FRICTION",
+            severity: "warning",
+            elementIds: [first, second],
+            message:
+              "Rescheduling may force the patient to restart the booking flow instead of editing the existing appointment.",
+            suggestion:
+              "Add a reschedule-in-place step that keeps the selected doctor and time context.",
+          },
+        ],
+      };
+    } else if (source.includes("CANVAS_REFRESH_JSON_REQUEST")) {
+      const elementId = source.match(/Refresh element:\s*(\S+)/)?.[1] ?? "unknown";
+      const entityId = source.match(/Linked entity:\s*(\S+)/)?.[1] ?? "unknown-entity";
+      const entityType = source.match(/Entity type:\s*(\w+)/)?.[1] ?? "REQUIREMENT";
+      const version = Number(source.match(/current version:\s*(\d+)/)?.[1] ?? 0);
+      payload = {
+        operations: [
+          {
+            kind: "UPDATE_ELEMENT",
+            elementId,
+            patch: { content: { label: "Updated step (fake AI refresh)" } },
+          },
+          {
+            kind: "LINK_ENTITY",
+            elementId,
+            productEntityId: entityId,
+            entityType,
+            linkMode: "PINNED",
+            referencedVersion: version,
+            lastSyncedVersion: version,
+          },
+        ],
+        summary: "Fake AI refresh for the stale linked element.",
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    } else if (source.includes("CANVAS_EDIT_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
+      const first = ids[0] ?? "unknown";
+      // Second edit against a doc that already has the fake node: suffix
+      // the new ids so the (correct) duplicate-id rejection does not fire.
+      const suffix = ids.includes("ai-added-node") ? "-2" : "";
+      payload = {
+        operations: [
+          {
+            kind: "UPDATE_ELEMENT",
+            elementId: first,
+            patch: { content: { label: "Clarified step (fake AI)" } },
+          },
+          {
+            kind: "ADD_ELEMENT",
+            element: {
+              id: `ai-added-node${suffix}`,
+              type: "node",
+              position: { x: 900, y: 300 },
+              content: { label: "AI-added step", nodeKind: "PROCESS" },
+            },
+          },
+          {
+            kind: "CONNECT",
+            connection: {
+              id: suffix ? "ai-edge-2" : "ai-edge-1",
+              fromElementId: first,
+              toElementId: `ai-added-node${suffix}`,
+              kind: "CURVED",
+              style: "SOLID",
+              startArrow: "NONE",
+              endArrow: "ARROW",
+            },
+          },
+        ],
+        summary: "Fake AI edit: clarified the first step and added a follow-up.",
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    } else if (source.includes("CANVAS_GENERATE_JSON_REQUEST")) {
+      payload = {
+        canvasType: "USER_FLOW",
+        nodes: [
+          { key: "start", label: "Start", nodeKind: "START" },
+          { key: "search", label: "Search doctors", nodeKind: "PROCESS" },
+          { key: "select", label: "Select appointment", nodeKind: "PROCESS" },
+          { key: "pay", label: "Pay", nodeKind: "PROCESS" },
+          { key: "confirm", label: "Confirmation", nodeKind: "PROCESS" },
+          { key: "end", label: "Done", nodeKind: "END" },
+        ],
+        edges: [
+          { fromKey: "start", toKey: "search" },
+          { fromKey: "search", toKey: "select" },
+          { fromKey: "select", toKey: "pay" },
+          { fromKey: "pay", toKey: "confirm" },
+          { fromKey: "confirm", toKey: "end" },
+        ],
+        assumptions: [
+          "Fake provider output: assumes online payment.",
+          "Assumes a single clinic location.",
+        ],
+        sourceReferences: [],
+      };
+    } else if (source.includes("CANVAS_FROM_ARTIFACT_JSON_REQUEST")) {
+      payload = {
+        canvasType: "DEPENDENCY_GRAPH",
+        nodes: [
+          { key: "req", label: "Core requirement", nodeKind: "PROCESS" },
+          { key: "feat", label: "Feature built on it", nodeKind: "PROCESS" },
+          { key: "rel", label: "Release", nodeKind: "PROCESS" },
+        ],
+        edges: [
+          { fromKey: "req", toKey: "feat", provenance: "EXPLICIT", sourceBlockId: "fake-block-1" },
+          { fromKey: "feat", toKey: "rel", provenance: "INFERRED" },
+          {
+            fromKey: "rel",
+            toKey: "req",
+            label: "Missing: approval relationship",
+            provenance: "MISSING",
+          },
+        ],
+        assumptions: ["Fake provider output: illustrative in tests."],
+        sourceReferences: [],
+      };
+    } else if (source.includes("CANVAS_CONVERT_JSON_REQUEST")) {
+      payload = {
+        title: "Converted draft (fake AI)",
+        sections: [
+          {
+            heading: "Overview",
+            level: 2,
+            paragraphs: ["Converted from the selected canvas elements."],
+          },
+          {
+            heading: "Details",
+            level: 2,
+            paragraphs: ["First converted item.", "Second converted item."],
+          },
+        ],
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    }
     // 3.4.6: deterministic fake document generation for Document Studio
     // tests (same marker pattern as PLAN_JSON_REQUEST). The INVALID
     // marker returns a schema-breaking payload so callers can prove
@@ -236,6 +400,131 @@ export class TestAiProvider implements AiProvider {
         paragraphs: [`Generated section content for: ${short}`],
         references: [{ label: "Project context (fake test source)", sourceId: null }],
         assumptions: ["Fake provider output: assumptions are illustrative in tests."],
+      };
+    }
+    // Stage 3.7: deterministic fake ideation outputs (same marker pattern).
+    // Compare extracts concept ids ("Concept <id>:") and criteria
+    // (Criterion "<name>") from the service prompt, like QUALITY blocks.
+    if (source.includes("IDEATION_CLARIFY_JSON_REQUEST")) {
+      payload = {
+        questions: [
+          "Who exactly is this for, and what do they do today instead?",
+          "What would success look like in the first three months?",
+          "What constraints (time, budget, team) bound this idea?",
+        ],
+        assumptions: [
+          "Fake provider output: the target audience is reachable.",
+          "Fake provider output: the problem is frequent enough to matter.",
+        ],
+        restatedProblem: "Fake provider restatement of the problem for tests.",
+      };
+    } else if (source.includes("IDEATION_EXPLORE_JSON_REQUEST")) {
+      payload = {
+        directions: [
+          {
+            title: "Narrow wedge",
+            summary: "Start with the smallest audience slice that feels the problem weekly.",
+            rationale: "Fake provider direction (test).",
+          },
+          {
+            title: "Adjacent job",
+            summary: "Frame the idea around the job users hire the current workaround for.",
+            rationale: "Fake provider direction (test).",
+          },
+        ],
+        questions: ["Which adjacent job matters most?"],
+        assumptions: ["Fake provider output: illustrative in tests."],
+      };
+    } else if (source.includes("IDEATION_BRAINSTORM_JSON_REQUEST")) {
+      payload = {
+        concepts: [
+          {
+            title: "Option A (fake AI)",
+            problem: "Users struggle with the current workaround.",
+            targetUsers: "Early adopters",
+            solution: "A focused tool that removes the workaround steps.",
+            valueProposition: "Saves hours every week.",
+            capabilities: ["Guided setup", "Templates"],
+            differentiation: "Built for the specific job, not general purpose.",
+            risks: ["Adoption risk"],
+            openQuestions: ["Pricing?"],
+          },
+          {
+            title: "Option B (fake AI)",
+            problem: "Users struggle with the current workaround.",
+            targetUsers: "Small teams",
+            solution: "A collaborative workspace around the same workflow.",
+            valueProposition: "Shared visibility for the whole team.",
+            capabilities: ["Sharing", "Comments"],
+            differentiation: "Collaboration-first positioning.",
+            risks: ["Scope risk"],
+            openQuestions: ["Permissions model?"],
+          },
+        ],
+      };
+    } else if (source.includes("IDEATION_CHALLENGE_JSON_REQUEST")) {
+      payload = {
+        findings: [
+          {
+            title: "Unproven willingness to pay",
+            detail: "No evidence yet that users would pay for this.",
+            severity: "HIGH",
+          },
+          {
+            title: "Narrow initial audience",
+            detail: "The wedge audience may be too small to sustain the idea.",
+            severity: "MEDIUM",
+          },
+        ],
+        summary: "Fake provider challenge (test): two findings to review.",
+      };
+    } else if (source.includes("IDEATION_COMPARE_JSON_REQUEST")) {
+      const ids = [...source.matchAll(/Concept\s+([A-Za-z0-9_-]+):/g)].map((m) => m[1] ?? "");
+      const uniqueIds = [...new Set(ids)].filter(Boolean).slice(0, 6);
+      const criteria = [...source.matchAll(/Criterion\s+"([^"]+)"/g)].map((m) => m[1] ?? "");
+      const uniqueCriteria = [...new Set(criteria)].filter(Boolean).slice(0, 12);
+      const useCriteria = uniqueCriteria.length > 0 ? uniqueCriteria : ["Problem clarity"];
+      payload = {
+        rows: (uniqueIds.length > 0 ? uniqueIds : ["fake-concept"]).map((conceptId, i) => ({
+          conceptId,
+          scores: useCriteria.map((criterion, j) => ({
+            criterion,
+            aiScore: Math.max(0, Math.min(10, 7 - i - (j % 2))),
+            rationale: "Fake provider score rationale (test).",
+          })),
+        })),
+      };
+    } else if (source.includes("IDEATION_ASSUMPTIONS_JSON_REQUEST")) {
+      payload = {
+        assumptions: [
+          {
+            statement: "Fake provider assumption: users face this problem weekly.",
+            category: "DEMAND",
+          },
+          {
+            statement: "Fake provider assumption: distribution channel is reachable.",
+            category: "GO_TO_MARKET",
+          },
+        ],
+      };
+    } else if (source.includes("IDEATION_VALIDATION_JSON_REQUEST")) {
+      payload = {
+        experiments: [
+          {
+            title: "Fake validation experiment (test)",
+            method: "Interview five target users about the current workaround.",
+            successMetric: "At least 3 describe the same painful step unprompted.",
+            effort: "1 week",
+            risk: "Recruitment may skew friendly.",
+          },
+          {
+            title: "Fake landing-page test (test)",
+            method: "Publish a one-page description and measure sign-ups.",
+            successMetric: "Sign-up conversion above 5%.",
+            effort: "2-3 days",
+            risk: "Traffic source unclear.",
+          },
+        ],
       };
     }
     // 3.4.15: deterministic fake quality critique. The quality service
@@ -1048,6 +1337,36 @@ interface OpenAiChatResponse {
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
 }
 
+/**
+ * Parse a structured reply that may carry prose or markdown fences around
+ * the JSON object (common with local models despite JSON mode). Extraction
+ * only — every service still validates the parsed value against its zod
+ * schema, so this never weakens a contract. Throws when no JSON object can
+ * be recovered.
+ */
+function parseJsonObjectReply(text: string): unknown {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    // fall through to extraction
+  }
+  const fencedText = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1];
+  if (fencedText) {
+    try {
+      return JSON.parse(fencedText) as unknown;
+    } catch {
+      // fall through to outermost-brace extraction
+    }
+  }
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    return JSON.parse(trimmed.slice(start, end + 1)) as unknown;
+  }
+  throw new Error("no JSON object in provider reply");
+}
+
 // 1.9.2: OpenAI-compatible adapter over fetch. One real adapter first. No SDK lock-in.
 export class OpenAiCompatibleProvider implements AiProvider {
   readonly id: AiProviderId = "openai-compatible";
@@ -1103,6 +1422,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
   private async postChat(
     input: GenerateInput,
     tools?: Array<{ name: string; description?: string; parameters?: unknown }>,
+    opts?: { structured?: boolean },
   ): Promise<OpenAiChatResponse> {
     const model = this.modelId(input.model);
     const runOnce = async (attempt: number, signal: AbortSignal): Promise<OpenAiChatResponse> => {
@@ -1111,6 +1431,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
         model,
         messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
         ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+        // Ollama validation Phase 0.2: structured calls only. MiMo follows
+        // bare JSON for tiny prompts but wraps/truncates against the large
+        // canvas/document contracts; json_object mode constrains the reply
+        // to a single JSON object. Never sent for text/stream/tool calls.
+        ...(opts?.structured ? { response_format: { type: "json_object" } } : {}),
         // 3.2.8: function-tool definitions in the OpenAI wire shape.
         ...(tools && tools.length > 0
           ? {
@@ -1192,16 +1517,106 @@ export class OpenAiCompatibleProvider implements AiProvider {
   }
 
   async *stream(input: GenerateInput): AsyncIterable<string> {
-    // Simple buffered stream: one chunk. Real token streaming can come later.
-    const result = await this.generate(input);
-    yield result.text;
+    // Real token streaming (Ollama validation Phase 1.3/3): request SSE from
+    // the OpenAI-compatible endpoint and yield each delta as it arrives, so
+    // chat surfaces render incrementally instead of after full generation.
+    // Endpoints/models that ignore `stream:true` fall back to one buffered
+    // chunk. No retry here: a half-consumed stream cannot be replayed — the
+    // gateway's first-chunk fallback covers failures before any output.
+    const model = this.modelId(input.model);
+    const body = {
+      model,
+      messages: input.messages.map((m) => ({ role: m.role, content: m.content })),
+      ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
+      stream: true,
+    };
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: input.signal ?? AbortSignal.timeout(input.timeoutMs ?? this.timeoutMs),
+      });
+    } catch (error) {
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        error instanceof Error ? error.message : "AI request failed",
+      );
+    }
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        `AI provider returned ${res.status}. ${detail.slice(0, 300)}`,
+        res.status,
+      );
+    }
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("text/event-stream") || !res.body) {
+      const data = (await res.json()) as OpenAiChatResponse;
+      const text = data.choices?.[0]?.message?.content ?? "";
+      if (text.length > 0) yield text;
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx = buffer.indexOf("\n");
+        while (idx >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          idx = buffer.indexOf("\n");
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") return;
+          try {
+            const parsed = JSON.parse(payload) as {
+              choices?: Array<{ delta?: { content?: unknown } }>;
+            };
+            const content = parsed.choices?.[0]?.delta?.content;
+            if (typeof content === "string" && content.length > 0) yield content;
+          } catch {
+            // Keep-alive or partial frame: skip, the stream continues.
+          }
+        }
+      }
+    } catch (error) {
+      if (error instanceof AiProviderError) throw error;
+      throw new AiProviderError(
+        "AI_PROVIDER_ERROR",
+        error instanceof Error ? error.message : "AI stream failed",
+      );
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   async generateStructured<T>(input: GenerateInput): Promise<StructuredResult<T>> {
-    const result = await this.generate(input);
+    const reply = await this.postChat(input, undefined, { structured: true });
+    const choice = reply.choices?.[0];
+    const text = choice?.message?.content ?? "";
+    const usage: Usage = {
+      promptTokens: reply.usage?.prompt_tokens ?? 0,
+      completionTokens: reply.usage?.completion_tokens ?? 0,
+      totalTokens: reply.usage?.total_tokens ?? 0,
+    };
+    const result = {
+      text,
+      usage,
+      model: reply.model ?? this.modelId(input.model),
+    };
     let data: T;
     try {
-      data = JSON.parse(result.text) as T;
+      data = parseJsonObjectReply(text) as T;
     } catch {
       throw new AiProviderError(
         "AI_INVALID_STRUCTURED_OUTPUT",
@@ -1347,13 +1762,30 @@ export class ModelRegistry {
   }
 }
 
+/** True when the base URL points at a local Ollama server (loopback :11434). */
+function isLocalOllamaUrl(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const url = new URL(baseUrl);
+    return (
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1") &&
+      url.port === "11434"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function createRegistry(config: AiConfig): { registry: ModelRegistry; active: AiProvider } {
   const test = new TestAiProvider();
+  const localOllama = isLocalOllamaUrl(config.openaiBaseUrl);
   const openai = new OpenAiCompatibleProvider(
     config.openaiApiKey ?? "",
     config.openaiBaseUrl ?? "https://api.openai.com/v1",
     config.defaultModel ?? "gpt-4o-mini",
-    config.timeoutMs ?? 60000,
+    // Local 9B inference is far slower than a hosted API; give loopback
+    // Ollama a generous default timeout when none is configured.
+    config.timeoutMs ?? (localOllama ? 180000 : 60000),
     config.maxRetries ?? 2,
   );
   const anthropic = new StubProvider("anthropic", "Anthropic");
@@ -1368,7 +1800,15 @@ export function createRegistry(config: AiConfig): { registry: ModelRegistry; act
     active = anthropic.isConfigured() ? anthropic : test;
   } else if (wanted === "google") {
     active = google.isConfigured() ? google : test;
-  } else if (openai.isConfigured()) {
+  } else if (localOllama && openai.isConfigured()) {
+    // Ollama local default: AI_PROVIDER unset, but the base URL points at a
+    // loopback Ollama and a (placeholder) key is present — the developer
+    // intends the local model. Without env at all (CI/unit tests) we keep
+    // the deterministic test provider below.
+    active = openai;
+  } else if (openai.isConfigured() && (config.openaiBaseUrl ?? "").trim().length > 0) {
+    // Existing behaviour: an explicitly configured base URL + key selects
+    // the OpenAI-compatible provider even without AI_PROVIDER.
     active = openai;
   }
   return { registry, active };

@@ -907,39 +907,123 @@ export class ResearchService {
   private async generatePlan(session: SessionRow): Promise<ResearchPlan> {
     const limits = toLimits(session.limitsJson);
     const scopeFields = sessionScopeFields(session);
-    const result = await this.ai.generateStructured({
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a product research planner. Return ONLY JSON for a bounded investigation plan. " +
-            "Each step names only allowed tools, questions to answer, source types, dependencies, " +
-            "expected outputs, and completion criteria. Never invent facts or metrics.",
-        },
-        {
-          role: "user",
-          content: [
-            `Research session: ${session.title}`,
-            `Research question: ${session.question}`,
-            `Capability: ${session.capability}`,
-            `Depth: ${session.depth}`,
-            `Geography scope: ${session.geographicScope ?? "not stated"}`,
-            `Industry scope: ${session.industryScope ?? "not stated"}`,
-            `Time scope: ${session.timeScope ?? "not stated"}`,
-            `Boundaries: ${session.scope ?? "none stated"}`,
-            `Limits: maxSources=${limits.maxSources}, maxToolCalls=${limits.maxToolCalls}, maxFindings=${limits.maxFindings}, maxDurationMs=${limits.maxDurationMs}, tokenBudget=${limits.tokenBudget}`,
-            `Allowed tools: ${PLAN_TOOL_HINT}`,
-            "RESEARCH_PLAN_JSON_REQUEST",
-          ].join("\n"),
-        },
-      ],
-    });
-    const raw =
-      result.data && typeof result.data === "object"
-        ? { ...(result.data as Record<string, unknown>), ...scopeFields }
-        : null;
-    const parsed = researchPlanSchema.safeParse(raw);
-    if (!parsed.success) {
+    const systemPrompt =
+      "You are a product research planner. Return ONLY JSON for a bounded investigation plan. " +
+      "Each step names only allowed tools, questions to answer, source types, dependencies, " +
+      "expected outputs, and completion criteria. Never invent facts or metrics.";
+    const userPrompt = [
+      `Research session: ${session.title}`,
+      `Research question: ${session.question}`,
+      `Capability: ${session.capability}`,
+      `Depth: ${session.depth}`,
+      `Geography scope: ${session.geographicScope ?? "not stated"}`,
+      `Industry scope: ${session.industryScope ?? "not stated"}`,
+      `Time scope: ${session.timeScope ?? "not stated"}`,
+      `Boundaries: ${session.scope ?? "none stated"}`,
+      `Limits: maxSources=${limits.maxSources}, maxToolCalls=${limits.maxToolCalls}, maxFindings=${limits.maxFindings}, maxDurationMs=${limits.maxDurationMs}, tokenBudget=${limits.tokenBudget}`,
+      `Allowed tools: ${PLAN_TOOL_HINT}`,
+      "RESEARCH_PLAN_SHAPE: return exactly one JSON object with this shape and no extra keys:",
+      [
+        "{",
+        '  "summary": "1-2 sentence plan summary",',
+        '  "inScope": ["..."],',
+        '  "outOfScope": ["..."],',
+        '  "missingInformation": [],',
+        '  "steps": [',
+        "    {",
+        '      "id": "step-1",',
+        '      "objective": "short step goal",',
+        `      "capability": "${session.capability}",`,
+        '      "requiredTools": ["knowledge.search"],',
+        '      "expectedOutput": "short result",',
+        '      "completionCondition": "short done-when",',
+        '      "questions": ["question this step answers"],',
+        '      "sourceTypes": ["WEB"],',
+        '      "dependencies": [],',
+        '      "expectedOutputs": ["..."],',
+        '      "completionCriteria": ["..."]',
+        "    }",
+        "  ],",
+        '  "searchQueries": ["web search query one", "web search query two"],',
+        '  "coverageCriteria": ["criterion one", "criterion two"],',
+        '  "budget": {"estimatedSources": 20, "estimatedToolCalls": 30, "tokenBudget": 4000, "timeLimitMs": 600000}',
+        "}",
+      ].join("\n"),
+      "Rules: 2-4 steps; step ids step-1, step-2, ...; dependencies only earlier step ids; " +
+        "requiredTools entries must come only from the Allowed tools list; capability is the session capability " +
+        "shown above; keep every string short (objective under 200 characters); budget numbers are integers " +
+        "within the stated limits. Copy the brackets exactly: inScope, outOfScope, missingInformation, " +
+        "searchQueries, coverageCriteria, questions, sourceTypes, dependencies, expectedOutputs and " +
+        'completionCriteria are JSON ARRAYS of strings like ["..."], never one bare string. ' +
+        "searchQueries and coverageCriteria are TOP-LEVEL keys beside steps, never inside a step. " +
+        "Every step has its own objective. Never invent facts or metrics.",
+      "RESEARCH_PLAN_JSON_REQUEST",
+    ].join("\n");
+    // Local 9B-class models often miss the strict shape on the first pass;
+    // bounded repair rounds with the validator feedback are strictly
+    // better than failing the whole plan (Ollama E2E hardening, 3.5).
+    let parsed: ReturnType<typeof researchPlanSchema.safeParse> | null = null;
+    let feedback: string[] = [];
+    for (let attempt = 0; attempt < 3 && !parsed?.success; attempt++) {
+      if (attempt > 0) {
+        console.warn(
+          `[research-plan] schema mismatch, repair ${attempt}/2: ${feedback.join("; ").slice(0, 400)}`,
+        );
+      }
+      let result: Awaited<ReturnType<typeof this.ai.generateStructured>>;
+      try {
+        result = await this.ai.generateStructured({
+          // Cap completion tokens: an uncapped local model can ramble past
+          // the provider timeout on a repair round (observed in Ollama E2E).
+          maxTokens: 6000,
+          messages: [
+            { role: "system", content: systemPrompt },
+            {
+              role: "user",
+              content:
+                feedback.length > 0
+                  ? `${userPrompt}\n\nYour previous reply was invalid:\n${feedback.join("\n")}\nReturn corrected JSON only.`
+                  : userPrompt,
+            },
+          ],
+        });
+      } catch (error) {
+        // Transport-level structured failures (unparseable reply, provider
+        // error) never reach schema validation; treat them as a repair
+        // round with compactness guidance instead of failing the plan.
+        const code =
+          error !== null &&
+          typeof error === "object" &&
+          "code" in error &&
+          typeof (error as { code?: unknown }).code === "string"
+            ? (error as { code: string }).code
+            : "AI_PROVIDER_ERROR";
+        if (attempt >= 2) throw error;
+        feedback = [
+          `Previous reply was not usable (${code}). Return ONLY one compact JSON object: ` +
+            "2-3 steps, every string under 200 characters, arrays where the shape shows arrays.",
+        ];
+        continue;
+      }
+      const raw =
+        result.data && typeof result.data === "object"
+          ? { ...(result.data as Record<string, unknown>), ...scopeFields }
+          : null;
+      parsed = researchPlanSchema.safeParse(raw);
+      if (!parsed.success) {
+        feedback = parsed.error.issues.map(
+          (issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`,
+        );
+        continue;
+      }
+      try {
+        validatePlanGraph(parsed.data.steps);
+      } catch (error) {
+        feedback = [error instanceof Error ? error.message : "invalid step graph"];
+        parsed = null;
+      }
+    }
+    if (!parsed?.success) {
       throw new BadRequestException("AI planning returned an invalid plan. Nothing was saved.");
     }
     validatePlanGraph(parsed.data.steps);

@@ -36,6 +36,24 @@ const SYSTEM_CONTRACT = [
 ].join(" ");
 
 /**
+ * Explicit output shapes (Ollama validation Phase 3): without them a real
+ * model invents its own report structure (no `sections`) that the schema
+ * rejects. Proven against mimo-v2.6:9b — schema-exact reply in ~8s vs an
+ * 82s invented shape without the block.
+ */
+const DOCUMENT_SHAPE = [
+  "Required JSON shape (exact field names):",
+  '{"title":"Document title","sections":[{"heading":"Section heading","level":2,"paragraphs":["First paragraph text."]}],"references":[{"label":"Source title"}],"assumptions":["..."]}',
+  "Each section must use paragraphs (array of strings), never a single content string. level is 1, 2, or 3. Keep 2-4 sections, 1-3 short paragraphs each.",
+  "Every section is an object {heading, level, paragraphs} and every reference is an object {label} — never plain strings inside those arrays.",
+].join("\n");
+
+const SECTION_SHAPE = [
+  'Required JSON shape: {"paragraphs":["Paragraph text.","Another paragraph."]}',
+  "1-3 short paragraphs as plain strings.",
+].join("\n");
+
+/**
  * 3.4.6: AI document generation. Produces a preview DTO only — nothing
  * is persisted until the client saves it through the normal documents
  * API (preview-before-save). Context comes from the existing Stage 3.2
@@ -121,17 +139,37 @@ export class DocumentGenerationService {
         ].join("\n")
       : "";
 
-    const result = await this.ai.generateStructured({
-      messages: [
-        { role: "system", content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
-        {
-          role: "user",
-          content: `${context.userPrompt}${templateInstruction}\n${GENERATE_MARKER}`,
-        },
-      ],
-    });
-
-    const parsed = generateDocumentOutputSchema.safeParse(result.data);
+    const messages = [
+      { role: "system" as const, content: `${SYSTEM_CONTRACT}\n\n${context.systemPrompt}` },
+      {
+        role: "user" as const,
+        content: `${context.userPrompt}${templateInstruction}\n${DOCUMENT_SHAPE}\n${GENERATE_MARKER}`,
+      },
+    ];
+    let result = await this.ai.generateStructured({ messages });
+    let parsed = generateDocumentOutputSchema.safeParse(result.data);
+    // Ollama validation Phase 3: local models deviate stochastically
+    // (measured ~50% clean first-try for this prompt on MiMo; failures are
+    // type slips like string sections/references). Three bounded repair
+    // rounds feed validation issues back; schemas stay strict, nothing
+    // persists on final failure.
+    for (let attempt = 0; attempt < 3 && !parsed.success; attempt++) {
+      const issues = parsed.error.issues
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ")
+        .slice(0, 800);
+      console.warn(`[doc-gen] schema mismatch, repair ${attempt + 1}/3: ${issues}`);
+      result = await this.ai.generateStructured({
+        messages: [
+          ...messages,
+          {
+            role: "user" as const,
+            content: `Your previous JSON failed validation (${issues}). Return corrected JSON only, exactly the required shape, no prose. Every section must be an object {"heading","level","paragraphs"} and every reference an object {"label"} — never plain strings.`,
+          },
+        ],
+      });
+      parsed = generateDocumentOutputSchema.safeParse(result.data);
+    }
     if (!parsed.success) {
       throw new BadRequestException(
         "AI generation returned an invalid document structure. Nothing was saved.",
@@ -214,6 +252,7 @@ export class DocumentGenerationService {
             `Section heading: ${input.heading}`,
             `Instruction: ${instruction}`,
             referencedContext ? `Referenced context:\n${referencedContext}` : "",
+            SECTION_SHAPE,
             GENERATE_MARKER,
           ]
             .filter(Boolean)
