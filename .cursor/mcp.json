@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "serena": {
+      "type": "stdio",
+      "command": "C:\\Users\\bhuwan.bhawarlal\\.local\\bin\\serena.exe",
+      "args": [
+        "start-mcp-server",
+        "--context",
+        "ide",
+        "--project",
+        "C:/Users/bhuwan.bhawarlal/Desktop/projects/silicon",
+        "--enable-web-dashboard",
+        "false",
+        "--open-web-dashboard",
+        "false"
+      ]
+    },
+    "headroom": {
+      "type": "stdio",
+      "command": "C:\\Users\\bhuwan.bhawarlal\\.local\\bin\\headroom.exe",
+      "args": ["mcp", "serve", "--proxy-url", "http://127.0.0.1:8787"]
+    }
+  }
+}
