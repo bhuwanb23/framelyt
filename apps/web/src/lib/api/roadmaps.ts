@@ -9,6 +9,14 @@ import type {
   CreateRoadmapDependencyInput,
   RoadmapDependencyAnalysis,
   RoadmapDependencyDto,
+  RoadmapPrioritizationInput,
+  RoadmapPrioritizationPreview,
+  RoadmapRanking,
+  CapacityEntryDto,
+  CapacityPlanDto,
+  CapacityWorkload,
+  CreateCapacityEntryInput,
+  CreateCapacityPlanInput,
   CreateRoadmapFromRequirementsInput,
   CreateRoadmapInput,
   CreateRoadmapItemInput,
@@ -206,4 +214,51 @@ export function getRoadmapDependencyAnalysis(
   roadmapId: string,
 ): Promise<RoadmapDependencyAnalysis> {
   return apiFetch<RoadmapDependencyAnalysis>(`/roadmaps/${roadmapId}/dependency-analysis`);
+}
+
+export function prioritizeRoadmapItem(
+  itemId: string,
+  input: RoadmapPrioritizationInput,
+): Promise<RoadmapItemDto> {
+  return apiFetch<RoadmapItemDto>(`/roadmap-items/${itemId}/prioritize`, json(input));
+}
+
+export function previewRoadmapPrioritization(
+  roadmapId: string,
+  input: RoadmapPrioritizationInput,
+): Promise<RoadmapPrioritizationPreview> {
+  return apiFetch<RoadmapPrioritizationPreview>(
+    `/roadmaps/${roadmapId}/prioritize-preview`,
+    json(input),
+  );
+}
+
+export function getRoadmapRanking(roadmapId: string): Promise<RoadmapRanking> {
+  return apiFetch<RoadmapRanking>(`/roadmaps/${roadmapId}/ranking`);
+}
+
+export function createCapacityPlan(
+  projectId: string,
+  input: CreateCapacityPlanInput,
+): Promise<CapacityPlanDto> {
+  return apiFetch<CapacityPlanDto>(`/projects/${projectId}/capacity-plans`, json(input));
+}
+
+export function listCapacityPlans(projectId: string): Promise<CapacityPlanDto[]> {
+  return apiFetch<CapacityPlanDto[]>(`/projects/${projectId}/capacity-plans`);
+}
+
+export function createCapacityEntry(
+  planId: string,
+  input: CreateCapacityEntryInput,
+): Promise<CapacityEntryDto> {
+  return apiFetch<CapacityEntryDto>(`/capacity-plans/${planId}/entries`, json(input));
+}
+
+export function listCapacityEntries(planId: string): Promise<CapacityEntryDto[]> {
+  return apiFetch<CapacityEntryDto[]>(`/capacity-plans/${planId}/entries`);
+}
+
+export function getCapacityWorkload(planId: string): Promise<CapacityWorkload> {
+  return apiFetch<CapacityWorkload>(`/capacity-plans/${planId}/workload`);
 }

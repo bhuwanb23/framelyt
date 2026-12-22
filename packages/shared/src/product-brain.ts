@@ -19,6 +19,7 @@ import {
   roadmapItemTypeSchema,
   roadmapPlanningHorizonSchema,
 } from "./roadmaps/core.js";
+import { roadmapPrioritizationSchema } from "./roadmaps/prioritization.js";
 
 // Phase 2.2: Product Brain contracts.
 // One common identity for every knowledge type. Strict per-type payloads in code.
@@ -181,6 +182,7 @@ export const roadmapItemPayloadSchema = z
     dateConfidence: dateConfidenceSchema.optional(),
     dateApproved: z.boolean().optional(),
     readinessCriteria: z.array(readinessCriterionSchema).max(50).optional(),
+    prioritization: roadmapPrioritizationSchema.optional(),
   })
   .strict();
 

@@ -17,9 +17,11 @@ import {
 } from "@/lib/api/roadmaps";
 import { RoadmapsAiPanel } from "./roadmaps-ai-panel";
 import { RoadmapsCreationPanel } from "./roadmaps-creation-panel";
+import { RoadmapsCapacityPanel } from "./roadmaps-capacity-panel";
 import { RoadmapsDependenciesPanel } from "./roadmaps-dependencies-panel";
 import { RoadmapsItemLinksPanel } from "./roadmaps-item-links-panel";
 import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
+import { RoadmapsPrioritizationPanel } from "./roadmaps-prioritization-panel";
 import { RoadmapsViewsPanel } from "./roadmaps-views-panel";
 
 const ITEM_TYPES: RoadmapItemType[] = [
@@ -396,6 +398,16 @@ export function RoadmapsWorkspace() {
             if (selectedRoadmapId) await loadItems(selectedRoadmapId);
           }}
         />
+
+        <RoadmapsPrioritizationPanel
+          item={selectedItem}
+          onChanged={async () => {
+            await loadRoadmaps();
+            if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+          }}
+        />
+
+        <RoadmapsCapacityPanel projectId={projectId} items={items} />
       </div>
 
       <RoadmapsViewsPanel

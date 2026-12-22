@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, timestampSchema } from "../schemas.js";
+import { roadmapPrioritizationSchema } from "./prioritization.js";
 
 // Stage 3.9.1/3.9.2: Roadmap domain contracts. Canonical identity lives on
 // ProductEntity rows (types ROADMAP / ROADMAP_ITEM); payload extensions in
@@ -97,6 +98,7 @@ export const roadmapItemDtoSchema = z
     dateConfidence: dateConfidenceSchema.nullable(),
     dateApproved: z.boolean(),
     readinessCriteria: z.array(readinessCriterionSchema).max(50),
+    prioritization: roadmapPrioritizationSchema.nullable(),
     /** Derived from Relationship rows (Wave D writes; read view from Wave A is []). */
     dependencyIds: z.array(idSchema).max(500),
     /** Derived requirement links (Wave C); empty until linked. */
@@ -166,6 +168,7 @@ export const createRoadmapItemInputSchema = z
     targetDate: timestampSchema.optional(),
     committedDate: timestampSchema.optional(),
     dateConfidence: dateConfidenceSchema.optional(),
+    prioritization: roadmapPrioritizationSchema.optional(),
   })
   .strict();
 export type CreateRoadmapItemInput = z.infer<typeof createRoadmapItemInputSchema>;
@@ -188,6 +191,7 @@ export const updateRoadmapItemInputSchema = z
     dateConfidence: dateConfidenceSchema.nullable().optional(),
     dateApproved: z.boolean().optional(),
     readinessCriteria: z.array(readinessCriterionSchema).max(50).optional(),
+    prioritization: roadmapPrioritizationSchema.nullable().optional(),
     expectedVersion: z.number().int().min(1),
   })
   .strict();

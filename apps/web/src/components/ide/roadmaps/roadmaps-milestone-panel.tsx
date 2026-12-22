@@ -45,8 +45,8 @@ export function RoadmapsMilestonePanel({
     setConfidence(item.dateConfidence ?? "");
     setApproved(item.dateApproved);
     setCriteria(item.readinessCriteria);
-    setMessage(null);
-    setError(null);
+    // Note: message/error intentionally not cleared here — a version bump
+    // from the parent reload would erase the just-set save confirmation.
   }, [item?.id, item?.version]);
 
   if (!item) {

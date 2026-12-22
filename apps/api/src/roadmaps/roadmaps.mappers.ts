@@ -1,4 +1,10 @@
-import type { RoadmapDto, RoadmapItemDto, RoadmapPlanningHorizon } from "@onesource/shared";
+import {
+  roadmapPrioritizationSchema,
+  type RoadmapDto,
+  type RoadmapItemDto,
+  type RoadmapPlanningHorizon,
+  type RoadmapPrioritization,
+} from "@onesource/shared";
 
 /**
  * Stage 3.9: ProductEntity row -> DTO mapping for ROADMAP / ROADMAP_ITEM.
@@ -100,6 +106,11 @@ export function toRoadmapDto(row: RoadmapEntityRow): RoadmapDto {
   } as RoadmapDto;
 }
 
+function prioritizationOf(value: unknown): RoadmapPrioritization | null {
+  const parsed = roadmapPrioritizationSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 export function toRoadmapItemDto(
   row: RoadmapEntityRow,
   links: { dependencyIds: string[]; requirementIds: string[]; goalIds: string[] } = {
@@ -129,6 +140,7 @@ export function toRoadmapItemDto(
     dateConfidence: pickNullable(p.dateConfidence, ["LOW", "MEDIUM", "HIGH"] as const),
     dateApproved: p.dateApproved === true,
     readinessCriteria: readinessCriteria(p.readinessCriteria),
+    prioritization: prioritizationOf(p.prioritization),
     dependencyIds: links.dependencyIds,
     requirementIds: links.requirementIds,
     goalIds: links.goalIds,
