@@ -15,6 +15,8 @@ import {
   listRoadmaps,
   updateRoadmapItem,
 } from "@/lib/api/roadmaps";
+import { RoadmapsAiPanel } from "./roadmaps-ai-panel";
+import { RoadmapsCreationPanel } from "./roadmaps-creation-panel";
 
 const ITEM_TYPES: RoadmapItemType[] = [
   "INITIATIVE",
@@ -363,6 +365,22 @@ export function RoadmapsWorkspace() {
           )}
         </section>
       </div>
+
+      <RoadmapsCreationPanel
+        projectId={projectId}
+        selectedRoadmapId={selectedRoadmapId}
+        onChanged={async () => {
+          await loadRoadmaps();
+          if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+        }}
+      />
+      <RoadmapsAiPanel
+        projectId={projectId}
+        onChanged={async () => {
+          await loadRoadmaps();
+          if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+        }}
+      />
     </div>
   );
 }

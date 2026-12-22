@@ -178,6 +178,7 @@ model Project {
   requirementSavedFilters RequirementSavedFilter[]
   roadmapRevisions RoadmapRevision[]
   capacityPlans    CapacityPlan[]
+  roadmapTemplates RoadmapTemplate[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1373,6 +1374,23 @@ model CapacityEntry {
   @@index([capacityPlanId])
   @@index([userId])
   @@map("capacity_entries")
+}
+
+// Stage 3.9.4: user-saved custom roadmap templates (built-ins are code constants).
+model RoadmapTemplate {
+  id            String   @id @default(cuid())
+  projectId     String
+  workspaceId   String
+  name          String
+  definitionJson String
+  createdById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("roadmap_templates")
 }
 
 model RequirementBaseline {

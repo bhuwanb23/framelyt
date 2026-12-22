@@ -154,6 +154,11 @@ export const roadmapPayloadSchema = z
     planningHorizon: roadmapPlanningHorizonSchema.optional(),
     ownerId: idSchema.nullable().optional(),
     templateKey: z.string().trim().max(80).optional(),
+    // Stage 3.9.5: generation provenance + honesty markers set at apply time.
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    risks: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    missingInputs: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    hypothetical: z.boolean().optional(),
   })
   .strict();
 

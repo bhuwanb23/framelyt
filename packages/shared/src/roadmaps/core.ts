@@ -127,6 +127,11 @@ export const createRoadmapInputSchema = z
     description: z.string().trim().max(4000).optional(),
     planningHorizon: roadmapPlanningHorizonSchema.optional(),
     ownerId: idSchema.nullable().optional(),
+    // Generation provenance (3.9.5 apply path); absent for manual creation.
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    risks: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    missingInputs: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    hypothetical: z.boolean().optional(),
   })
   .strict();
 export type CreateRoadmapInput = z.infer<typeof createRoadmapInputSchema>;

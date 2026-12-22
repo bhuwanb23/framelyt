@@ -136,6 +136,10 @@ export class RoadmapsService {
     setOrDelete(base, "description", input.description);
     setOrDelete(base, "planningHorizon", input.planningHorizon);
     if (input.ownerId) base.ownerId = input.ownerId;
+    setOrDelete(base, "assumptions", input.assumptions);
+    setOrDelete(base, "risks", input.risks);
+    setOrDelete(base, "missingInputs", input.missingInputs);
+    setOrDelete(base, "hypothetical", input.hypothetical);
     const payload = parseEntityPayload("ROADMAP", base);
     const row = await prisma.productEntity.create({
       data: {
