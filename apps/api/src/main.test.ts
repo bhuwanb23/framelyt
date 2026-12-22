@@ -11871,4 +11871,241 @@ describe("API integration", () => {
       .send({ runId: null })
       .expect(404);
   }, 120000);
+  it("Subphase 3.10.2: task domain create/revise/link/archive/retrieve preserves identity and history, optimistic 409, viewer 403 / outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`task-owner-${stamp}@example.com`, "Task Owner");
+    const viewerEmail = `task-viewer-${stamp}@example.com`;
+    const outsiderEmail = `task-outsider-${stamp}@example.com`;
+    await register(viewerEmail, "Task Viewer");
+    await register(outsiderEmail, "Task Outsider");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Task WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Execution Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const epicRes = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Billing overhaul", kind: "EPIC", priority: "HIGH" })
+      .expect(201);
+    expect(epicRes.body.key).toBe("TASK-001");
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({
+        title: "Reset password flow",
+        kind: "TASK",
+        parentId: epicRes.body.id,
+        type: "BUG_FIX",
+        priority: "CRITICAL",
+        estimate: { value: 8, unit: "HOURS", uncertain: true },
+        acceptanceCriteria: ["Email arrives", "Link expires in 15m"],
+      })
+      .expect(201);
+    expect(created.body.key).toBe("TASK-002");
+    expect(created.body.status).toBe("BACKLOG");
+    expect(created.body.estimateUncertain).toBe(true);
+    expect(created.body.verified).toBe(false);
+    const taskId = created.body.id as string;
+
+    const revised = await api()
+      .patch(`/api/v1/tasks/${taskId}`)
+      .set("Cookie", owner)
+      .send({ title: "Reset password flow (revised)", version: created.body.version })
+      .expect(200);
+    expect(revised.body.title).toContain("revised");
+    expect(revised.body.version).toBe(created.body.version + 1);
+
+    await api()
+      .patch(`/api/v1/tasks/${taskId}`)
+      .set("Cookie", owner)
+      .send({ title: "Stale write", version: created.body.version })
+      .expect(409);
+
+    const linked = await api()
+      .post(`/api/v1/tasks/${taskId}/source-links`)
+      .set("Cookie", owner)
+      .send({ kind: "REQUIREMENT", id: "req-123", label: "Password reset requirement" })
+      .expect(201);
+    expect(linked.body.sourceLinks).toHaveLength(1);
+
+    const comment = await api()
+      .post(`/api/v1/tasks/${taskId}/comments`)
+      .set("Cookie", owner)
+      .send({ body: "Spike done, flow mapped" })
+      .expect(201);
+    expect(comment.body.body).toBe("Spike done, flow mapped");
+
+    const archived = await api()
+      .post(`/api/v1/tasks/${taskId}/archive`)
+      .set("Cookie", owner)
+      .send({})
+      .expect(201);
+    expect(archived.body.archivedAt).not.toBeNull();
+
+    const list = await api()
+      .get(`/api/v1/projects/${projectId}/tasks?archived=true`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(list.body.some((t: { id: string }) => t.id === taskId)).toBe(true);
+
+    const history = await api()
+      .get(`/api/v1/tasks/${taskId}/history`)
+      .set("Cookie", owner)
+      .expect(200);
+    const actions = (history.body as { action: string }[]).map((h) => h.action);
+    expect(actions).toContain("task.created");
+    expect(actions).toContain("task.updated");
+    expect(actions).toContain("task.archived");
+    expect(actions).toContain("task.commented");
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", viewer)
+      .send({ title: "Viewer attempt" })
+      .expect(403);
+    await api().get(`/api/v1/projects/${projectId}/tasks`).set("Cookie", outsider).expect(404);
+  });
+  it("Subphase 3.10.4: capture from requirement keeps navigable source link, duplicate guarded (409), bogus source 400, template fills type+criteria, viewer 403", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `cap-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Capture Owner");
+    const viewerEmail = `cap-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Capture Viewer");
+    const viewer = await signIn(viewerEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Capture WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Capture Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+    const requirement = await prisma.productEntity.create({
+      data: {
+        workspaceId,
+        projectId,
+        type: "REQUIREMENT",
+        title: "Users can reset their password",
+        createdBy: ownerUser!.id,
+      },
+    });
+
+    const captured = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/from-artifact`)
+      .set("Cookie", owner)
+      .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id, template: "feature" })
+      .expect(201);
+    expect(captured.body.title).toBe("Users can reset their password");
+    expect(captured.body.sourceLinks).toHaveLength(1);
+    expect(captured.body.sourceLinks[0].kind).toBe("REQUIREMENT");
+    expect(captured.body.sourceLinks[0].id).toBe(requirement.id);
+    expect(captured.body.acceptanceCriteria).toContain("Acceptance criteria defined");
+
+    const fetched = await api()
+      .get(`/api/v1/tasks/${captured.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(fetched.body.sourceLinks[0].id).toBe(requirement.id);
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/from-artifact`)
+      .set("Cookie", owner)
+      .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id, template: "feature" })
+      .expect(409);
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/from-artifact`)
+      .set("Cookie", owner)
+      .send({ sourceKind: "REQUIREMENT", sourceId: "does-not-exist" })
+      .expect(400);
+
+    const templated = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Crash on save", template: "bug-fix" })
+      .expect(201);
+    expect(templated.body.type).toBe("BUG_FIX");
+    expect(templated.body.acceptanceCriteria).toContain("Reproduced");
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/from-artifact`)
+      .set("Cookie", viewer)
+      .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id, title: "Viewer capture" })
+      .expect(403);
+  });
 });

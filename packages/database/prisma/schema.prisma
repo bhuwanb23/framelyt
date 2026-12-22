@@ -168,6 +168,10 @@ model Project {
   chatMemories    ChatConversationMemory[]
   researchSessions ResearchSession[]
   ideas            Idea[]
+  taskKeyCounter   Int      @default(0)
+  tasks            Task[]
+  executionMemberProfiles ExecutionMemberProfile[]
+  taskWorkflow     TaskWorkflow?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1278,4 +1282,166 @@ model IdeationComment {
   @@index([ideaId, createdAt])
   @@index([conceptId, createdAt])
   @@map("ideation_comments")
+}
+
+// Stage 3.10 Execution Studio models.
+model Task {
+  id                    String    @id @default(cuid())
+  key                   String
+  projectId             String
+  workspaceId           String
+  kind                  String    @default("TASK") // EPIC | TASK | SUBTASK
+  title                 String
+  description           String?
+  type                  String    @default("FEATURE_IMPLEMENTATION")
+  status                String    @default("BACKLOG")
+  priority              String    @default("MEDIUM")
+  priorityRank          Int       @default(0)
+  parentId              String?
+  assigneeId            String?
+  estimateValue         Float?
+  estimateUnit          String    @default("HOURS") // HOURS | DAYS | POINTS
+  estimateUncertain     Boolean   @default(false)
+  dueDate               DateTime?
+  acceptanceCriteriaJson String   @default("[]")
+  sourceLinksJson       String    @default("[]")
+  archivedAt            DateTime?
+  version               Int       @default(0)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  project          Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent           Task?            @relation("TaskChildren", fields: [parentId], references: [id], onDelete: SetNull)
+  children         Task[]           @relation("TaskChildren")
+  dependenciesFrom TaskDependency[] @relation("FromTask")
+  dependenciesTo   TaskDependency[] @relation("ToTask")
+  assignments      TaskAssignment[]
+  estimates        TaskEstimate[]
+  verifications    TaskVerification[]
+  comments         TaskComment[]
+  activities       TaskActivity[]
+
+  @@unique([projectId, key])
+  @@index([projectId, status])
+  @@index([parentId])
+  @@map("tasks")
+}
+
+model TaskDependency {
+  id         String   @id @default(cuid())
+  fromTaskId String
+  toTaskId   String
+  type       String   @default("BLOCKS") // BLOCKS | RELATES_TO | DUPLICATES | SUPERSEDES
+  createdById String
+  createdAt  DateTime @default(now())
+
+  fromTask Task @relation("FromTask", fields: [fromTaskId], references: [id], onDelete: Cascade)
+  toTask   Task @relation("ToTask", fields: [toTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([fromTaskId, toTaskId, type])
+  @@index([toTaskId])
+  @@map("task_dependencies")
+}
+
+model TaskAssignment {
+  id          String   @id @default(cuid())
+  taskId      String
+  userId      String
+  assignedById String
+  assignedAt  DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@index([userId])
+  @@map("task_assignments")
+}
+
+model TaskEstimate {
+  id         String   @id @default(cuid())
+  taskId     String
+  value      Float?
+  unit       String   @default("HOURS")
+  uncertain  Boolean  @default(false)
+  createdById String
+  createdAt  DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@map("task_estimates")
+}
+
+model TaskVerification {
+  id                    String   @id @default(cuid())
+  taskId                String
+  method                String   @default("MANUAL_REVIEW")
+  evidence              String
+  reviewerId            String?
+  result                String   @default("NOT_STARTED")
+  criteriaSnapshotJson  String   @default("[]")
+  createdById           String
+  createdAt             DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@map("task_verifications")
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskActivity {
+  id         String   @id @default(cuid())
+  taskId     String
+  actorId    String
+  action     String
+  beforeJson String?
+  afterJson  String?
+  createdAt  DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@map("task_activities")
+}
+
+model ExecutionMemberProfile {
+  id                   String   @id @default(cuid())
+  projectId            String
+  userId               String
+  capacityHoursPerWeek Float?
+  skillsJson           String   @default("[]")
+  unavailableJson      String   @default("[]")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("execution_member_profiles")
+}
+
+model TaskWorkflow {
+  id             String   @id @default(cuid())
+  projectId      String   @unique
+  statesJson     String   @default("[]")
+  transitionsJson String  @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("task_workflows")
 }
