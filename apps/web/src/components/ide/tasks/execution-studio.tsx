@@ -2,21 +2,63 @@
 
 import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
 import {
+  computeRollup,
+  DEFAULT_TASK_WORKFLOW,
+  ESTIMATE_UNIT_VALUES,
+  isValidTransition,
+  TASK_PRIORITY_VALUES,
+  TASK_SOURCE_KIND_VALUES,
   TASK_STATUS_VALUES,
   TASK_TEMPLATES,
+  TASK_TYPE_VALUES,
+  TASK_VERIFICATION_RESULT_VALUES,
+  upstreamBlockers,
+  VERIFICATION_METHOD_VALUES,
+  type EstimateUnit,
+  type MemberDto,
+  type TaskActivityDto,
+  type AssignmentSuggestion,
+  type TaskCommentDto,
+  type TaskDependencyDto,
   type TaskDto,
+  type TaskSourceKind,
   type TaskStatus,
+  type TaskVerificationDto,
+  type TaskVerificationResult,
+  type VerificationMethod,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { cn } from "@/lib/utils";
 import {
+  addTaskComment,
   archiveTask,
   createTask,
+  createDependency,
+  createVerification,
   createTaskFromArtifact,
+  decomposeConfirm,
+  decomposePreview,
+  getAssignmentSuggestions,
+  getBacklog,
+  getCapacity,
+  getDuplicates,
+  getTask,
+  getTaskHistory,
+  linkTaskSource,
+  listDependencies,
+  listTaskComments,
   listTasks,
+  listVerifications,
+  removeDependency,
+  reorderTasks,
   transitionTask,
+  unlinkTaskSource,
+  updateTask,
+  type BacklogEntry,
+  type DecompositionPreview,
 } from "@/lib/api/tasks";
+import { apiFetch } from "@/lib/api-client";
 
 /**
  * Stage 3.10.3: Execution Studio.
@@ -42,13 +84,46 @@ export function ExecutionStudio(): JSX.Element {
   const requirements = entities.filter((e) => e.type === "REQUIREMENT");
   const [templateId, setTemplateId] = useState("");
   const [captureReqId, setCaptureReqId] = useState("");
+  const [preview, setPreview] = useState<DecompositionPreview | null>(null);
+  const [acceptedIdx, setAcceptedIdx] = useState<Set<number>>(new Set());
+  const [decomposing, setDecomposing] = useState(false);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [view, setView] = useState<"list" | "board">("list");
+  const [view, setView] = useState<"list" | "board" | "backlog">("list");
+  const [backlogItems, setBacklogItems] = useState<BacklogEntry[]>([]);
+  const [backlogSearch, setBacklogSearch] = useState("");
+  const [duplicateClusters, setDuplicateClusters] = useState<
+    { normalizedTitle: string; tasks: { id: string; key: string; title: string }[] }[]
+  >([]);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (view !== "backlog" || !projectId) return;
+    let alive = true;
+    void getBacklog(projectId)
+      .then((b) => alive && setBacklogItems(b))
+      .catch(() => undefined);
+    void getDuplicates(projectId)
+      .then((d) => alive && setDuplicateClusters(d))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [view, projectId, tasks]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [capacityRows, setCapacityRows] = useState<
+    {
+      userId: string;
+      name: string;
+      capacityHoursPerWeek: number | null;
+      workloadHours: number;
+      overAllocated: boolean;
+      skills: string[];
+    }[]
+  >([]);
 
   const reload = useCallback(async () => {
     if (!projectId) return;
@@ -59,6 +134,9 @@ export function ExecutionStudio(): JSX.Element {
         listTasks(projectId, { archived: "true" }),
       ]);
       setTasks([...active, ...archived]);
+      void getCapacity(projectId)
+        .then(setCapacityRows)
+        .catch(() => undefined);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load tasks");
@@ -80,6 +158,25 @@ export function ExecutionStudio(): JSX.Element {
 
   const selected = tasks.find((t) => t.id === selectedId) ?? null;
 
+  // 3.10.6: hierarchy depth (parent chain) + leaf rollups for the explorer.
+  const depthById = useMemo(() => {
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const depth = (t: TaskDto): number => {
+      let d = 0;
+      let cur: TaskDto | undefined = t;
+      const seen = new Set<string>();
+      while (cur?.parentId && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        d += 1;
+        cur = byId.get(cur.parentId);
+      }
+      return d;
+    };
+    return new Map(tasks.map((t) => [t.id, depth(t)]));
+  }, [tasks]);
+
+  const rollupFor = useCallback((taskId: string) => computeRollup(tasks, taskId), [tasks]);
+
   async function handleCreate(): Promise<void> {
     const text = title.trim();
     if (!text || !projectId || creating) return;
@@ -99,24 +196,6 @@ export function ExecutionStudio(): JSX.Element {
       setError(err instanceof Error ? err.message : "Could not create task");
     } finally {
       setCreating(false);
-    }
-  }
-
-  async function handleTransition(task: TaskDto, toStatus: TaskStatus): Promise<void> {
-    try {
-      const updated = await transitionTask(task.id, { toStatus, version: task.version });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Transition failed");
-    }
-  }
-
-  async function handleArchive(task: TaskDto): Promise<void> {
-    try {
-      const updated = await archiveTask(task.id);
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Archive failed");
     }
   }
 
@@ -172,6 +251,12 @@ export function ExecutionStudio(): JSX.Element {
                     {t.key}
                   </span>{" "}
                   {t.title}
+                  {t.kind === "EPIC" && rollupFor(t.id).total > 0 ? (
+                    <span className="text-xs" style={{ color: "var(--muted)" }}>
+                      {" "}
+                      ({rollupFor(t.id).percent}%)
+                    </span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -199,6 +284,14 @@ export function ExecutionStudio(): JSX.Element {
               className={cn("rounded border px-2 py-1", view === "board" && "font-semibold")}
             >
               Board
+            </button>
+            <button
+              type="button"
+              data-testid="view-backlog"
+              onClick={() => setView("backlog")}
+              className={cn("rounded border px-2 py-1", view === "backlog" && "font-semibold")}
+            >
+              Backlog
             </button>
           </div>
         </div>
@@ -284,6 +377,149 @@ export function ExecutionStudio(): JSX.Element {
           </button>
         </div>
 
+        {/* 3.10.5: AI decomposition preview-first panel. */}
+        <div className="mt-4 rounded border p-3" data-testid="decompose-panel">
+          <p className="font-medium">AI decomposition</p>
+          <p className="text-xs" style={{ color: "var(--muted)" }}>
+            Preview proposes tasks from the selected requirement — nothing is created until you
+            confirm. AI-invented owners/deadlines are stripped server-side.
+          </p>
+          <button
+            type="button"
+            data-testid="decompose-preview-button"
+            disabled={!captureReqId || !projectId || decomposing}
+            onClick={() => {
+              void (async () => {
+                setDecomposing(true);
+                try {
+                  const result = await decomposePreview(projectId, {
+                    sourceKind: "REQUIREMENT",
+                    sourceId: captureReqId,
+                  });
+                  setPreview(result);
+                  setAcceptedIdx(
+                    new Set(
+                      result.proposals
+                        .map((p, i) => (p.duplicateOfKey ? -1 : i))
+                        .filter((i) => i >= 0),
+                    ),
+                  );
+                  setError(null);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Decomposition failed");
+                } finally {
+                  setDecomposing(false);
+                }
+              })();
+            }}
+            className="mt-2 rounded border px-3 py-1.5 disabled:opacity-50"
+          >
+            Preview decomposition
+          </button>
+
+          {preview ? (
+            <div data-testid="decompose-preview" className="mt-3">
+              {preview.assumptions.length > 0 ? (
+                <ul className="list-disc pl-5 text-xs" style={{ color: "var(--muted)" }}>
+                  {preview.assumptions.map((a, i) => (
+                    <li key={i}>{a}</li>
+                  ))}
+                </ul>
+              ) : null}
+              <div className="mt-2 flex flex-col gap-1">
+                {preview.proposals.map((p, i) => (
+                  <label
+                    key={i}
+                    data-testid={`proposal-${i}`}
+                    className="flex items-start gap-2 rounded border px-2 py-1"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={acceptedIdx.has(i)}
+                      disabled={!!p.duplicateOfKey}
+                      onChange={(e) =>
+                        setAcceptedIdx((prev) => {
+                          const next = new Set(prev);
+                          if (e.target.checked) next.add(i);
+                          else next.delete(i);
+                          return next;
+                        })
+                      }
+                    />
+                    <span>
+                      {p.title}{" "}
+                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                        {p.type} · {p.required ? "required" : "suggested"}
+                        {p.uncertainEstimate ? " · estimate uncertain" : ""}
+                        {p.duplicateOfKey ? ` · duplicate of ${p.duplicateOfKey}` : ""}
+                      </span>
+                      {p.notes.map((n, j) => (
+                        <span key={j} className="block text-xs" style={{ color: "var(--muted)" }}>
+                          {n}
+                        </span>
+                      ))}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                data-testid="decompose-confirm-button"
+                disabled={acceptedIdx.size === 0 || !projectId}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const result = await decomposeConfirm(projectId, {
+                        proposals: preview.proposals
+                          .filter((_, i) => acceptedIdx.has(i))
+                          .map((p) => ({
+                            title: p.title,
+                            type: p.type,
+                            estimate: p.estimate,
+                            acceptanceCriteria: p.acceptanceCriteria,
+                            required: p.required,
+                            sourceLinks: preview.sourceLink ? [preview.sourceLink] : undefined,
+                          })),
+                      });
+                      setTasks((prev) => [...prev, ...result.created]);
+                      setPreview(null);
+                      setError(null);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Confirm failed");
+                    }
+                  })();
+                }}
+                className="mt-2 rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+              >
+                Create {acceptedIdx.size} task{acceptedIdx.size === 1 ? "" : "s"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {/* 3.10.11: team capacity at a glance. */}
+        {capacityRows.length > 0 ? (
+          <div className="mt-4 rounded border p-3" data-testid="capacity-panel">
+            <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+              TEAM CAPACITY (READY/IN_PROGRESS load)
+            </p>
+            <ul className="mt-1 flex flex-col gap-0.5 text-sm">
+              {capacityRows.map((r) => (
+                <li key={r.userId} data-testid={`capacity-${r.userId}`}>
+                  {r.name}: {r.workloadHours}h
+                  {r.capacityHoursPerWeek != null
+                    ? ` of ${r.capacityHoursPerWeek}h`
+                    : " (no capacity recorded)"}
+                  {r.overAllocated ? <span className="text-red-600"> · over capacity</span> : null}
+                  {r.skills.length ? (
+                    <span style={{ color: "var(--muted)" }}> · {r.skills.join(", ")}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         {error ? (
           <p role="alert" className="mt-2 text-red-600">
             {error}
@@ -296,7 +532,11 @@ export function ExecutionStudio(): JSX.Element {
             {tasks
               .filter((t) => !t.archivedAt)
               .map((t) => (
-                <div key={t.id} className="flex items-center gap-2">
+                <div
+                  key={t.id}
+                  className="flex items-center gap-2"
+                  style={{ paddingLeft: `${(depthById.get(t.id) ?? 0) * 18}px` }}
+                >
                   <div className="min-w-0 flex-1">{renderCard(t)}</div>
                   <span className="text-xs" style={{ color: "var(--muted)" }}>
                     {t.status}
@@ -333,42 +573,890 @@ export function ExecutionStudio(): JSX.Element {
           </div>
         ) : null}
 
-        {selected ? (
-          <section aria-label="Selected task" className="mt-6 rounded border p-3">
-            <p className="font-medium">
-              {selected.key} — {selected.title}
-            </p>
-            <p className="text-xs" style={{ color: "var(--muted)" }}>
-              {selected.kind} · {selected.type} · {selected.priority} · {selected.status}
-              {selected.verified ? " · VERIFIED" : " · not verified"}
-            </p>
-            {selected.description ? <p className="mt-1">{selected.description}</p> : null}
-            <div className="mt-2 flex flex-wrap gap-1">
-              {TASK_STATUS_VALUES.filter((s) => s !== selected.status).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  data-testid={`transition-${s}`}
-                  onClick={() => void handleTransition(selected, s)}
-                  className="rounded border px-2 py-1 text-xs"
-                >
-                  → {s.replace("_", " ")}
-                </button>
-              ))}
-              {!selected.archivedAt ? (
-                <button
-                  type="button"
-                  data-testid="task-archive-button"
-                  onClick={() => void handleArchive(selected)}
-                  className="rounded border px-2 py-1 text-xs"
-                >
-                  Archive
-                </button>
-              ) : null}
+        {view === "backlog" ? (
+          <div data-testid="backlog-view" className="mt-4">
+            <div className="flex items-center gap-2">
+              <p className="font-medium">Backlog</p>
+              <input
+                data-testid="backlog-search"
+                value={backlogSearch}
+                onChange={(e) => setBacklogSearch(e.target.value)}
+                placeholder="Filter backlog…"
+                aria-label="Filter backlog"
+                className="rounded border px-2 py-1 text-sm"
+              />
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Drag rows to reorder. Not-ready tasks list their unmet Definition of Ready items.
+              </span>
             </div>
-          </section>
+            <ol className="mt-2 flex flex-col gap-1">
+              {backlogItems
+                .filter(
+                  (e) =>
+                    !backlogSearch.trim() ||
+                    e.task.title.toLowerCase().includes(backlogSearch.trim().toLowerCase()),
+                )
+                .map((entry) => (
+                  <li
+                    key={entry.task.id}
+                    data-testid={`backlog-row-${entry.task.key}`}
+                    draggable
+                    onDragStart={() => setDraggedId(entry.task.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (!draggedId || draggedId === entry.task.id || !projectId) return;
+                      const from = backlogItems.findIndex((x) => x.task.id === draggedId);
+                      const to = backlogItems.findIndex((x) => x.task.id === entry.task.id);
+                      if (from < 0 || to < 0) return;
+                      const next = [...backlogItems];
+                      const [moved] = next.splice(from, 1);
+                      next.splice(to, 0, moved!);
+                      setBacklogItems(next);
+                      void reorderTasks(projectId, {
+                        orderedIds: next.map((x) => x.task.id),
+                      }).catch(() => {
+                        void getBacklog(projectId)
+                          .then(setBacklogItems)
+                          .catch(() => undefined);
+                      });
+                    }}
+                    className="flex cursor-grab items-center gap-2 rounded border px-2 py-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(entry.task.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
+                        {entry.task.key}
+                      </span>{" "}
+                      {entry.task.title}
+                    </button>
+                    {entry.readiness.ready ? (
+                      <span className="rounded bg-emerald-100 px-1 text-xs text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
+                        Ready
+                      </span>
+                    ) : (
+                      <span className="text-xs text-amber-600">
+                        Not ready: {entry.readiness.unmet.join("; ")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+            </ol>
+            {backlogItems.length === 0 ? (
+              <p style={{ color: "var(--muted)" }}>No backlog tasks.</p>
+            ) : null}
+            {duplicateClusters.length > 0 ? (
+              <div className="mt-4" data-testid="duplicate-clusters">
+                <p className="font-medium">Possible duplicates</p>
+                <ul className="mt-1 flex flex-col gap-0.5 text-sm">
+                  {duplicateClusters.map((c) => (
+                    <li key={c.normalizedTitle}>
+                      “{c.normalizedTitle}”: {c.tasks.map((t) => t.key).join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {selected ? (
+          <TaskEditorPanel
+            key={`${selected.id}:${selected.version}`}
+            task={selected}
+            allTasks={tasks}
+            workspaceId={ide.workspaceId}
+            onSaved={(updated) =>
+              setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+            }
+            onArchived={(updated) =>
+              setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+            }
+            onReload={async () => {
+              const fresh = await getTask(selected.id);
+              setTasks((prev) => prev.map((t) => (t.id === fresh.id ? fresh : t)));
+            }}
+          />
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * 3.10.8: task editor / detail workspace.
+ * All fields + source links + comments + activity. Save sends the optimistic
+ * version; a 409 surfaces a reload action instead of silently overwriting.
+ * Status changes go through the lifecycle endpoint (3.10.7 gates apply).
+ * Sprint field is shown disabled — sprints arrive in 3.10.13.
+ */
+function TaskEditorPanel({
+  task,
+  allTasks,
+  workspaceId,
+  onSaved,
+  onArchived,
+  onReload,
+}: {
+  task: TaskDto;
+  allTasks: TaskDto[];
+  workspaceId: string;
+  onSaved: (task: TaskDto) => void;
+  onArchived: (task: TaskDto) => void;
+  onReload: () => Promise<void>;
+}): JSX.Element {
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description ?? "");
+  const [type, setType] = useState<TaskDto["type"]>(task.type);
+  const [priority, setPriority] = useState<TaskDto["priority"]>(task.priority);
+  const [status, setStatus] = useState<TaskStatus>(task.status);
+  const [cancelReason, setCancelReason] = useState("");
+  const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
+  const [parentId, setParentId] = useState(task.parentId ?? "");
+  const [estimateValue, setEstimateValue] = useState(
+    task.estimateValue != null ? String(task.estimateValue) : "",
+  );
+  const [estimateUnit, setEstimateUnit] = useState<EstimateUnit>(task.estimateUnit);
+  const [estimateUncertain, setEstimateUncertain] = useState(task.estimateUncertain);
+  const [dueDate, setDueDate] = useState(task.dueDate ? task.dueDate.slice(0, 10) : "");
+  const [criteriaText, setCriteriaText] = useState(task.acceptanceCriteria.join("\n"));
+  const [members, setMembers] = useState<MemberDto[]>([]);
+  const [verifications, setVerifications] = useState<TaskVerificationDto[]>([]);
+  const [verMethod, setVerMethod] = useState<VerificationMethod>("MANUAL_REVIEW");
+  const [verResult, setVerResult] = useState<TaskVerificationResult>("PENDING");
+  const [verEvidence, setVerEvidence] = useState("");
+  const [verReviewer, setVerReviewer] = useState("");
+  const [suggestions, setSuggestions] = useState<AssignmentSuggestion[]>([]);
+  const [deps, setDeps] = useState<TaskDependencyDto[]>([]);
+  const [depTargetId, setDepTargetId] = useState("");
+  const [depDirection, setDepDirection] = useState<
+    "BLOCKS" | "BLOCKED_BY" | "RELATES_TO" | "DUPLICATES" | "SUPERSEDES"
+  >("BLOCKED_BY");
+  const [comments, setComments] = useState<TaskCommentDto[]>([]);
+  const [activity, setActivity] = useState<TaskActivityDto[]>([]);
+  const [commentText, setCommentText] = useState("");
+  const [linkKind, setLinkKind] = useState<TaskSourceKind>("REQUIREMENT");
+  const [linkId, setLinkId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    if (workspaceId) {
+      void apiFetch<MemberDto[]>(`/workspaces/${workspaceId}/members`)
+        .then((m) => alive && setMembers(m))
+        .catch(() => undefined);
+    }
+    void listTaskComments(task.id)
+      .then((c) => alive && setComments(c))
+      .catch(() => undefined);
+    void listVerifications(task.id)
+      .then((v) => alive && setVerifications(v))
+      .catch(() => undefined);
+    void listDependencies(task.id)
+      .then((d) => alive && setDeps(d))
+      .catch(() => undefined);
+    void getAssignmentSuggestions(task.id)
+      .then((s) => alive && setSuggestions(s))
+      .catch(() => undefined);
+    void getTaskHistory(task.id)
+      .then((h) => alive && setActivity(h))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [task.id, workspaceId]);
+
+  // Valid parent kinds for this task's kind (client-side convenience; the
+  // server revalidates on save).
+  const parentOptions = allTasks.filter((t) => {
+    if (t.id === task.id) return false;
+    if (task.kind === "EPIC") return false;
+    if (task.kind === "TASK") return t.kind === "EPIC";
+    return t.kind === "TASK";
+  });
+
+  async function handleSave(): Promise<void> {
+    setSaving(true);
+    setError(null);
+    setSavedNote(null);
+    setConflict(false);
+    try {
+      const parsedEstimate = estimateValue.trim() === "" ? undefined : Number(estimateValue);
+      const updated = await updateTask(task.id, {
+        title: title.trim() || task.title,
+        description,
+        type,
+        priority,
+        kind: task.kind,
+        assigneeId: assigneeId || null,
+        parentId: parentId || null,
+        estimate:
+          parsedEstimate == null || Number.isNaN(parsedEstimate)
+            ? { unit: estimateUnit, uncertain: estimateUncertain }
+            : { value: parsedEstimate, unit: estimateUnit, uncertain: estimateUncertain },
+        dueDate: dueDate ? new Date(`${dueDate}T00:00:00.000Z`).toISOString() : undefined,
+        clearDueDate: !dueDate && !!task.dueDate,
+        acceptanceCriteria: criteriaText
+          .split("\n")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        version: task.version,
+      });
+      let current = updated;
+      if (status !== task.status) {
+        try {
+          current = await transitionTask(task.id, {
+            toStatus: status,
+            version: updated.version,
+            reason: cancelReason || undefined,
+          });
+        } catch (err) {
+          setError(
+            `Fields saved, but status change was rejected: ${err instanceof Error ? err.message : "transition failed"}`,
+          );
+          onSaved(updated);
+          return;
+        }
+      }
+      onSaved(current);
+      setSavedNote(`Saved ${current.key} (v${current.version}).`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Save failed";
+      setError(message);
+      if (/modified by someone else/i.test(message) || /\b409\b/.test(message)) {
+        setConflict(true);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddComment(): Promise<void> {
+    const text = commentText.trim();
+    if (!text) return;
+    try {
+      const created = await addTaskComment(task.id, text);
+      setComments((prev) => [...prev, created]);
+      setCommentText("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add comment");
+    }
+  }
+
+  return (
+    <section aria-label="Task editor" data-testid="task-editor" className="mt-6 rounded border p-3">
+      <div className="flex items-center gap-2">
+        <p className="font-medium">
+          {task.key} — {task.kind}
+          {task.verified ? " · VERIFIED" : " · not verified"}
+        </p>
+        <span className="ml-auto flex gap-1">
+          {!task.archivedAt ? (
+            <button
+              type="button"
+              data-testid="task-archive-button"
+              onClick={() => {
+                void archiveTask(task.id)
+                  .then(onArchived)
+                  .catch((err: unknown) =>
+                    setError(err instanceof Error ? err.message : "Archive failed"),
+                  );
+              }}
+              className="rounded border px-2 py-1 text-xs"
+            >
+              Archive
+            </button>
+          ) : null}
+        </span>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <label className="col-span-2 block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Title
+          </span>
+          <input
+            data-testid="editor-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          />
+        </label>
+        <label className="col-span-2 block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Description
+          </span>
+          <textarea
+            data-testid="editor-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={4}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Type
+          </span>
+          <select
+            data-testid="editor-type"
+            value={type}
+            onChange={(e) => setType(e.target.value as TaskDto["type"])}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          >
+            {TASK_TYPE_VALUES.map((t) => (
+              <option key={t} value={t}>
+                {t.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Priority
+          </span>
+          <select
+            data-testid="editor-priority"
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as TaskDto["priority"])}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          >
+            {TASK_PRIORITY_VALUES.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Status
+          </span>
+          <select
+            data-testid="editor-status"
+            value={status}
+            onChange={(e) => setStatus(e.target.value as TaskStatus)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          >
+            {TASK_STATUS_VALUES.map((s) => {
+              const allowed =
+                s === task.status || isValidTransition(DEFAULT_TASK_WORKFLOW, task.status, s);
+              return (
+                <option key={s} value={s} disabled={!allowed}>
+                  {s.replace("_", " ")}
+                  {allowed ? "" : " (not allowed)"}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        {status === "CANCELLED" ? (
+          <label className="block">
+            <span className="text-xs" style={{ color: "var(--muted)" }}>
+              Cancellation reason (required)
+            </span>
+            <input
+              data-testid="editor-cancel-reason"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              className="mt-0.5 w-full rounded border px-2 py-1.5"
+            />
+          </label>
+        ) : null}
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Assignee
+          </span>
+          <select
+            data-testid="editor-assignee"
+            value={assigneeId}
+            onChange={(e) => setAssigneeId(e.target.value)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          >
+            <option value="">Unassigned</option>
+            {members.map((m) => (
+              <option key={m.userId} value={m.userId}>
+                {m.name} ({m.email})
+              </option>
+            ))}
+          </select>
+        </label>
+        {suggestions.length > 0 ? (
+          <div className="col-span-2" data-testid="assignment-suggestions">
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              Suggested (recorded skills + capacity only — you choose):
+            </p>
+            <ul className="mt-1 flex flex-col gap-1">
+              {suggestions.slice(0, 3).map((s) => {
+                const member = members.find((m) => m.userId === s.userId);
+                return (
+                  <li key={s.userId}>
+                    <button
+                      type="button"
+                      data-testid={`suggestion-${s.userId}`}
+                      onClick={() => setAssigneeId(s.userId)}
+                      className="rounded border px-2 py-1 text-left text-xs"
+                    >
+                      {member?.name ?? s.userId} (score {s.score})
+                      {s.reasons.length ? ` — ${s.reasons.join("; ")}` : ""}
+                      {s.missingInfo.length ? ` · missing: ${s.missingInfo.join("; ")}` : ""}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Parent / Epic
+          </span>
+          <select
+            data-testid="editor-parent"
+            value={parentId}
+            onChange={(e) => setParentId(e.target.value)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          >
+            <option value="">None</option>
+            {parentOptions.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.key} — {t.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Sprint
+          </span>
+          <input
+            disabled
+            value="Sprints arrive in 3.10.13"
+            className="mt-0.5 w-full rounded border px-2 py-1.5 opacity-60"
+          />
+        </label>
+        <div className="flex items-end gap-2">
+          <label className="block flex-1">
+            <span className="text-xs" style={{ color: "var(--muted)" }}>
+              Estimate
+            </span>
+            <input
+              data-testid="editor-estimate"
+              type="number"
+              min="0"
+              step="any"
+              value={estimateValue}
+              onChange={(e) => setEstimateValue(e.target.value)}
+              className="mt-0.5 w-full rounded border px-2 py-1.5"
+            />
+          </label>
+          <select
+            data-testid="editor-estimate-unit"
+            value={estimateUnit}
+            onChange={(e) => setEstimateUnit(e.target.value as EstimateUnit)}
+            className="rounded border px-2 py-1.5"
+          >
+            {ESTIMATE_UNIT_VALUES.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1 pb-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={estimateUncertain}
+              onChange={(e) => setEstimateUncertain(e.target.checked)}
+            />
+            uncertain
+          </label>
+        </div>
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Due date
+          </span>
+          <input
+            data-testid="editor-due-date"
+            type="date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          />
+        </label>
+        <label className="col-span-2 block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Acceptance criteria (one per line)
+          </span>
+          <textarea
+            data-testid="editor-criteria"
+            value={criteriaText}
+            onChange={(e) => setCriteriaText(e.target.value)}
+            rows={3}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          />
+        </label>
+      </div>
+
+      <div className="mt-3">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          SOURCE LINKS
+        </p>
+        <ul className="mt-1 flex flex-col gap-1">
+          {task.sourceLinks.map((l) => (
+            <li key={`${l.kind}:${l.id}`} className="flex items-center gap-2 text-sm">
+              <span className="rounded border px-1 text-xs">{l.kind}</span>
+              <span className="min-w-0 flex-1 truncate">{l.label ?? l.id}</span>
+              <button
+                type="button"
+                data-testid={`unlink-${l.kind}-${l.id}`}
+                onClick={() => {
+                  void unlinkTaskSource(task.id, l)
+                    .then(onSaved)
+                    .catch((err: unknown) =>
+                      setError(err instanceof Error ? err.message : "Unlink failed"),
+                    );
+                }}
+                className="rounded border px-1.5 text-xs"
+              >
+                Unlink
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-2 flex gap-1">
+          <select
+            data-testid="editor-link-kind"
+            value={linkKind}
+            onChange={(e) => setLinkKind(e.target.value as TaskSourceKind)}
+            className="rounded border px-2 py-1"
+          >
+            {TASK_SOURCE_KIND_VALUES.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+          <input
+            data-testid="editor-link-id"
+            value={linkId}
+            onChange={(e) => setLinkId(e.target.value)}
+            placeholder="Source id"
+            className="flex-1 rounded border px-2 py-1"
+          />
+          <button
+            type="button"
+            data-testid="editor-link-add"
+            disabled={!linkId.trim()}
+            onClick={() => {
+              void linkTaskSource(task.id, { kind: linkKind, id: linkId.trim() })
+                .then((updated) => {
+                  onSaved(updated);
+                  setLinkId("");
+                })
+                .catch((err: unknown) =>
+                  setError(err instanceof Error ? err.message : "Link failed"),
+                );
+            }}
+            className="rounded border px-2 py-1 disabled:opacity-50"
+          >
+            Link
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          COMMENTS
+        </p>
+        <ul className="mt-1 flex flex-col gap-1" data-testid="editor-comments">
+          {comments.map((c) => (
+            <li key={c.id} className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                {new Date(c.createdAt).toLocaleString()}
+              </span>{" "}
+              {c.body}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-1 flex gap-1">
+          <input
+            data-testid="editor-comment-input"
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            placeholder="Add a comment…"
+            className="flex-1 rounded border px-2 py-1"
+          />
+          <button
+            type="button"
+            data-testid="editor-comment-add"
+            disabled={!commentText.trim()}
+            onClick={() => void handleAddComment()}
+            className="rounded border px-2 py-1 disabled:opacity-50"
+          >
+            Comment
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          ACTIVITY
+        </p>
+        <ul
+          className="mt-1 flex flex-col gap-0.5 text-xs"
+          data-testid="editor-activity"
+          style={{ color: "var(--muted)" }}
+        >
+          {activity
+            .slice()
+            .reverse()
+            .map((a) => (
+              <li key={a.id}>
+                {new Date(a.createdAt).toLocaleString()} — {a.action}
+              </li>
+            ))}
+        </ul>
+      </div>
+
+      {/* 3.10.9: verification records. DONE ≠ VERIFIED — evidence is recorded, never inferred. */}
+      <div className="mt-4" data-testid="verification-panel">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          VERIFICATION {task.verified ? "· VERIFIED" : "· not verified"}
+        </p>
+        <ul className="mt-1 flex flex-col gap-1">
+          {verifications.map((v) => (
+            <li key={v.id} className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900">
+              <span className="text-xs font-medium">{v.result}</span>{" "}
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                {v.method} · {new Date(v.createdAt).toLocaleString()}
+              </span>
+              <span className="block text-sm">{v.evidence}</span>
+              {v.criteriaSnapshot.length > 0 ? (
+                <span className="block text-xs" style={{ color: "var(--muted)" }}>
+                  Criteria: {v.criteriaSnapshot.join("; ")}
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <select
+            data-testid="verification-method"
+            value={verMethod}
+            onChange={(e) => setVerMethod(e.target.value as VerificationMethod)}
+            className="rounded border px-2 py-1"
+          >
+            {VERIFICATION_METHOD_VALUES.map((m) => (
+              <option key={m} value={m}>
+                {m.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+          <select
+            data-testid="verification-result"
+            value={verResult}
+            onChange={(e) => setVerResult(e.target.value as TaskVerificationResult)}
+            className="rounded border px-2 py-1"
+          >
+            {TASK_VERIFICATION_RESULT_VALUES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+          <select
+            data-testid="verification-reviewer"
+            value={verReviewer}
+            onChange={(e) => setVerReviewer(e.target.value)}
+            className="rounded border px-2 py-1"
+          >
+            <option value="">Reviewer (required for WAIVED)</option>
+            {members.map((m) => (
+              <option key={m.userId} value={m.userId}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <input
+            data-testid="verification-evidence"
+            value={verEvidence}
+            onChange={(e) => setVerEvidence(e.target.value)}
+            placeholder="Evidence (link, test result, note…)"
+            className="rounded border px-2 py-1"
+          />
+        </div>
+        <button
+          type="button"
+          data-testid="verification-record-button"
+          disabled={!verEvidence.trim()}
+          onClick={() => {
+            void createVerification(task.id, {
+              method: verMethod,
+              result: verResult,
+              evidence: verEvidence.trim(),
+              reviewerId: verReviewer || undefined,
+            })
+              .then(async (created) => {
+                setVerifications((prev) => [...prev, created]);
+                setVerEvidence("");
+                setError(null);
+                await onReload();
+              })
+              .catch((err: unknown) =>
+                setError(err instanceof Error ? err.message : "Could not record verification"),
+              );
+          }}
+          className="mt-2 rounded border px-2 py-1 disabled:opacity-50"
+        >
+          Record verification
+        </button>
+      </div>
+
+      {/* 3.10.10: dependencies + advisory blocked propagation (never auto-status). */}
+      <div className="mt-4" data-testid="dependencies-panel">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          DEPENDENCIES
+        </p>
+        {(() => {
+          const statusById = new Map(allTasks.map((t) => [t.id, t.status]));
+          const blockers = upstreamBlockers(deps, task.id).filter(
+            (id) => statusById.get(id) === "BLOCKED",
+          );
+          return blockers.length > 0 ? (
+            <p role="alert" className="mt-1 text-sm text-amber-600">
+              Advisory: blocked by{" "}
+              {blockers.map((id) => allTasks.find((t) => t.id === id)?.key ?? id).join(", ")} —
+              status is not changed automatically.
+            </p>
+          ) : null;
+        })()}
+        <ul className="mt-1 flex flex-col gap-1">
+          {deps.map((d) => {
+            const otherId = d.fromTaskId === task.id ? d.toTaskId : d.fromTaskId;
+            const other = allTasks.find((t) => t.id === otherId);
+            const label =
+              d.type === "BLOCKS"
+                ? d.fromTaskId === task.id
+                  ? `Blocks ${other?.key ?? otherId}`
+                  : `Blocked by ${other?.key ?? otherId}`
+                : `${d.type.replaceAll("_", " ")} ${other?.key ?? otherId}`;
+            return (
+              <li key={d.id} className="flex items-center gap-2 text-sm">
+                <span className="flex-1">
+                  {label}
+                  {other ? ` — ${other.title}` : ""}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`dep-remove-${d.id}`}
+                  onClick={() => {
+                    void removeDependency(task.id, d.id)
+                      .then(() => setDeps((prev) => prev.filter((x) => x.id !== d.id)))
+                      .catch((err: unknown) =>
+                        setError(
+                          err instanceof Error ? err.message : "Could not remove dependency",
+                        ),
+                      );
+                  }}
+                  className="rounded border px-1.5 text-xs"
+                >
+                  Remove
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-2 flex flex-wrap gap-1">
+          <select
+            data-testid="dep-direction"
+            value={depDirection}
+            onChange={(e) => setDepDirection(e.target.value as typeof depDirection)}
+            className="rounded border px-2 py-1"
+          >
+            <option value="BLOCKED_BY">Blocked by</option>
+            <option value="BLOCKS">Blocks</option>
+            <option value="RELATES_TO">Relates to</option>
+            <option value="DUPLICATES">Duplicates</option>
+            <option value="SUPERSEDES">Supersedes</option>
+          </select>
+          <select
+            data-testid="dep-target"
+            value={depTargetId}
+            onChange={(e) => setDepTargetId(e.target.value)}
+            className="flex-1 rounded border px-2 py-1"
+          >
+            <option value="">Select task…</option>
+            {allTasks
+              .filter((t) => t.id !== task.id && !t.archivedAt)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.key} — {t.title}
+                </option>
+              ))}
+          </select>
+          <button
+            type="button"
+            data-testid="dep-add-button"
+            disabled={!depTargetId}
+            onClick={() => {
+              void (async () => {
+                try {
+                  const created =
+                    depDirection === "BLOCKED_BY"
+                      ? await createDependency(depTargetId, { toTaskId: task.id, type: "BLOCKS" })
+                      : await createDependency(task.id, {
+                          toTaskId: depTargetId,
+                          type: depDirection,
+                        });
+                  setDeps((prev) => [...prev, created]);
+                  setDepTargetId("");
+                  setError(null);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Could not add dependency");
+                }
+              })();
+            }}
+            className="rounded border px-2 py-1 disabled:opacity-50"
+          >
+            Add
+          </button>
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="mt-2 text-red-600">
+          {error}
+          {conflict ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                data-testid="editor-reload"
+                onClick={() => void onReload()}
+                className="rounded border px-2 py-0.5 text-xs"
+              >
+                Reload latest
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {savedNote ? <p className="mt-2 text-emerald-600">{savedNote}</p> : null}
+
+      <button
+        type="button"
+        data-testid="editor-save"
+        disabled={saving}
+        onClick={() => void handleSave()}
+        className="mt-3 rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+      >
+        {saving ? "Saving…" : "Save changes"}
+      </button>
+    </section>
   );
 }

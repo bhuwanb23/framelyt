@@ -1,8 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   createTaskRequestSchema,
+  advisoryBlocked,
+  checkTransitionGate,
+  checkDefinitionOfReady,
+  computeWorkloadHours,
+  estimateHours,
+  findDuplicateClusters,
+  suggestAssignees,
+  checkVerificationRecord,
   DEFAULT_TASK_WORKFLOW,
+  downstreamImpact,
+  findBlocksCycle,
+  readyOrder,
+  upstreamBlockers,
+  computeRollup,
   isValidTransition,
+  validateHierarchyMove,
+  validateTaskDecomposition,
+  type HierarchyTask,
 } from "@onesource/shared";
 
 describe("Stage 3.10.1 task contracts", () => {
@@ -18,5 +34,300 @@ describe("Stage 3.10.1 task contracts", () => {
     expect(isValidTransition(DEFAULT_TASK_WORKFLOW, "IN_REVIEW", "DONE")).toBe(true);
     expect(isValidTransition(DEFAULT_TASK_WORKFLOW, "DONE", "IN_PROGRESS")).toBe(true);
     expect(isValidTransition(DEFAULT_TASK_WORKFLOW, "READY", "READY")).toBe(true);
+  });
+});
+
+describe("Stage 3.10.5 decomposition validation", () => {
+  const link = { kind: "REQUIREMENT" as const, id: "req-1" };
+
+  it("strips invented owner/deadline, flags uncertain estimates, marks duplicates", () => {
+    const { proposals, assumptions } = validateTaskDecomposition(
+      {
+        tasks: [
+          {
+            title: "Users can reset passwords",
+            type: "FEATURE_IMPLEMENTATION",
+            assigneeId: "invented-1",
+            dueDate: "2030-01-01T00:00:00.000Z",
+            estimateValue: 8,
+            estimateUnit: "HOURS",
+            estimateUncertain: false,
+          },
+          { title: "Build UI", type: "DESIGN" },
+          { title: "Add automated tests", type: "TESTING", required: false },
+        ],
+      },
+      {
+        sourceLink: link,
+        existingOpen: [
+          { key: "TASK-001", title: "users can reset passwords", sourceLinks: [link] },
+        ],
+      },
+    );
+    expect(proposals).toHaveLength(3);
+    expect(proposals[0]!.duplicateOfKey).toBe("TASK-001");
+    expect(proposals[0]!.notes.join(" ")).toContain("owner");
+    expect(proposals[0]!.notes.join(" ")).toContain("due date");
+    expect(proposals[1]!.uncertainEstimate).toBe(true);
+    expect(proposals[1]!.estimate).toBeUndefined();
+    expect(proposals[2]!.required).toBe(false);
+    expect(assumptions.length).toBeGreaterThan(0);
+  });
+
+  it("flags missing verification work as an assumption (see below)", () => {
+    const { assumptions } = validateTaskDecomposition(
+      { tasks: [{ title: "Only implementation", type: "FEATURE_IMPLEMENTATION" }] },
+      { existingOpen: [] },
+    );
+    expect(assumptions.some((a) => a.includes("verification"))).toBe(true);
+  });
+});
+
+describe("Stage 3.10.6 hierarchy", () => {
+  const tasks: HierarchyTask[] = [
+    { id: "e1", kind: "EPIC", parentId: null, status: "IN_PROGRESS" },
+    { id: "t1", kind: "TASK", parentId: "e1", status: "DONE" },
+    { id: "t2", kind: "TASK", parentId: "e1", status: "IN_PROGRESS" },
+    { id: "s1", kind: "SUBTASK", parentId: "t2", status: "DONE" },
+    { id: "s2", kind: "SUBTASK", parentId: "t2", status: "BACKLOG" },
+    { id: "s3", kind: "SUBTASK", parentId: "t2", status: "CANCELLED" },
+  ];
+
+  it("enforces kind rules, depth, and the reparent cycle guard", () => {
+    expect(validateHierarchyMove(tasks, undefined, "SUBTASK", "e1")).toContain("EPIC");
+    expect(validateHierarchyMove(tasks, undefined, "SUBTASK", null)).toContain("parent");
+    expect(validateHierarchyMove(tasks, undefined, "SUBTASK", "s1")).toContain("depth");
+    expect(validateHierarchyMove(tasks, "e1", "EPIC", "t1")).toContain("cycle");
+    expect(validateHierarchyMove(tasks, "t1", "TASK", "e1")).toBeNull();
+    expect(validateHierarchyMove(tasks, "t2", "EPIC", null)).toContain("children");
+  });
+
+  it("rolls up leaf progress excluding cancelled leaves", () => {
+    // Leaves under e1: t1 (DONE) + s1 (DONE) + s2 (BACKLOG); s3 cancelled.
+    expect(computeRollup(tasks, "e1")).toEqual({ percent: 67, done: 2, total: 3 });
+    expect(computeRollup(tasks, "t2")).toEqual({ percent: 50, done: 1, total: 2 });
+  });
+});
+
+describe("Stage 3.10.7 lifecycle gate", () => {
+  const backlog = {
+    status: "BACKLOG" as const,
+    acceptanceCriteria: [] as string[],
+    estimateValue: null,
+  };
+
+  it("rejects invalid transitions and unmet READY gates", () => {
+    expect(checkTransitionGate(DEFAULT_TASK_WORKFLOW, backlog, "DONE")).toMatchObject({
+      ok: false,
+    });
+    const toReady = checkTransitionGate(DEFAULT_TASK_WORKFLOW, backlog, "READY");
+    expect(toReady.ok).toBe(false);
+    if (!toReady.ok) expect(toReady.unmet).toHaveLength(2);
+    const withCriteria = { ...backlog, acceptanceCriteria: ["Works"] };
+    expect(checkTransitionGate(DEFAULT_TASK_WORKFLOW, withCriteria, "READY")).toMatchObject({
+      ok: false,
+    });
+    expect(
+      checkTransitionGate(DEFAULT_TASK_WORKFLOW, withCriteria, "READY", {
+        estimateException: true,
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      checkTransitionGate(DEFAULT_TASK_WORKFLOW, { ...withCriteria, estimateValue: 4 }, "READY"),
+    ).toEqual({ ok: true });
+  });
+
+  it("requires a cancellation reason and allows the happy path", () => {
+    expect(checkTransitionGate(DEFAULT_TASK_WORKFLOW, backlog, "CANCELLED")).toMatchObject({
+      ok: false,
+    });
+    expect(
+      checkTransitionGate(DEFAULT_TASK_WORKFLOW, backlog, "CANCELLED", { reason: "Duplicate" }),
+    ).toEqual({ ok: true });
+    const inReview = { status: "IN_REVIEW" as const, acceptanceCriteria: ["x"], estimateValue: 2 };
+    expect(checkTransitionGate(DEFAULT_TASK_WORKFLOW, inReview, "DONE")).toEqual({ ok: true });
+    expect(
+      checkTransitionGate(
+        DEFAULT_TASK_WORKFLOW,
+        { ...inReview, status: "DONE" as const },
+        "IN_PROGRESS",
+      ),
+    ).toEqual({ ok: true });
+  });
+});
+
+describe("Stage 3.10.9 verification evidence rule", () => {
+  it("requires evidence for any result and a reviewer for WAIVED", () => {
+    expect(checkVerificationRecord({ result: "PASSED", evidence: "  " })).toContain("evidence");
+    expect(checkVerificationRecord({ result: "PASSED", evidence: "CI run #42 green" })).toBeNull();
+    expect(
+      checkVerificationRecord({ result: "WAIVED", evidence: "Risk accepted by PM" }),
+    ).toContain("reviewer");
+    expect(
+      checkVerificationRecord({ result: "WAIVED", evidence: "Risk accepted", reviewerId: "u1" }),
+    ).toBeNull();
+    expect(checkVerificationRecord({ result: "PENDING", evidence: "Awaiting QA" })).toBeNull();
+  });
+});
+
+describe("Stage 3.10.10 dependency graph", () => {
+  const edges = [
+    { fromTaskId: "a", toTaskId: "b", type: "BLOCKS" as const },
+    { fromTaskId: "b", toTaskId: "c", type: "BLOCKS" as const },
+    { fromTaskId: "c", toTaskId: "d", type: "RELATES_TO" as const },
+  ];
+
+  it("traverses upstream blockers and downstream impact transitively", () => {
+    expect(upstreamBlockers(edges, "c").sort()).toEqual(["a", "b"]);
+    expect(downstreamImpact(edges, "a").sort()).toEqual(["b", "c"]);
+    expect(upstreamBlockers(edges, "d")).toEqual([]);
+  });
+
+  it("detects BLOCKS cycles and computes ready order", () => {
+    expect(findBlocksCycle(edges)).toBeNull();
+    const cyclic = [...edges, { fromTaskId: "c", toTaskId: "a", type: "BLOCKS" as const }];
+    expect(findBlocksCycle(cyclic)).not.toBeNull();
+    const order = readyOrder(edges, ["c", "b", "a"]);
+    expect(order.indexOf("a")).toBeLessThan(order.indexOf("b"));
+    expect(order.indexOf("b")).toBeLessThan(order.indexOf("c"));
+  });
+
+  it("advisory blocked propagation surfaces affected tasks without mutating status", () => {
+    const statuses = new Map([
+      ["a", "BLOCKED" as const],
+      ["b", "IN_PROGRESS" as const],
+      ["c", "BACKLOG" as const],
+    ]);
+    const advisory = advisoryBlocked(edges, statuses);
+    expect(advisory.map((x) => x.taskId).sort()).toEqual(["b", "c"]);
+    expect(advisory.find((x) => x.taskId === "c")?.blockedBy).toEqual(["a"]);
+  });
+});
+
+describe("Stage 3.10.11 capacity + suggestions", () => {
+  it("normalizes estimates deterministically (HOURS/DAYS=8h/POINTS=4h)", () => {
+    expect(estimateHours(5, "HOURS")).toBe(5);
+    expect(estimateHours(2, "DAYS")).toBe(16);
+    expect(estimateHours(3, "POINTS")).toBe(12);
+    expect(estimateHours(null, "HOURS")).toBe(0);
+  });
+
+  it("workload counts only READY/IN_PROGRESS assigned tasks", () => {
+    const tasks = [
+      {
+        assigneeId: "u1",
+        status: "READY" as const,
+        estimateValue: 8,
+        estimateUnit: "HOURS" as const,
+      },
+      {
+        assigneeId: "u1",
+        status: "IN_PROGRESS" as const,
+        estimateValue: 1,
+        estimateUnit: "DAYS" as const,
+      },
+      {
+        assigneeId: "u1",
+        status: "BACKLOG" as const,
+        estimateValue: 40,
+        estimateUnit: "HOURS" as const,
+      },
+      {
+        assigneeId: "u2",
+        status: "READY" as const,
+        estimateValue: 40,
+        estimateUnit: "HOURS" as const,
+      },
+    ];
+    expect(computeWorkloadHours(tasks, "u1")).toBe(16);
+    expect(computeWorkloadHours(tasks, "u2")).toBe(40);
+  });
+
+  it("suggestions are explainable, reproducible, and flag over-allocation/missing info", () => {
+    const profiles = [
+      {
+        userId: "skilled",
+        capacityHoursPerWeek: 40,
+        skills: ["testing"],
+        unavailableDays: [],
+        workloadHours: 8,
+      },
+      {
+        userId: "unknown",
+        capacityHoursPerWeek: null,
+        skills: [],
+        unavailableDays: [],
+        workloadHours: 0,
+      },
+      {
+        userId: "loaded",
+        capacityHoursPerWeek: 10,
+        skills: ["testing", "qa"],
+        unavailableDays: ["Fri"],
+        workloadHours: 16,
+      },
+    ];
+    const out = suggestAssignees({ taskType: "TESTING", profiles });
+    expect(out[0]!.userId).toBe("skilled");
+    expect(out[0]!.score).toBe(40 + 15 + 24);
+    expect(out[0]!.reasons.join(" ")).toContain("testing");
+    const unknown = out.find((s) => s.userId === "unknown")!;
+    expect(unknown.missingInfo.join(" ")).toContain("capacity");
+    const loaded = out.find((s) => s.userId === "loaded")!;
+    expect(loaded.overAllocated).toBe(true);
+    expect(loaded.reasons.join(" ")).toContain("Over capacity");
+    // Deterministic: same input, same output.
+    expect(suggestAssignees({ taskType: "TESTING", profiles })).toEqual(out);
+  });
+});
+
+describe("Stage 3.10.12 Definition of Ready + duplicates", () => {
+  it("lists every unmet item, then passes when all are met", () => {
+    const bare = checkDefinitionOfReady({
+      description: null,
+      acceptanceCriteria: [],
+      priority: "MEDIUM",
+      estimateValue: null,
+      assigneeId: null,
+    });
+    expect(bare.ready).toBe(false);
+    expect(bare.unmet).toEqual([
+      "Clear description",
+      "Acceptance criteria",
+      "Estimate or exception",
+      "Owner or assignment plan",
+    ]);
+    const ready = checkDefinitionOfReady(
+      {
+        description: "Users can reset passwords",
+        acceptanceCriteria: ["Token expires"],
+        priority: "HIGH",
+        estimateValue: 8,
+        assigneeId: "u1",
+      },
+      { dependenciesIdentified: true },
+    );
+    expect(ready.ready).toBe(true);
+    expect(ready.unmet).toEqual([]);
+    const exceptionPath = checkDefinitionOfReady(
+      {
+        description: "Spike",
+        acceptanceCriteria: ["Notes shared"],
+        priority: "LOW",
+        estimateValue: null,
+        assigneeId: null,
+      },
+      { estimateException: true, hasAssignmentPlan: true },
+    );
+    expect(exceptionPath.ready).toBe(true);
+  });
+
+  it("clusters normalized titles without merging", () => {
+    const clusters = findDuplicateClusters([
+      { id: "1", title: "Reset Password" },
+      { id: "2", title: "reset  password" },
+      { id: "3", title: "Other" },
+    ]);
+    expect(clusters).toEqual([{ normalizedTitle: "reset password", taskIds: ["1", "2"] }]);
   });
 });

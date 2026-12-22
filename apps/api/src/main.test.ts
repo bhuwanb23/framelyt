@@ -12057,11 +12057,12 @@ describe("API integration", () => {
     expect(ownerUser).not.toBeNull();
     const requirement = await prisma.productEntity.create({
       data: {
-        workspaceId,
-        projectId,
+        workspace: { connect: { id: workspaceId } },
+        project: { connect: { id: projectId } },
         type: "REQUIREMENT",
         title: "Users can reset their password",
-        createdBy: ownerUser!.id,
+        creator: { connect: { id: ownerUser!.id } },
+        updater: { connect: { id: ownerUser!.id } },
       },
     });
 
@@ -12107,5 +12108,983 @@ describe("API integration", () => {
       .set("Cookie", viewer)
       .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id, title: "Viewer capture" })
       .expect(403);
+  });
+  it("Subphase 3.10.5: decomposition preview persists nothing, strips invented owner/due date, marks duplicate, confirm creates linked tasks without assignees", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `dec-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Decompose Owner");
+    const viewerEmail = `dec-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Decompose Viewer");
+    const viewer = await signIn(viewerEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Decompose WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Decompose Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    const requirement = await prisma.productEntity.create({
+      data: {
+        workspace: { connect: { id: workspaceId } },
+        project: { connect: { id: projectId } },
+        type: "REQUIREMENT",
+        title: "Users must be able to reset their passwords securely",
+        creator: { connect: { id: ownerUser!.id } },
+        updater: { connect: { id: ownerUser!.id } },
+      },
+    });
+
+    // Pre-existing captured task with the requirement title → duplicate bait.
+    const capturedRes = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/from-artifact`)
+      .set("Cookie", owner)
+      .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id })
+      .expect(201);
+    expect(capturedRes.body.key).toBe("TASK-001");
+
+    const preview = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/decompose-preview`)
+      .set("Cookie", owner)
+      .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id })
+      .expect(201);
+    const proposals = preview.body.proposals as {
+      title: string;
+      type: string;
+      required: boolean;
+      duplicateOfKey: string | null;
+      notes: string[];
+      uncertainEstimate: boolean;
+    }[];
+    expect(proposals.length).toBeGreaterThanOrEqual(10);
+    expect(proposals[0]!.duplicateOfKey).toBe("TASK-001");
+    const allNotes = proposals.flatMap((p) => p.notes).join(" ");
+    expect(allNotes).toContain("owner");
+    expect(allNotes).toContain("due date");
+    expect(proposals.some((p) => p.type === "TESTING")).toBe(true);
+    expect(proposals.some((p) => p.required === false)).toBe(true);
+    expect(preview.body.sourceLink.id).toBe(requirement.id);
+
+    // Preview persists nothing.
+    const afterPreview = await api()
+      .get(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(afterPreview.body).toHaveLength(1);
+
+    const accepted = proposals
+      .filter((p) => !p.duplicateOfKey)
+      .map((p) => ({
+        title: p.title,
+        type: p.type,
+        acceptanceCriteria: [] as string[],
+        required: p.required,
+        sourceLinks: [preview.body.sourceLink],
+      }));
+    const confirmed = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/decompose`)
+      .set("Cookie", owner)
+      .send({ proposals: accepted })
+      .expect(201);
+    expect(confirmed.body.created).toHaveLength(accepted.length);
+    expect(confirmed.body.skippedDuplicates).toHaveLength(0);
+    for (const t of confirmed.body.created as {
+      assigneeId: string | null;
+      dueDate: string | null;
+      sourceLinks: { id: string }[];
+    }[]) {
+      expect(t.assigneeId).toBeNull();
+      expect(t.dueDate).toBeNull();
+      expect(t.sourceLinks[0]?.id).toBe(requirement.id);
+    }
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/decompose-preview`)
+      .set("Cookie", viewer)
+      .send({ sourceKind: "REQUIREMENT", sourceId: requirement.id })
+      .expect(403);
+  }, 120000);
+  it("Subphase 3.10.6: hierarchy kind/depth/cycle rules, bulk move atomicity, reorder persists", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`hier-owner-${stamp}@example.com`, "Hierarchy Owner");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Hierarchy WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Hierarchy Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+    const create = (body: Record<string, unknown>) =>
+      api().post(`/api/v1/projects/${projectId}/tasks`).set("Cookie", owner).send(body);
+
+    const epic = (await create({ title: "Epic A", kind: "EPIC" }).expect(201)).body;
+    const epic2 = (await create({ title: "Epic B", kind: "EPIC" }).expect(201)).body;
+    const task = (await create({ title: "Task A1", kind: "TASK", parentId: epic.id }).expect(201))
+      .body;
+    const sub = (await create({ title: "Sub A1a", kind: "SUBTASK", parentId: task.id }).expect(201))
+      .body;
+
+    // Kind/depth violations on create.
+    await create({ title: "Bad sub under epic", kind: "SUBTASK", parentId: epic.id }).expect(400);
+    await create({ title: "Sub under sub", kind: "SUBTASK", parentId: sub.id }).expect(400);
+    await create({ title: "Orphan subtask", kind: "SUBTASK" }).expect(400);
+    await create({ title: "Epic under task", kind: "EPIC", parentId: task.id }).expect(400);
+
+    // Cycle guard on reparent: epic under its own descendant.
+    await api()
+      .patch(`/api/v1/tasks/${epic.id}`)
+      .set("Cookie", owner)
+      .send({ parentId: task.id, version: epic.version })
+      .expect(400);
+
+    // Bulk move: valid move applies; batch with invalid move applies nothing.
+    const moved = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/bulk-move`)
+      .set("Cookie", owner)
+      .send({ moves: [{ taskId: task.id, parentId: epic2.id }] })
+      .expect(201);
+    expect(moved.body[0].parentId).toBe(epic2.id);
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/bulk-move`)
+      .set("Cookie", owner)
+      .send({
+        moves: [
+          { taskId: task.id, parentId: epic.id },
+          { taskId: sub.id, parentId: epic.id },
+        ],
+      })
+      .expect(400);
+    const afterBadBatch = await api()
+      .get(`/api/v1/tasks/${task.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(afterBadBatch.body.parentId).toBe(epic2.id);
+
+    // Reorder persists via priorityRank.
+    const reordered = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/reorder`)
+      .set("Cookie", owner)
+      .send({ orderedIds: [epic2.id, epic.id] })
+      .expect(201);
+    expect(reordered.body.map((t: { id: string }) => t.id)).toEqual([epic2.id, epic.id]);
+    expect(reordered.body[0].priorityRank).toBe(0);
+    expect(reordered.body[1].priorityRank).toBe(1);
+  });
+  it("Subphase 3.10.7: lifecycle gates (READY needs criteria+estimate, CANCELLED needs reason, invalid 400), history written, custom workflow honored, viewer 403", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`life-owner-${stamp}@example.com`, "Lifecycle Owner");
+    const viewerEmail = `life-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Lifecycle Viewer");
+    const viewer = await signIn(viewerEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Lifecycle WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Lifecycle Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const workflow = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/workflow`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(workflow.body.states).toContain("BACKLOG");
+    expect(workflow.body.transitions.BACKLOG).toContain("READY");
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Lifecycle probe" })
+      .expect(201);
+    let version = created.body.version as number;
+    const transition = (toStatus: string, extra: Record<string, unknown> = {}) =>
+      api()
+        .post(`/api/v1/tasks/${created.body.id}/transition`)
+        .set("Cookie", owner)
+        .send({ toStatus, version, ...extra });
+
+    await transition("DONE").expect(400);
+    await transition("READY").expect(400);
+
+    const withCriteria = await api()
+      .patch(`/api/v1/tasks/${created.body.id}`)
+      .set("Cookie", owner)
+      .send({ acceptanceCriteria: ["Works end to end"], version })
+      .expect(200);
+    version = withCriteria.body.version;
+    await transition("READY").expect(400);
+
+    const ready = await transition("READY", { estimateException: true }).expect(201);
+    version = ready.body.version;
+    const inProgress = await transition("IN_PROGRESS").expect(201);
+    version = inProgress.body.version;
+    await transition("DONE").expect(400);
+    const inReview = await transition("IN_REVIEW").expect(201);
+    version = inReview.body.version;
+    const done = await transition("DONE").expect(201);
+    expect(done.body.status).toBe("DONE");
+    expect(done.body.verified).toBe(false);
+    version = done.body.version;
+
+    const reopened = await transition("IN_PROGRESS").expect(201);
+    expect(reopened.body.status).toBe("IN_PROGRESS");
+    version = reopened.body.version;
+
+    const history = await api()
+      .get(`/api/v1/tasks/${created.body.id}/history`)
+      .set("Cookie", owner)
+      .expect(200);
+    const actions = (history.body as { action: string }[]).map((h) => h.action);
+    expect(actions).toContain("task.status_changed");
+    expect(actions).toContain("task.completed");
+    expect(actions).toContain("task.reopened");
+
+    await api()
+      .post(`/api/v1/tasks/${created.body.id}/transition`)
+      .set("Cookie", viewer)
+      .send({ toStatus: "BLOCKED", version })
+      .expect(403);
+
+    // Custom workflow: remove BACKLOG -> CANCELLED, then prove it is honored.
+    await api()
+      .patch(`/api/v1/projects/${projectId}/tasks/workflow`)
+      .set("Cookie", owner)
+      .send({ transitions: { BACKLOG: ["READY"] } })
+      .expect(200);
+    const second = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Custom workflow probe" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/tasks/${second.body.id}/transition`)
+      .set("Cookie", owner)
+      .send({ toStatus: "CANCELLED", version: second.body.version, reason: "dup" })
+      .expect(400);
+  });
+  it("Subphase 3.10.8: editor fields persist (type/priority/assignee/estimate/due/criteria), estimate+assignment history rows, concurrent edit 409, comments + unlink work", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `edit-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Editor Owner");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Editor WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Editor Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({
+        title: "Editor probe",
+        sourceLinks: [{ kind: "MANUAL", id: "note-1", label: "Field note" }],
+      })
+      .expect(201);
+    const taskId = created.body.id as string;
+
+    const saved = await api()
+      .patch(`/api/v1/tasks/${taskId}`)
+      .set("Cookie", owner)
+      .send({
+        version: created.body.version,
+        title: "Editor probe (revised)",
+        description: "Rich-enough description text",
+        type: "TESTING",
+        priority: "HIGH",
+        assigneeId: ownerUser!.id,
+        estimate: { value: 6, unit: "DAYS", uncertain: true },
+        dueDate: "2027-01-15T00:00:00.000Z",
+        acceptanceCriteria: ["Criterion one", "Criterion two"],
+      })
+      .expect(200);
+    expect(saved.body.title).toBe("Editor probe (revised)");
+    expect(saved.body.type).toBe("TESTING");
+    expect(saved.body.priority).toBe("HIGH");
+    expect(saved.body.assigneeId).toBe(ownerUser!.id);
+    expect(saved.body.estimateValue).toBe(6);
+    expect(saved.body.estimateUnit).toBe("DAYS");
+    expect(saved.body.estimateUncertain).toBe(true);
+    expect(saved.body.dueDate).toContain("2027-01-15");
+    expect(saved.body.acceptanceCriteria).toEqual(["Criterion one", "Criterion two"]);
+
+    const estimates = await prisma.taskEstimate.findMany({ where: { taskId } });
+    expect(estimates).toHaveLength(1);
+    expect(estimates[0]!.value).toBe(6);
+    const assignments = await prisma.taskAssignment.findMany({ where: { taskId } });
+    expect(assignments).toHaveLength(1);
+    expect(assignments[0]!.userId).toBe(ownerUser!.id);
+
+    // Concurrent edit: stale version must not silently overwrite.
+    await api()
+      .patch(`/api/v1/tasks/${taskId}`)
+      .set("Cookie", owner)
+      .send({ version: created.body.version, title: "Stale overwrite attempt" })
+      .expect(409);
+    const current = await api().get(`/api/v1/tasks/${taskId}`).set("Cookie", owner).expect(200);
+    expect(current.body.title).toBe("Editor probe (revised)");
+
+    await api()
+      .post(`/api/v1/tasks/${taskId}/comments`)
+      .set("Cookie", owner)
+      .send({ body: "Editor comment" })
+      .expect(201);
+    const comments = await api()
+      .get(`/api/v1/tasks/${taskId}/comments`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(comments.body).toHaveLength(1);
+    expect(comments.body[0].body).toBe("Editor comment");
+
+    const unlinked = await api()
+      .delete(`/api/v1/tasks/${taskId}/source-links`)
+      .set("Cookie", owner)
+      .send({ kind: "MANUAL", id: "note-1" })
+      .expect(200);
+    expect(unlinked.body.sourceLinks).toHaveLength(0);
+  });
+  it("Subphase 3.10.9: verification records are evidence-based (PASSED flips verified without touching status, snapshot frozen, WAIVED needs reviewer), viewer reads but cannot record", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `ver-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Verification Owner");
+    const viewerEmail = `ver-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Verification Viewer");
+    const viewer = await signIn(viewerEmail);
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Verification WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Verification Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const created = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Verification probe", acceptanceCriteria: ["Criterion A", "Criterion B"] })
+      .expect(201);
+    const taskId = created.body.id as string;
+    expect(created.body.verified).toBe(false);
+
+    const pending = await api()
+      .post(`/api/v1/tasks/${taskId}/verifications`)
+      .set("Cookie", owner)
+      .send({ method: "TEST", result: "PENDING", evidence: "QA run scheduled" })
+      .expect(201);
+    expect(pending.body.criteriaSnapshot).toEqual(["Criterion A", "Criterion B"]);
+
+    const passed = await api()
+      .post(`/api/v1/tasks/${taskId}/verifications`)
+      .set("Cookie", owner)
+      .send({
+        method: "TEST",
+        result: "PASSED",
+        evidence: "CI run #42 green: https://ci.example/run/42",
+        reviewerId: ownerUser!.id,
+      })
+      .expect(201);
+    expect(passed.body.result).toBe("PASSED");
+
+    const fetched = await api().get(`/api/v1/tasks/${taskId}`).set("Cookie", owner).expect(200);
+    expect(fetched.body.verified).toBe(true);
+    expect(fetched.body.status).toBe("BACKLOG");
+
+    // WAIVED without a reviewer is rejected; with one it records.
+    await api()
+      .post(`/api/v1/tasks/${taskId}/verifications`)
+      .set("Cookie", owner)
+      .send({ method: "MANUAL_REVIEW", result: "WAIVED", evidence: "Risk accepted verbally" })
+      .expect(400);
+    const waived = await api()
+      .post(`/api/v1/tasks/${taskId}/verifications`)
+      .set("Cookie", owner)
+      .send({
+        method: "MANUAL_REVIEW",
+        result: "WAIVED",
+        evidence: "Risk accepted by owner",
+        reviewerId: ownerUser!.id,
+      })
+      .expect(201);
+    expect(waived.body.result).toBe("WAIVED");
+
+    const list = await api()
+      .get(`/api/v1/tasks/${taskId}/verifications`)
+      .set("Cookie", viewer)
+      .expect(200);
+    expect(list.body).toHaveLength(3);
+
+    await api()
+      .post(`/api/v1/tasks/${taskId}/verifications`)
+      .set("Cookie", viewer)
+      .send({ method: "TEST", result: "PASSED", evidence: "viewer attempt" })
+      .expect(403);
+
+    const history = await api()
+      .get(`/api/v1/tasks/${taskId}/history`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((history.body as { action: string }[]).some((h) => h.action === "task.verified")).toBe(
+      true,
+    );
+  });
+  it("Subphase 3.10.10: BLOCKS cycle rejected 400, self/cross-project rejected, graph advisory lists downstream of a BLOCKED task, remove works, viewer 403", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const owner = await register(`dep-owner-${stamp}@example.com`, "Dependency Owner");
+    const viewerEmail = `dep-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Dependency Viewer");
+    const viewer = await signIn(viewerEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Dependency WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Dependency Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+    const proj2 = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Other Project", status: "ACTIVE" })
+      .expect(201);
+
+    const mk = async (title: string) =>
+      (
+        await api()
+          .post(`/api/v1/projects/${projectId}/tasks`)
+          .set("Cookie", owner)
+          .send({
+            title,
+            acceptanceCriteria: ["Done when verified"],
+            estimate: { value: 4, unit: "HOURS", uncertain: false },
+          })
+          .expect(201)
+      ).body;
+    const a = await mk("Define API contract");
+    const b = await mk("Build auth UI");
+    const c = await mk("Ship onboarding");
+    const foreign = (
+      await api()
+        .post(`/api/v1/projects/${proj2.body.id}/tasks`)
+        .set("Cookie", owner)
+        .send({ title: "Foreign task" })
+        .expect(201)
+    ).body;
+
+    const edgeAB = await api()
+      .post(`/api/v1/tasks/${a.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: b.id, type: "BLOCKS" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/tasks/${b.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: c.id, type: "BLOCKS" })
+      .expect(201);
+
+    // Cycle C -> A would close the loop.
+    await api()
+      .post(`/api/v1/tasks/${c.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: a.id, type: "BLOCKS" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/tasks/${a.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: a.id, type: "BLOCKS" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/tasks/${a.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: foreign.id, type: "BLOCKS" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/tasks/${a.id}/dependencies`)
+      .set("Cookie", viewer)
+      .send({ toTaskId: c.id, type: "BLOCKS" })
+      .expect(403);
+
+    // Drive A to BLOCKED through the lifecycle, then check the advisory graph.
+    let version = a.version as number;
+    for (const toStatus of ["READY", "IN_PROGRESS", "BLOCKED"]) {
+      const res = await api()
+        .post(`/api/v1/tasks/${a.id}/transition`)
+        .set("Cookie", owner)
+        .send({ toStatus, version })
+        .expect(201);
+      version = res.body.version;
+    }
+    const graph = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/dependency-graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(graph.body.edges).toHaveLength(2);
+    const advisoryIds = (graph.body.advisoryBlocked as { taskId: string }[])
+      .map((x) => x.taskId)
+      .sort();
+    expect(advisoryIds).toEqual([b.id, c.id].sort());
+
+    const depsOfC = await api()
+      .get(`/api/v1/tasks/${c.id}/dependencies`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(depsOfC.body).toHaveLength(1);
+
+    await api()
+      .delete(`/api/v1/tasks/${a.id}/dependencies/${edgeAB.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    const graphAfter = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/dependency-graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(graphAfter.body.edges).toHaveLength(1);
+    expect(graphAfter.body.advisoryBlocked).toHaveLength(0);
+  });
+  it("Subphase 3.10.11: capacity math reproducible (over-allocation flagged), suggestions explainable and ranked, manual assignment authoritative, viewer 403 / outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `cap11-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Capacity Owner");
+    const member2Email = `cap11-member-${stamp}@example.com`;
+    await register(member2Email, "Capacity Member");
+    const viewerEmail = `cap11-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Capacity Viewer");
+    const viewer = await signIn(viewerEmail);
+    const outsiderEmail = `cap11-outsider-${stamp}@example.com`;
+    await register(outsiderEmail, "Capacity Outsider");
+    const outsider = await signIn(outsiderEmail);
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    const member2User = await prisma.user.findUnique({ where: { email: member2Email } });
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Capacity WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: member2Email, role: "member" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Capacity Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    await api()
+      .put(`/api/v1/projects/${projectId}/tasks/member-profiles/${ownerUser!.id}`)
+      .set("Cookie", owner)
+      .send({ capacityHoursPerWeek: 40, skills: ["testing"], unavailableDays: [] })
+      .expect(200);
+    await api()
+      .put(`/api/v1/projects/${projectId}/tasks/member-profiles/${member2User!.id}`)
+      .set("Cookie", owner)
+      .send({ capacityHoursPerWeek: 10, skills: [], unavailableDays: ["Fri"] })
+      .expect(200);
+    await api()
+      .put(`/api/v1/projects/${projectId}/tasks/member-profiles/${ownerUser!.id}`)
+      .set("Cookie", viewer)
+      .send({ capacityHoursPerWeek: 1 })
+      .expect(403);
+
+    const mkReady = async (title: string) => {
+      const created = await api()
+        .post(`/api/v1/projects/${projectId}/tasks`)
+        .set("Cookie", owner)
+        .send({
+          title,
+          type: "TESTING",
+          acceptanceCriteria: ["Verified"],
+          estimate: { value: 8, unit: "HOURS", uncertain: false },
+        })
+        .expect(201);
+      const assigned = await api()
+        .patch(`/api/v1/tasks/${created.body.id}`)
+        .set("Cookie", owner)
+        .send({ version: created.body.version, assigneeId: member2User!.id })
+        .expect(200);
+      const ready = await api()
+        .post(`/api/v1/tasks/${created.body.id}/transition`)
+        .set("Cookie", owner)
+        .send({ toStatus: "READY", version: assigned.body.version })
+        .expect(201);
+      return ready.body;
+    };
+    await mkReady("Load one");
+    await mkReady("Load two");
+
+    const capacity = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/capacity`)
+      .set("Cookie", owner)
+      .expect(200);
+    const member2Row = (
+      capacity.body as {
+        userId: string;
+        workloadHours: number;
+        capacityHoursPerWeek: number | null;
+        overAllocated: boolean;
+      }[]
+    ).find((r) => r.userId === member2User!.id);
+    expect(member2Row).toBeDefined();
+    expect(member2Row!.workloadHours).toBe(16);
+    expect(member2Row!.capacityHoursPerWeek).toBe(10);
+    expect(member2Row!.overAllocated).toBe(true);
+
+    const probe = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Suggestion probe", type: "TESTING" })
+      .expect(201);
+    const suggestions = await api()
+      .get(`/api/v1/tasks/${probe.body.id}/assignment-suggestions`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(suggestions.body[0].userId).toBe(ownerUser!.id);
+    expect((suggestions.body[0].reasons as string[]).join(" ")).toContain("testing");
+    const member2Suggestion = (
+      suggestions.body as { userId: string; reasons: string[]; overAllocated: boolean }[]
+    ).find((s) => s.userId === member2User!.id);
+    expect(member2Suggestion!.overAllocated).toBe(true);
+    expect(member2Suggestion!.reasons.join(" ")).toContain("Over capacity");
+
+    // Suggestions never assign: the task is still unassigned, and a manual
+    // assignment to the non-top suggestion is authoritative.
+    const unassigned = await api()
+      .get(`/api/v1/tasks/${probe.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(unassigned.body.assigneeId).toBeNull();
+    const manual = await api()
+      .patch(`/api/v1/tasks/${probe.body.id}`)
+      .set("Cookie", owner)
+      .send({ version: unassigned.body.version, assigneeId: member2User!.id })
+      .expect(200);
+    expect(manual.body.assigneeId).toBe(member2User!.id);
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/tasks/capacity`)
+      .set("Cookie", outsider)
+      .expect(404);
+  });
+  it("Subphase 3.10.12: backlog order persists after reorder, readiness lists unmet items, duplicates surfaced, viewer reorder 403", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `backlog-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Backlog Owner");
+    const viewerEmail = `backlog-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Backlog Viewer");
+    const viewer = await signIn(viewerEmail);
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Backlog WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Backlog Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const bare = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Bare idea" })
+      .expect(201);
+    const ready = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({
+        title: "Refined task",
+        description: "Users can reset passwords securely",
+        acceptanceCriteria: ["Token expires in 15m"],
+        estimate: { value: 8, unit: "HOURS", uncertain: false },
+        assigneeId: ownerUser!.id,
+      })
+      .expect(201);
+    const dupA = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Reset Password" })
+      .expect(201);
+    const dupB = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "reset password" })
+      .expect(201);
+
+    const before = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/backlog`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(before.body[0].task.id).toBe(bare.body.id);
+    const bareEntry = (
+      before.body as { task: { id: string }; readiness: { ready: boolean; unmet: string[] } }[]
+    ).find((e) => e.task.id === bare.body.id)!;
+    expect(bareEntry.readiness.ready).toBe(false);
+    expect(bareEntry.readiness.unmet).toContain("Clear description");
+    const readyEntry = (
+      before.body as { task: { id: string }; readiness: { ready: boolean } }[]
+    ).find((e) => e.task.id === ready.body.id)!;
+    expect(readyEntry.readiness.ready).toBe(true);
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/reorder`)
+      .set("Cookie", viewer)
+      .send({ orderedIds: [ready.body.id, bare.body.id, dupA.body.id, dupB.body.id] })
+      .expect(403);
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/reorder`)
+      .set("Cookie", owner)
+      .send({ orderedIds: [ready.body.id, bare.body.id, dupA.body.id, dupB.body.id] })
+      .expect(201);
+
+    const after = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/backlog`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((after.body as { task: { id: string } }[]).map((e) => e.task.id)).toEqual([
+      ready.body.id,
+      bare.body.id,
+      dupA.body.id,
+      dupB.body.id,
+    ]);
+
+    const duplicates = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/duplicates`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(duplicates.body).toHaveLength(1);
+    expect(duplicates.body[0].normalizedTitle).toBe("reset password");
+    expect(duplicates.body[0].tasks).toHaveLength(2);
   });
 });

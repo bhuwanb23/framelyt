@@ -59,7 +59,25 @@ export const TASK_VERIFICATION_RESULT_VALUES = [
   "PENDING",
   "PASSED",
   "FAILED",
+  "WAIVED",
 ] as const;
+
+/**
+ * 3.10.9 evidence rule: a result only counts when evidence is recorded.
+ * WAIVED additionally requires an authorized reviewer (the waiver reason is
+ * recorded in the evidence text). Returns an error message or null.
+ */
+export function checkVerificationRecord(input: {
+  result: TaskVerificationResult;
+  evidence: string;
+  reviewerId?: string | null;
+}): string | null {
+  if (!input.evidence.trim()) return "Verification evidence is required";
+  if (input.result === "WAIVED" && !input.reviewerId?.trim()) {
+    return "A waived verification requires a reviewer (and the waiver reason in the evidence)";
+  }
+  return null;
+}
 export type TaskVerificationResult = (typeof TASK_VERIFICATION_RESULT_VALUES)[number];
 
 // Source link kinds: generic artifact references into existing surfaces.
@@ -114,6 +132,59 @@ export function isValidTransition(
   if (from === to) return true;
   return (workflow.transitions[from] ?? []).includes(to);
 }
+
+export interface TransitionGateTask {
+  status: TaskStatus;
+  acceptanceCriteria: string[];
+  estimateValue: number | null;
+}
+
+export type TransitionGateResult = { ok: true } | { ok: false; error: string; unmet: string[] };
+
+/**
+ * 3.10.7 lifecycle gate: transition table + required-field checks.
+ * BACKLOG → READY needs acceptance criteria and an estimate (or an explicit
+ * estimate exception); CANCELLED needs a reason. DONE ≠ VERIFIED — this
+ * gate never touches verification state.
+ */
+export function checkTransitionGate(
+  workflow: TaskWorkflowConfig,
+  task: TransitionGateTask,
+  toStatus: TaskStatus,
+  opts: { reason?: string; estimateException?: boolean } = {},
+): TransitionGateResult {
+  const from = task.status;
+  if (from === toStatus) return { ok: true };
+  if (!isValidTransition(workflow, from, toStatus)) {
+    return {
+      ok: false,
+      error: `Invalid transition ${from} -> ${toStatus}`,
+      unmet: [`Transition ${from} -> ${toStatus} is not allowed by the workflow`],
+    };
+  }
+  const unmet: string[] = [];
+  if (from === "BACKLOG" && toStatus === "READY") {
+    if (task.acceptanceCriteria.filter((c) => c.trim()).length === 0) {
+      unmet.push("Acceptance criteria are required before READY");
+    }
+    if (task.estimateValue == null && !opts.estimateException) {
+      unmet.push("An estimate (or an explicit estimate exception) is required before READY");
+    }
+  }
+  if (toStatus === "CANCELLED" && !opts.reason?.trim()) {
+    unmet.push("A cancellation reason is required");
+  }
+  if (unmet.length > 0) {
+    return { ok: false, error: unmet.join("; "), unmet };
+  }
+  return { ok: true };
+}
+
+export const updateWorkflowRequestSchema = z.object({
+  states: z.array(z.enum(TASK_STATUS_VALUES)).min(1).optional(),
+  transitions: z.record(z.enum(TASK_STATUS_VALUES), z.array(z.enum(TASK_STATUS_VALUES))).optional(),
+});
+export type UpdateWorkflowRequest = z.infer<typeof updateWorkflowRequestSchema>;
 
 // --- Domain events (3.10.1 contract) ---------------------------------------
 export const TASK_EVENT_VALUES = [
@@ -338,6 +409,582 @@ export const createFromArtifactRequestSchema = z.object({
   priority: z.enum(TASK_PRIORITY_VALUES).optional(),
 });
 export type CreateFromArtifactRequest = z.infer<typeof createFromArtifactRequestSchema>;
+
+// --- AI decomposition (3.10.5) ----------------------------------------------
+export const TASK_DECOMPOSITION_MARKER = "TASK_DECOMPOSITION_JSON_REQUEST";
+
+export const decomposePreviewRequestSchema = z.object({
+  sourceKind: z.enum(TASK_SOURCE_KIND_VALUES).optional(),
+  sourceId: z.string().min(1).optional(),
+  requirementText: z.string().min(1).max(10000).optional(),
+  title: z.string().max(500).optional(),
+});
+export type DecomposePreviewRequest = z.infer<typeof decomposePreviewRequestSchema>;
+
+export const taskDecompositionProposalSchema = z.object({
+  title: z.string(),
+  type: z.enum(TASK_TYPE_VALUES),
+  estimate: taskEstimateSchema.optional(),
+  acceptanceCriteria: z.array(z.string()),
+  required: z.boolean(),
+  uncertainEstimate: z.boolean(),
+  duplicateOfKey: z.string().nullable(),
+  notes: z.array(z.string()),
+});
+export type TaskDecompositionProposal = z.infer<typeof taskDecompositionProposalSchema>;
+
+export const decomposeConfirmRequestSchema = z.object({
+  proposals: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(500),
+        type: z.enum(TASK_TYPE_VALUES).default("FEATURE_IMPLEMENTATION"),
+        estimate: taskEstimateSchema.optional(),
+        acceptanceCriteria: z.array(z.string().max(1000)).max(100).optional(),
+        sourceLinks: z.array(taskSourceLinkSchema).max(50).optional(),
+        required: z.boolean().default(true),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+export type DecomposeConfirmRequest = z.infer<typeof decomposeConfirmRequestSchema>;
+
+export interface DecompositionContext {
+  sourceLink?: TaskSourceLink;
+  existingOpen: { key: string; title: string; sourceLinks: TaskSourceLink[] }[];
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {};
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+/**
+ * Pure server-side validation of AI decomposition output (3.10.5):
+ * invented owners/deadlines are stripped, uncertain estimates flagged,
+ * duplicates against open tasks marked, required vs suggested preserved.
+ * Never throws — unusable items are dropped with an assumption note.
+ */
+export function validateTaskDecomposition(
+  raw: unknown,
+  ctx: DecompositionContext,
+): { proposals: TaskDecompositionProposal[]; assumptions: string[] } {
+  const root = asRecord(raw);
+  const items: unknown[] = Array.isArray(raw)
+    ? raw
+    : Array.isArray(root.tasks)
+      ? (root.tasks as unknown[])
+      : [];
+  const assumptions: string[] = [];
+  const proposals: TaskDecompositionProposal[] = [];
+
+  for (const item of items) {
+    const r = asRecord(item);
+    const title = str(r.title);
+    if (!title) {
+      assumptions.push("Dropped a proposed task without a title.");
+      continue;
+    }
+    const notes: string[] = [];
+    if (r.assigneeId ?? r.assignee ?? r.owner ?? r.ownerId) {
+      notes.push("Ignored AI-invented owner (owners are assigned by humans).");
+    }
+    if (r.dueDate ?? r.deadline) {
+      notes.push("Ignored AI-invented due date.");
+    }
+    const rawType = str(r.type);
+    const type = (TASK_TYPE_VALUES as readonly string[]).includes(rawType ?? "")
+      ? (rawType as TaskType)
+      : "FEATURE_IMPLEMENTATION";
+
+    const estValue = typeof r.estimateValue === "number" ? r.estimateValue : undefined;
+    const estObj = asRecord(r.estimate);
+    const value =
+      estValue ?? (typeof estObj.value === "number" ? (estObj.value as number) : undefined);
+    const unitRaw = str(r.estimateUnit) ?? str(estObj.unit);
+    const unit = (ESTIMATE_UNIT_VALUES as readonly string[]).includes(unitRaw ?? "")
+      ? (unitRaw as EstimateUnit)
+      : "HOURS";
+    const uncertain = r.estimateUncertain === true || estObj.uncertain === true || value == null;
+    if (value == null) notes.push("No estimate proposed — marked uncertain.");
+    else if (uncertain) notes.push("Estimate flagged uncertain by the proposer.");
+
+    const criteria = Array.isArray(r.acceptanceCriteria)
+      ? (r.acceptanceCriteria as unknown[]).filter((c): c is string => typeof c === "string")
+      : [];
+
+    let duplicateOfKey: string | null = null;
+    const wanted = normalizeTaskTitle(title);
+    for (const open of ctx.existingOpen) {
+      if (normalizeTaskTitle(open.title) !== wanted) continue;
+      const overlap =
+        !ctx.sourceLink ||
+        open.sourceLinks.some(
+          (l) => l.kind === ctx.sourceLink!.kind && l.id === ctx.sourceLink!.id,
+        );
+      if (overlap) {
+        duplicateOfKey = open.key;
+        notes.push(`Duplicates open task ${open.key}.`);
+        break;
+      }
+    }
+
+    proposals.push({
+      title,
+      type,
+      estimate: value != null ? { value, unit, uncertain } : undefined,
+      acceptanceCriteria: criteria,
+      required: r.required !== false,
+      uncertainEstimate: uncertain,
+      duplicateOfKey,
+      notes,
+    });
+  }
+
+  const hasVerification = proposals.some(
+    (p) => p.type === "TESTING" || /verif|test/i.test(p.title),
+  );
+  if (!hasVerification) {
+    assumptions.push("No verification task was proposed — add one before confirming.");
+  }
+  for (const p of proposals) assumptions.push(...p.notes);
+  return { proposals, assumptions };
+}
+
+// --- Hierarchy (3.10.6) -------------------------------------------------------
+export interface HierarchyTask {
+  id: string;
+  kind: TaskKind;
+  parentId: string | null;
+  status?: TaskStatus;
+}
+
+const CHILD_KIND_FOR_PARENT: Record<TaskKind, TaskKind | null> = {
+  EPIC: "TASK",
+  TASK: "SUBTASK",
+  SUBTASK: null,
+};
+
+/**
+ * Pure hierarchy-move validation. Returns an error message or null.
+ * Parent/child links are strictly separate from dependencies (blueprint rule).
+ */
+export function validateHierarchyMove(
+  tasks: HierarchyTask[],
+  taskId: string | undefined,
+  kind: TaskKind,
+  newParentId: string | null,
+): string | null {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  if (taskId && newParentId === taskId) return "A task cannot be its own parent";
+  if (newParentId) {
+    const parent = byId.get(newParentId);
+    if (!parent) return "Parent task not found";
+    if (taskId) {
+      let cursor: HierarchyTask | undefined = parent;
+      const seen = new Set<string>();
+      while (cursor) {
+        if (cursor.id === taskId) return "Move would create a hierarchy cycle";
+        if (seen.has(cursor.id)) break;
+        seen.add(cursor.id);
+        cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+      }
+    }
+    const allowedChild = CHILD_KIND_FOR_PARENT[parent.kind];
+    if (!allowedChild) return "Subtasks cannot have children (maximum depth reached)";
+    if (kind !== allowedChild) {
+      return `A ${parent.kind} can only contain ${allowedChild} tasks, not ${kind}`;
+    }
+  } else if (kind === "SUBTASK") {
+    return "Subtasks must have a parent task";
+  }
+  if (taskId) {
+    const expectedChild = CHILD_KIND_FOR_PARENT[kind];
+    for (const t of tasks) {
+      if (t.parentId !== taskId) continue;
+      if (!expectedChild || t.kind !== expectedChild) {
+        return `Changing this ${kind} would strand its existing ${t.kind} children`;
+      }
+    }
+  }
+  return null;
+}
+
+/** Leaf-based progress rollup over a subtree (CANCELLED excluded). */
+export function computeRollup(
+  tasks: HierarchyTask[],
+  rootId: string,
+): { percent: number; done: number; total: number } {
+  const childrenByParent = new Map<string, HierarchyTask[]>();
+  for (const t of tasks) {
+    if (!t.parentId) continue;
+    const list = childrenByParent.get(t.parentId) ?? [];
+    list.push(t);
+    childrenByParent.set(t.parentId, list);
+  }
+  const leaves: HierarchyTask[] = [];
+  const visit = (id: string): void => {
+    const kids = childrenByParent.get(id) ?? [];
+    if (kids.length === 0) {
+      const self = tasks.find((t) => t.id === id);
+      if (self) leaves.push(self);
+      return;
+    }
+    for (const k of kids) visit(k.id);
+  };
+  visit(rootId);
+  const relevant = leaves.filter((l) => l.status !== "CANCELLED");
+  const done = relevant.filter((l) => l.status === "DONE").length;
+  return {
+    percent: relevant.length === 0 ? 0 : Math.round((done / relevant.length) * 100),
+    done,
+    total: relevant.length,
+  };
+}
+
+export const bulkMoveRequestSchema = z.object({
+  moves: z
+    .array(
+      z.object({
+        taskId: z.string().min(1),
+        parentId: z.string().nullable(),
+      }),
+    )
+    .min(1)
+    .max(500),
+});
+export type BulkMoveRequest = z.infer<typeof bulkMoveRequestSchema>;
+
+// --- Dependencies (3.10.10) ---------------------------------------------------
+export interface DependencyEdge {
+  fromTaskId: string;
+  toTaskId: string;
+  type: DependencyType;
+}
+
+function blocksAdjacency(edges: DependencyEdge[]): Map<string, string[]> {
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.type !== "BLOCKS") continue;
+    const list = adj.get(e.fromTaskId) ?? [];
+    list.push(e.toTaskId);
+    adj.set(e.fromTaskId, list);
+  }
+  return adj;
+}
+
+/** Returns a BLOCKS cycle (task ids) including the repeated start, or null. */
+export function findBlocksCycle(edges: DependencyEdge[]): string[] | null {
+  const adj = blocksAdjacency(edges);
+  const state = new Map<string, "visiting" | "done">();
+  const stack: string[] = [];
+  const visit = (node: string): string[] | null => {
+    state.set(node, "visiting");
+    stack.push(node);
+    for (const next of adj.get(node) ?? []) {
+      if (state.get(next) === "visiting") {
+        return [...stack.slice(stack.indexOf(next)), next];
+      }
+      if (!state.has(next)) {
+        const found = visit(next);
+        if (found) return found;
+      }
+    }
+    stack.pop();
+    state.set(node, "done");
+    return null;
+  };
+  for (const node of adj.keys()) {
+    if (!state.has(node)) {
+      const found = visit(node);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function reverseAdjacency(edges: DependencyEdge[]): Map<string, string[]> {
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.type !== "BLOCKS") continue;
+    const list = adj.get(e.toTaskId) ?? [];
+    list.push(e.fromTaskId);
+    adj.set(e.toTaskId, list);
+  }
+  return adj;
+}
+
+function traverse(adj: Map<string, string[]>, start: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const queue = [...(adj.get(start) ?? [])];
+  while (queue.length) {
+    const node = queue.shift()!;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    out.push(node);
+    queue.push(...(adj.get(node) ?? []));
+  }
+  return out;
+}
+
+/** Tasks that (transitively) block `taskId`: who it is blocked BY. */
+export function upstreamBlockers(edges: DependencyEdge[], taskId: string): string[] {
+  return traverse(reverseAdjacency(edges), taskId);
+}
+
+/** Tasks (transitively) blocked by `taskId`: downstream impact. */
+export function downstreamImpact(edges: DependencyEdge[], taskId: string): string[] {
+  return traverse(blocksAdjacency(edges), taskId);
+}
+
+/** Topological order (blockers first) restricted to the given ids. */
+export function readyOrder(edges: DependencyEdge[], ids: string[]): string[] {
+  const wanted = new Set(ids);
+  const adj = blocksAdjacency(edges);
+  const indegree = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (const e of edges) {
+    if (e.type !== "BLOCKS" || !wanted.has(e.fromTaskId) || !wanted.has(e.toTaskId)) continue;
+    indegree.set(e.toTaskId, (indegree.get(e.toTaskId) ?? 0) + 1);
+  }
+  const queue = ids.filter((id) => (indegree.get(id) ?? 0) === 0);
+  const out: string[] = [];
+  while (queue.length) {
+    const node = queue.shift()!;
+    out.push(node);
+    for (const next of adj.get(node) ?? []) {
+      if (!wanted.has(next)) continue;
+      indegree.set(next, (indegree.get(next) ?? 0) - 1);
+      if (indegree.get(next) === 0) queue.push(next);
+    }
+  }
+  return out.length === ids.length ? out : [...ids];
+}
+
+/**
+ * Advisory blocked propagation: tasks with a BLOCKED upstream blocker.
+ * Advisory only — callers must never silently change task status from this.
+ */
+export function advisoryBlocked(
+  edges: DependencyEdge[],
+  statusById: Map<string, TaskStatus>,
+): { taskId: string; blockedBy: string[] }[] {
+  const out: { taskId: string; blockedBy: string[] }[] = [];
+  for (const taskId of statusById.keys()) {
+    const blockers = upstreamBlockers(edges, taskId).filter(
+      (id) => statusById.get(id) === "BLOCKED",
+    );
+    if (blockers.length) out.push({ taskId, blockedBy: blockers });
+  }
+  return out;
+}
+
+// --- Assignment & capacity (3.10.11) ------------------------------------------
+/**
+ * Deterministic estimate normalization to hours.
+ * Convention (documented, reproducible): HOURS=1, DAYS=8h, POINTS=4h.
+ */
+export function estimateHours(value: number | null, unit: EstimateUnit): number {
+  if (value == null) return 0;
+  const factor = unit === "DAYS" ? 8 : unit === "POINTS" ? 4 : 1;
+  return value * factor;
+}
+
+export interface WorkloadTask {
+  assigneeId: string | null;
+  status: TaskStatus;
+  estimateValue: number | null;
+  estimateUnit: EstimateUnit;
+}
+
+/** Sum of estimates on READY/IN_PROGRESS assigned tasks, in hours. */
+export function computeWorkloadHours(tasks: WorkloadTask[], userId: string): number {
+  let total = 0;
+  for (const t of tasks) {
+    if (t.assigneeId !== userId) continue;
+    if (t.status !== "READY" && t.status !== "IN_PROGRESS") continue;
+    total += estimateHours(t.estimateValue, t.estimateUnit);
+  }
+  return total;
+}
+
+export const TYPE_SKILLS: Partial<Record<TaskType, string[]>> = {
+  TESTING: ["testing", "qa"],
+  BUG_FIX: ["debugging"],
+  DESIGN: ["design", "ux"],
+  DOCUMENTATION: ["writing"],
+  RESEARCH: ["research"],
+  RELEASE_PREPARATION: ["release"],
+};
+
+export interface MemberCapacityProfile {
+  userId: string;
+  name?: string;
+  capacityHoursPerWeek: number | null;
+  skills: string[];
+  unavailableDays: string[];
+  workloadHours: number;
+}
+
+export interface AssignmentSuggestion {
+  userId: string;
+  score: number;
+  reasons: string[];
+  missingInfo: string[];
+  overAllocated: boolean;
+}
+
+/**
+ * Explainable assignment suggestions (3.10.11). Uses ONLY recorded profile
+ * data (skills recorded on the profile, declared capacity, current load) —
+ * never inferred competence/availability. Manual assignment stays authoritative:
+ * this function never assigns.
+ */
+export function suggestAssignees(input: {
+  taskType: TaskType;
+  requiredSkills?: string[];
+  profiles: MemberCapacityProfile[];
+}): AssignmentSuggestion[] {
+  const needed = (
+    input.requiredSkills && input.requiredSkills.length
+      ? input.requiredSkills
+      : (TYPE_SKILLS[input.taskType] ?? [])
+  ).map((s) => s.toLowerCase());
+  const suggestions = input.profiles.map((p) => {
+    const reasons: string[] = [];
+    const missingInfo: string[] = [];
+    let score = 40;
+    const have = p.skills.map((s) => s.toLowerCase());
+    const matched = needed.filter((n) => have.includes(n));
+    if (needed.length === 0) missingInfo.push("Task has no recorded skill requirements");
+    else if (matched.length === 0) missingInfo.push("No recorded skill match for this task");
+    if (matched.length) {
+      score += Math.min(45, matched.length * 15);
+      reasons.push(`Matches recorded skills: ${matched.join(", ")}`);
+    }
+    if (p.capacityHoursPerWeek == null) {
+      missingInfo.push("No recorded weekly capacity");
+    } else {
+      const free = p.capacityHoursPerWeek - p.workloadHours;
+      const overAllocated = free < 0;
+      if (overAllocated) {
+        score -= 30;
+        reasons.push(
+          `Over capacity: ${p.workloadHours}h loaded vs ${p.capacityHoursPerWeek}h capacity`,
+        );
+      } else {
+        const ratio = p.capacityHoursPerWeek === 0 ? 0 : free / p.capacityHoursPerWeek;
+        score += Math.round(30 * Math.min(1, Math.max(0, ratio)));
+        reasons.push(
+          `Load ${p.workloadHours}h of ${p.capacityHoursPerWeek}h recorded capacity (${Math.round(free)}h free)`,
+        );
+      }
+      if (p.unavailableDays.length)
+        reasons.push(`Has ${p.unavailableDays.length} recorded unavailable day(s)`);
+      return {
+        userId: p.userId,
+        score,
+        reasons,
+        missingInfo,
+        overAllocated,
+      } as AssignmentSuggestion;
+    }
+    reasons.push(`Current recorded load: ${p.workloadHours}h`);
+    return {
+      userId: p.userId,
+      score,
+      reasons,
+      missingInfo,
+      overAllocated: false,
+    } as AssignmentSuggestion;
+  });
+  return suggestions.sort((a, b) => b.score - a.score || a.userId.localeCompare(b.userId));
+}
+
+// --- Backlog & Definition of Ready (3.10.12) ----------------------------------
+export interface ReadinessTaskInput {
+  description: string | null;
+  acceptanceCriteria: string[];
+  priority: string;
+  estimateValue: number | null;
+  assigneeId: string | null;
+}
+
+export interface ReadinessResult {
+  ready: boolean;
+  unmet: string[];
+  checks: { key: string; label: string; met: boolean }[];
+}
+
+/**
+ * Definition of Ready (blueprint 3.10.12): clear description, acceptance
+ * criteria, priority, dependencies identified, estimate-or-exception,
+ * owner-or-assignment-plan. Pure — the caller supplies reviewed inputs.
+ */
+export function checkDefinitionOfReady(
+  task: ReadinessTaskInput,
+  opts: {
+    dependenciesIdentified?: boolean;
+    estimateException?: boolean;
+    hasAssignmentPlan?: boolean;
+  } = {},
+): ReadinessResult {
+  const checks = [
+    {
+      key: "description",
+      label: "Clear description",
+      met: !!task.description?.trim(),
+    },
+    {
+      key: "criteria",
+      label: "Acceptance criteria",
+      met: task.acceptanceCriteria.some((c) => c.trim()),
+    },
+    {
+      key: "priority",
+      label: "Priority set",
+      met: !!task.priority?.trim(),
+    },
+    {
+      key: "dependencies",
+      label: "Dependencies identified",
+      met: opts.dependenciesIdentified ?? true,
+    },
+    {
+      key: "estimate",
+      label: "Estimate or exception",
+      met: task.estimateValue != null || !!opts.estimateException,
+    },
+    {
+      key: "owner",
+      label: "Owner or assignment plan",
+      met: !!task.assigneeId || !!opts.hasAssignmentPlan,
+    },
+  ];
+  const unmet = checks.filter((c) => !c.met).map((c) => c.label);
+  return { ready: unmet.length === 0, unmet, checks };
+}
+
+/** Normalized-title duplicate clusters (surfaced, never auto-merged). */
+export function findDuplicateClusters(
+  tasks: { id: string; title: string }[],
+): { normalizedTitle: string; taskIds: string[] }[] {
+  const byTitle = new Map<string, string[]>();
+  for (const t of tasks) {
+    const key = normalizeTaskTitle(t.title);
+    const list = byTitle.get(key) ?? [];
+    list.push(t.id);
+    byTitle.set(key, list);
+  }
+  return [...byTitle.entries()]
+    .filter(([, ids]) => ids.length > 1)
+    .map(([normalizedTitle, taskIds]) => ({ normalizedTitle, taskIds }))
+    .sort((a, b) => a.normalizedTitle.localeCompare(b.normalizedTitle));
+}
 
 // --- Service contract (3.10.1.2 domain boundary) ----------------------------
 // Execution Studio task domain owns lifecycle/hierarchy/assignment/

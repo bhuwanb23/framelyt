@@ -214,6 +214,151 @@ export class TestAiProvider implements AiProvider {
     // Generation returns keyed nodes/edges; editing echoes real element
     // ids parsed from the prompt summary; refresh targets the named
     // stale element and stamps the current entity version from the prompt.
+    // 3.10.5: deterministic fake task decomposition. Deliberately invents an
+    // owner + due date on the first proposal and echoes the requirement
+    // title as a task (duplicate bait) so server validation has something
+    // real to strip/mark. Password-reset text maps to the blueprint example.
+    if (source.includes("TASK_DECOMPOSITION_JSON_REQUEST")) {
+      const reqMatch = source.match(/Requirement:\s*([\s\S]*?)(?:\nRequired JSON shape|$)/);
+      const requirement = (reqMatch?.[1] ?? "the requirement").trim().slice(0, 300);
+      const isPassword = /password/i.test(requirement);
+      const base = [
+        {
+          title: requirement,
+          type: "FEATURE_IMPLEMENTATION",
+          required: true,
+          assigneeId: "invented-owner-1",
+          dueDate: "2030-01-01T00:00:00.000Z",
+          estimateValue: 8,
+          estimateUnit: "HOURS",
+          estimateUncertain: false,
+          acceptanceCriteria: ["Requirement behavior implemented end to end"],
+        },
+      ];
+      const rest = isPassword
+        ? [
+            {
+              title: "Define password-reset flow",
+              type: "DESIGN",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Flow documented"],
+            },
+            {
+              title: "Implement reset-token generation",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Token issued on request"],
+            },
+            {
+              title: "Implement token validation",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              acceptanceCriteria: ["Invalid token rejected"],
+            },
+            {
+              title: "Create password-reset API",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 12,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["API rotates credentials with valid token"],
+            },
+            {
+              title: "Build reset-password UI",
+              type: "DESIGN",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["User can complete reset in the UI"],
+            },
+            {
+              title: "Add token expiration handling",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Expired token shows a clear message"],
+            },
+            {
+              title: "Implement abuse protection",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Rate limiting enforced"],
+            },
+            {
+              title: "Add automated tests for password reset",
+              type: "TESTING",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Tests cover happy path and expired/invalid token"],
+            },
+            {
+              title: "Validate the complete password-reset user flow",
+              type: "TESTING",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Flow verified end to end with evidence"],
+            },
+            {
+              title: "Add password-reset metrics dashboard",
+              type: "FEATURE_IMPLEMENTATION",
+              required: false,
+              acceptanceCriteria: ["Reset funnel visible"],
+            },
+          ]
+        : [
+            {
+              title: `Design approach for: ${requirement}`,
+              type: "DESIGN",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Approach documented"],
+            },
+            {
+              title: `Implement: ${requirement}`,
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 16,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Behavior implemented"],
+            },
+            {
+              title: `Test: ${requirement}`,
+              type: "TESTING",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Evidence recorded"],
+            },
+            {
+              title: `Verify end to end: ${requirement}`,
+              type: "TESTING",
+              required: true,
+              acceptanceCriteria: ["Verified with traceable evidence"],
+            },
+          ];
+      payload = { tasks: [...base, ...rest] };
+    }
     if (source.includes("CANVAS_CRITIQUE_JSON_REQUEST")) {
       const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
       const first = ids[0] ?? "unknown";

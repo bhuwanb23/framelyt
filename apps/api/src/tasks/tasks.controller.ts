@@ -7,25 +7,48 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  bulkMoveRequestSchema,
+  createDependencyRequestSchema,
+  memberProfileSchema,
   createFromArtifactRequestSchema,
   createTaskRequestSchema,
+  createVerificationRequestSchema,
+  decomposeConfirmRequestSchema,
+  decomposePreviewRequestSchema,
+  reorderBacklogRequestSchema,
   taskSourceLinkSchema,
   transitionTaskRequestSchema,
   updateTaskRequestSchema,
+  updateWorkflowRequestSchema,
+  type BulkMoveRequest,
   type CreateFromArtifactRequest,
+  type CreateDependencyRequest,
   type CreateTaskRequest,
+  type CreateVerificationRequest,
+  type AssignmentSuggestion,
+  type ReadinessResult,
+  type MemberProfileInput,
+  type TaskDependencyDto,
+  type TaskVerificationDto,
+  type DecomposeConfirmRequest,
+  type DecomposePreviewRequest,
+  type ReorderBacklogRequest,
+  type TaskDecompositionProposal,
   type TaskActivityDto,
   type TaskCommentDto,
   type TaskDto,
   type TaskSourceLink,
+  type TaskWorkflowConfig,
   type TransitionTaskRequest,
   type UpdateTaskRequest,
+  type UpdateWorkflowRequest,
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
@@ -63,6 +86,71 @@ export class TasksController {
     body: CreateFromArtifactRequest,
   ): Promise<TaskDto> {
     return this.tasks.createFromArtifact(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:projectId/tasks/decompose-preview")
+  @ApiOperation({ summary: "Preview AI task decomposition (persists nothing, member+)" })
+  decomposePreview(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(decomposePreviewRequestSchema))
+    body: DecomposePreviewRequest,
+  ): Promise<{
+    proposals: TaskDecompositionProposal[];
+    assumptions: string[];
+    sourceLink: TaskSourceLink | null;
+  }> {
+    return this.tasks.decomposePreview(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:projectId/tasks/decompose")
+  @ApiOperation({ summary: "Confirm decomposition — create the accepted tasks (member+)" })
+  decomposeConfirm(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(decomposeConfirmRequestSchema))
+    body: DecomposeConfirmRequest,
+  ): Promise<{ created: TaskDto[]; skippedDuplicates: string[] }> {
+    return this.tasks.decomposeConfirm(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:projectId/tasks/workflow")
+  @ApiOperation({ summary: "Get the project task workflow (lazily seeded defaults)" })
+  getWorkflow(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<TaskWorkflowConfig> {
+    return this.tasks.getWorkflow(req.user?.id ?? "", projectId);
+  }
+
+  @Patch("projects/:projectId/tasks/workflow")
+  @ApiOperation({ summary: "Configure the project task workflow (member+)" })
+  updateWorkflow(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(updateWorkflowRequestSchema)) body: UpdateWorkflowRequest,
+  ): Promise<TaskWorkflowConfig> {
+    return this.tasks.updateWorkflow(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:projectId/tasks/bulk-move")
+  @ApiOperation({ summary: "Bulk reparent tasks with validation (member+)" })
+  bulkMove(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(bulkMoveRequestSchema)) body: BulkMoveRequest,
+  ): Promise<TaskDto[]> {
+    return this.tasks.bulkMove(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:projectId/tasks/reorder")
+  @ApiOperation({ summary: "Persist task order via priorityRank (member+)" })
+  reorder(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(reorderBacklogRequestSchema)) body: ReorderBacklogRequest,
+  ): Promise<TaskDto[]> {
+    return this.tasks.reorderTasks(req.user?.id ?? "", projectId, body);
   }
 
   @Get("projects/:projectId/tasks")
@@ -145,6 +233,116 @@ export class TasksController {
   @ApiOperation({ summary: "Task activity history" })
   history(@Req() req: AuthedRequest, @Param("id") id: string): Promise<TaskActivityDto[]> {
     return this.tasks.getHistory(req.user?.id ?? "", id);
+  }
+
+  @Post("tasks/:id/verifications")
+  @ApiOperation({ summary: "Record a verification (member+)" })
+  createVerification(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createVerificationRequestSchema)) body: CreateVerificationRequest,
+  ): Promise<TaskVerificationDto> {
+    return this.tasks.createVerification(req.user?.id ?? "", id, body);
+  }
+
+  @Get("tasks/:id/verifications")
+  @ApiOperation({ summary: "List task verifications" })
+  verifications(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<TaskVerificationDto[]> {
+    return this.tasks.listVerifications(req.user?.id ?? "", id);
+  }
+
+  @Post("tasks/:id/dependencies")
+  @ApiOperation({ summary: "Create a dependency from this task (member+)" })
+  createDependency(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createDependencyRequestSchema)) body: CreateDependencyRequest,
+  ): Promise<TaskDependencyDto> {
+    return this.tasks.createDependency(req.user?.id ?? "", id, body);
+  }
+
+  @Delete("tasks/:id/dependencies/:depId")
+  @ApiOperation({ summary: "Remove a dependency (member+)" })
+  removeDependency(
+    @Req() req: AuthedRequest,
+    @Param("depId") depId: string,
+  ): Promise<{ removed: boolean }> {
+    return this.tasks.removeDependency(req.user?.id ?? "", depId);
+  }
+
+  @Get("tasks/:id/dependencies")
+  @ApiOperation({ summary: "List dependencies touching a task" })
+  dependencies(@Req() req: AuthedRequest, @Param("id") id: string): Promise<TaskDependencyDto[]> {
+    return this.tasks.listDependencies(req.user?.id ?? "", id);
+  }
+
+  @Get("projects/:projectId/tasks/dependency-graph")
+  @ApiOperation({ summary: "Project dependency graph + advisory blocked list" })
+  dependencyGraph(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<{
+    edges: TaskDependencyDto[];
+    advisoryBlocked: { taskId: string; blockedBy: string[] }[];
+  }> {
+    return this.tasks.getDependencyGraph(req.user?.id ?? "", projectId);
+  }
+
+  @Put("projects/:projectId/tasks/member-profiles/:memberUserId")
+  @ApiOperation({ summary: "Set a member capacity profile (member+)" })
+  upsertMemberProfile(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("memberUserId") memberUserId: string,
+    @Body(new ZodValidationPipe(memberProfileSchema.partial())) body: MemberProfileInput,
+  ) {
+    return this.tasks.upsertMemberProfile(req.user?.id ?? "", projectId, memberUserId, body);
+  }
+
+  @Get("projects/:projectId/tasks/capacity")
+  @ApiOperation({ summary: "Per-member capacity and workload" })
+  capacity(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.tasks.getCapacity(req.user?.id ?? "", projectId);
+  }
+
+  @Get("tasks/:id/assignment-suggestions")
+  @ApiOperation({ summary: "Explainable assignment suggestions for a task" })
+  assignmentSuggestions(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Query("skills") skills?: string,
+  ): Promise<AssignmentSuggestion[]> {
+    return this.tasks.getAssignmentSuggestions(
+      req.user?.id ?? "",
+      id,
+      skills
+        ? skills
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined,
+    );
+  }
+
+  @Get("projects/:projectId/tasks/backlog")
+  @ApiOperation({ summary: "Ordered backlog with Definition of Ready per task" })
+  backlog(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<{ task: TaskDto; readiness: ReadinessResult }[]> {
+    return this.tasks.getBacklog(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:projectId/tasks/duplicates")
+  @ApiOperation({ summary: "Duplicate-title clusters among open tasks" })
+  duplicates(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<{ normalizedTitle: string; tasks: { id: string; key: string; title: string }[] }[]> {
+    return this.tasks.getDuplicates(req.user?.id ?? "", projectId);
   }
 
   @Get("tasks/:id/comments")

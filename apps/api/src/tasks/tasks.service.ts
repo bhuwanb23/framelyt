@@ -7,15 +7,57 @@ import {
 } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
+  advisoryBlocked,
+  bulkMoveRequestSchema,
+  checkDefinitionOfReady,
+  computeWorkloadHours,
+  checkTransitionGate,
+  checkVerificationRecord,
+  createVerificationRequestSchema,
   createFromArtifactRequestSchema,
+  createDependencyRequestSchema,
   createTaskRequestSchema,
+  DEFAULT_TASK_WORKFLOW,
+  findBlocksCycle,
+  updateWorkflowRequestSchema,
+  decomposeConfirmRequestSchema,
+  decomposePreviewRequestSchema,
+  findDuplicateClusters,
   findTaskTemplate,
+  memberProfileSchema,
   normalizeTaskTitle,
+  reorderBacklogRequestSchema,
+  suggestAssignees,
   taskSourceLinkSchema,
+  TASK_DECOMPOSITION_MARKER,
   transitionTaskRequestSchema,
   updateTaskRequestSchema,
+  validateHierarchyMove,
+  validateTaskDecomposition,
+  type BulkMoveRequest,
   type CreateFromArtifactRequest,
+  type TaskKind as HierarchyTaskKind,
+  type TaskStatus as HierarchyTaskStatus,
+  type TaskStatus,
+  type AssignmentSuggestion,
+  type CreateDependencyRequest,
   type CreateTaskRequest,
+  type CreateVerificationRequest,
+  type DependencyEdge,
+  type EstimateUnit as EstimateUnitValue,
+  type MemberCapacityProfile,
+  type MemberProfileInput,
+  type ReadinessResult,
+  type TaskDependencyDto,
+  type TaskType as TaskTypeValue,
+  type TaskVerificationDto,
+  type DecomposeConfirmRequest,
+  type DecomposePreviewRequest,
+  type ReorderBacklogRequest,
+  type TaskDecompositionProposal,
+  type TaskStatus as LifecycleTaskStatus,
+  type TaskWorkflowConfig,
+  type UpdateWorkflowRequest,
   type TaskActivityDto,
   type TaskCommentDto,
   type TaskDto,
@@ -24,6 +66,7 @@ import {
   type UpdateTaskRequest,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { AiGatewayService } from "../ai/ai.service.js";
 
 /**
  * Stage 3.10.2: Execution Studio task domain persistence.
@@ -133,7 +176,10 @@ async function writeAudit(
 
 @Injectable()
 export class TasksService {
-  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+  ) {}
 
   private async loadForRead(userId: string, taskId: string) {
     const task = await prisma.task.findUnique({
@@ -149,6 +195,75 @@ export class TasksService {
     const loaded = await this.loadForRead(userId, taskId);
     this.authz.assertRole(loaded.role, "member", "modify tasks");
     return loaded;
+  }
+
+  /** 3.10.7: per-project workflow config, lazily seeded with defaults. */
+  private async ensureWorkflow(projectId: string): Promise<TaskWorkflowConfig> {
+    let row = await prisma.taskWorkflow.findUnique({ where: { projectId } });
+    if (!row) {
+      row = await prisma.taskWorkflow.create({
+        data: {
+          projectId,
+          statesJson: JSON.stringify(DEFAULT_TASK_WORKFLOW.states),
+          transitionsJson: JSON.stringify(DEFAULT_TASK_WORKFLOW.transitions),
+        },
+      });
+    }
+    try {
+      const parsed = JSON.parse(row.transitionsJson) as TaskWorkflowConfig["transitions"];
+      const states = JSON.parse(row.statesJson) as TaskStatus[];
+      return {
+        states: states.length ? states : [...DEFAULT_TASK_WORKFLOW.states],
+        initialState: "BACKLOG",
+        transitions: parsed,
+      };
+    } catch {
+      return { ...DEFAULT_TASK_WORKFLOW, states: [...DEFAULT_TASK_WORKFLOW.states] };
+    }
+  }
+
+  async getWorkflow(userId: string, projectId: string): Promise<TaskWorkflowConfig> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    return this.ensureWorkflow(projectId);
+  }
+
+  async updateWorkflow(
+    userId: string,
+    projectId: string,
+    rawInput: UpdateWorkflowRequest,
+  ): Promise<TaskWorkflowConfig> {
+    const input = updateWorkflowRequestSchema.parse(rawInput);
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "configure the task workflow");
+    const current = await this.ensureWorkflow(projectId);
+    const next: TaskWorkflowConfig = {
+      states: input.states ?? current.states,
+      initialState: current.initialState,
+      transitions: input.transitions
+        ? { ...current.transitions, ...input.transitions }
+        : current.transitions,
+    };
+    await prisma.taskWorkflow.update({
+      where: { projectId },
+      data: {
+        statesJson: JSON.stringify(next.states),
+        transitionsJson: JSON.stringify(next.transitions),
+      },
+    });
+    return next;
+  }
+
+  private async loadHierarchy(projectId: string) {
+    const rows = await prisma.task.findMany({
+      where: { projectId },
+      select: { id: true, kind: true, parentId: true, status: true },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind as HierarchyTaskKind,
+      parentId: r.parentId,
+      status: r.status as HierarchyTaskStatus,
+    }));
   }
 
   private async recordActivity(
@@ -178,12 +293,14 @@ export class TasksService {
     const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
     this.authz.assertRole(role, "member", "create tasks");
 
-    if (input.parentId) {
-      const parent = await prisma.task.findUnique({ where: { id: input.parentId } });
-      if (!parent || parent.projectId !== projectId) {
-        throw new BadRequestException("Parent task not found in this project");
-      }
-    }
+    // 3.10.6: kind/parent rules + depth (Epic → Task → Subtask).
+    const hierarchyError = validateHierarchyMove(
+      await this.loadHierarchy(projectId),
+      undefined,
+      input.kind,
+      input.parentId ?? null,
+    );
+    if (hierarchyError) throw new BadRequestException(hierarchyError);
 
     // 3.10.4: template fills type/criteria/estimate when not overridden.
     const tpl = findTaskTemplate(input.template);
@@ -367,6 +484,168 @@ export class TasksService {
     });
   }
 
+  /** 3.10.5: preview-first AI decomposition. Persists NOTHING. */
+  async decomposePreview(
+    userId: string,
+    projectId: string,
+    rawInput: DecomposePreviewRequest,
+  ): Promise<{
+    proposals: TaskDecompositionProposal[];
+    assumptions: string[];
+    sourceLink: TaskSourceLink | null;
+  }> {
+    const input = decomposePreviewRequestSchema.parse(rawInput);
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "decompose requirements");
+    if (!input.requirementText && !input.sourceId) {
+      throw new BadRequestException("Provide requirementText or a sourceId to decompose");
+    }
+
+    let sourceLink: TaskSourceLink | null = null;
+    let text = input.requirementText ?? "";
+    if (input.sourceId) {
+      const kind = (input.sourceKind ?? "REQUIREMENT") as Exclude<TaskSourceLink["kind"], "MANUAL">;
+      const source = await this.resolveSource(projectId, kind, input.sourceId);
+      sourceLink = { kind, id: input.sourceId, label: source.title };
+      if (!text) text = source.title;
+    }
+
+    const result = await this.ai.generateStructured({
+      maxTokens: 4000,
+      messages: [
+        {
+          role: "user" as const,
+          content: [
+            TASK_DECOMPOSITION_MARKER,
+            `Requirement:\n${text}`,
+            input.title ? `\nTitle:\n${input.title}` : "",
+            `Required JSON shape: {"tasks":[{"title":"string","type":"FEATURE_IMPLEMENTATION|BUG_FIX|RESEARCH|DESIGN|TESTING|DOCUMENTATION","required":true,"estimateValue":8,"estimateUnit":"HOURS","estimateUncertain":false,"acceptanceCriteria":["string"]}]}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      ],
+    });
+
+    const openRows = await prisma.task.findMany({
+      where: { projectId, archivedAt: null, status: { notIn: ["DONE", "CANCELLED"] } },
+      select: { key: true, title: true, sourceLinksJson: true },
+    });
+    const validated = validateTaskDecomposition(result.data, {
+      sourceLink: sourceLink ?? undefined,
+      existingOpen: openRows.map((r) => ({
+        key: r.key,
+        title: r.title,
+        sourceLinks: parseSourceLinks(r.sourceLinksJson),
+      })),
+    });
+    return { ...validated, sourceLink };
+  }
+
+  /** 3.10.5: confirm the accepted subset — server re-validates, skips duplicates. */
+  async decomposeConfirm(
+    userId: string,
+    projectId: string,
+    rawInput: DecomposeConfirmRequest,
+  ): Promise<{ created: TaskDto[]; skippedDuplicates: string[] }> {
+    const input = decomposeConfirmRequestSchema.parse(rawInput);
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create decomposed tasks");
+    const created: TaskDto[] = [];
+    const skippedDuplicates: string[] = [];
+    for (const p of input.proposals) {
+      if (p.sourceLinks && p.sourceLinks.length > 0) {
+        const dup = await this.findDuplicate(projectId, p.title, p.sourceLinks);
+        if (dup) {
+          skippedDuplicates.push(p.title);
+          continue;
+        }
+      }
+      try {
+        created.push(
+          await this.createTask(userId, projectId, {
+            title: p.title,
+            kind: "TASK",
+            type: p.type,
+            priority: "MEDIUM",
+            estimate: p.estimate,
+            acceptanceCriteria: p.acceptanceCriteria,
+            sourceLinks: p.sourceLinks,
+          }),
+        );
+      } catch (err) {
+        if (err instanceof ConflictException) skippedDuplicates.push(p.title);
+        else throw err;
+      }
+    }
+    return { created, skippedDuplicates };
+  }
+
+  /** 3.10.6: atomic bulk reparent — every move validated before any write. */
+  async bulkMove(userId: string, projectId: string, rawInput: BulkMoveRequest): Promise<TaskDto[]> {
+    const input = bulkMoveRequestSchema.parse(rawInput);
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "move tasks");
+
+    const simulated = [...(await this.loadHierarchy(projectId))];
+    for (const move of input.moves) {
+      const target = simulated.find((t) => t.id === move.taskId);
+      if (!target) throw new BadRequestException(`Task ${move.taskId} not found in this project`);
+      const err = validateHierarchyMove(simulated, move.taskId, target.kind, move.parentId);
+      if (err) throw new BadRequestException(err);
+      target.parentId = move.parentId;
+    }
+
+    const updated: TaskDto[] = [];
+    await prisma.$transaction(async (tx) => {
+      for (const move of input.moves) {
+        const row = await tx.task.update({
+          where: { id: move.taskId },
+          data: { parentId: move.parentId, version: { increment: 1 } },
+          include: { verifications: { select: { result: true } } },
+        });
+        await tx.taskActivity.create({
+          data: {
+            taskId: move.taskId,
+            actorId: userId,
+            action: "task.updated",
+            afterJson: JSON.stringify({ movedToParentId: move.parentId }),
+          },
+        });
+        updated.push(toDto(row as unknown as TaskRow));
+      }
+    });
+    for (const t of updated)
+      await writeAudit(userId, "task.updated", t.id, project.workspaceId, { bulkMove: true });
+    return updated;
+  }
+
+  /** 3.10.6/3.10.12: persist sibling/backlog order via priorityRank. */
+  async reorderTasks(
+    userId: string,
+    projectId: string,
+    rawInput: ReorderBacklogRequest,
+  ): Promise<TaskDto[]> {
+    const input = reorderBacklogRequestSchema.parse(rawInput);
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "reorder tasks");
+    const rows = await prisma.task.findMany({
+      where: { id: { in: input.orderedIds }, projectId },
+      select: { id: true },
+    });
+    if (rows.length !== new Set(input.orderedIds).size) {
+      throw new BadRequestException("Some tasks were not found in this project");
+    }
+    await prisma.$transaction(async (tx) => {
+      for (const [index, id] of input.orderedIds.entries()) {
+        await tx.task.update({ where: { id }, data: { priorityRank: index } });
+      }
+    });
+    const reordered = await this.listTasks(userId, projectId);
+    const wanted = new Set(input.orderedIds);
+    return reordered.filter((t) => wanted.has(t.id));
+  }
+
   async listTasks(
     userId: string,
     projectId: string,
@@ -403,12 +682,32 @@ export class TasksService {
     if (input.version !== task.version) {
       throw new ConflictException("Task was modified by someone else; reload and retry");
     }
-    if (input.parentId) {
-      const parent = await prisma.task.findUnique({ where: { id: input.parentId } });
-      if (!parent || parent.projectId !== task.projectId) {
-        throw new BadRequestException("Parent task not found in this project");
-      }
+    // 3.10.7: status changes via PATCH obey the same lifecycle gate.
+    if (input.status && input.status !== task.status) {
+      const workflow = await this.ensureWorkflow(task.projectId);
+      const gate = checkTransitionGate(
+        workflow,
+        {
+          status: task.status as LifecycleTaskStatus,
+          acceptanceCriteria:
+            input.acceptanceCriteria ?? parseStringArray(task.acceptanceCriteriaJson),
+          estimateValue: input.estimate?.value ?? task.estimateValue,
+        },
+        input.status,
+        {},
+      );
+      if (!gate.ok) throw new BadRequestException(gate.error);
     }
+    // 3.10.6: validate merged kind/parent (covers reparent + kind changes).
+    const effKind = input.kind ?? (task.kind as HierarchyTaskKind);
+    const effParent = input.parentId !== undefined ? input.parentId : task.parentId;
+    const moveError = validateHierarchyMove(
+      await this.loadHierarchy(task.projectId),
+      taskId,
+      effKind,
+      effParent,
+    );
+    if (moveError) throw new BadRequestException(moveError);
 
     const before = {
       title: task.title,
@@ -494,6 +793,19 @@ export class TasksService {
     if (input.version !== task.version) {
       throw new ConflictException("Task was modified by someone else; reload and retry");
     }
+    // 3.10.7: workflow table + required-field gates (400 with unmet list).
+    const workflow = await this.ensureWorkflow(task.projectId);
+    const gate = checkTransitionGate(
+      workflow,
+      {
+        status: task.status as LifecycleTaskStatus,
+        acceptanceCriteria: parseStringArray(task.acceptanceCriteriaJson),
+        estimateValue: task.estimateValue,
+      },
+      input.toStatus,
+      { reason: input.reason, estimateException: input.estimateException },
+    );
+    if (!gate.ok) throw new BadRequestException(gate.error);
     const from = task.status;
     const updated = await prisma.task.update({
       where: { id: taskId },
@@ -604,6 +916,383 @@ export class TasksService {
       action: r.action,
       beforeJson: r.beforeJson ? safeParse(r.beforeJson) : null,
       afterJson: r.afterJson ? safeParse(r.afterJson) : null,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  private toDependencyDto(row: {
+    id: string;
+    fromTaskId: string;
+    toTaskId: string;
+    type: string;
+    createdById: string;
+    createdAt: Date;
+  }): TaskDependencyDto {
+    return {
+      id: row.id,
+      fromTaskId: row.fromTaskId,
+      toTaskId: row.toTaskId,
+      type: row.type as TaskDependencyDto["type"],
+      createdById: row.createdById,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  /** 3.10.10: create a typed dependency edge (fromTask BLOCKS toTask etc.). */
+  async createDependency(
+    userId: string,
+    fromTaskId: string,
+    rawInput: CreateDependencyRequest,
+  ): Promise<TaskDependencyDto> {
+    const input = createDependencyRequestSchema.parse(rawInput);
+    const { task: from, project } = await this.loadForWrite(userId, fromTaskId);
+    if (input.toTaskId === fromTaskId) {
+      throw new BadRequestException("A task cannot depend on itself");
+    }
+    const to = await prisma.task.findUnique({ where: { id: input.toTaskId } });
+    if (!to || to.projectId !== from.projectId) {
+      throw new BadRequestException("Target task not found in this project");
+    }
+    const existing = await prisma.taskDependency.findUnique({
+      where: {
+        fromTaskId_toTaskId_type: { fromTaskId, toTaskId: input.toTaskId, type: input.type },
+      },
+    });
+    if (existing) throw new ConflictException("This dependency already exists");
+
+    if (input.type === "BLOCKS") {
+      const edges = (await prisma.taskDependency.findMany({
+        where: { type: "BLOCKS", fromTask: { projectId: from.projectId } },
+        select: { fromTaskId: true, toTaskId: true, type: true },
+      })) as DependencyEdge[];
+      const cycle = findBlocksCycle([
+        ...edges,
+        { fromTaskId, toTaskId: input.toTaskId, type: "BLOCKS" },
+      ]);
+      if (cycle) throw new BadRequestException(`Blocking cycle detected: ${cycle.join(" -> ")}`);
+    }
+
+    const row = await prisma.taskDependency.create({
+      data: { fromTaskId, toTaskId: input.toTaskId, type: input.type, createdById: userId },
+    });
+    await this.recordActivity(fromTaskId, userId, "task.dependency_changed", null, {
+      added: { toTaskId: input.toTaskId, type: input.type },
+    });
+    await writeAudit(userId, "task.dependency_changed", fromTaskId, project.workspaceId, {
+      toTaskId: input.toTaskId,
+      type: input.type,
+    });
+    return this.toDependencyDto(row);
+  }
+
+  async removeDependency(userId: string, dependencyId: string): Promise<{ removed: boolean }> {
+    const edge = await prisma.taskDependency.findUnique({ where: { id: dependencyId } });
+    if (!edge) throw new NotFoundException("Dependency not found");
+    const { project } = await this.loadForWrite(userId, edge.fromTaskId);
+    await prisma.taskDependency.delete({ where: { id: dependencyId } });
+    await this.recordActivity(
+      edge.fromTaskId,
+      userId,
+      "task.dependency_changed",
+      { removed: dependencyId },
+      null,
+    );
+    await writeAudit(userId, "task.dependency_changed", edge.fromTaskId, project.workspaceId, {
+      removed: dependencyId,
+    });
+    return { removed: true };
+  }
+
+  async listDependencies(userId: string, taskId: string): Promise<TaskDependencyDto[]> {
+    await this.loadForRead(userId, taskId);
+    const rows = await prisma.taskDependency.findMany({
+      where: { OR: [{ fromTaskId: taskId }, { toTaskId: taskId }] },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => this.toDependencyDto(r));
+  }
+
+  /** 3.10.10: project graph + advisory blocked propagation (never auto-status). */
+  async getDependencyGraph(
+    userId: string,
+    projectId: string,
+  ): Promise<{
+    edges: TaskDependencyDto[];
+    advisoryBlocked: { taskId: string; blockedBy: string[] }[];
+  }> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const [edgeRows, taskRows] = await Promise.all([
+      prisma.taskDependency.findMany({
+        where: { fromTask: { projectId } },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.task.findMany({
+        where: { projectId },
+        select: { id: true, status: true },
+      }),
+    ]);
+    const edges = edgeRows.map((r) => this.toDependencyDto(r));
+    const statusById = new Map(taskRows.map((t) => [t.id, t.status as LifecycleTaskStatus]));
+    return {
+      edges,
+      advisoryBlocked: advisoryBlocked(edges, statusById),
+    };
+  }
+
+  /** 3.10.11: upsert a member's recorded capacity/skills/availability. */
+  async upsertMemberProfile(
+    actorId: string,
+    projectId: string,
+    targetUserId: string,
+    rawInput: MemberProfileInput,
+  ): Promise<MemberCapacityProfile & { capacityHoursPerWeek: number | null }> {
+    const input = memberProfileSchema.partial().parse(rawInput);
+    const { project, role } = await this.authz.assertProjectAccess(actorId, projectId);
+    this.authz.assertRole(role, "member", "manage member capacity profiles");
+    const membership = await prisma.membership.findUnique({
+      where: { userId_workspaceId: { userId: targetUserId, workspaceId: project.workspaceId } },
+    });
+    if (!membership) throw new BadRequestException("Target user is not a workspace member");
+    const row = await prisma.executionMemberProfile.upsert({
+      where: { projectId_userId: { projectId, userId: targetUserId } },
+      create: {
+        projectId,
+        userId: targetUserId,
+        capacityHoursPerWeek: input.capacityHoursPerWeek ?? null,
+        skillsJson: JSON.stringify(input.skills ?? []),
+        unavailableJson: JSON.stringify(input.unavailableDays ?? []),
+      },
+      update: {
+        ...(input.capacityHoursPerWeek !== undefined
+          ? { capacityHoursPerWeek: input.capacityHoursPerWeek }
+          : {}),
+        ...(input.skills !== undefined ? { skillsJson: JSON.stringify(input.skills) } : {}),
+        ...(input.unavailableDays !== undefined
+          ? { unavailableJson: JSON.stringify(input.unavailableDays) }
+          : {}),
+      },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        action: "member_profile.updated",
+        entity: "execution_member_profile",
+        entityId: row.id,
+        workspaceId: project.workspaceId,
+        actorId,
+        metadata: JSON.stringify({ projectId, userId: targetUserId }),
+      },
+    });
+    return {
+      userId: row.userId,
+      capacityHoursPerWeek: row.capacityHoursPerWeek,
+      skills: parseStringArray(row.skillsJson),
+      unavailableDays: parseStringArray(row.unavailableJson),
+      workloadHours: 0,
+    };
+  }
+
+  private async loadCapacityInputs(projectId: string, workspaceId: string) {
+    const [memberships, profiles, tasks] = await Promise.all([
+      prisma.membership.findMany({
+        where: { workspaceId },
+        include: { user: { select: { id: true, name: true, email: true } } },
+      }),
+      prisma.executionMemberProfile.findMany({ where: { projectId } }),
+      prisma.task.findMany({
+        where: { projectId, archivedAt: null },
+        select: { assigneeId: true, status: true, estimateValue: true, estimateUnit: true },
+      }),
+    ]);
+    const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
+    const workloadTasks = tasks.map((t) => ({
+      assigneeId: t.assigneeId,
+      status: t.status as LifecycleTaskStatus,
+      estimateValue: t.estimateValue,
+      estimateUnit: t.estimateUnit as EstimateUnitValue,
+    }));
+    return { memberships, profileByUser, workloadTasks };
+  }
+
+  async getCapacity(
+    userId: string,
+    projectId: string,
+  ): Promise<
+    {
+      userId: string;
+      name: string;
+      email: string;
+      capacityHoursPerWeek: number | null;
+      workloadHours: number;
+      assignedActiveCount: number;
+      overAllocated: boolean;
+      skills: string[];
+      unavailableDays: string[];
+    }[]
+  > {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const { memberships, profileByUser, workloadTasks } = await this.loadCapacityInputs(
+      projectId,
+      project.workspaceId,
+    );
+    return memberships.map((m) => {
+      const profile = profileByUser.get(m.userId);
+      const workloadHours = computeWorkloadHours(workloadTasks, m.userId);
+      const capacity = profile?.capacityHoursPerWeek ?? null;
+      return {
+        userId: m.userId,
+        name: m.user.name,
+        email: m.user.email,
+        capacityHoursPerWeek: capacity,
+        workloadHours,
+        assignedActiveCount: workloadTasks.filter(
+          (t) => t.assigneeId === m.userId && (t.status === "READY" || t.status === "IN_PROGRESS"),
+        ).length,
+        overAllocated: capacity != null && workloadHours > capacity,
+        skills: profile ? parseStringArray(profile.skillsJson) : [],
+        unavailableDays: profile ? parseStringArray(profile.unavailableJson) : [],
+      };
+    });
+  }
+
+  /** 3.10.11: explainable suggestions — never assigns (manual stays authoritative). */
+  async getAssignmentSuggestions(
+    userId: string,
+    taskId: string,
+    requiredSkills?: string[],
+  ): Promise<AssignmentSuggestion[]> {
+    const { task, project } = await this.loadForRead(userId, taskId);
+    const { memberships, profileByUser, workloadTasks } = await this.loadCapacityInputs(
+      task.projectId,
+      project.workspaceId,
+    );
+    const profiles: MemberCapacityProfile[] = memberships.map((m) => {
+      const profile = profileByUser.get(m.userId);
+      return {
+        userId: m.userId,
+        name: m.user.name,
+        capacityHoursPerWeek: profile?.capacityHoursPerWeek ?? null,
+        skills: profile ? parseStringArray(profile.skillsJson) : [],
+        unavailableDays: profile ? parseStringArray(profile.unavailableJson) : [],
+        workloadHours: computeWorkloadHours(workloadTasks, m.userId),
+      };
+    });
+    return suggestAssignees({
+      taskType: task.type as TaskTypeValue,
+      requiredSkills,
+      profiles,
+    });
+  }
+
+  /** 3.10.12: ordered backlog with per-task Definition of Ready. */
+  async getBacklog(
+    userId: string,
+    projectId: string,
+  ): Promise<{ task: TaskDto; readiness: ReadinessResult }[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.task.findMany({
+      where: { projectId, status: "BACKLOG", archivedAt: null },
+      include: { verifications: { select: { result: true } } },
+      orderBy: [{ priorityRank: "asc" }, { createdAt: "asc" }],
+    });
+    return rows.map((r) => {
+      const dto = toDto(r as unknown as TaskRow);
+      return {
+        task: dto,
+        readiness: checkDefinitionOfReady(
+          {
+            description: dto.description,
+            acceptanceCriteria: dto.acceptanceCriteria,
+            priority: dto.priority,
+            estimateValue: dto.estimateValue,
+            assigneeId: dto.assigneeId,
+          },
+          { dependenciesIdentified: true },
+        ),
+      };
+    });
+  }
+
+  /** 3.10.12: normalized-title duplicate clusters among open tasks (surfaced only). */
+  async getDuplicates(
+    userId: string,
+    projectId: string,
+  ): Promise<{ normalizedTitle: string; tasks: { id: string; key: string; title: string }[] }[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.task.findMany({
+      where: {
+        projectId,
+        archivedAt: null,
+        status: { notIn: ["DONE", "CANCELLED"] },
+      },
+      select: { id: true, key: true, title: true },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    return findDuplicateClusters(rows).map((c) => ({
+      normalizedTitle: c.normalizedTitle,
+      tasks: c.taskIds.map((id) => byId.get(id)!),
+    }));
+  }
+
+  /** 3.10.9: record verification with a criteria snapshot. DONE ≠ VERIFIED. */
+  async createVerification(
+    userId: string,
+    taskId: string,
+    rawInput: CreateVerificationRequest,
+  ): Promise<TaskVerificationDto> {
+    const input = createVerificationRequestSchema.parse(rawInput);
+    const { task, project } = await this.loadForWrite(userId, taskId);
+    const evidenceError = checkVerificationRecord({
+      result: input.result,
+      evidence: input.evidence,
+      reviewerId: input.reviewerId,
+    });
+    if (evidenceError) throw new BadRequestException(evidenceError);
+    const criteria = parseStringArray(task.acceptanceCriteriaJson);
+    const row = await prisma.taskVerification.create({
+      data: {
+        taskId,
+        method: input.method,
+        evidence: input.evidence,
+        reviewerId: input.reviewerId ?? null,
+        result: input.result,
+        criteriaSnapshotJson: JSON.stringify(criteria),
+        createdById: userId,
+      },
+    });
+    const action = input.result === "PASSED" ? "task.verified" : "task.updated";
+    await this.recordActivity(taskId, userId, action, null, {
+      result: input.result,
+      method: input.method,
+    });
+    await writeAudit(userId, action, taskId, project.workspaceId, { result: input.result });
+    return {
+      id: row.id,
+      taskId: row.taskId,
+      method: row.method as TaskVerificationDto["method"],
+      evidence: row.evidence,
+      reviewerId: row.reviewerId,
+      result: row.result as TaskVerificationDto["result"],
+      criteriaSnapshot: criteria,
+      createdById: row.createdById,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async listVerifications(userId: string, taskId: string): Promise<TaskVerificationDto[]> {
+    await this.loadForRead(userId, taskId);
+    const rows = await prisma.taskVerification.findMany({
+      where: { taskId },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      taskId: r.taskId,
+      method: r.method as TaskVerificationDto["method"],
+      evidence: r.evidence,
+      reviewerId: r.reviewerId,
+      result: r.result as TaskVerificationDto["result"],
+      criteriaSnapshot: parseStringArray(r.criteriaSnapshotJson),
+      createdById: r.createdById,
       createdAt: r.createdAt.toISOString(),
     }));
   }
