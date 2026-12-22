@@ -17,6 +17,8 @@ import type {
   CapacityWorkload,
   CreateCapacityEntryInput,
   CreateCapacityPlanInput,
+  CalculateScheduleInput,
+  RoadmapSchedule,
   CreateRoadmapFromRequirementsInput,
   CreateRoadmapInput,
   CreateRoadmapItemInput,
@@ -261,4 +263,11 @@ export function listCapacityEntries(planId: string): Promise<CapacityEntryDto[]>
 
 export function getCapacityWorkload(planId: string): Promise<CapacityWorkload> {
   return apiFetch<CapacityWorkload>(`/capacity-plans/${planId}/workload`);
+}
+
+export function calculateRoadmapSchedule(
+  roadmapId: string,
+  input: CalculateScheduleInput,
+): Promise<RoadmapSchedule> {
+  return apiFetch<RoadmapSchedule>(`/roadmaps/${roadmapId}/schedule/calculate`, json(input));
 }

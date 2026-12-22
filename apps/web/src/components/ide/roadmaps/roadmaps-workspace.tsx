@@ -22,6 +22,7 @@ import { RoadmapsDependenciesPanel } from "./roadmaps-dependencies-panel";
 import { RoadmapsItemLinksPanel } from "./roadmaps-item-links-panel";
 import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
 import { RoadmapsPrioritizationPanel } from "./roadmaps-prioritization-panel";
+import { RoadmapsSchedulingPanel } from "./roadmaps-scheduling-panel";
 import { RoadmapsViewsPanel } from "./roadmaps-views-panel";
 
 const ITEM_TYPES: RoadmapItemType[] = [
@@ -408,6 +409,8 @@ export function RoadmapsWorkspace() {
         />
 
         <RoadmapsCapacityPanel projectId={projectId} items={items} />
+
+        <RoadmapsSchedulingPanel projectId={projectId} roadmapId={selectedRoadmapId} />
       </div>
 
       <RoadmapsViewsPanel
