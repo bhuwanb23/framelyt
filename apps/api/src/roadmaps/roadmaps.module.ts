@@ -7,13 +7,29 @@ import { RoadmapsAiService } from "./roadmaps-ai.service.js";
 import { RoadmapsController } from "./roadmaps.controller.js";
 import { RoadmapsCreationController } from "./roadmaps-creation.controller.js";
 import { RoadmapsCreationService } from "./roadmaps-creation.service.js";
+import { RoadmapsDependenciesController } from "./roadmaps-dependencies.controller.js";
+import { RoadmapsDependenciesService } from "./roadmaps-dependencies.service.js";
+import { RoadmapsLinksController } from "./roadmaps-links.controller.js";
+import { RoadmapsLinksService } from "./roadmaps-links.service.js";
 import { RoadmapsService } from "./roadmaps.service.js";
 
 /** Stage 3.9 Roadmap Studio API module (waves A–E register more providers here). */
 @Module({
   imports: [AuthModule, AiModule, RequirementsModule],
-  controllers: [RoadmapsController, RoadmapsCreationController, RoadmapsAiController],
-  providers: [RoadmapsService, RoadmapsCreationService, RoadmapsAiService],
+  controllers: [
+    RoadmapsController,
+    RoadmapsCreationController,
+    RoadmapsAiController,
+    RoadmapsLinksController,
+    RoadmapsDependenciesController,
+  ],
+  providers: [
+    RoadmapsService,
+    RoadmapsCreationService,
+    RoadmapsAiService,
+    RoadmapsLinksService,
+    RoadmapsDependenciesService,
+  ],
   exports: [RoadmapsService, RoadmapsCreationService, RoadmapsAiService],
 })
 export class RoadmapsModule {}

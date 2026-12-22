@@ -179,6 +179,7 @@ model Project {
   roadmapRevisions RoadmapRevision[]
   capacityPlans    CapacityPlan[]
   roadmapTemplates RoadmapTemplate[]
+  roadmapSavedViews RoadmapSavedView[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1391,6 +1392,24 @@ model RoadmapTemplate {
 
   @@index([projectId])
   @@map("roadmap_templates")
+}
+
+// Stage 3.9.6: per-user saved roadmap views (view type + shared filters).
+model RoadmapSavedView {
+  id          String   @id @default(cuid())
+  projectId   String
+  roadmapId   String?
+  userId      String
+  name        String
+  viewType    String
+  filtersJson String   @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("roadmap_saved_views")
 }
 
 model RequirementBaseline {

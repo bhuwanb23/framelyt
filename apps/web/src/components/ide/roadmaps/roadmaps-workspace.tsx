@@ -17,6 +17,10 @@ import {
 } from "@/lib/api/roadmaps";
 import { RoadmapsAiPanel } from "./roadmaps-ai-panel";
 import { RoadmapsCreationPanel } from "./roadmaps-creation-panel";
+import { RoadmapsDependenciesPanel } from "./roadmaps-dependencies-panel";
+import { RoadmapsItemLinksPanel } from "./roadmaps-item-links-panel";
+import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
+import { RoadmapsViewsPanel } from "./roadmaps-views-panel";
 
 const ITEM_TYPES: RoadmapItemType[] = [
   "INITIATIVE",
@@ -364,7 +368,46 @@ export function RoadmapsWorkspace() {
             </p>
           )}
         </section>
+
+        <RoadmapsItemLinksPanel
+          projectId={projectId}
+          item={selectedItem}
+          items={items}
+          onChanged={async () => {
+            await loadRoadmaps();
+            if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+          }}
+        />
+
+        <RoadmapsDependenciesPanel
+          item={selectedItem}
+          items={items}
+          onChanged={async () => {
+            await loadRoadmaps();
+            if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+          }}
+        />
+
+        <RoadmapsMilestonePanel
+          item={selectedItem}
+          items={items}
+          onChanged={async () => {
+            await loadRoadmaps();
+            if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+          }}
+        />
       </div>
+
+      <RoadmapsViewsPanel
+        projectId={projectId}
+        roadmapId={selectedRoadmapId}
+        items={items}
+        onSelectItem={chooseItem}
+        onChanged={async () => {
+          await loadRoadmaps();
+          if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+        }}
+      />
 
       <RoadmapsCreationPanel
         projectId={projectId}

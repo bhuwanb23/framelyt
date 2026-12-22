@@ -102,9 +102,10 @@ export function toRoadmapDto(row: RoadmapEntityRow): RoadmapDto {
 
 export function toRoadmapItemDto(
   row: RoadmapEntityRow,
-  links: { dependencyIds: string[]; requirementIds: string[] } = {
+  links: { dependencyIds: string[]; requirementIds: string[]; goalIds: string[] } = {
     dependencyIds: [],
     requirementIds: [],
+    goalIds: [],
   },
 ): RoadmapItemDto {
   const p = parsePayload(row.payloadJson);
@@ -130,6 +131,7 @@ export function toRoadmapItemDto(
     readinessCriteria: readinessCriteria(p.readinessCriteria),
     dependencyIds: links.dependencyIds,
     requirementIds: links.requirementIds,
+    goalIds: links.goalIds,
     ...dtoBase(row),
   } as RoadmapItemDto;
 }

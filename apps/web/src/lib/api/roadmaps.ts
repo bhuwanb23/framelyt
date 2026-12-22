@@ -1,6 +1,14 @@
 import type {
   ApplyRoadmapPreviewInput,
   ApplyRoadmapTemplateInput,
+  CreateRoadmapLinkInput,
+  CreateRoadmapSavedViewInput,
+  RoadmapLinkDto,
+  RoadmapLinkTarget,
+  RoadmapSavedViewDto,
+  CreateRoadmapDependencyInput,
+  RoadmapDependencyAnalysis,
+  RoadmapDependencyDto,
   CreateRoadmapFromRequirementsInput,
   CreateRoadmapInput,
   CreateRoadmapItemInput,
@@ -131,4 +139,71 @@ export function applyRoadmapPreview(
   input: ApplyRoadmapPreviewInput,
 ): Promise<RoadmapDto> {
   return apiFetch<RoadmapDto>(`/projects/${projectId}/roadmaps/generate-apply`, json(input));
+}
+
+export function createRoadmapLink(
+  itemId: string,
+  input: CreateRoadmapLinkInput,
+): Promise<RoadmapLinkDto> {
+  return apiFetch<RoadmapLinkDto>(`/roadmap-items/${itemId}/links`, json(input));
+}
+
+export function listRoadmapLinks(itemId: string): Promise<RoadmapLinkDto[]> {
+  return apiFetch<RoadmapLinkDto[]>(`/roadmap-items/${itemId}/links`);
+}
+
+export function deleteRoadmapLink(itemId: string, linkId: string): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(`/roadmap-items/${itemId}/links/${linkId}`, {
+    method: "DELETE",
+  });
+}
+
+export function listRoadmapLinkTargets(projectId: string): Promise<RoadmapLinkTarget[]> {
+  return apiFetch<RoadmapLinkTarget[]>(`/projects/${projectId}/roadmap-link-targets`);
+}
+
+export function createRoadmapSavedView(
+  projectId: string,
+  input: CreateRoadmapSavedViewInput,
+): Promise<RoadmapSavedViewDto> {
+  return apiFetch<RoadmapSavedViewDto>(`/projects/${projectId}/roadmap-views`, json(input));
+}
+
+export function listRoadmapSavedViews(projectId: string): Promise<RoadmapSavedViewDto[]> {
+  return apiFetch<RoadmapSavedViewDto[]>(`/projects/${projectId}/roadmap-views`);
+}
+
+export function deleteRoadmapSavedView(
+  projectId: string,
+  viewId: string,
+): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(`/projects/${projectId}/roadmap-views/${viewId}`, {
+    method: "DELETE",
+  });
+}
+
+export function createRoadmapDependency(
+  itemId: string,
+  input: CreateRoadmapDependencyInput,
+): Promise<RoadmapDependencyDto> {
+  return apiFetch<RoadmapDependencyDto>(`/roadmap-items/${itemId}/dependencies`, json(input));
+}
+
+export function listRoadmapDependencies(itemId: string): Promise<RoadmapDependencyDto[]> {
+  return apiFetch<RoadmapDependencyDto[]>(`/roadmap-items/${itemId}/dependencies`);
+}
+
+export function deleteRoadmapDependency(
+  itemId: string,
+  edgeId: string,
+): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(`/roadmap-items/${itemId}/dependencies/${edgeId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getRoadmapDependencyAnalysis(
+  roadmapId: string,
+): Promise<RoadmapDependencyAnalysis> {
+  return apiFetch<RoadmapDependencyAnalysis>(`/roadmaps/${roadmapId}/dependency-analysis`);
 }

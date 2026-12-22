@@ -328,21 +328,28 @@ export class RoadmapsService {
 
   private async withLinks(rows: RoadmapEntityRow[]): Promise<RoadmapItemDto[]> {
     const ids = rows.map((r) => r.id);
-    const deps =
+    const rels =
       ids.length === 0
         ? []
         : await prisma.relationship.findMany({
-            where: { sourceId: { in: ids }, type: "DEPENDS_ON" },
-            select: { sourceId: true, targetId: true },
+            where: {
+              sourceId: { in: ids },
+              type: { in: ["DEPENDS_ON", "IMPLEMENTS", "CONTRIBUTES_TO"] },
+            },
+            select: { sourceId: true, targetId: true, type: true },
           });
-    const bySource = new Map<string, string[]>();
-    for (const d of deps) {
-      bySource.set(d.sourceId, [...(bySource.get(d.sourceId) ?? []), d.targetId]);
+    const byType = new Map<string, Map<string, string[]>>();
+    for (const rel of rels) {
+      const bySource = byType.get(rel.type) ?? new Map<string, string[]>();
+      bySource.set(rel.sourceId, [...(bySource.get(rel.sourceId) ?? []), rel.targetId]);
+      byType.set(rel.type, bySource);
     }
+    const pick = (type: string, id: string) => byType.get(type)?.get(id) ?? [];
     return rows.map((row) =>
       toRoadmapItemDto(row, {
-        dependencyIds: bySource.get(row.id) ?? [],
-        requirementIds: [],
+        dependencyIds: pick("DEPENDS_ON", row.id),
+        requirementIds: pick("IMPLEMENTS", row.id),
+        goalIds: pick("CONTRIBUTES_TO", row.id),
       }),
     );
   }

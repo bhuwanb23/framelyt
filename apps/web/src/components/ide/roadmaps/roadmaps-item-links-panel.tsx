@@ -1,0 +1,216 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type {
+  RoadmapItemDto,
+  RoadmapLinkDto,
+  RoadmapLinkTarget,
+  RoadmapLinkType,
+} from "@onesource/shared";
+import {
+  createRoadmapLink,
+  deleteRoadmapLink,
+  listRoadmapLinkTargets,
+  listRoadmapLinks,
+} from "@/lib/api/roadmaps";
+
+const inputStyle: React.CSSProperties = {
+  border: "1px solid var(--border, #d4d4d8)",
+  borderRadius: 6,
+  padding: "4px 8px",
+  fontSize: 13,
+  background: "transparent",
+  color: "inherit",
+  width: "100%",
+};
+
+/**
+ * Stage 3.9.7 item linking: IMPLEMENTS (item -> requirement),
+ * CONTRIBUTES_TO (item -> goal), RELATES_TO (either). Also shows the
+ * initiative progress rollup computed from descendants (read-only).
+ */
+export function RoadmapsItemLinksPanel({
+  projectId,
+  item,
+  items,
+  onChanged,
+}: {
+  projectId: string;
+  item: RoadmapItemDto | null;
+  items: RoadmapItemDto[];
+  onChanged: () => void | Promise<void>;
+}) {
+  const [targets, setTargets] = useState<RoadmapLinkTarget[]>([]);
+  const [links, setLinks] = useState<RoadmapLinkDto[]>([]);
+  const [linkType, setLinkType] = useState<RoadmapLinkType>("IMPLEMENTS");
+  const [targetId, setTargetId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadLinks = useCallback(async (itemId: string) => {
+    try {
+      setLinks(await listRoadmapLinks(itemId));
+    } catch {
+      setLinks([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!projectId) return;
+    void listRoadmapLinkTargets(projectId)
+      .then(setTargets)
+      .catch(() => setTargets([]));
+  }, [projectId]);
+
+  useEffect(() => {
+    if (item) void loadLinks(item.id);
+    else setLinks([]);
+  }, [item, loadLinks]);
+
+  const eligibleTargets = targets.filter((t) => {
+    if (linkType === "IMPLEMENTS") return t.type === "REQUIREMENT";
+    if (linkType === "CONTRIBUTES_TO") return t.type === "GOAL";
+    return true;
+  });
+
+  const progress = (() => {
+    if (!item || item.itemType !== "INITIATIVE") return null;
+    const descendantIds = new Set<string>();
+    let frontier = [item.id];
+    while (frontier.length > 0) {
+      const next: string[] = [];
+      for (const child of items) {
+        if (child.parentId && frontier.includes(child.parentId) && !descendantIds.has(child.id)) {
+          descendantIds.add(child.id);
+          next.push(child.id);
+        }
+      }
+      frontier = next;
+    }
+    const descendants = items.filter((i) => descendantIds.has(i.id));
+    const completed = descendants.filter((d) => d.planningStatus === "COMPLETED").length;
+    const pct = descendants.length === 0 ? 0 : Math.round((completed / descendants.length) * 100);
+    return { completed, total: descendants.length, pct };
+  })();
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      if (item) await loadLinks(item.id);
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Link action failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      aria-label="Roadmap item links"
+      style={{
+        border: "1px solid var(--border, #e4e4e7)",
+        borderRadius: 8,
+        padding: 12,
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        minWidth: 240,
+      }}
+    >
+      <h4 className="text-sm font-semibold">Item links</h4>
+      {error ? (
+        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+          {error}
+        </p>
+      ) : null}
+      {!item ? (
+        <p className="text-sm" style={{ color: "var(--muted)" }}>
+          Select an item to link requirements and goals.
+        </p>
+      ) : (
+        <>
+          {progress ? (
+            <p className="text-sm">
+              Progress: {progress.completed}/{progress.total} completed ({progress.pct}%)
+            </p>
+          ) : null}
+          <ul className="flex flex-col gap-1">
+            {links.map((link) => (
+              <li key={link.id} className="flex gap-2" style={{ alignItems: "center" }}>
+                <span className="text-sm">
+                  {link.linkType} · {link.targetTitle}
+                </span>
+                <button
+                  type="button"
+                  className="text-sm font-semibold"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await deleteRoadmapLink(item.id, link.id);
+                    })
+                  }
+                >
+                  Remove link {link.targetTitle}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {links.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              No links yet.
+            </p>
+          ) : null}
+          <label className="text-sm" style={{ color: "var(--muted)" }}>
+            Link type
+            <select
+              aria-label="Link type"
+              style={inputStyle}
+              value={linkType}
+              onChange={(e) => {
+                setLinkType(e.target.value as RoadmapLinkType);
+                setTargetId("");
+              }}
+            >
+              <option value="IMPLEMENTS">IMPLEMENTS (requirement)</option>
+              <option value="CONTRIBUTES_TO">CONTRIBUTES_TO (goal)</option>
+              <option value="RELATES_TO">RELATES_TO</option>
+            </select>
+          </label>
+          <label className="text-sm" style={{ color: "var(--muted)" }}>
+            Link target
+            <select
+              aria-label="Link target"
+              style={inputStyle}
+              value={targetId}
+              onChange={(e) => setTargetId(e.target.value)}
+            >
+              <option value="">Select target…</option>
+              {eligibleTargets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.key ? `${t.key} · ` : ""}
+                  {t.title} ({t.type})
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="text-sm font-semibold"
+            disabled={busy || !targetId}
+            onClick={() =>
+              void run(async () => {
+                await createRoadmapLink(item.id, { targetId, linkType });
+                setTargetId("");
+              })
+            }
+          >
+            Add link
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

@@ -101,6 +101,8 @@ export const roadmapItemDtoSchema = z
     dependencyIds: z.array(idSchema).max(500),
     /** Derived requirement links (Wave C); empty until linked. */
     requirementIds: z.array(idSchema).max(500),
+    /** Derived goal links (CONTRIBUTES_TO relationships, Wave C). */
+    goalIds: z.array(idSchema).max(500),
     ...dtoBase,
   })
   .strict();
