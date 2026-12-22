@@ -1,24 +1,42 @@
 import type {
   AttachRequirementEvidenceInput,
+  BaselineCompare,
   BulkCreateRequirementsInput,
   BulkCreateRequirementsResult,
+  CreateBaselineInput,
   CreateDependencyInput,
+  CreateHandoffDocumentInput,
+  DocumentDto,
   CreateRequirementInput,
   DedupeScan,
   ExtractPreviewInput,
   ExtractRequirementsOutput,
   GeneratePreviewInput,
   GenerateRequirementsOutput,
+  ImpactAnalysis,
+  ImpactPreviewInput,
+  RecordReviewInput,
+  RecordReviewResult,
+  RequirementBaselineDto,
+  RequirementBaselineSummary,
   RequirementDependencies,
   RequirementDependency,
   RequirementDto,
   RequirementEvidenceItem,
+  RequirementExportInput,
+  RequirementExportResult,
+  RequirementIntegrationList,
   RequirementHierarchyNode,
   RequirementListQuery,
   RequirementQualityAnalysis,
+  RequirementReviewDto,
+  RequirementRevisionDetail,
+  RequirementRevisionDiff,
+  RequirementRevisionSummary,
   RequirementToolCall,
   RequirementToolResult,
   ResolvePairInput,
+  RestoreRevisionInput,
   ScopeWarning,
   RevisePreviewInput,
   ReviseRequirementOutput,
@@ -203,5 +221,92 @@ export function runRequirementTool(
   return apiFetch<RequirementToolResult>(
     `/projects/${projectId}/requirements/agent-tools`,
     json(call),
+  );
+}
+
+// ---- Wave E: review, baselines, history, impact ----
+
+export function recordReview(id: string, input: RecordReviewInput): Promise<RecordReviewResult> {
+  return apiFetch<RecordReviewResult>(`/requirements/${id}/reviews`, json(input));
+}
+
+export function listReviews(id: string): Promise<RequirementReviewDto[]> {
+  return apiFetch<RequirementReviewDto[]>(`/requirements/${id}/reviews`);
+}
+
+export function createBaseline(
+  projectId: string,
+  input: CreateBaselineInput,
+): Promise<RequirementBaselineDto> {
+  return apiFetch<RequirementBaselineDto>(
+    `/projects/${projectId}/requirements/baselines`,
+    json(input),
+  );
+}
+
+export function listBaselines(projectId: string): Promise<RequirementBaselineSummary[]> {
+  return apiFetch<RequirementBaselineSummary[]>(`/projects/${projectId}/requirements/baselines`);
+}
+
+export function getBaseline(baselineId: string): Promise<RequirementBaselineDto> {
+  return apiFetch<RequirementBaselineDto>(`/requirements/baselines/${baselineId}`);
+}
+
+export function compareBaseline(baselineId: string): Promise<BaselineCompare> {
+  return apiFetch<BaselineCompare>(`/requirements/baselines/${baselineId}/compare`);
+}
+
+export function listRevisions(id: string): Promise<RequirementRevisionSummary[]> {
+  return apiFetch<RequirementRevisionSummary[]>(`/requirements/${id}/revisions`);
+}
+
+export function getRevision(id: string, version: number): Promise<RequirementRevisionDetail> {
+  return apiFetch<RequirementRevisionDetail>(`/requirements/${id}/revisions/${version}`);
+}
+
+export function diffRevisions(
+  id: string,
+  from: number,
+  to?: number,
+): Promise<RequirementRevisionDiff> {
+  const qs = to !== undefined ? `?from=${from}&to=${to}` : `?from=${from}`;
+  return apiFetch<RequirementRevisionDiff>(`/requirements/${id}/revisions/diff${qs}`);
+}
+
+export function restoreRevision(
+  id: string,
+  version: number,
+  input: RestoreRevisionInput = {},
+): Promise<RequirementDto> {
+  return apiFetch<RequirementDto>(`/requirements/${id}/revisions/${version}/restore`, json(input));
+}
+
+export function previewImpact(id: string, input: ImpactPreviewInput): Promise<ImpactAnalysis> {
+  return apiFetch<ImpactAnalysis>(`/requirements/${id}/impact-preview`, json(input));
+}
+
+// ---- Wave F: integration read, exports, handoff documents ----
+
+export function getRequirementsIntegration(projectId: string): Promise<RequirementIntegrationList> {
+  return apiFetch<RequirementIntegrationList>(`/projects/${projectId}/requirements/integration`);
+}
+
+export function exportRequirements(
+  projectId: string,
+  input: RequirementExportInput,
+): Promise<RequirementExportResult> {
+  return apiFetch<RequirementExportResult>(
+    `/projects/${projectId}/requirements/export`,
+    json(input),
+  );
+}
+
+export function createHandoffDocument(
+  projectId: string,
+  input: CreateHandoffDocumentInput,
+): Promise<DocumentDto> {
+  return apiFetch<DocumentDto>(
+    `/projects/${projectId}/requirements/handoff-documents`,
+    json(input),
   );
 }

@@ -275,6 +275,15 @@ export class RequirementsService {
     setOrDelete(merged, "criteriaException", input.criteriaException);
     setOrDelete(merged, "acceptanceCriteria", input.acceptanceCriteria);
     merged.lifecycle = nextLifecycle;
+    // 3.8.15 approval gate: APPROVED requires criteria or the recorded exception.
+    if (nextLifecycle === "APPROVED") {
+      const criteria = Array.isArray(merged.acceptanceCriteria) ? merged.acceptanceCriteria : [];
+      if (criteria.length === 0 && merged.criteriaException !== true) {
+        throw new BadRequestException(
+          "Approval requires acceptance criteria or the recorded exception (criteriaException).",
+        );
+      }
+    }
     const payload = parseEntityPayload("REQUIREMENT", merged);
 
     const result = await prisma.productEntity.updateMany({

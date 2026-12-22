@@ -14,9 +14,14 @@ import { RequirementsCapturePanel } from "./requirements-capture-panel";
 import { RequirementsDedupePanel } from "./requirements-dedupe-panel";
 import { RequirementsDependenciesPanel } from "./requirements-dependencies-panel";
 import { RequirementsEditorPanel } from "./requirements-editor-panel";
+import { RequirementsExportPanel } from "./requirements-export-panel";
 import { RequirementsHierarchyPanel } from "./requirements-hierarchy-panel";
+import { RequirementsBaselinePanel } from "./requirements-baseline-panel";
+import { RequirementsHistoryPanel } from "./requirements-history-panel";
+import { RequirementsImpactPanel } from "./requirements-impact-panel";
 import { RequirementsPrioritizationPanel } from "./requirements-prioritization-panel";
 import { RequirementsQualityPanel } from "./requirements-quality-panel";
+import { RequirementsReviewPanel } from "./requirements-review-panel";
 import { RequirementsScopeWarningsPanel } from "./requirements-scope-warnings-panel";
 import { RequirementsTraceabilityPanel } from "./requirements-traceability-panel";
 
@@ -32,6 +37,7 @@ const REQ_TYPES: RequirementType[] = [
 ];
 const LIFECYCLES = Object.keys(REQUIREMENT_LIFECYCLE_TRANSITIONS) as RequirementLifecycle[];
 const PRIORITIES = ["", "MUST", "SHOULD", "COULD", "WONT"] as const;
+const SCOPES = ["IN_SCOPE", "OUT_OF_SCOPE", "CANDIDATE", "DEFERRED", "UNDER_REVIEW"] as const;
 
 /**
  * Stage 3.8 Requirements Studio: navigator (capture/search/list) on the
@@ -232,6 +238,22 @@ export function RequirementsWorkspace() {
               </option>
             ))}
           </select>
+          <label className="text-xs text-muted-foreground" htmlFor="req-scope-filter">
+            Scope filter
+          </label>
+          <select
+            id="req-scope-filter"
+            className="rounded border px-2 py-1 text-sm"
+            value={scopeFilter}
+            onChange={(e) => setScopeFilter(e.target.value)}
+          >
+            <option value="">All scopes</option>
+            {SCOPES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
         </div>
 
         {loading ? <p className="text-sm text-muted-foreground">Loading requirements…</p> : null}
@@ -280,6 +302,10 @@ export function RequirementsWorkspace() {
             onChanged={handleChanged}
             onListChanged={() => void load()}
           />
+          <RequirementsPrioritizationPanel requirement={selected} onChanged={handleChanged} />
+          <RequirementsReviewPanel requirement={selected} onChanged={handleChanged} />
+          <RequirementsHistoryPanel requirement={selected} onChanged={handleChanged} />
+          <RequirementsImpactPanel requirement={selected} />
           <RequirementsQualityPanel requirement={selected} />
           <RequirementsDependenciesPanel requirement={selected} siblings={requirements} />
           <RequirementsTraceabilityPanel
@@ -288,6 +314,14 @@ export function RequirementsWorkspace() {
             refreshKey={hierarchyRefreshKey}
           />
           <RequirementsDedupePanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
+          <RequirementsScopeWarningsPanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
+          <RequirementsBaselinePanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
+          <RequirementsExportPanel projectId={projectId} refreshKey={hierarchyRefreshKey} />
+          <RequirementsAgentPanel
+            projectId={projectId}
+            siblings={requirements}
+            onListChanged={() => void load()}
+          />
           <RequirementsCapturePanel projectId={projectId} onCreated={() => void load()} />
         </div>
       </section>
