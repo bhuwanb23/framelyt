@@ -6,3 +6,4 @@ export * from "./roadmaps/dependencies.js";
 export * from "./roadmaps/prioritization.js";
 export * from "./roadmaps/capacity.js";
 export * from "./roadmaps/scheduling.js";
+export * from "./roadmaps/scenarios.js";

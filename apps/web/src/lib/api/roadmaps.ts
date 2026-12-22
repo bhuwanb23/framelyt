@@ -19,6 +19,14 @@ import type {
   CreateCapacityPlanInput,
   CalculateScheduleInput,
   RoadmapSchedule,
+  CreateRoadmapScenarioInput,
+  RoadmapScenarioAssumptions,
+  RoadmapScenarioDto,
+  RoadmapScenarioExplanation,
+  SimulateRoadmapScenarioInput,
+  SimulateRoadmapScenarioOutput,
+  UpdateRoadmapScenarioInput,
+  AdoptRoadmapScenarioInput,
   CreateRoadmapFromRequirementsInput,
   CreateRoadmapInput,
   CreateRoadmapItemInput,
@@ -270,4 +278,70 @@ export function calculateRoadmapSchedule(
   input: CalculateScheduleInput,
 ): Promise<RoadmapSchedule> {
   return apiFetch<RoadmapSchedule>(`/roadmaps/${roadmapId}/schedule/calculate`, json(input));
+}
+
+export function createRoadmapScenario(
+  roadmapId: string,
+  input: Omit<CreateRoadmapScenarioInput, "roadmapId">,
+): Promise<RoadmapScenarioDto> {
+  return apiFetch<RoadmapScenarioDto>(`/roadmaps/${roadmapId}/scenarios`, json(input));
+}
+
+export function listRoadmapScenarios(roadmapId: string): Promise<RoadmapScenarioDto[]> {
+  return apiFetch<RoadmapScenarioDto[]>(`/roadmaps/${roadmapId}/scenarios`);
+}
+
+export function getRoadmapScenario(
+  roadmapId: string,
+  scenarioId: string,
+): Promise<RoadmapScenarioDto> {
+  return apiFetch<RoadmapScenarioDto>(`/roadmaps/${roadmapId}/scenarios/${scenarioId}`);
+}
+
+export function updateRoadmapScenario(
+  roadmapId: string,
+  scenarioId: string,
+  input: UpdateRoadmapScenarioInput,
+): Promise<RoadmapScenarioDto> {
+  return apiFetch<RoadmapScenarioDto>(`/roadmaps/${roadmapId}/scenarios/${scenarioId}`, {
+    ...json(input),
+    method: "PATCH",
+  });
+}
+
+export function deleteRoadmapScenario(
+  roadmapId: string,
+  scenarioId: string,
+): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(`/roadmaps/${roadmapId}/scenarios/${scenarioId}`, {
+    method: "DELETE",
+  });
+}
+
+export function simulateRoadmapScenario(
+  roadmapId: string,
+  input: SimulateRoadmapScenarioInput,
+): Promise<SimulateRoadmapScenarioOutput> {
+  return apiFetch<SimulateRoadmapScenarioOutput>(
+    `/roadmaps/${roadmapId}/scenarios/simulate`,
+    json(input),
+  );
+}
+
+export function adoptRoadmapScenario(
+  roadmapId: string,
+  scenarioId: string,
+  input: AdoptRoadmapScenarioInput,
+): Promise<RoadmapDto> {
+  return apiFetch<RoadmapDto>(`/roadmaps/${roadmapId}/scenarios/${scenarioId}/adopt`, json(input));
+}
+
+export function explainRoadmapScenario(
+  roadmapId: string,
+  scenarioId: string,
+): Promise<RoadmapScenarioExplanation> {
+  return apiFetch<RoadmapScenarioExplanation>(
+    `/roadmaps/${roadmapId}/scenarios/${scenarioId}/explain`,
+    json({}),
+  );
 }

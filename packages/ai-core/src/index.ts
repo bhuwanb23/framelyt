@@ -617,6 +617,25 @@ export class TestAiProvider implements AiProvider {
         ],
         milestones: [{ title: "MVP Alpha (fake AI)" }],
       };
+    } else if (source.includes("SCENARIO_EXPLAIN_JSON_REQUEST")) {
+      // Stage 3.9.13: deterministic fake explanation over computed deltas
+      // extracted from the context (titles/shift only — never new dates).
+      const delayBlock =
+        /Delayed milestones:\n([\s\S]*?)(?:\nScenario capacity|\n\n|$)/.exec(source)?.[1] ?? "";
+      const titles = [...delayBlock.matchAll(/^- (.+?): finish/gm)]
+        .map((m) => m[1])
+        .filter(Boolean);
+      const shift = /shift (-?\d+) working days/.exec(source)?.[1] ?? "0";
+      const first = titles[0];
+      payload = {
+        summary: first
+          ? `Under these assumptions the finish shifts by ${shift} working days and ${first} moves later (fake AI).`
+          : "Under these assumptions the schedule finish is unchanged (fake AI).",
+        tradeoffs: [
+          "Scope and sequencing trade-offs are visible in the delayed milestones list (fake AI).",
+        ],
+        risks: first ? [`${first} is exposed to the changed assumptions (fake AI).`] : [],
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);

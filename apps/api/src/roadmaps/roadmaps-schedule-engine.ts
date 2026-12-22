@@ -91,6 +91,11 @@ function workingDaysBetween(from: string, to: string, holidays: Set<string>): nu
   return count;
 }
 
+/** Exported for scenario deltas (3.9.13): signed working-day shift. */
+export function workingDaysBetweenIso(from: string, to: string, holidays: string[]): number {
+  return workingDaysBetween(from, to, new Set(holidays.map(datePart)));
+}
+
 function durationOf(
   item: ScheduleEngineItem,
   hoursPerDay: number,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema, timestampSchema } from "../schemas.js";
 import { roadmapPrioritizationSchema } from "./prioritization.js";
+import { isoDateStringSchema } from "./scheduling.js";
 
 // Stage 3.9.1/3.9.2: Roadmap domain contracts. Canonical identity lives on
 // ProductEntity rows (types ROADMAP / ROADMAP_ITEM); payload extensions in
@@ -204,7 +205,69 @@ export const roadmapListQuerySchema = z
   .strict();
 export type RoadmapListQuery = z.infer<typeof roadmapListQuerySchema>;
 
-// ---- Scenario contracts (defined in 3.9.1; implementation deferred to 3.9.13) ----
+// ---- Scenario contracts (stub defined in 3.9.1; implemented in 3.9.13) ----
+// A scenario clones baseline assumptions + a computed snapshot and
+// recalculates through the 3.9.12 engine on an in-memory clone. The
+// canonical roadmap is never mutated by simulation; adoption copies
+// into a NEW roadmap. Results are conditional on assumptions.
+
+export const roadmapScenarioAssumptionsSchema = z
+  .object({
+    startDate: isoDateStringSchema.optional(),
+    hoursPerDay: z.number().min(1).max(24).optional(),
+    holidays: z.array(isoDateStringSchema).max(366).optional(),
+    capacityPlanId: idSchema.optional(),
+    capacityChangePercent: z.number().min(-90).max(200).optional(),
+    excludeItemIds: z.array(idSchema).max(500).default([]),
+    delays: z
+      .array(
+        z
+          .object({
+            itemId: idSchema,
+            extraWorkingDays: z.number().int().min(0).max(10000),
+          })
+          .strict(),
+      )
+      .max(500)
+      .default([]),
+    milestoneTargetOverrides: z
+      .array(
+        z
+          .object({
+            itemId: idSchema,
+            targetDate: isoDateStringSchema,
+          })
+          .strict(),
+      )
+      .max(200)
+      .default([]),
+    addedItems: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(300),
+            itemType: roadmapItemTypeSchema,
+            estimateValue: z.number().min(0).max(100000).optional(),
+            estimateUnit: estimateUnitSchema.optional(),
+            parentTitle: z.string().trim().min(1).max(300).optional(),
+          })
+          .strict(),
+      )
+      .max(20)
+      .default([]),
+  })
+  .strict();
+export type RoadmapScenarioAssumptions = z.infer<typeof roadmapScenarioAssumptionsSchema>;
+
+export const roadmapScenarioSummarySchema = z
+  .object({
+    /** Scenario-schedule finish date after applying assumptions. */
+    finishDate: isoDateStringSchema.nullable(),
+    itemCount: z.number().int().min(0),
+    delayedMilestoneCount: z.number().int().min(0),
+  })
+  .strict();
+export type RoadmapScenarioSummary = z.infer<typeof roadmapScenarioSummarySchema>;
 
 export const roadmapScenarioDtoSchema = z
   .object({
@@ -213,6 +276,8 @@ export const roadmapScenarioDtoSchema = z
     name: z.string().trim().min(1).max(200),
     description: z.string().trim().max(4000).nullable(),
     status: z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]),
+    assumptions: roadmapScenarioAssumptionsSchema,
+    summary: roadmapScenarioSummarySchema.nullable(),
     createdBy: idSchema,
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
@@ -222,9 +287,10 @@ export type RoadmapScenarioDto = z.infer<typeof roadmapScenarioDtoSchema>;
 
 export const createRoadmapScenarioInputSchema = z
   .object({
-    roadmapId: idSchema,
+    // roadmapId comes from the route (roadmaps/:id/scenarios), not the body.
     name: z.string().trim().min(1).max(200),
     description: z.string().trim().max(4000).optional(),
+    assumptions: roadmapScenarioAssumptionsSchema.optional(),
   })
   .strict();
 export type CreateRoadmapScenarioInput = z.infer<typeof createRoadmapScenarioInputSchema>;
