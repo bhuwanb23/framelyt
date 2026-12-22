@@ -1,0 +1,27 @@
+# Stage 3.8.21 — Security, Performance & Reliability Hardening (Implementation Plan)
+
+Status: Implemented against §25 of `docs/plans/stage_3.8.md` (subphase 3.8.21). Tracker: `docs/07-development-plan/03-progress-tracker.md`.
+
+## 1. Verdict on the written plan
+
+Sound. The blueprint's security list maps cleanly onto mechanisms that already exist (workspace isolation via `assertProjectAccess`, approval enforcement in the update path, agent-tool mode policy, audit logging, exports behind the same guard) — this subphase _proves_ them with an executable matrix instead of asserting them in prose, and records the reliability story honestly: operations are synchronous and transactional (version-checked updates, per-item bulk semantics, copy-forward restore), so there is no job queue to recover and no event bus to retry — "failed-job recovery / event-delivery retries" are N/A by architecture, not by omission. Performance targets are treated as proposed targets (the blueprint's own words): a seeded sanity probe measures them on localhost; a formal p95 harness remains a recorded deferral.
+
+## 2. Design
+
+- **Authz matrix spec** (`requirements-hardening.spec.ts`): real accounts in four roles — owner (page signup), viewer (API signup + `POST /workspaces/:id/members {role:"viewer"}`), outsider (API signup, no membership), anon. Asserts per route family: requirement read (200/200/404/401), create (201/403/404/401), PATCH (viewer 403, outsider 404), comments write (403/404), review action (viewer 403), bulk-transition (viewer 403), branch create (403/404), agent tools (viewer ASK search 201 allowed by design; AGENT create_draft 403), structured export (viewer 201 — read-only by design; outsider 404), handoff creation (viewer 403), integration + baselines isolation (outsider 404). Plus owner-side re-verification: illegal DRAFT→APPROVED 400, stale `expectedVersion` 409.
+- **Secure exports:** exports sit behind the same AuthGuard + project-access checks as reads; baseline-scoped exports resolve the baseline inside the path project (unknown/cross-project baseline → 404, probe-verified in Wave F). Handoff creation additionally requires member role.
+- **Reliability semantics (documented, probed):** optimistic concurrency on every update (409 stale); bulk operations are per-item version-checked with explicit skipped reasons and safe to re-run; restore is copy-forward (history never rewritten); branch merge applies overrides item-wise with per-item skip reasons; comment resolve is idempotent. All multi-row writes that must be atomic (baseline freeze) run in a transaction (Wave E).
+- **Perf sanity probe** (`req-waveg-perf.mjs`, not CI): seeds 300 requirements via bulk create (10×30), a 99-edge DEPENDS_ON chain, approves 100 via bulk transitions, freezes a 100-item baseline, then median-of-3 timings on localhost.
+
+## 3. Tests and gate
+
+| Gate                                                                                                                                                                                                                                                                                        | Result            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| E2E `requirements-hardening.spec.ts` (full matrix above, real viewer/outsider accounts)                                                                                                                                                                                                     | pass              |
+| Wave F/G probes (anon 401 + outsider 404 spot-checks on comments/branches/export/baseline resolution)                                                                                                                                                                                       | pass              |
+| Perf sanity `req-waveg-perf.mjs` — list 300: 8ms (target <500) · detail: 3ms (<200) · update: 25ms (<500) · impact mid-chain: 18ms (<1000) · baseline compare: 10ms (<3000 at 500; measured at 100 items) · integration 300: 13ms · JSON export 300: 21ms (localhost loopback, median of 3) | pass              |
+| Requirements regression (9 specs) + `turbo run typecheck`                                                                                                                                                                                                                                   | pass (9/9; 21/21) |
+
+## 4. Honest deferrals
+
+Formal p95 measurement (controlled datasets at 100/500/2,000 with percentile statistics, concurrent-edit load) is not built — the sanity probe demonstrates orders-of-magnitude headroom at 300 rows on loopback, and the blueprint itself labels the targets "proposed … for controlled testing". Requirement-level permissions beyond workspace/project roles do not exist in the product's authz model (viewer/member/admin at workspace level is the enforcement unit, unchanged). No background jobs exist to recover; if async generation jobs are introduced later, idempotency keys should ride the same per-item skip semantics proven here. The 500-row list window (Wave A) bounds list/export payloads until pagination work lands.

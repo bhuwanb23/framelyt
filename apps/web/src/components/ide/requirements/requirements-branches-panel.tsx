@@ -347,7 +347,7 @@ export function RequirementsBranchesPanel({
               {compare.differing.map((d) => (
                 <p key={d.key} className="text-xs">
                   {d.key} {d.title}: branch {d.branchScope ?? "—"}/{d.branchPriority ?? "—"} vs{" "}
-                  {d.againstName} {d.againstScope ?? "—"}/{d.againstPriority ?? "—"}
+                  {compare.againstName} {d.againstScope ?? "—"}/{d.againstPriority ?? "—"}
                 </p>
               ))}
               {compare.onlyInBranch.map((o) => (

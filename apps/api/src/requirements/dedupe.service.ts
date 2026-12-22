@@ -115,6 +115,43 @@ export function candidatePairs(reqs: RequirementDto[], cap = 20): CandidatePair[
   return out.slice(0, cap);
 }
 
+/** Order-independent key for an unordered pair of requirement ids. */
+export function pairKey(x: string, y: string): string {
+  return x < y ? `${x}|${y}` : `${y}|${x}`;
+}
+
+/**
+ * Deterministic-preset pairs over ALL pairs (3.8.22 golden-dataset fix):
+ * identical titles and obligation/negation clashes are certain findings,
+ * so they must surface even when fuzzy near-matches crowd them out of the
+ * capped AI candidate list. Same candidacy bar as candidatePairs
+ * (titleSim ≥ 0.5 or allSim ≥ 0.3), but no cap and no AI cost.
+ */
+export function presetPairs(reqs: RequirementDto[]): CandidatePair[] {
+  const prepared = reqs.map((r) => ({
+    req: r,
+    titleTokens: tokenize(r.title),
+    allTokens: tokenize(`${r.title} ${r.description}`),
+  }));
+  const out: CandidatePair[] = [];
+  for (let i = 0; i < prepared.length; i++) {
+    for (let j = i + 1; j < prepared.length; j++) {
+      const a = prepared[i]!;
+      const b = prepared[j]!;
+      if (presetKind(a.req, b.req) === null) continue;
+      const titleSim = jaccard(a.titleTokens, b.titleTokens);
+      const allSim = jaccard(a.allTokens, b.allTokens);
+      if (!(titleSim >= 0.5 || allSim >= 0.3)) continue;
+      out.push({
+        a: a.req,
+        b: b.req,
+        similarity: Math.round(Math.max(titleSim, allSim) * 100) / 100,
+      });
+    }
+  }
+  return out;
+}
+
 interface StoredScan {
   pairs: DedupePair[];
 }
@@ -173,7 +210,13 @@ export class DedupeService {
     const { role } = await this.authz.assertProjectAccess(userId, projectId);
     this.authz.assertRole(role, "member", "run duplicate detection");
     const all = await this.requirements.listRequirements(userId, projectId, {});
-    const candidates = candidatePairs(all.slice(-200));
+    const scoped = all.slice(-200);
+    const candidates = candidatePairs(scoped);
+    // Certain (preset) findings always surface, even past the AI cap.
+    const candidateKeys = new Set(candidates.map((c) => pairKey(c.a.id, c.b.id)));
+    const presetExtras = presetPairs(scoped).filter(
+      (c) => !candidateKeys.has(pairKey(c.a.id, c.b.id)),
+    );
     const labelled = candidates.map((c, i) => ({ ...c, label: `P${i + 1}` }));
 
     const verdicts = new Map<
@@ -217,6 +260,29 @@ export class DedupeService {
         mergedIntoId: null,
       };
     });
+    for (const c of presetExtras) {
+      const preset = presetKind(c.a, c.b);
+      if (preset === null) continue;
+      pairs.push({
+        id: randomUUID(),
+        aId: c.a.id,
+        bId: c.b.id,
+        aKey: c.a.key,
+        bKey: c.b.key,
+        aTitle: c.a.title,
+        bTitle: c.b.title,
+        similarity: c.similarity,
+        kind: preset,
+        confidence: 1,
+        explanation:
+          preset === "DUPLICATE"
+            ? "Identical normalized titles (deterministic)."
+            : "One statement obligates what the other negates (deterministic heuristic).",
+        resolution: "PENDING",
+        mergedIntoId: null,
+      });
+    }
+    pairs.sort((x, y) => y.similarity - x.similarity);
 
     const row = await prisma.requirementAnalysis.create({
       data: {

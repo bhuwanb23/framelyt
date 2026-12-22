@@ -622,23 +622,34 @@ export class TestAiProvider implements AiProvider {
       }
       payload = revisePayload;
     } else if (source.includes("REQUIREMENT_QUALITY_JSON_REQUEST")) {
-      // Stage 3.8.9: deterministic fake quality critique (test).
+      // Stage 3.8.9: deterministic fake quality critique (test). The
+      // AMBIGUITY finding fires only when a vague term appears in the
+      // requirement title/description, mirroring the deterministic
+      // VAGUE_TERMS rule in quality.service.ts — a competent critic does
+      // not flag clean wording, and the golden dataset measures that.
+      const vagueTerm =
+        /\b(very fast|fast|quickly|user-friendly|easy to use|intuitive|robust|seamless|scalable|flexible|appropriate|reasonable)\b/i;
+      const reqText = [...source.matchAll(/(?:Requirement [^:\n]*:|Description:)\s*([^\n]*)/g)]
+        .map((m) => m[1] ?? "")
+        .join(" ");
+      const findings: Array<Record<string, string>> = [];
+      if (vagueTerm.test(reqText)) {
+        findings.push({
+          dimension: "AMBIGUITY",
+          title: "Subjective quality term",
+          detail: "Fake provider finding: the wording is not measurable as written.",
+          severity: "HIGH",
+          suggestion: "State a measurable target chosen by the team.",
+        });
+      }
+      findings.push({
+        dimension: "TESTABILITY",
+        title: "No verifiable completion condition",
+        detail: "Fake provider finding: completion cannot be checked objectively yet.",
+        severity: "MEDIUM",
+      });
       payload = {
-        findings: [
-          {
-            dimension: "AMBIGUITY",
-            title: "Subjective quality term",
-            detail: "Fake provider finding: the wording is not measurable as written.",
-            severity: "HIGH",
-            suggestion: "State a measurable target chosen by the team.",
-          },
-          {
-            dimension: "TESTABILITY",
-            title: "No verifiable completion condition",
-            detail: "Fake provider finding: completion cannot be checked objectively yet.",
-            severity: "MEDIUM",
-          },
-        ],
+        findings,
         summary: "Fake provider quality critique (test).",
       };
     } else if (source.includes("REQUIREMENT_DEDUPE_JSON_REQUEST")) {
