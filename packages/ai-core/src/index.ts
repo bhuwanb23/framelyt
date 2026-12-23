@@ -378,6 +378,48 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.10.20: deterministic fake weekly-report narrative from prompt stats.
+    if (source.includes("WEEKLY_REPORT_JSON_REQUEST")) {
+      const num = (label: string) => Number(source.match(new RegExp(`${label}=(\\d+)`))?.[1] ?? 0);
+      const done = num("done");
+      const total = num("total");
+      const risks = num("risks");
+      const throughput = num("throughput");
+      payload = {
+        summary: `Weekly report: ${done} of ${total} tasks complete (${total ? Math.round((done / total) * 100) : 0}%), ${throughput} finished this period, ${risks} open risk(s).`,
+        bullets: [
+          total === 0
+            ? "No tasks in scope this week."
+            : `${done} completed, ${total - done} remaining.`,
+          risks > 0 ? `${risks} risk(s) need attention — see Risks panel.` : "No open risks.",
+          throughput > 0
+            ? `Throughput held at ${throughput} completion(s)/week.`
+            : "No completions recorded this period.",
+        ],
+      };
+    }
+    // 3.10.21: deterministic fake task brief from prompt stats.
+    if (source.includes("TASK_BRIEF_JSON_REQUEST")) {
+      const str = (label: string) => source.match(new RegExp(`${label}=(\\S+)`))?.[1] ?? "unknown";
+      const num = (label: string) => Number(source.match(new RegExp(`${label}=(\\d+)`))?.[1] ?? 0);
+      const key = str("key");
+      const status = str("status");
+      const priority = str("priority");
+      const links = num("links");
+      const comments = num("comments");
+      payload = {
+        summary: `Task ${key} is ${status} (${priority} priority) with ${links} linked source(s) and ${comments} comment(s).`,
+        bullets: [
+          status === "BLOCKED"
+            ? "Blocked — resolve the blocker before estimating further progress."
+            : `Current status: ${status}.`,
+          links > 0
+            ? `${links} source link(s) provide context — see Why-this-exists panel.`
+            : "No source links yet; add requirement/decision context.",
+          comments > 0 ? `${comments} comment(s) of discussion attached.` : "No discussion yet.",
+        ],
+      };
+    }
     if (source.includes("CANVAS_CRITIQUE_JSON_REQUEST")) {
       const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
       const first = ids[0] ?? "unknown";

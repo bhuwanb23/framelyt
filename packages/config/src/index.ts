@@ -35,7 +35,9 @@ export const serverEnvSchema = z.object({
   JOB_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(30000),
   JOB_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
   JOB_BACKOFF_MS: z.coerce.number().int().min(0).default(200),
-  BODY_LIMIT: z.string().default("1mb"),
+  // 3.10.23: 3mb so the 3.10.22 import payload cap (2M chars) is reachable;
+  // the validated default is written back to process.env by Nest ConfigModule.
+  BODY_LIMIT: z.string().default("3mb"),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
   RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(20),

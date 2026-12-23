@@ -33,8 +33,27 @@ import type {
   TaskTrace,
   TaskChangeImpactDto,
   AnalyzeImpactRequest,
+  NotificationDto,
+  NotificationList,
+  NotificationPreferences,
+  UpdateNotificationPreferencesRequest,
+  WeeklyReport,
+  CreateTaskCommentRequest,
+  TaskAttachmentDto,
+  CreateAttachmentRequest,
+  BulkEditResult,
+  BulkEditRequest,
+  SavedTaskFilterDto,
+  CreateSavedTaskFilterRequest,
+  TaskBrief,
+  TaskExportFormat,
+  TaskImportRequest,
+  TaskImportPreview,
+  IntegrationContractDto,
+  CreateIntegrationContractRequest,
+  UpdateIntegrationContractRequest,
 } from "@onesource/shared";
-import { apiFetch } from "../api-client";
+import { apiFetch, apiFetchBlob } from "../api-client";
 
 /** Stage 3.10: Execution Studio API client (native tasks). */
 
@@ -253,11 +272,68 @@ export function listTaskComments(taskId: string): Promise<TaskCommentDto[]> {
   return apiFetch<TaskCommentDto[]>(`/tasks/${taskId}/comments`);
 }
 
-export function addTaskComment(taskId: string, body: string): Promise<TaskCommentDto> {
+export function addTaskComment(
+  taskId: string,
+  input: string | CreateTaskCommentRequest,
+): Promise<TaskCommentDto> {
   return apiFetch<TaskCommentDto>(`/tasks/${taskId}/comments`, {
     method: "POST",
-    body: JSON.stringify({ body }),
+    body: JSON.stringify(typeof input === "string" ? { body: input } : input),
   });
+}
+
+export function listAttachments(taskId: string): Promise<TaskAttachmentDto[]> {
+  return apiFetch<TaskAttachmentDto[]>(`/tasks/${taskId}/attachments`);
+}
+
+export function createAttachment(
+  taskId: string,
+  input: CreateAttachmentRequest,
+): Promise<TaskAttachmentDto> {
+  return apiFetch<TaskAttachmentDto>(`/tasks/${taskId}/attachments`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteAttachment(taskId: string, attachmentId: string): Promise<TaskAttachmentDto> {
+  return apiFetch<TaskAttachmentDto>(`/tasks/${taskId}/attachments/${attachmentId}`, {
+    method: "DELETE",
+  });
+}
+
+export function bulkEditTasks(projectId: string, input: BulkEditRequest): Promise<BulkEditResult> {
+  return apiFetch<BulkEditResult>(`/projects/${projectId}/tasks/bulk-edit`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listSavedTaskFilters(projectId: string): Promise<SavedTaskFilterDto[]> {
+  return apiFetch<SavedTaskFilterDto[]>(`/projects/${projectId}/tasks/filters`);
+}
+
+export function createSavedTaskFilter(
+  projectId: string,
+  input: CreateSavedTaskFilterRequest,
+): Promise<SavedTaskFilterDto> {
+  return apiFetch<SavedTaskFilterDto>(`/projects/${projectId}/tasks/filters`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteSavedTaskFilter(
+  projectId: string,
+  filterId: string,
+): Promise<SavedTaskFilterDto> {
+  return apiFetch<SavedTaskFilterDto>(`/projects/${projectId}/tasks/filters/${filterId}`, {
+    method: "DELETE",
+  });
+}
+
+export function generateTaskBrief(taskId: string): Promise<TaskBrief> {
+  return apiFetch<TaskBrief>(`/tasks/${taskId}/brief`, { method: "POST" });
 }
 
 // --- Sprints (3.10.13) ------------------------------------------------------
@@ -397,6 +473,103 @@ export function approveImpact(
 export function rejectImpact(projectId: string, impactId: string): Promise<TaskChangeImpactDto> {
   return apiFetch<TaskChangeImpactDto>(`/projects/${projectId}/tasks/impacts/${impactId}/reject`, {
     method: "POST",
+  });
+}
+
+export function listNotifications(projectId: string): Promise<NotificationList> {
+  return apiFetch<NotificationList>(`/projects/${projectId}/tasks/notifications`);
+}
+
+export function markNotificationRead(
+  projectId: string,
+  notificationId: string,
+): Promise<NotificationDto> {
+  return apiFetch<NotificationDto>(
+    `/projects/${projectId}/tasks/notifications/${notificationId}/read`,
+    { method: "POST" },
+  );
+}
+
+export function markAllNotificationsRead(projectId: string): Promise<{ updated: number }> {
+  return apiFetch<{ updated: number }>(`/projects/${projectId}/tasks/notifications/read-all`, {
+    method: "POST",
+  });
+}
+
+export function getNotificationPreferences(projectId: string): Promise<NotificationPreferences> {
+  return apiFetch<NotificationPreferences>(`/projects/${projectId}/tasks/notification-preferences`);
+}
+
+export function updateNotificationPreferences(
+  projectId: string,
+  input: UpdateNotificationPreferencesRequest,
+): Promise<NotificationPreferences> {
+  return apiFetch<NotificationPreferences>(
+    `/projects/${projectId}/tasks/notification-preferences`,
+    {
+      method: "PUT",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function getWeeklyReport(projectId: string): Promise<WeeklyReport> {
+  return apiFetch<WeeklyReport>(`/projects/${projectId}/tasks/reports/weekly`);
+}
+
+export function downloadTaskExport(
+  projectId: string,
+  format: TaskExportFormat | "pdf",
+): Promise<{ blob: Blob; filename: string | null }> {
+  const path =
+    format === "pdf"
+      ? `/projects/${projectId}/tasks/export.pdf`
+      : `/projects/${projectId}/tasks/export?format=${format}`;
+  return apiFetchBlob(path);
+}
+
+export function previewTaskImport(
+  projectId: string,
+  input: TaskImportRequest,
+): Promise<TaskImportPreview> {
+  return apiFetch<TaskImportPreview>(`/projects/${projectId}/tasks/import/preview`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function confirmTaskImport(
+  projectId: string,
+  input: TaskImportRequest,
+): Promise<{ created: number; taskIds: string[] }> {
+  return apiFetch<{ created: number; taskIds: string[] }>(
+    `/projects/${projectId}/tasks/import/confirm`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
+}
+
+export function listIntegrations(projectId: string): Promise<IntegrationContractDto[]> {
+  return apiFetch<IntegrationContractDto[]>(`/projects/${projectId}/integrations`);
+}
+
+export function createIntegration(
+  projectId: string,
+  input: CreateIntegrationContractRequest,
+): Promise<IntegrationContractDto> {
+  return apiFetch<IntegrationContractDto>(`/projects/${projectId}/integrations`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateIntegration(
+  projectId: string,
+  id: string,
+  input: UpdateIntegrationContractRequest,
+): Promise<IntegrationContractDto> {
+  return apiFetch<IntegrationContractDto>(`/projects/${projectId}/integrations/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
   });
 }
 

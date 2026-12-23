@@ -132,6 +132,19 @@ export class ExecutionAgentService {
         mode: input.mode,
         applied: partial.applied,
       });
+      // 3.10.20: receipt notification to the actor for applied writes only.
+      if (partial.applied) {
+        await this.tasks.notifyUsers(
+          project.workspaceId,
+          projectId,
+          [userId],
+          "agent.completed",
+          `Agent applied: ${input.tool}`,
+          partial.summary,
+          "execution_agent",
+          call.id,
+        );
+      }
       return {
         invocationId: call.id,
         tool: input.tool,

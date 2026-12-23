@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,8 +11,15 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UseGuards,
 } from "@nestjs/common";
+/** Minimal structural type for download responses (express types are not a direct dep). */
+type DownloadResponse = {
+  setHeader(name: string, value: string): void;
+  status(code: number): DownloadResponse;
+  send(body: string | Buffer): void;
+};
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   addSprintTasksRequestSchema,
@@ -31,6 +39,20 @@ import {
   taskSourceLinkSchema,
   updateTaskRiskRequestSchema,
   analyzeImpactRequestSchema,
+  updateNotificationPreferencesRequestSchema,
+  createTaskCommentRequestSchema,
+  createAttachmentRequestSchema,
+  bulkEditRequestSchema,
+  createSavedTaskFilterRequestSchema,
+  taskImportRequestSchema,
+  createIntegrationContractRequestSchema,
+  updateIntegrationContractRequestSchema,
+  TASK_EXPORT_FORMAT_VALUES,
+  type TaskExportFormat,
+  type TaskImportPreview,
+  type IntegrationContractDto,
+  type CreateIntegrationContractRequest,
+  type UpdateIntegrationContractRequest,
   approveImpactRequestSchema,
   transitionTaskRequestSchema,
   updateTaskRequestSchema,
@@ -46,6 +68,15 @@ import {
   type UpdateSprintRequest,
   type UpdateTaskRiskRequest,
   type AnalyzeImpactRequest,
+  type UpdateNotificationPreferencesRequest,
+  type CreateTaskCommentRequest,
+  type CreateAttachmentRequest,
+  type BulkEditRequest,
+  type CreateSavedTaskFilterRequest,
+  type TaskAttachmentDto,
+  type BulkEditResult,
+  type SavedTaskFilterDto,
+  type TaskBrief,
   type ApproveImpactRequest,
   type CreateFromArtifactRequest,
   type CreateDependencyRequest,
@@ -428,6 +459,159 @@ export class TasksController {
     return this.tasks.rejectImpact(req.user?.id ?? "", projectId, impactId);
   }
 
+  @Get("projects/:projectId/tasks/notifications")
+  @ApiOperation({ summary: "My notifications in this project (paginated, with unread count)" })
+  notifications(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Query("unreadOnly") unreadOnly?: string,
+    @Query("limit") limit?: string,
+    @Query("offset") offset?: string,
+  ) {
+    return this.tasks.listNotifications(req.user?.id ?? "", projectId, {
+      unreadOnly: unreadOnly === "true",
+      limit: limit ? Number(limit) : undefined,
+      offset: offset ? Number(offset) : undefined,
+    });
+  }
+
+  @Post("projects/:projectId/tasks/notifications/read-all")
+  @ApiOperation({ summary: "Mark all my notifications in this project read" })
+  markAllNotificationsRead(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.tasks.markAllNotificationsRead(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:projectId/tasks/notifications/:notificationId/read")
+  @ApiOperation({ summary: "Mark one of my notifications read" })
+  markNotificationRead(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("notificationId") notificationId: string,
+  ) {
+    return this.tasks.markNotificationRead(req.user?.id ?? "", projectId, notificationId);
+  }
+
+  @Get("projects/:projectId/tasks/notification-preferences")
+  @ApiOperation({ summary: "My merged notification preferences (global + project)" })
+  notificationPreferences(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.tasks.getNotificationPreferences(req.user?.id ?? "", projectId);
+  }
+
+  @Put("projects/:projectId/tasks/notification-preferences")
+  @ApiOperation({ summary: "Update my project-scoped notification preferences" })
+  updateNotificationPreferences(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(updateNotificationPreferencesRequestSchema))
+    body: UpdateNotificationPreferencesRequest,
+  ) {
+    return this.tasks.updateNotificationPreferences(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:projectId/tasks/reports/weekly")
+  @ApiOperation({
+    summary:
+      "Derived weekly report: progress dashboard + risks + notification digest + AI narrative",
+  })
+  weeklyReport(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.tasks.getWeeklyReport(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:projectId/tasks/export")
+  @ApiOperation({ summary: "Export project tasks as CSV/JSON/MD (download)" })
+  async exportTasks(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Query("format") format: string | undefined,
+    @Res() res: DownloadResponse,
+  ): Promise<void> {
+    const fmt = format ?? "csv";
+    if (!(TASK_EXPORT_FORMAT_VALUES as readonly string[]).includes(fmt)) {
+      throw new BadRequestException(`unsupported export format "${fmt}" (use csv, json, or md)`);
+    }
+    const body = await this.tasks.exportProjectTasks(
+      req.user?.id ?? "",
+      projectId,
+      fmt as TaskExportFormat,
+    );
+    const mime = fmt === "json" ? "application/json" : fmt === "md" ? "text/markdown" : "text/csv";
+    res.setHeader("Content-Type", `${mime}; charset=utf-8`);
+    res.setHeader("Content-Disposition", `attachment; filename="tasks.${fmt}"`);
+    res.status(200).send(body);
+  }
+
+  @Get("projects/:projectId/tasks/export.pdf")
+  @ApiOperation({ summary: "Export a one-page PDF summary of project tasks (download)" })
+  async exportTasksPdf(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Res() res: DownloadResponse,
+  ): Promise<void> {
+    const pdf = await this.tasks.exportProjectTasksPdf(req.user?.id ?? "", projectId);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", 'attachment; filename="tasks.pdf"');
+    res.status(200).send(pdf);
+  }
+
+  @Post("projects/:projectId/tasks/import/preview")
+  @ApiOperation({ summary: "Dry-run task import: parse + validate rows, create nothing (member+)" })
+  importPreview(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(taskImportRequestSchema))
+    body: { format: TaskExportFormat; content: string },
+  ): Promise<TaskImportPreview> {
+    return this.tasks.previewTaskImport(req.user?.id ?? "", projectId, body.format, body.content);
+  }
+
+  @Post("projects/:projectId/tasks/import/confirm")
+  @ApiOperation({
+    summary: "Create tasks from a validated import payload; any row error aborts all (member+)",
+  })
+  importConfirm(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(taskImportRequestSchema))
+    body: { format: TaskExportFormat; content: string },
+  ): Promise<{ created: number; taskIds: string[] }> {
+    return this.tasks.confirmTaskImport(req.user?.id ?? "", projectId, body.format, body.content);
+  }
+
+  @Get("projects/:projectId/integrations")
+  @ApiOperation({ summary: "List integration contracts (contracts only — no live sync)" })
+  listIntegrations(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<IntegrationContractDto[]> {
+    return this.tasks.listIntegrations(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:projectId/integrations")
+  @ApiOperation({ summary: "Create an integration contract in NOT_CONNECTED state (member+)" })
+  createIntegration(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(createIntegrationContractRequestSchema))
+    body: CreateIntegrationContractRequest,
+  ): Promise<IntegrationContractDto> {
+    return this.tasks.createIntegration(req.user?.id ?? "", projectId, body);
+  }
+
+  @Patch("projects/:projectId/integrations/:id")
+  @ApiOperation({
+    summary:
+      "Transition/update an integration contract manually; illegal transitions rejected (member+)",
+  })
+  updateIntegration(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(updateIntegrationContractRequestSchema))
+    body: UpdateIntegrationContractRequest,
+  ): Promise<IntegrationContractDto> {
+    return this.tasks.updateIntegration(req.user?.id ?? "", projectId, id, body);
+  }
+
   @Get("tasks/:id/assignment-suggestions")
   @ApiOperation({ summary: "Explainable assignment suggestions for a task" })
   assignmentSuggestions(
@@ -472,13 +656,90 @@ export class TasksController {
   }
 
   @Post("tasks/:id/comments")
-  @ApiOperation({ summary: "Add a task comment (member+)" })
+  @ApiOperation({
+    summary: "Add a task comment, optionally threaded with @mention fan-out (member+)",
+  })
   addComment(
     @Req() req: AuthedRequest,
     @Param("id") id: string,
-    @Body() body: { body?: string },
+    @Body(new ZodValidationPipe(createTaskCommentRequestSchema)) body: CreateTaskCommentRequest,
   ): Promise<TaskCommentDto> {
-    return this.tasks.addComment(req.user?.id ?? "", id, body?.body ?? "");
+    return this.tasks.addComment(req.user?.id ?? "", id, body);
+  }
+
+  @Get("tasks/:id/attachments")
+  @ApiOperation({ summary: "List task attachments (metadata registry)" })
+  attachments(@Req() req: AuthedRequest, @Param("id") id: string): Promise<TaskAttachmentDto[]> {
+    return this.tasks.listAttachments(req.user?.id ?? "", id);
+  }
+
+  @Post("tasks/:id/attachments")
+  @ApiOperation({
+    summary:
+      "Register a task attachment (metadata + storageKey; bytes via object storage) (member+)",
+  })
+  createAttachment(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(createAttachmentRequestSchema)) body: CreateAttachmentRequest,
+  ): Promise<TaskAttachmentDto> {
+    return this.tasks.createAttachment(req.user?.id ?? "", id, body);
+  }
+
+  @Delete("tasks/:id/attachments/:attachmentId")
+  @ApiOperation({ summary: "Remove a task attachment (member+)" })
+  deleteAttachment(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("attachmentId") attachmentId: string,
+  ): Promise<TaskAttachmentDto> {
+    return this.tasks.deleteAttachment(req.user?.id ?? "", id, attachmentId);
+  }
+
+  @Post("projects/:projectId/tasks/bulk-edit")
+  @ApiOperation({ summary: "Bulk edit tasks: validate all, then apply (member+)" })
+  bulkEdit(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(bulkEditRequestSchema)) body: BulkEditRequest,
+  ): Promise<BulkEditResult> {
+    return this.tasks.bulkEditTasks(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:projectId/tasks/filters")
+  @ApiOperation({ summary: "List my saved task filters" })
+  listSavedFilters(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<SavedTaskFilterDto[]> {
+    return this.tasks.listSavedTaskFilters(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:projectId/tasks/filters")
+  @ApiOperation({ summary: "Save a task filter (member+)" })
+  createSavedFilter(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(createSavedTaskFilterRequestSchema))
+    body: CreateSavedTaskFilterRequest,
+  ): Promise<SavedTaskFilterDto> {
+    return this.tasks.createSavedTaskFilter(req.user?.id ?? "", projectId, body);
+  }
+
+  @Delete("projects/:projectId/tasks/filters/:filterId")
+  @ApiOperation({ summary: "Delete one of my saved task filters (member+)" })
+  deleteSavedFilter(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("filterId") filterId: string,
+  ): Promise<SavedTaskFilterDto> {
+    return this.tasks.deleteSavedTaskFilter(req.user?.id ?? "", projectId, filterId);
+  }
+
+  @Post("tasks/:id/brief")
+  @ApiOperation({ summary: "Generate a deterministic AI task brief" })
+  taskBrief(@Req() req: AuthedRequest, @Param("id") id: string): Promise<TaskBrief> {
+    return this.tasks.getTaskBrief(req.user?.id ?? "", id);
   }
 
   // --- Sprints (3.10.13) ----------------------------------------------------

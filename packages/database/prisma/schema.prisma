@@ -174,6 +174,9 @@ model Project {
   executionAgentCalls ExecutionAgentCall[]
   taskRiskStates   TaskRiskState[]
   taskChangeImpacts TaskChangeImpact[]
+  notifications Notification[]
+  savedTaskFilters SavedTaskFilter[]
+  integrations IntegrationContract[]
   executionMemberProfiles ExecutionMemberProfile[]
   taskWorkflow     TaskWorkflow?
   createdAt       DateTime  @default(now())
@@ -1325,6 +1328,7 @@ model Task {
   estimates        TaskEstimate[]
   verifications    TaskVerification[]
   comments         TaskComment[]
+  attachments      TaskAttachment[]
   activities       TaskActivity[]
   sprint           Sprint?            @relation(fields: [sprintId], references: [id], onDelete: SetNull)
 
@@ -1413,6 +1417,70 @@ model TaskChangeImpact {
   @@map("task_change_impacts")
 }
 
+
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String
+  projectId   String
+  workspaceId String
+  kind        String // task.assigned | task.status_changed | comment.mentioned | risk.detected | impact.pending | agent.completed
+  title       String
+  body        String?
+  entityKind  String // task | task_risk | task_impact | execution_agent
+  entityId    String
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, projectId, readAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id        String   @id @default(cuid())
+  userId    String
+  scope     String   @default("") // "" = global, else projectId
+  prefsJson String   @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, scope])
+  @@map("notification_preferences")
+}
+
+
+model TaskAttachment {
+  id           String   @id @default(cuid())
+  taskId       String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("task_attachments")
+}
+
+model SavedTaskFilter {
+  id         String   @id @default(cuid())
+  projectId  String
+  workspaceId String
+  userId     String
+  name       String
+  filterJson String   @default("{}")
+  createdAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, userId])
+  @@map("saved_task_filters")
+}
+
 model TaskDependency {
   id         String   @id @default(cuid())
   fromTaskId String
@@ -1479,10 +1547,13 @@ model TaskComment {
   id        String   @id @default(cuid())
   taskId    String
   authorId  String
+  parentId  String?
   body      String
   createdAt DateTime @default(now())
 
-  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task    Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  parent  TaskComment? @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies TaskComment[] @relation("CommentReplies")
 
   @@index([taskId, createdAt])
   @@map("task_comments")
@@ -1530,4 +1601,22 @@ model TaskWorkflow {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@map("task_workflows")
+}
+
+model IntegrationContract {
+  id                 String   @id @default(cuid())
+  projectId          String
+  workspaceId        String
+  provider           String
+  externalProjectKey String
+  state              String   @default("NOT_CONNECTED")
+  fieldOwnershipJson String   @default("{}")
+  lastSyncedRevision Int?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("integration_contracts")
 }

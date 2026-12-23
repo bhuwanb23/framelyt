@@ -77,6 +77,37 @@ import {
   detectRisks,
   taskTraceSchema,
   analyzeRequirementChange,
+  groupNotificationsByKind,
+  parseMentions,
+  taskAttachmentDtoSchema,
+  savedTaskFilterDtoSchema,
+  bulkEditResultSchema,
+  taskBriefSchema,
+  TASK_BRIEF_MARKER,
+  exportTasks,
+  parseTaskImport,
+  canTransitionIntegration,
+  integrationContractDtoSchema,
+  type TaskExportFormat,
+  type TaskExportRowInput,
+  type IntegrationContractDto,
+  type CreateIntegrationContractRequest,
+  type UpdateIntegrationContractRequest,
+  type TaskImportPreview,
+  type IntegrationState,
+  type CreateTaskCommentRequest,
+  type CreateAttachmentRequest,
+  type BulkEditRequest,
+  type CreateSavedTaskFilterRequest,
+  notificationDtoSchema,
+  notificationListSchema,
+  notificationPreferencesSchema,
+  shouldNotify,
+  weeklyReportSchema,
+  WEEKLY_REPORT_MARKER,
+  type NotificationKind,
+  type NotificationPrefs,
+  type UpdateNotificationPreferencesRequest,
   taskChangeImpactDtoSchema,
   type AnalyzeImpactRequest,
   type ApproveImpactRequest,
@@ -449,6 +480,19 @@ export class TasksService {
       key: created.key,
       projectId,
     });
+    if (created.assigneeId && created.assigneeId !== userId) {
+      await this.notifyUsers(
+        project.workspaceId,
+        projectId,
+        [created.assigneeId],
+        "task.assigned",
+        `Assigned: ${created.key}`,
+        created.title,
+        "task",
+        created.id,
+        userId,
+      );
+    }
     return toDto(created as unknown as TaskRow);
   }
 
@@ -730,23 +774,81 @@ export class TasksService {
     filters: { status?: string; kind?: string; archived?: string; parentId?: string } = {},
   ): Promise<TaskDto[]> {
     const { project } = await this.authz.assertProjectAccess(userId, projectId);
-    const rows = await prisma.task.findMany({
-      where: {
-        projectId,
-        ...(filters.status ? { status: filters.status } : {}),
-        ...(filters.kind ? { kind: filters.kind } : {}),
-        ...(filters.parentId ? { parentId: filters.parentId } : {}),
-        ...(filters.archived === "true"
-          ? { archivedAt: { not: null } }
-          : filters.archived === "false"
-            ? { archivedAt: null }
-            : {}),
-      },
-      include: { verifications: { select: { result: true } } },
-      orderBy: [{ priorityRank: "asc" }, { createdAt: "asc" }],
-    });
     void project;
-    return rows.map((r) => toDto(r as unknown as TaskRow));
+    // 3.10.23 perf: at 10k tasks Prisma's findMany hydration (~525ms) busts the
+    // 500ms list budget; a parameterized raw SELECT measured ~312ms. Verified
+    // flags come from one light side-query instead of a nested include.
+    const conditions: string[] = ['"projectId" = ?'];
+    const params: string[] = [projectId];
+    if (filters.status) {
+      conditions.push('"status" = ?');
+      params.push(filters.status);
+    }
+    if (filters.kind) {
+      conditions.push('"kind" = ?');
+      params.push(filters.kind);
+    }
+    if (filters.parentId) {
+      conditions.push('"parentId" = ?');
+      params.push(filters.parentId);
+    }
+    if (filters.archived === "true") conditions.push('"archivedAt" IS NOT NULL');
+    else if (filters.archived === "false") conditions.push('"archivedAt" IS NULL');
+    const sql = `SELECT "id", "key", "projectId", "workspaceId", "kind", "title", "description",
+      "type", "status", "priority", "priorityRank", "parentId", "assigneeId", "estimateValue",
+      "estimateUnit", "estimateUncertain", "startDate", "dueDate", "sprintId",
+      "acceptanceCriteriaJson", "sourceLinksJson", "archivedAt", "version", "createdAt", "updatedAt"
+      FROM "tasks" WHERE ${conditions.join(" AND ")}
+      ORDER BY "priorityRank" ASC, "createdAt" ASC`;
+    const [rawRows, passedRows] = await Promise.all([
+      prisma.$queryRawUnsafe<TaskRow[]>(sql, ...params),
+      prisma.taskVerification.findMany({
+        where: { result: "PASSED", task: { projectId } },
+        select: { taskId: true },
+      }),
+    ]);
+    const passedIds = new Set(passedRows.map((r) => r.taskId));
+    const asDate = (v: unknown): Date | null =>
+      v === null || v === undefined ? null : v instanceof Date ? v : new Date(String(v));
+    return rawRows.map((r) => {
+      const row = r as unknown as Record<string, unknown>;
+      const taskRow: TaskRow = {
+        id: String(row.id),
+        key: String(row.key),
+        projectId: String(row.projectId),
+        workspaceId: String(row.workspaceId),
+        kind: String(row.kind),
+        title: String(row.title),
+        description:
+          row.description === null || row.description === undefined
+            ? null
+            : String(row.description),
+        type: String(row.type),
+        status: String(row.status),
+        priority: String(row.priority),
+        priorityRank: Number(row.priorityRank),
+        parentId: row.parentId === null || row.parentId === undefined ? null : String(row.parentId),
+        assigneeId:
+          row.assigneeId === null || row.assigneeId === undefined ? null : String(row.assigneeId),
+        estimateValue:
+          row.estimateValue === null || row.estimateValue === undefined
+            ? null
+            : Number(row.estimateValue),
+        estimateUnit: String(row.estimateUnit),
+        estimateUncertain: Boolean(row.estimateUncertain),
+        dueDate: asDate(row.dueDate),
+        startDate: asDate(row.startDate),
+        sprintId: row.sprintId === null || row.sprintId === undefined ? null : String(row.sprintId),
+        acceptanceCriteriaJson: String(row.acceptanceCriteriaJson ?? "[]"),
+        sourceLinksJson: String(row.sourceLinksJson ?? "[]"),
+        archivedAt: asDate(row.archivedAt),
+        version: Number(row.version),
+        createdAt: asDate(row.createdAt) as Date,
+        updatedAt: asDate(row.updatedAt) as Date,
+        verifications: passedIds.has(String(row.id)) ? [{ result: "PASSED" }] : [],
+      };
+      return toDto(taskRow);
+    });
   }
 
   async getTask(userId: string, taskId: string): Promise<TaskDto> {
@@ -868,6 +970,19 @@ export class TasksService {
         assigneeId: input.assigneeId,
       });
     }
+    if (input.assigneeId && input.assigneeId !== task.assigneeId) {
+      await this.notifyUsers(
+        project.workspaceId,
+        project.id,
+        [input.assigneeId],
+        "task.assigned",
+        `Assigned: ${task.key}`,
+        task.title,
+        "task",
+        taskId,
+        userId,
+      );
+    }
     await writeAudit(userId, "task.updated", taskId, project.workspaceId, {});
     return toDto(updated as unknown as TaskRow);
   }
@@ -920,6 +1035,19 @@ export class TasksService {
       from,
       to: input.toStatus,
     });
+    if (task.assigneeId) {
+      await this.notifyUsers(
+        project.workspaceId,
+        project.id,
+        [task.assigneeId],
+        "task.status_changed",
+        `${task.key}: ${from} -> ${input.toStatus}`,
+        task.title,
+        "task",
+        taskId,
+        userId,
+      );
+    }
     return toDto(updated as unknown as TaskRow);
   }
 
@@ -1413,24 +1541,57 @@ export class TasksService {
       id: r.id,
       taskId: r.taskId,
       authorId: r.authorId,
+      parentId: r.parentId,
       body: r.body,
       createdAt: r.createdAt.toISOString(),
     }));
   }
 
-  async addComment(userId: string, taskId: string, body: string): Promise<TaskCommentDto> {
-    const { project } = await this.loadForWrite(userId, taskId);
-    const text = body.trim();
+  async addComment(
+    userId: string,
+    taskId: string,
+    input: CreateTaskCommentRequest,
+  ): Promise<TaskCommentDto> {
+    const { task, project } = await this.loadForWrite(userId, taskId);
+    const text = input.body.trim();
     if (!text) throw new BadRequestException("Comment body is required");
+    let parentId: string | null = null;
+    if (input.parentId) {
+      const parent = await prisma.taskComment.findUnique({ where: { id: input.parentId } });
+      if (!parent || parent.taskId !== taskId) {
+        throw new BadRequestException("Parent comment not found on this task");
+      }
+      parentId = parent.id;
+    }
     const row = await prisma.taskComment.create({
-      data: { taskId, authorId: userId, body: text },
+      data: { taskId, authorId: userId, body: text, parentId },
     });
     await this.recordActivity(taskId, userId, "task.commented", null, { commentId: row.id });
     await writeAudit(userId, "task.commented", taskId, project.workspaceId, {});
+    // 3.10.21: @mention fan-out to workspace members named in the body.
+    const candidates = parseMentions(text);
+    if (candidates.length > 0) {
+      const members = await prisma.membership.findMany({
+        where: { workspaceId: project.workspaceId, userId: { in: candidates } },
+        select: { userId: true },
+      });
+      await this.notifyUsers(
+        project.workspaceId,
+        project.id,
+        members.map((m) => m.userId),
+        "comment.mentioned",
+        `Mentioned on ${task.key}`,
+        text.slice(0, 140),
+        "task",
+        taskId,
+        userId,
+      );
+    }
     return {
       id: row.id,
       taskId: row.taskId,
       authorId: row.authorId,
+      parentId: row.parentId,
       body: row.body,
       createdAt: row.createdAt.toISOString(),
     };
@@ -1866,6 +2027,19 @@ export class TasksService {
       { projectId, riskKey, status: state.status, ownerId: state.ownerId },
       "task_risk",
     );
+    if (input.ownerId && input.ownerId !== userId) {
+      await this.notifyUsers(
+        project.workspaceId,
+        projectId,
+        [input.ownerId],
+        "risk.detected",
+        "Risk assigned to you",
+        riskKey,
+        "task_risk",
+        riskKey,
+        userId,
+      );
+    }
     return taskRiskDtoSchema.parse({
       riskKey: state.riskKey,
       category: riskKey.split(":")[0] ?? "unknown",
@@ -2128,6 +2302,21 @@ export class TasksService {
       },
       "task_impact",
     );
+    const memberRows = await prisma.membership.findMany({
+      where: { workspaceId: project.workspaceId, role: { not: "viewer" } },
+      select: { userId: true },
+    });
+    await this.notifyUsers(
+      project.workspaceId,
+      projectId,
+      memberRows.map((m) => m.userId),
+      "impact.pending",
+      "Requirement change pending review",
+      `${report.directTaskIds.length} direct, ${report.possibleTaskIds.length} possible impact(s)`,
+      "task_impact",
+      row.id,
+      userId,
+    );
     return this.toImpactDto(row);
   }
 
@@ -2231,6 +2420,626 @@ export class TasksService {
       "task_impact",
     );
     return this.toImpactDto(updated);
+  }
+
+  private toNotificationDto(row: {
+    id: string;
+    kind: string;
+    title: string;
+    body: string | null;
+    entityKind: string;
+    entityId: string;
+    readAt: Date | null;
+    createdAt: Date;
+  }) {
+    return notificationDtoSchema.parse({
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      body: row.body,
+      entityKind: row.entityKind,
+      entityId: row.entityId,
+      readAt: row.readAt ? row.readAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
+
+  private async loadMergedPrefs(userId: string, projectId: string): Promise<NotificationPrefs> {
+    const rows = await prisma.notificationPreference.findMany({
+      where: { userId, scope: { in: ["", projectId] } },
+    });
+    const merged: NotificationPrefs = {};
+    for (const row of rows.sort((a, b) => a.scope.localeCompare(b.scope))) {
+      const parsed = safeParse(row.prefsJson) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object") {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === "boolean") merged[k as NotificationKind] = v;
+        }
+      }
+    }
+    return merged;
+  }
+
+  /**
+   * 3.10.20 fan-out: create notifications for recipients after preference
+   * filtering (project prefs override global; missing kind = enabled).
+   * The actor is never notified about their own action.
+   */
+  async notifyUsers(
+    workspaceId: string,
+    projectId: string,
+    recipients: string[],
+    kind: NotificationKind,
+    title: string,
+    body: string | null,
+    entityKind: string,
+    entityId: string,
+    actorId?: string,
+  ): Promise<void> {
+    const targets = [...new Set(recipients)].filter((u) => u !== "" && u !== actorId);
+    if (targets.length === 0) return;
+    const prefRows = await prisma.notificationPreference.findMany({
+      where: { userId: { in: targets }, scope: { in: ["", projectId] } },
+    });
+    const byUser = new Map<string, NotificationPrefs>();
+    for (const row of prefRows.sort((a, b) => a.scope.localeCompare(b.scope))) {
+      const existing = byUser.get(row.userId) ?? {};
+      const parsed = safeParse(row.prefsJson) as Record<string, unknown>;
+      if (parsed && typeof parsed === "object") {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === "boolean") existing[k as NotificationKind] = v;
+        }
+      }
+      byUser.set(row.userId, existing);
+    }
+    const data = targets
+      .filter((u) => shouldNotify(byUser.get(u) ?? null, kind))
+      .map((userId) => ({
+        userId,
+        projectId,
+        workspaceId,
+        kind,
+        title,
+        body,
+        entityKind,
+        entityId,
+      }));
+    if (data.length > 0) {
+      await prisma.notification.createMany({ data });
+    }
+  }
+
+  async listNotifications(
+    userId: string,
+    projectId: string,
+    opts: { unreadOnly?: boolean; limit?: number; offset?: number } = {},
+  ) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const where = {
+      userId,
+      projectId,
+      ...(opts.unreadOnly ? { readAt: null } : {}),
+    };
+    const [rows, unreadCount] = await Promise.all([
+      prisma.notification.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: Math.min(Math.max(opts.limit ?? 50, 1), 200),
+        skip: Math.max(opts.offset ?? 0, 0),
+      }),
+      prisma.notification.count({ where: { userId, projectId, readAt: null } }),
+    ]);
+    return notificationListSchema.parse({
+      items: rows.map((r) => this.toNotificationDto(r)),
+      unreadCount,
+    });
+  }
+
+  async markNotificationRead(userId: string, projectId: string, notificationId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const row = await prisma.notification.findUnique({ where: { id: notificationId } });
+    if (!row || row.userId !== userId || row.projectId !== projectId) {
+      throw new NotFoundException("Notification not found");
+    }
+    const updated = row.readAt
+      ? row
+      : await prisma.notification.update({
+          where: { id: notificationId },
+          data: { readAt: new Date() },
+        });
+    return this.toNotificationDto(updated);
+  }
+
+  async markAllNotificationsRead(userId: string, projectId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const res = await prisma.notification.updateMany({
+      where: { userId, projectId, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { updated: res.count };
+  }
+
+  async getNotificationPreferences(userId: string, projectId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const prefs = await this.loadMergedPrefs(userId, projectId);
+    return notificationPreferencesSchema.parse({ prefs });
+  }
+
+  async updateNotificationPreferences(
+    userId: string,
+    projectId: string,
+    input: UpdateNotificationPreferencesRequest,
+  ) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const existing = await prisma.notificationPreference.findUnique({
+      where: { userId_scope: { userId, scope: projectId } },
+    });
+    const current = (existing ? safeParse(existing.prefsJson) : {}) as Record<string, unknown>;
+    const merged = { ...current, ...input.prefs };
+    await prisma.notificationPreference.upsert({
+      where: { userId_scope: { userId, scope: projectId } },
+      create: { userId, scope: projectId, prefsJson: JSON.stringify(merged) },
+      update: { prefsJson: JSON.stringify(merged) },
+    });
+    return this.getNotificationPreferences(userId, projectId);
+  }
+
+  async getWeeklyReport(userId: string, projectId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const [dashboard, risks, recent] = await Promise.all([
+      this.getProgressDashboard(userId, projectId),
+      this.getRisks(userId, projectId),
+      prisma.notification.findMany({
+        where: { userId, projectId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
+    const bySeverity: Record<string, number> = {};
+    for (const r of risks) bySeverity[r.severity] = (bySeverity[r.severity] ?? 0) + 1;
+    const prompt = [
+      WEEKLY_REPORT_MARKER,
+      "Compose a weekly delivery report narrative as JSON {summary, bullets}.",
+      `done=${dashboard.doneTasks} total=${dashboard.totalTasks} risks=${risks.length} throughput=${Math.round(dashboard.throughputPerWeek)}`,
+    ].join("\n");
+    let summary = `Weekly report: ${dashboard.doneTasks} of ${dashboard.totalTasks} tasks complete, ${risks.length} open risk(s).`;
+    let bullets: string[] = [];
+    try {
+      const result = await this.ai.generateStructured({
+        maxTokens: 1000,
+        messages: [{ role: "user" as const, content: prompt }],
+      });
+      const out = result.data as { summary?: unknown; bullets?: unknown } | null;
+      if (out && typeof out.summary === "string") summary = out.summary;
+      if (out && Array.isArray(out.bullets)) {
+        bullets = out.bullets.filter((b): b is string => typeof b === "string");
+      }
+    } catch {
+      // Deterministic fallback keeps the report usable without a provider.
+    }
+    return weeklyReportSchema.parse({
+      projectId,
+      generatedAt: new Date().toISOString(),
+      dashboard,
+      risks: {
+        total: risks.length,
+        bySeverity,
+        top: risks
+          .slice(0, 5)
+          .map((r) => ({ riskKey: r.riskKey, title: r.title, severity: r.severity })),
+      },
+      digest: groupNotificationsByKind(recent.map((r) => this.toNotificationDto(r))),
+      summary,
+      bullets,
+    });
+  }
+
+  private toAttachmentDto(row: {
+    id: string;
+    taskId: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    storageKey: string;
+    uploadedById: string;
+    createdAt: Date;
+  }) {
+    return taskAttachmentDtoSchema.parse({
+      id: row.id,
+      taskId: row.taskId,
+      fileName: row.fileName,
+      mimeType: row.mimeType,
+      sizeBytes: row.sizeBytes,
+      storageKey: row.storageKey,
+      uploadedById: row.uploadedById,
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
+
+  /**
+   * 3.10.21 attachments: metadata registry only in v1 — bytes live behind the
+   * storageKey contract (local dev path; object storage in production, since
+   * the Render filesystem is ephemeral).
+   */
+  async createAttachment(userId: string, taskId: string, input: CreateAttachmentRequest) {
+    const { project } = await this.loadForWrite(userId, taskId);
+    const safeName = input.fileName.replace(/[\\/]/g, "_").slice(0, 200) || "file";
+    const storageKey = `local/${taskId}/${globalThis.crypto.randomUUID()}/${safeName}`;
+    const row = await prisma.taskAttachment.create({
+      data: {
+        taskId,
+        fileName: safeName,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        storageKey,
+        uploadedById: userId,
+      },
+    });
+    await this.recordActivity(taskId, userId, "task.attachment_added", null, {
+      attachmentId: row.id,
+      fileName: safeName,
+    });
+    await writeAudit(userId, "task.attachment_added", taskId, project.workspaceId, {
+      fileName: safeName,
+    });
+    return this.toAttachmentDto(row);
+  }
+
+  async listAttachments(userId: string, taskId: string) {
+    await this.loadForRead(userId, taskId);
+    const rows = await prisma.taskAttachment.findMany({
+      where: { taskId },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => this.toAttachmentDto(r));
+  }
+
+  async deleteAttachment(userId: string, taskId: string, attachmentId: string) {
+    const { project } = await this.loadForWrite(userId, taskId);
+    const row = await prisma.taskAttachment.findUnique({ where: { id: attachmentId } });
+    if (!row || row.taskId !== taskId)
+      throw new NotFoundException("Attachment not found on this task");
+    await prisma.taskAttachment.delete({ where: { id: attachmentId } });
+    await writeAudit(userId, "task.attachment_removed", taskId, project.workspaceId, {
+      fileName: row.fileName,
+    });
+    return this.toAttachmentDto(row);
+  }
+
+  /**
+   * 3.10.21 bulk edit: validate EVERYTHING first (existence + transition
+   * gates), then apply. A validation failure applies nothing.
+   */
+  async bulkEditTasks(userId: string, projectId: string, input: BulkEditRequest) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "bulk edit tasks");
+    const ids = [...new Set(input.taskIds)];
+    const tasks = await prisma.task.findMany({
+      where: { id: { in: ids }, projectId, archivedAt: null },
+      select: {
+        id: true,
+        key: true,
+        status: true,
+        estimateValue: true,
+        acceptanceCriteriaJson: true,
+      },
+    });
+    if (tasks.length !== ids.length) {
+      const found = new Set(tasks.map((t) => t.id));
+      const missing = ids.filter((id) => !found.has(id));
+      throw new BadRequestException(`Unknown task ids: ${missing.join(", ")}`);
+    }
+    if (input.patch.status) {
+      const workflow = await this.ensureWorkflow(projectId);
+      for (const t of tasks) {
+        const gate = checkTransitionGate(
+          workflow,
+          {
+            status: t.status as never,
+            acceptanceCriteria: parseStringArray(t.acceptanceCriteriaJson),
+            estimateValue: t.estimateValue,
+          },
+          input.patch.status,
+          {},
+        );
+        if (!gate.ok) throw new BadRequestException(`${t.key}: ${gate.error}`);
+      }
+    }
+    const { status, ...fieldPatch } = input.patch;
+    for (const t of tasks) {
+      if (status && status !== t.status) {
+        const cur = await this.getTask(userId, t.id);
+        await this.transitionTask(userId, t.id, { toStatus: status, version: cur.version });
+      }
+      if (Object.keys(fieldPatch).length > 0) {
+        const cur = await this.getTask(userId, t.id);
+        await this.updateTask(userId, t.id, { version: cur.version, ...fieldPatch } as never);
+      }
+    }
+    await writeAudit(
+      userId,
+      "task.bulk_edited",
+      projectId,
+      project.workspaceId,
+      { count: tasks.length, patch: input.patch },
+      "project",
+    );
+    return bulkEditResultSchema.parse({ updated: tasks.length, taskIds: tasks.map((t) => t.id) });
+  }
+
+  private toSavedFilterDto(row: { id: string; name: string; filterJson: string; createdAt: Date }) {
+    const parsed = safeParse(row.filterJson);
+    return savedTaskFilterDtoSchema.parse({
+      id: row.id,
+      name: row.name,
+      filter: parsed != null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {},
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
+
+  async listSavedTaskFilters(userId: string, projectId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.savedTaskFilter.findMany({
+      where: { userId, projectId },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => this.toSavedFilterDto(r));
+  }
+
+  async createSavedTaskFilter(
+    userId: string,
+    projectId: string,
+    input: CreateSavedTaskFilterRequest,
+  ) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "save task filters");
+    const row = await prisma.savedTaskFilter.create({
+      data: {
+        projectId,
+        workspaceId: project.workspaceId,
+        userId,
+        name: input.name,
+        filterJson: JSON.stringify(input.filter),
+      },
+    });
+    return this.toSavedFilterDto(row);
+  }
+
+  async deleteSavedTaskFilter(userId: string, projectId: string, filterId: string) {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "delete saved task filters");
+    const row = await prisma.savedTaskFilter.findUnique({ where: { id: filterId } });
+    if (!row || row.userId !== userId || row.projectId !== projectId) {
+      throw new NotFoundException("Saved filter not found");
+    }
+    await prisma.savedTaskFilter.delete({ where: { id: filterId } });
+    return this.toSavedFilterDto(row);
+  }
+
+  /** 3.10.21 AI task brief: deterministic fake-provider narrative. */
+  async getTaskBrief(userId: string, taskId: string) {
+    const { task, project } = await this.loadForRead(userId, taskId);
+    void project;
+    const [commentCount] = await Promise.all([prisma.taskComment.count({ where: { taskId } })]);
+    const linkCount = parseSourceLinks(task.sourceLinksJson).length;
+    const prompt = [
+      TASK_BRIEF_MARKER,
+      `key=${task.key} status=${task.status} priority=${task.priority} links=${linkCount} comments=${commentCount}`,
+      'Required JSON shape: {"summary":"string","bullets":["string"]}',
+    ].join("\n");
+    let summary = `Task ${task.key} is ${task.status} (${task.priority} priority).`;
+    let bullets: string[] = [];
+    try {
+      const result = await this.ai.generateStructured({
+        maxTokens: 1000,
+        messages: [{ role: "user" as const, content: prompt }],
+      });
+      const out = result.data as { summary?: unknown; bullets?: unknown } | null;
+      if (out && typeof out.summary === "string") summary = out.summary;
+      if (out && Array.isArray(out.bullets)) {
+        bullets = out.bullets.filter((b): b is string => typeof b === "string");
+      }
+    } catch {
+      // Deterministic fallback.
+    }
+    return taskBriefSchema.parse({ taskId, taskKey: task.key, summary, bullets });
+  }
+
+  // --- Stage 3.10.22 import/export + integration contracts (contracts only) ---
+
+  async exportProjectTasks(
+    userId: string,
+    projectId: string,
+    format: TaskExportFormat,
+  ): Promise<string> {
+    const tasks = await this.listTasks(userId, projectId, { archived: "false" });
+    const rows: TaskExportRowInput[] = tasks.map((t) => ({
+      key: t.key,
+      title: t.title,
+      kind: t.kind,
+      type: t.type,
+      status: t.status,
+      priority: t.priority,
+      assigneeId: t.assigneeId,
+      dueDate: t.dueDate,
+      estimateValue: t.estimateValue,
+      estimateUnit: t.estimateUnit,
+      estimateUncertain: t.estimateUncertain,
+    }));
+    return exportTasks(rows, format);
+  }
+
+  async exportProjectTasksPdf(userId: string, projectId: string): Promise<Buffer> {
+    const tasks = await this.listTasks(userId, projectId, { archived: "false" });
+    const lines = tasks.map((t) => `${t.key}  ${t.title}  [${t.status}/${t.priority}]`);
+    return this.buildTasksPdf(`Project tasks (${tasks.length})`, lines);
+  }
+
+  private buildTasksPdf(title: string, lines: string[]): Buffer {
+    const esc = (s: string) =>
+      s
+        .replace(/\\/g, "\\\\")
+        .replace(/\(/g, "\\(")
+        .replace(/\)/g, "\\)")
+        .replace(/[^\x20-\x7e]/g, "?");
+    const all = [title, "", ...lines.slice(0, 52)];
+    if (lines.length > 52)
+      all.push(`... and ${lines.length - 52} more (use CSV export for full data)`);
+    const ops = ["BT /F1 10 Tf 40 800 Td 13 TL"];
+    all.forEach((l, i) => {
+      ops.push(`(${esc(l)}) Tj${i < all.length - 1 ? " T*" : ""}`);
+    });
+    ops.push("ET");
+    const stream = ops.join("\n");
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+      `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets: number[] = [];
+    objects.forEach((obj, i) => {
+      offsets.push(Buffer.byteLength(pdf));
+      pdf += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+    });
+    const xrefPos = Buffer.byteLength(pdf);
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const off of offsets) pdf += `${String(off).padStart(10, "0")} 00000 n \n`;
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+    return Buffer.from(pdf, "utf8");
+  }
+
+  async previewTaskImport(
+    userId: string,
+    projectId: string,
+    format: TaskExportFormat,
+    content: string,
+  ): Promise<TaskImportPreview> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "preview task imports");
+    const parsed = parseTaskImport(format, content);
+    return {
+      format,
+      totalRows: parsed.totalRows,
+      validRows: parsed.rows.length,
+      errors: parsed.errors,
+      rows: parsed.rows.slice(0, 50),
+    };
+  }
+
+  async confirmTaskImport(
+    userId: string,
+    projectId: string,
+    format: TaskExportFormat,
+    content: string,
+  ): Promise<{ created: number; taskIds: string[] }> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "import tasks");
+    const parsed = parseTaskImport(format, content);
+    if (parsed.errors.length > 0) {
+      throw new BadRequestException({
+        message: "Import has invalid rows; nothing was created",
+        errors: parsed.errors,
+      });
+    }
+    const ids: string[] = [];
+    for (const row of parsed.rows) {
+      const created = await this.createTask(userId, projectId, {
+        title: row.title,
+        ...(row.kind ? { kind: row.kind } : {}),
+        ...(row.type ? { type: row.type } : {}),
+        ...(row.priority ? { priority: row.priority } : {}),
+        ...(row.assigneeId ? { assigneeId: row.assigneeId } : {}),
+        ...(row.dueDate ? { dueDate: row.dueDate } : {}),
+        estimate: row.estimate ?? { value: 1, unit: "POINTS", uncertain: true },
+        acceptanceCriteria: [],
+      } as CreateTaskRequest);
+      ids.push(created.id);
+    }
+    return { created: ids.length, taskIds: ids };
+  }
+
+  private toIntegrationDto(row: {
+    id: string;
+    provider: string;
+    externalProjectKey: string;
+    state: string;
+    fieldOwnershipJson: string;
+    lastSyncedRevision: number | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }): IntegrationContractDto {
+    return integrationContractDtoSchema.parse({
+      id: row.id,
+      provider: row.provider,
+      externalProjectKey: row.externalProjectKey,
+      state: row.state,
+      fieldOwnership: JSON.parse(row.fieldOwnershipJson || "{}") as Record<string, string>,
+      lastSyncedRevision: row.lastSyncedRevision,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    });
+  }
+
+  async listIntegrations(userId: string, projectId: string): Promise<IntegrationContractDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.integrationContract.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => this.toIntegrationDto(r));
+  }
+
+  async createIntegration(
+    userId: string,
+    projectId: string,
+    input: CreateIntegrationContractRequest,
+  ): Promise<IntegrationContractDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage integrations");
+    const row = await prisma.integrationContract.create({
+      data: {
+        projectId,
+        workspaceId: project.workspaceId,
+        provider: input.provider,
+        externalProjectKey: input.externalProjectKey,
+        fieldOwnershipJson: JSON.stringify(input.fieldOwnership ?? {}),
+      },
+    });
+    return this.toIntegrationDto(row);
+  }
+
+  async updateIntegration(
+    userId: string,
+    projectId: string,
+    id: string,
+    input: UpdateIntegrationContractRequest,
+  ): Promise<IntegrationContractDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage integrations");
+    const row = await prisma.integrationContract.findFirst({ where: { id, projectId } });
+    if (!row) throw new NotFoundException("Integration contract not found");
+    if (input.state && !canTransitionIntegration(row.state as IntegrationState, input.state)) {
+      throw new BadRequestException(
+        `Illegal integration state transition ${row.state} -> ${input.state}`,
+      );
+    }
+    const updated = await prisma.integrationContract.update({
+      where: { id },
+      data: {
+        ...(input.state ? { state: input.state } : {}),
+        ...(input.externalProjectKey ? { externalProjectKey: input.externalProjectKey } : {}),
+        ...(input.fieldOwnership
+          ? { fieldOwnershipJson: JSON.stringify(input.fieldOwnership) }
+          : {}),
+        ...(input.lastSyncedRevision !== undefined
+          ? { lastSyncedRevision: input.lastSyncedRevision }
+          : {}),
+      },
+    });
+    return this.toIntegrationDto(updated);
   }
 
   async getProgressDashboard(userId: string, projectId: string, from?: string, to?: string) {

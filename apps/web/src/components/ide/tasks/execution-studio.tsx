@@ -41,6 +41,22 @@ import {
   type TaskRiskDto,
   type TaskTrace,
   type TaskChangeImpactDto,
+  type NotificationList,
+  type NotificationPreferences,
+  type NotificationKind,
+  type WeeklyReport,
+  type TaskAttachmentDto,
+  type TaskBrief,
+  type SavedTaskFilterDto,
+  NOTIFICATION_KIND_VALUES,
+  buildThreads,
+  canTransitionIntegration,
+  INTEGRATION_STATE_VALUES,
+  INTEGRATION_PROVIDER_VALUES,
+  type IntegrationContractDto,
+  type IntegrationState,
+  type TaskImportPreview,
+  type TaskExportFormat,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
@@ -76,6 +92,26 @@ import {
   listImpacts as fetchImpacts,
   approveImpact as approveImpactApi,
   rejectImpact as rejectImpactApi,
+  listNotifications as fetchNotifications,
+  markNotificationRead as markNotificationReadApi,
+  markAllNotificationsRead as markAllNotificationsReadApi,
+  getNotificationPreferences as fetchNotificationPreferences,
+  updateNotificationPreferences as updateNotificationPreferencesApi,
+  getWeeklyReport as fetchWeeklyReport,
+  listAttachments,
+  createAttachment as createAttachmentApi,
+  deleteAttachment as deleteAttachmentApi,
+  bulkEditTasks as bulkEditTasksApi,
+  listSavedTaskFilters as fetchSavedTaskFilters,
+  createSavedTaskFilter as createSavedTaskFilterApi,
+  deleteSavedTaskFilter as deleteSavedTaskFilterApi,
+  generateTaskBrief as generateTaskBriefApi,
+  downloadTaskExport as downloadTaskExportApi,
+  previewTaskImport as previewTaskImportApi,
+  confirmTaskImport as confirmTaskImportApi,
+  listIntegrations as fetchIntegrations,
+  createIntegration as createIntegrationApi,
+  updateIntegration as updateIntegrationApi,
   completeSprint,
   createSprint,
   listSprints,
@@ -153,6 +189,26 @@ export function ExecutionStudio(): JSX.Element {
   const [impacts, setImpacts] = useState<TaskChangeImpactDto[]>([]);
   const [selectedImpactId, setSelectedImpactId] = useState<string>("");
   const [checkedChanges, setCheckedChanges] = useState<Record<string, boolean>>({});
+  const [notifications, setNotifications] = useState<NotificationList | null>(null);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences | null>(null);
+  const [weeklyReport, setWeeklyReport] = useState<WeeklyReport | null>(null);
+  const [searchText, setSearchText] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [savedFilters, setSavedFilters] = useState<SavedTaskFilterDto[]>([]);
+  const [saveFilterName, setSaveFilterName] = useState("");
+  const [bulkIdsText, setBulkIdsText] = useState("");
+  const [bulkPriority, setBulkPriority] = useState<string>("");
+  const [bulkStatus, setBulkStatus] = useState<string>("");
+  const [bulkResult, setBulkResult] = useState<string | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [importFormat, setImportFormat] = useState<TaskExportFormat>("csv");
+  const [importContent, setImportContent] = useState("");
+  const [importPreview, setImportPreview] = useState<TaskImportPreview | null>(null);
+  const [importResult, setImportResult] = useState<string | null>(null);
+  const [integrations, setIntegrations] = useState<IntegrationContractDto[]>([]);
+  const [integrationProvider, setIntegrationProvider] =
+    useState<IntegrationContractDto["provider"]>("JIRA");
+  const [integrationKey, setIntegrationKey] = useState("");
   const [burndown, setBurndown] = useState<SprintBurndown | null>(null);
   const [burndownSprintId, setBurndownSprintId] = useState<string>("");
   const [backlogItems, setBacklogItems] = useState<BacklogEntry[]>([]);
@@ -214,6 +270,18 @@ export function ExecutionStudio(): JSX.Element {
         .catch(() => undefined);
       void fetchImpacts(projectId)
         .then(setImpacts)
+        .catch(() => undefined);
+      void fetchNotifications(projectId)
+        .then(setNotifications)
+        .catch(() => undefined);
+      void fetchNotificationPreferences(projectId)
+        .then(setNotifPrefs)
+        .catch(() => undefined);
+      void fetchSavedTaskFilters(projectId)
+        .then(setSavedFilters)
+        .catch(() => undefined);
+      void fetchIntegrations(projectId)
+        .then(setIntegrations)
         .catch(() => undefined);
       setError(null);
     } catch (err) {
@@ -278,6 +346,201 @@ export function ExecutionStudio(): JSX.Element {
     }
   };
 
+  const refreshNotifications = () => {
+    if (!projectId) return;
+    void fetchNotifications(projectId)
+      .then(setNotifications)
+      .catch(() => undefined);
+  };
+
+  const handleMarkNotificationRead = async (
+    notificationId: string,
+    entityKind: string,
+    entityId: string,
+  ) => {
+    if (!projectId) return;
+    try {
+      await markNotificationReadApi(projectId, notificationId);
+      refreshNotifications();
+      if (entityKind === "task") setSelectedId(entityId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mark notification read");
+    }
+  };
+
+  const handleToggleNotifPref = async (kind: NotificationKind, enabled: boolean) => {
+    if (!projectId) return;
+    try {
+      const updated = await updateNotificationPreferencesApi(projectId, {
+        prefs: { [kind]: enabled },
+      });
+      setNotifPrefs(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update preferences");
+    }
+  };
+
+  const handleLoadWeeklyReport = async () => {
+    if (!projectId) return;
+    try {
+      setWeeklyReport(await fetchWeeklyReport(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load weekly report");
+    }
+  };
+
+  const handleBulkApply = async () => {
+    if (!projectId) return;
+    const tokens = bulkIdsText
+      .split(/[,\s]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const taskIds = tokens
+      .map(
+        (tok) =>
+          tasks.find((t) => t.id === tok || t.key.toLowerCase() === tok.toLowerCase())?.id ?? tok,
+      )
+      .filter(Boolean);
+    if (taskIds.length === 0) {
+      setBulkResult("Enter at least one task key or id.");
+      return;
+    }
+    const patch: Record<string, unknown> = {};
+    if (bulkPriority) patch.priority = bulkPriority;
+    if (bulkStatus) patch.status = bulkStatus;
+    if (Object.keys(patch).length === 0) {
+      setBulkResult("Choose a priority or status to apply.");
+      return;
+    }
+    try {
+      const res = await bulkEditTasksApi(projectId, { taskIds, patch: patch as never });
+      setBulkResult(`Updated ${res.updated} task(s).`);
+      void reload();
+    } catch (err) {
+      setBulkResult(err instanceof Error ? err.message : "Bulk edit failed");
+    }
+  };
+
+  const handleSaveCurrentFilter = async () => {
+    if (!projectId || !saveFilterName.trim()) return;
+    try {
+      await createSavedTaskFilterApi(projectId, {
+        name: saveFilterName.trim(),
+        filter: { view, search: searchText, status: statusFilter },
+      });
+      setSaveFilterName("");
+      void fetchSavedTaskFilters(projectId)
+        .then(setSavedFilters)
+        .catch(() => undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save filter");
+    }
+  };
+
+  const handleApplySavedFilter = (f: SavedTaskFilterDto) => {
+    const viewVal = typeof f.filter.view === "string" ? f.filter.view : "";
+    if (viewVal) setView(viewVal as typeof view);
+    setSearchText(typeof f.filter.search === "string" ? f.filter.search : "");
+    setStatusFilter(typeof f.filter.status === "string" ? f.filter.status : "");
+  };
+
+  const handleDeleteSavedFilter = async (filterId: string) => {
+    if (!projectId) return;
+    try {
+      await deleteSavedTaskFilterApi(projectId, filterId);
+      void fetchSavedTaskFilters(projectId)
+        .then(setSavedFilters)
+        .catch(() => undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete filter");
+    }
+  };
+
+  const handleExport = async (format: TaskExportFormat | "pdf") => {
+    if (!projectId) return;
+    try {
+      const { blob, filename } = await downloadTaskExportApi(projectId, format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename ?? `tasks.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Export failed");
+    }
+  };
+
+  const handleImportFile = async (file: File | null) => {
+    if (!file) return;
+    const text = await file.text();
+    setImportContent(text);
+    if (file.name.toLowerCase().endsWith(".json")) setImportFormat("json");
+    else if (file.name.toLowerCase().endsWith(".md")) setImportFormat("md");
+    else setImportFormat("csv");
+    setImportPreview(null);
+    setImportResult(null);
+  };
+
+  const handleImportPreview = async () => {
+    if (!projectId || !importContent.trim()) return;
+    try {
+      const preview = await previewTaskImportApi(projectId, {
+        format: importFormat,
+        content: importContent,
+      });
+      setImportPreview(preview);
+      setImportResult(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Import preview failed");
+    }
+  };
+
+  const handleImportConfirm = async () => {
+    if (!projectId || !importContent.trim()) return;
+    try {
+      const res = await confirmTaskImportApi(projectId, {
+        format: importFormat,
+        content: importContent,
+      });
+      setImportResult(`Created ${res.created} tasks`);
+      void reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Import failed");
+    }
+  };
+
+  const refreshIntegrations = () => {
+    if (!projectId) return;
+    void fetchIntegrations(projectId)
+      .then(setIntegrations)
+      .catch(() => undefined);
+  };
+
+  const handleCreateIntegration = async () => {
+    if (!projectId || !integrationKey.trim()) return;
+    try {
+      await createIntegrationApi(projectId, {
+        provider: integrationProvider,
+        externalProjectKey: integrationKey.trim(),
+      });
+      setIntegrationKey("");
+      refreshIntegrations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create integration");
+    }
+  };
+
+  const handleTransitionIntegration = async (id: string, state: IntegrationState) => {
+    if (!projectId) return;
+    try {
+      await updateIntegrationApi(projectId, id, { state });
+      refreshIntegrations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update integration");
+    }
+  };
+
   const handleRejectImpact = async (impact: TaskChangeImpactDto) => {
     if (!projectId) return;
     try {
@@ -316,9 +579,11 @@ export function ExecutionStudio(): JSX.Element {
               ? (activeSprint?.sprint.id ?? "__no-active-sprint__")
               : undefined,
           assigneeId: view === "mytasks" ? (meId ?? "__none__") : undefined,
+          search: searchText.trim() ? searchText : undefined,
+          statuses: statusFilter ? [statusFilter as TaskStatus] : undefined,
         },
       ),
-    [tasks, view, activeSprint, meId],
+    [tasks, view, activeSprint, meId, searchText, statusFilter],
   );
   const calGrouped = useMemo(() => groupTasksByDueDate(viewTasks), [viewTasks]);
   const calYear = calMonth.getFullYear();
@@ -616,11 +881,23 @@ export function ExecutionStudio(): JSX.Element {
             >
               My Tasks
             </button>
+            <button
+              type="button"
+              data-testid="focus-mode-toggle"
+              onClick={() => setFocusMode((v) => !v)}
+              className={cn("rounded border px-2 py-1", focusMode && "font-semibold")}
+            >
+              Focus
+            </button>
           </div>
         </div>
 
         {/* 3.10.16: deterministic progress & delivery intelligence. */}
-        <div data-testid="progress-panel" className="mt-3 rounded border p-3">
+        <div
+          data-testid="progress-panel"
+          className="mt-3 rounded border p-3"
+          style={focusMode ? { display: "none" } : undefined}
+        >
           <p className="font-medium">Progress</p>
           {progress ? (
             <div className="mt-2 space-y-2 text-sm">
@@ -768,7 +1045,11 @@ export function ExecutionStudio(): JSX.Element {
         </div>
 
         {/* 3.10.17: deterministic blocker & risk intelligence with ownership/review state. */}
-        <div data-testid="risks-panel" className="mt-3 rounded border p-3">
+        <div
+          data-testid="risks-panel"
+          className="mt-3 rounded border p-3"
+          style={focusMode ? { display: "none" } : undefined}
+        >
           <p className="font-medium">Risks</p>
           {risks.length === 0 ? (
             <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
@@ -859,7 +1140,11 @@ export function ExecutionStudio(): JSX.Element {
         </div>
 
         {/* 3.10.19: Living Tasks — requirement change impacts awaiting human approval. */}
-        <div data-testid="living-panel" className="mt-3 rounded border p-3">
+        <div
+          data-testid="living-panel"
+          className="mt-3 rounded border p-3"
+          style={focusMode ? { display: "none" } : undefined}
+        >
           <p className="font-medium">Living Tasks — pending changes</p>
           {impacts.filter((i) => i.status === "PENDING").length === 0 ? (
             <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
@@ -982,8 +1267,407 @@ export function ExecutionStudio(): JSX.Element {
           })()}
         </div>
 
+        {/* 3.10.20: in-app notifications inbox + preferences + derived weekly report. */}
+        <div
+          data-testid="notifications-panel"
+          className="mt-3 rounded border p-3"
+          style={focusMode ? { display: "none" } : undefined}
+        >
+          <p className="font-medium">
+            Notifications{" "}
+            <span
+              data-testid="notifications-unread"
+              className="text-xs"
+              style={{ color: "var(--muted)" }}
+            >
+              ({notifications?.unreadCount ?? 0} unread)
+            </span>
+          </p>
+          {notifications && notifications.items.length > 0 ? (
+            <ul className="mt-2 list-none space-y-1">
+              {notifications.items.slice(0, 10).map((n) => (
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    data-testid="notification-row"
+                    className={cn(
+                      "w-full rounded border px-2 py-1 text-left text-sm",
+                      !n.readAt && "font-semibold",
+                    )}
+                    onClick={() => void handleMarkNotificationRead(n.id, n.entityKind, n.entityId)}
+                  >
+                    <span className="text-xs" style={{ color: "var(--muted)" }}>
+                      {n.kind} · {n.createdAt.slice(0, 16).replace("T", " ")}
+                    </span>
+                    <br />
+                    {n.title}
+                    {n.body ? <span style={{ color: "var(--muted)" }}> — {n.body}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              No notifications yet.
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-testid="notifications-read-all"
+              className="rounded border px-2 py-1 text-xs"
+              onClick={() => {
+                if (!projectId) return;
+                void markAllNotificationsReadApi(projectId)
+                  .then(() => refreshNotifications())
+                  .catch(() => undefined);
+              }}
+            >
+              Mark all read
+            </button>
+            <button
+              type="button"
+              data-testid="weekly-report-button"
+              className="rounded border px-2 py-1 text-xs font-medium"
+              onClick={() => void handleLoadWeeklyReport()}
+            >
+              Weekly report
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-3" data-testid="notif-prefs">
+            {NOTIFICATION_KIND_VALUES.filter((k) => k !== "report.weekly").map((kind) => (
+              <label key={kind} className="flex items-center gap-1 text-xs">
+                <input
+                  type="checkbox"
+                  data-testid={`pref-${kind}`}
+                  checked={notifPrefs?.prefs[kind] !== false}
+                  onChange={(e) => void handleToggleNotifPref(kind, e.target.checked)}
+                />
+                {kind}
+              </label>
+            ))}
+          </div>
+          {weeklyReport ? (
+            <div data-testid="weekly-report" className="mt-2 rounded border p-2 text-sm">
+              <p className="font-medium">{weeklyReport.summary}</p>
+              <ul className="mt-1 list-disc pl-4 text-xs">
+                {weeklyReport.bullets.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                Risks: {weeklyReport.risks.total} · Digest:{" "}
+                {weeklyReport.digest.map((d) => `${d.kind}×${d.count}`).join(", ") || "empty"}
+              </p>
+            </div>
+          ) : null}
+        </div>
+
+        {/* 3.10.21: bulk edit + saved filters. */}
+        <div data-testid="bulk-panel" className="mt-3 rounded border p-3">
+          <p className="font-medium">Bulk edit & saved filters</p>
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Task keys/ids (comma separated)
+              </span>
+              <input
+                data-testid="bulk-ids"
+                value={bulkIdsText}
+                onChange={(e) => setBulkIdsText(e.target.value)}
+                placeholder="TASK-001, TASK-002"
+                className="mt-0.5 w-52 rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Priority
+              </span>
+              <select
+                data-testid="bulk-priority"
+                value={bulkPriority}
+                onChange={(e) => setBulkPriority(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              >
+                <option value="">—</option>
+                {TASK_PRIORITY_VALUES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Status
+              </span>
+              <select
+                data-testid="bulk-status"
+                value={bulkStatus}
+                onChange={(e) => setBulkStatus(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              >
+                <option value="">—</option>
+                {TASK_STATUS_VALUES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              data-testid="bulk-apply-button"
+              className="rounded border px-2 py-1.5 text-sm font-medium"
+              onClick={() => void handleBulkApply()}
+            >
+              Apply
+            </button>
+          </div>
+          {bulkResult ? (
+            <p data-testid="bulk-result" className="mt-1 text-xs">
+              {bulkResult}
+            </p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Search
+              </span>
+              <input
+                data-testid="filter-search"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Title contains…"
+                className="mt-0.5 w-40 rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Status
+              </span>
+              <select
+                data-testid="filter-status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              >
+                <option value="">All</option>
+                {TASK_STATUS_VALUES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Filter name
+              </span>
+              <input
+                data-testid="filter-name"
+                value={saveFilterName}
+                onChange={(e) => setSaveFilterName(e.target.value)}
+                placeholder="My filter"
+                className="mt-0.5 w-32 rounded border px-2 py-1.5"
+              />
+            </label>
+            <button
+              type="button"
+              data-testid="filter-save-button"
+              className="rounded border px-2 py-1.5 text-sm"
+              onClick={() => void handleSaveCurrentFilter()}
+            >
+              Save filter
+            </button>
+          </div>
+          {savedFilters.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1" data-testid="saved-filters">
+              {savedFilters.map((f) => (
+                <span
+                  key={f.id}
+                  className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    data-testid="saved-filter-chip"
+                    onClick={() => handleApplySavedFilter(f)}
+                  >
+                    {f.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete filter ${f.name}`}
+                    onClick={() => void handleDeleteSavedFilter(f.id)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
         {/* 3.10.15: AI execution agent — ASK reads, PLAN proposes, AGENT drafts. */}
-        <div data-testid="agent-panel" className="mt-3 rounded border p-3">
+        <div
+          data-testid="io-panel"
+          className="mt-3 rounded border p-3"
+          style={focusMode ? { display: "none" } : undefined}
+        >
+          <p className="font-medium">Import / Export &amp; Integrations</p>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {(["csv", "json", "md", "pdf"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                data-testid={`export-${fmt}`}
+                className="rounded border px-2 py-1 text-xs"
+                onClick={() => void handleExport(fmt)}
+              >
+                Export {fmt.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-1">
+            <input
+              type="file"
+              data-testid="import-file"
+              accept=".csv,.json,.md,text/csv,application/json,text/markdown"
+              onChange={(e) => void handleImportFile(e.target.files?.[0] ?? null)}
+            />
+            <select
+              data-testid="import-format"
+              value={importFormat}
+              onChange={(e) => setImportFormat(e.target.value as TaskExportFormat)}
+              className="rounded border px-2 py-1 text-xs"
+            >
+              {(["csv", "json", "md"] as TaskExportFormat[]).map((f) => (
+                <option key={f} value={f}>
+                  {f.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            data-testid="import-content"
+            value={importContent}
+            onChange={(e) => setImportContent(e.target.value)}
+            rows={4}
+            placeholder="Paste CSV/JSON/MD rows here, or pick a file above"
+            className="mt-1 w-full rounded border px-2 py-1 text-xs"
+          />
+          <button
+            type="button"
+            data-testid="import-preview-button"
+            disabled={!importContent.trim()}
+            className="mt-1 rounded border px-2 py-1 text-xs disabled:opacity-50"
+            onClick={() => void handleImportPreview()}
+          >
+            Preview import
+          </button>
+          {importPreview ? (
+            <div data-testid="import-preview" className="mt-1 text-xs">
+              <p>
+                {importPreview.validRows} valid of {importPreview.totalRows} rows
+              </p>
+              {importPreview.errors.map((e, i) => (
+                <p key={`${e.row}-${i}`} data-testid="import-error">
+                  Row {e.row}: {e.message}
+                </p>
+              ))}
+              <ul className="mt-1 list-disc pl-4">
+                {importPreview.rows.slice(0, 10).map((r, i) => (
+                  <li key={`${r.title}-${i}`}>{r.title}</li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                data-testid="import-confirm-button"
+                disabled={importPreview.errors.length > 0}
+                className="mt-1 rounded border px-2 py-1 disabled:opacity-50"
+                onClick={() => void handleImportConfirm()}
+              >
+                Confirm import
+              </button>
+            </div>
+          ) : null}
+          {importResult ? (
+            <p data-testid="import-result" className="mt-1 text-xs">
+              {importResult}
+            </p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-1">
+            <select
+              data-testid="integration-provider"
+              value={integrationProvider}
+              onChange={(e) =>
+                setIntegrationProvider(e.target.value as IntegrationContractDto["provider"])
+              }
+              className="rounded border px-2 py-1 text-xs"
+            >
+              {INTEGRATION_PROVIDER_VALUES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <input
+              data-testid="integration-key"
+              value={integrationKey}
+              onChange={(e) => setIntegrationKey(e.target.value)}
+              placeholder="External project key"
+              className="rounded border px-2 py-1 text-xs"
+            />
+            <button
+              type="button"
+              data-testid="integration-create"
+              disabled={!integrationKey.trim()}
+              className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+              onClick={() => void handleCreateIntegration()}
+            >
+              Add integration contract
+            </button>
+          </div>
+          <ul data-testid="integrations-list" className="mt-2 flex flex-col gap-1 text-xs">
+            {integrations.map((it) => (
+              <li
+                key={it.id}
+                data-testid="integration-card"
+                className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900"
+              >
+                <span>
+                  {it.provider} · {it.externalProjectKey}
+                </span>{" "}
+                <span data-testid="integration-state" className="font-medium">
+                  {it.state}
+                </span>{" "}
+                <span data-testid="integration-revision">rev {it.lastSyncedRevision ?? "—"}</span>{" "}
+                {INTEGRATION_STATE_VALUES.filter(
+                  (s) => s !== it.state && canTransitionIntegration(it.state, s),
+                ).map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    data-testid={`integration-transition-${s}`}
+                    className="ml-1 rounded border px-1.5"
+                    onClick={() => void handleTransitionIntegration(it.id, s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            Contracts only — no live sync runs from here.
+          </p>
+        </div>
+
+        <div
+          data-testid="agent-panel"
+          className="mt-3 rounded border p-3"
+          style={focusMode ? { display: "none" } : undefined}
+        >
           <p className="font-medium">Execution Agent</p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <label className="block">
@@ -1895,6 +2579,13 @@ function TaskEditorPanel({
   >("BLOCKED_BY");
   const [trace, setTrace] = useState<TaskTrace | null>(null);
   const [comments, setComments] = useState<TaskCommentDto[]>([]);
+  const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [mentionTarget, setMentionTarget] = useState("");
+  const [attachments, setAttachments] = useState<TaskAttachmentDto[]>([]);
+  const [attachName, setAttachName] = useState("");
+  const [attachMime, setAttachMime] = useState("text/plain");
+  const [attachSize, setAttachSize] = useState("1024");
+  const [brief, setBrief] = useState<TaskBrief | null>(null);
   const [activity, setActivity] = useState<TaskActivityDto[]>([]);
   const [commentText, setCommentText] = useState("");
   const [linkKind, setLinkKind] = useState<TaskSourceKind>("REQUIREMENT");
@@ -1913,6 +2604,9 @@ function TaskEditorPanel({
     }
     void listTaskComments(task.id)
       .then((c) => alive && setComments(c))
+      .catch(() => undefined);
+    void listAttachments(task.id)
+      .then((a) => alive && setAttachments(a))
       .catch(() => undefined);
     void listVerifications(task.id)
       .then((v) => alive && setVerifications(v))
@@ -2006,11 +2700,47 @@ function TaskEditorPanel({
     const text = commentText.trim();
     if (!text) return;
     try {
-      const created = await addTaskComment(task.id, text);
+      const created = await addTaskComment(task.id, {
+        body: text,
+        ...(replyToId ? { parentId: replyToId } : {}),
+      });
       setComments((prev) => [...prev, created]);
       setCommentText("");
+      setReplyToId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add comment");
+    }
+  }
+
+  async function handleAddAttachment(): Promise<void> {
+    if (!attachName.trim()) return;
+    try {
+      const created = await createAttachmentApi(task.id, {
+        fileName: attachName.trim(),
+        mimeType: attachMime.trim() || "application/octet-stream",
+        sizeBytes: Math.max(0, Number(attachSize) || 0),
+      });
+      setAttachments((prev) => [...prev, created]);
+      setAttachName("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add attachment");
+    }
+  }
+
+  async function handleDeleteAttachment(attachmentId: string): Promise<void> {
+    try {
+      await deleteAttachmentApi(task.id, attachmentId);
+      setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove attachment");
+    }
+  }
+
+  async function handleGenerateBrief(): Promise<void> {
+    try {
+      setBrief(await generateTaskBriefApi(task.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate brief");
     }
   }
 
@@ -2434,20 +3164,192 @@ function TaskEditorPanel({
         </div>
       </div>
 
+      {/* 3.10.21: context (parent epic / sprint) + AI task brief + attachments. */}
+      <div className="mt-4" data-testid="editor-context">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          CONTEXT
+        </p>
+        <p className="mt-1 text-xs">
+          {(() => {
+            const parent = task.parentId ? allTasks.find((t) => t.id === task.parentId) : undefined;
+            const sprint = task.sprintId
+              ? sprints.find((s) => s.sprint.id === task.sprintId)
+              : undefined;
+            return (
+              <>
+                {parent ? (
+                  <>
+                    Epic/parent: {parent.key} — {parent.title} ·{" "}
+                  </>
+                ) : null}
+                {sprint ? (
+                  <>
+                    Sprint: {sprint.sprint.name} ({sprint.sprint.status}) ·{" "}
+                  </>
+                ) : null}
+                Links: {task.sourceLinks.length}
+              </>
+            );
+          })()}
+        </p>
+        <button
+          type="button"
+          data-testid="brief-generate"
+          className="mt-1 rounded border px-2 py-1 text-xs"
+          onClick={() => void handleGenerateBrief()}
+        >
+          Generate brief
+        </button>
+        {brief ? (
+          <div data-testid="brief-panel" className="mt-1 rounded border p-2 text-xs">
+            <p className="font-medium">{brief.summary}</p>
+            <ul className="mt-1 list-disc pl-4">
+              {brief.bullets.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-4" data-testid="editor-attachments">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          ATTACHMENTS
+        </p>
+        <ul className="mt-1 flex flex-col gap-1">
+          {attachments.map((a) => (
+            <li
+              key={a.id}
+              data-testid="attachment-row"
+              className="flex items-center gap-2 rounded bg-neutral-50 px-2 py-1 text-xs dark:bg-neutral-900"
+            >
+              <span>
+                {a.fileName} ({a.mimeType}, {a.sizeBytes}B)
+              </span>
+              <button
+                type="button"
+                data-testid="attachment-delete"
+                className="ml-auto rounded border px-1.5"
+                onClick={() => void handleDeleteAttachment(a.id)}
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-1 flex flex-wrap gap-1">
+          <input
+            data-testid="attachment-name"
+            value={attachName}
+            onChange={(e) => setAttachName(e.target.value)}
+            placeholder="file-name.txt"
+            className="rounded border px-2 py-1 text-xs"
+          />
+          <input
+            data-testid="attachment-mime"
+            value={attachMime}
+            onChange={(e) => setAttachMime(e.target.value)}
+            className="w-36 rounded border px-2 py-1 text-xs"
+          />
+          <input
+            data-testid="attachment-size"
+            value={attachSize}
+            onChange={(e) => setAttachSize(e.target.value)}
+            inputMode="numeric"
+            className="w-20 rounded border px-2 py-1 text-xs"
+          />
+          <button
+            type="button"
+            data-testid="attachment-add-button"
+            disabled={!attachName.trim()}
+            className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+            onClick={() => void handleAddAttachment()}
+          >
+            Attach
+          </button>
+        </div>
+      </div>
+
       <div className="mt-4">
         <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
           COMMENTS
         </p>
         <ul className="mt-1 flex flex-col gap-1" data-testid="editor-comments">
-          {comments.map((c) => (
-            <li key={c.id} className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
-                {new Date(c.createdAt).toLocaleString()}
-              </span>{" "}
-              {c.body}
+          {buildThreads(comments).map((thread) => (
+            <li key={thread.comment.id}>
+              <div className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900">
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  {new Date(thread.comment.createdAt).toLocaleString()}
+                </span>{" "}
+                {thread.comment.body}{" "}
+                <button
+                  type="button"
+                  data-testid="comment-reply"
+                  className="rounded border px-1.5 text-xs"
+                  onClick={() => setReplyToId(thread.comment.id)}
+                >
+                  Reply
+                </button>
+              </div>
+              {thread.replies.map((r) => (
+                <div
+                  key={r.id}
+                  className="ml-4 mt-1 rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900"
+                  data-testid="comment-reply-row"
+                >
+                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    {new Date(r.createdAt).toLocaleString()}
+                  </span>{" "}
+                  {r.body}{" "}
+                  <button
+                    type="button"
+                    data-testid="comment-reply"
+                    className="rounded border px-1.5 text-xs"
+                    onClick={() => setReplyToId(thread.comment.id)}
+                  >
+                    Reply
+                  </button>
+                </div>
+              ))}
             </li>
           ))}
         </ul>
+        {replyToId ? (
+          <p className="mt-1 text-xs">
+            Replying…{" "}
+            <button type="button" className="underline" onClick={() => setReplyToId(null)}>
+              cancel
+            </button>
+          </p>
+        ) : null}
+        <div className="mt-1 flex flex-wrap gap-1">
+          <select
+            data-testid="comment-mention-target"
+            value={mentionTarget}
+            onChange={(e) => setMentionTarget(e.target.value)}
+            className="rounded border px-2 py-1 text-xs"
+          >
+            <option value="">Mention…</option>
+            {members.map((m) => (
+              <option key={m.userId} value={m.userId}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            data-testid="comment-mention-insert"
+            disabled={!mentionTarget}
+            className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+            onClick={() => {
+              setCommentText(
+                (prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}@${mentionTarget} `,
+              );
+            }}
+          >
+            Insert mention
+          </button>
+        </div>
         <div className="mt-1 flex gap-1">
           <input
             data-testid="editor-comment-input"
@@ -2480,11 +3382,30 @@ function TaskEditorPanel({
           {activity
             .slice()
             .reverse()
-            .map((a) => (
-              <li key={a.id}>
-                {new Date(a.createdAt).toLocaleString()} — {a.action}
-              </li>
-            ))}
+            .map((a) => {
+              const before = (a.beforeJson ?? {}) as Record<string, unknown>;
+              const after = (a.afterJson ?? {}) as Record<string, unknown>;
+              const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+                (k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]),
+              );
+              return (
+                <li key={a.id}>
+                  {new Date(a.createdAt).toLocaleString()} — {a.action}
+                  {keys.length > 0 ? (
+                    <span data-testid="activity-diff">
+                      {" "}
+                      ·{" "}
+                      {keys.map((k) => (
+                        <span key={k}>
+                          {k}: {JSON.stringify(before[k] ?? null)} →{" "}
+                          {JSON.stringify(after[k] ?? null)}{" "}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
         </ul>
       </div>
 

@@ -29,6 +29,16 @@ import {
   computeProgressDashboard,
   detectRisks,
   analyzeRequirementChange,
+  shouldNotify,
+  groupNotificationsByKind,
+  parseMentions,
+  buildThreads,
+  exportTasks,
+  parseTaskImport,
+  canTransitionIntegration,
+  type TaskExportRowInput,
+  type TaskCommentDto,
+  type NotificationDto,
   type ImpactTaskInput,
   type RiskTaskInput,
   type ProgressActivityInput as RiskActivityInput,
@@ -910,5 +920,178 @@ describe("Stage 3.10.19 requirement change impact", () => {
     expect(report.addedTerms).toEqual([]);
     expect(report.directTaskIds).toEqual(["t1"]);
     expect(report.proposedChanges).toEqual([]);
+  });
+});
+
+describe("Stage 3.10.20 notification preferences + digest", () => {
+  it("shouldNotify: missing kind enabled, explicit false suppressed", () => {
+    expect(shouldNotify(null, "task.assigned")).toBe(true);
+    expect(shouldNotify(undefined, "risk.detected")).toBe(true);
+    expect(shouldNotify({}, "impact.pending")).toBe(true);
+    expect(shouldNotify({ "task.assigned": false }, "task.assigned")).toBe(false);
+    expect(shouldNotify({ "task.assigned": false }, "task.status_changed")).toBe(true);
+    expect(shouldNotify({ "task.assigned": true }, "task.assigned")).toBe(true);
+  });
+
+  it("groupNotificationsByKind counts, tracks latest, sorts by count desc", () => {
+    const mk = (id: string, kind: NotificationDto["kind"], createdAt: string): NotificationDto => ({
+      id,
+      kind,
+      title: id,
+      body: null,
+      entityKind: "task",
+      entityId: "t1",
+      readAt: null,
+      createdAt,
+    });
+    const digest = groupNotificationsByKind([
+      mk("1", "task.assigned", "2026-01-05T09:00:00.000Z"),
+      mk("2", "task.assigned", "2026-01-06T09:00:00.000Z"),
+      mk("3", "risk.detected", "2026-01-07T09:00:00.000Z"),
+      mk("4", "task.assigned", "2026-01-04T09:00:00.000Z"),
+    ]);
+    expect(digest).toEqual([
+      { kind: "task.assigned", count: 3, latestAt: "2026-01-06T09:00:00.000Z" },
+      { kind: "risk.detected", count: 1, latestAt: "2026-01-07T09:00:00.000Z" },
+    ]);
+    expect(groupNotificationsByKind([])).toEqual([]);
+  });
+});
+
+describe("Stage 3.10.21 collaboration contracts", () => {
+  it("parseMentions extracts ids, dedupes in order, ignores short tokens", () => {
+    expect(parseMentions("hi @user-abcdefgh please")).toEqual(["user-abcdefgh"]);
+    expect(parseMentions("@second-1 @first-1 @second-1 again")).toEqual(["second-1", "first-1"]);
+    expect(parseMentions("email me@x.co or @ab short")).toEqual([]);
+    expect(parseMentions("no mentions here")).toEqual([]);
+    expect(parseMentions("@user_under-123 and @user-under2")).toEqual([
+      "user_under-123",
+      "user-under2",
+    ]);
+  });
+
+  const cmt = (id: string, parentId: string | null, createdAt: string): TaskCommentDto => ({
+    id,
+    taskId: "t1",
+    authorId: "u1",
+    body: id,
+    parentId,
+    createdAt,
+  });
+
+  it("buildThreads nests replies, flattens deep chains, orphans become roots", () => {
+    const roots = buildThreads([
+      cmt("r1", null, "2026-01-01T00:00:00.000Z"),
+      cmt("a", "r1", "2026-01-01T01:00:00.000Z"),
+      cmt("b", "a", "2026-01-01T02:00:00.000Z"),
+      cmt("r2", null, "2026-01-01T03:00:00.000Z"),
+      cmt("orphan", "missing-parent", "2026-01-01T04:00:00.000Z"),
+    ]);
+    expect(roots.map((t) => t.comment.id)).toEqual(["r1", "r2", "orphan"]);
+    expect(roots[0]?.replies.map((r) => r.id)).toEqual(["a", "b"]);
+    expect(roots[1]?.replies).toEqual([]);
+    expect(roots[2]?.replies).toEqual([]);
+  });
+
+  it("buildThreads of empty list is empty", () => {
+    expect(buildThreads([])).toEqual([]);
+  });
+});
+
+describe("Stage 3.10.22 import/export + integration contracts", () => {
+  const rows: TaskExportRowInput[] = [
+    {
+      key: "CRM-1",
+      title: "Alpha, with comma",
+      kind: "TASK",
+      type: "FEATURE_IMPLEMENTATION",
+      status: "READY",
+      priority: "HIGH",
+      assigneeId: "user-123456",
+      dueDate: "2026-02-01",
+      estimateValue: 3,
+      estimateUnit: "HOURS",
+      estimateUncertain: false,
+    },
+    {
+      key: "CRM-2",
+      title: 'Beta "quoted" title',
+      kind: "EPIC",
+      type: "RESEARCH",
+      status: "BACKLOG",
+      priority: "LOW",
+      assigneeId: null,
+      dueDate: null,
+      estimateValue: null,
+      estimateUnit: "POINTS",
+      estimateUncertain: true,
+    },
+  ];
+
+  it("CSV export quotes specials and round-trips through import", () => {
+    const csv = exportTasks(rows, "csv");
+    expect(csv.split("\n")[0]).toContain("key,title,kind");
+    expect(csv).toContain('"Alpha, with comma"');
+    const parsed = parseTaskImport("csv", csv);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.totalRows).toBe(2);
+    expect(parsed.rows.map((r) => r.title)).toEqual(["Alpha, with comma", 'Beta "quoted" title']);
+    expect(parsed.rows[0]?.priority).toBe("HIGH");
+    expect(parsed.rows[0]?.estimate).toEqual({ value: 3, unit: "HOURS", uncertain: false });
+    expect(parsed.rows[0]?.assigneeId).toBe("user-123456");
+    expect(parsed.rows[0]?.dueDate).toBe("2026-02-01");
+    expect(parsed.rows[1]?.estimate).toBeUndefined();
+  });
+
+  it("JSON export round-trips; MD export escapes pipes and parses back", () => {
+    const jsonParsed = parseTaskImport("json", exportTasks(rows, "json"));
+    expect(jsonParsed.errors).toEqual([]);
+    expect(jsonParsed.rows.map((r) => r.title)).toEqual(rows.map((r) => r.title));
+
+    const pipeRows = [{ ...rows[0]!, title: "Has | pipe" }];
+    const md = exportTasks(pipeRows, "md");
+    expect(md).toContain("Has \\| pipe");
+    const mdParsed = parseTaskImport("md", md);
+    expect(mdParsed.errors).toEqual([]);
+    expect(mdParsed.rows[0]?.title).toBe("Has | pipe");
+  });
+
+  it("import reports per-row errors and keeps valid siblings", () => {
+    const csv = [
+      "title,kind,type,priority,estimateValue,estimateUnit,estimateUncertain,dueDate",
+      "Good one,TASK,FEATURE_IMPLEMENTATION,HIGH,2,HOURS,false,2026-03-01",
+      ",TASK,FEATURE_IMPLEMENTATION,LOW,1,HOURS,false,",
+      "Bad priority,TASK,FEATURE_IMPLEMENTATION,URGENT,1,HOURS,false,",
+      "Bad estimate,TASK,FEATURE_IMPLEMENTATION,LOW,-5,HOURS,false,",
+      "Bad unit,TASK,FEATURE_IMPLEMENTATION,LOW,1,WEEKS,false,",
+      "Bad date,TASK,FEATURE_IMPLEMENTATION,LOW,1,HOURS,false,01/03/2026",
+    ].join("\n");
+    const parsed = parseTaskImport("csv", csv);
+    expect(parsed.totalRows).toBe(6);
+    expect(parsed.rows.map((r) => r.title)).toEqual(["Good one"]);
+    expect(parsed.errors.map((e) => e.row)).toEqual([2, 3, 4, 5, 6]);
+    expect(parsed.errors[0]?.message).toContain("title is required");
+  });
+
+  it("malformed JSON import yields a row-0 error, no rows", () => {
+    const parsed = parseTaskImport("json", "{not json");
+    expect(parsed.rows).toEqual([]);
+    expect(parsed.errors).toHaveLength(1);
+    expect(parsed.errors[0]?.row).toBe(0);
+  });
+
+  it("integration state machine allows only legal transitions", () => {
+    expect(canTransitionIntegration("NOT_CONNECTED", "CONNECTING")).toBe(true);
+    expect(canTransitionIntegration("NOT_CONNECTED", "CONNECTED")).toBe(false);
+    expect(canTransitionIntegration("CONNECTING", "CONNECTED")).toBe(true);
+    expect(canTransitionIntegration("CONNECTING", "SYNCING")).toBe(false);
+    expect(canTransitionIntegration("CONNECTED", "SYNCING")).toBe(true);
+    expect(canTransitionIntegration("SYNCING", "CONNECTED")).toBe(true);
+    expect(canTransitionIntegration("SYNCING", "DISCONNECTED")).toBe(true);
+    expect(canTransitionIntegration("ERROR", "CONNECTING")).toBe(true);
+    expect(canTransitionIntegration("ERROR", "CONNECTED")).toBe(false);
+    expect(canTransitionIntegration("DISCONNECTED", "CONNECTING")).toBe(true);
+    expect(canTransitionIntegration("DISCONNECTED", "CONNECTED")).toBe(false);
+    expect(canTransitionIntegration("CONNECTED", "CONNECTED")).toBe(true);
   });
 });
