@@ -196,3 +196,9 @@ export * from "./tasks.js";
 export * from "./canvas.js";
 export * from "./ideation.js";
 export * from "./requirements.js";
+// Merge disambiguation: tasks and requirements both define DependencyType /
+// VerificationMethod with different value sets. The tasks versions keep the
+// root names; the requirements versions are exposed under explicit aliases.
+export type { DependencyType, VerificationMethod } from "./tasks.js";
+export type { DependencyType as RequirementDependencyType } from "./requirements/intelligence.js";
+export type { VerificationMethod as RequirementVerificationMethod } from "./requirements/core.js";

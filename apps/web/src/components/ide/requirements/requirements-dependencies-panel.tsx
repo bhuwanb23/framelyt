@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { DependencyType, RequirementDependencies, RequirementDto } from "@onesource/shared";
+import type {
+  RequirementDependencyType,
+  RequirementDependencies,
+  RequirementDto,
+} from "@onesource/shared";
 import { addDependency, listDependencies, removeDependency } from "@/lib/api/requirements";
 
-const DEPENDENCY_TYPES: DependencyType[] = [
+const DEPENDENCY_TYPES: RequirementDependencyType[] = [
   "DEPENDS_ON",
   "BLOCKS",
   "RELATES_TO",
@@ -23,7 +27,7 @@ interface Props {
 export function RequirementsDependenciesPanel({ requirement, siblings }: Props) {
   const [view, setView] = useState<RequirementDependencies | null>(null);
   const [targetId, setTargetId] = useState("");
-  const [type, setType] = useState<DependencyType>("DEPENDS_ON");
+  const [type, setType] = useState<RequirementDependencyType>("DEPENDS_ON");
   const [explanation, setExplanation] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -161,7 +165,7 @@ export function RequirementsDependenciesPanel({ requirement, siblings }: Props) 
                 id="dep-type"
                 className="rounded border px-2 py-1 text-sm"
                 value={type}
-                onChange={(e) => setType(e.target.value as DependencyType)}
+                onChange={(e) => setType(e.target.value as RequirementDependencyType)}
               >
                 {DEPENDENCY_TYPES.map((t) => (
                   <option key={t} value={t}>
