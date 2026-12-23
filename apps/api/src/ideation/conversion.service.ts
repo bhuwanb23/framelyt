@@ -142,6 +142,10 @@ export class ConversionService {
       });
       artifactId = doc.artifactId;
     } else if (input.target === "REQUIREMENTS") {
+      // 3.8.18: stamp the requirement side too — the concept already records
+      // ENTITY evidence refs below; this SourceReference makes the link
+      // traceable from the requirement (traceability matrix, exports).
+      const excerpt = (concept.valueProposition || concept.solution || "").slice(0, 1000);
       for (const req of preview.requirements) {
         const entity = await this.brain.createEntity(userId, concept.projectId, {
           type: "REQUIREMENT",
@@ -150,6 +154,16 @@ export class ConversionService {
           status: "DRAFT",
         });
         entityIds.push(entity.id);
+        await prisma.sourceReference.create({
+          data: {
+            entityId: entity.id,
+            sourceId: null,
+            sourceLocation: `Ideation concept: ${concept.title}`,
+            excerpt: excerpt || null,
+            verificationStatus: excerpt ? "SUPPORTED" : "UNVERIFIED",
+            createdBy: userId,
+          },
+        });
       }
     } else {
       const artifact = await this.artifacts.createArtifact(userId, concept.projectId, {

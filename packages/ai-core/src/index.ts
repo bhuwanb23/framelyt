@@ -732,11 +732,155 @@ export class TestAiProvider implements AiProvider {
           },
         ],
       };
+    } else if (source.includes("REQUIREMENT_EXTRACT_JSON_REQUEST")) {
+      // Stage 3.8.4: deterministic fake extraction (test).
+      payload = {
+        candidates: [
+          {
+            title: "Patients can book appointments (fake AI)",
+            description: "The system lets patients book an available appointment slot online.",
+            reqType: "FUNCTIONAL",
+            priority: "MUST",
+            origin: "EXPLICIT",
+            rationale: "Stated directly in the source text (fake extraction).",
+            sourceExcerpt: "patients book an available slot",
+            openQuestions: ["Can patients book for someone else?"],
+          },
+          {
+            title: "Booking confirmations are sent (fake AI)",
+            description: "The system sends a confirmation after a successful booking.",
+            reqType: "FUNCTIONAL",
+            origin: "INFERRED",
+            sourceExcerpt: "shows a confirmation",
+          },
+        ],
+        questions: ["Should reminders be sent before the appointment?"],
+      };
+    } else if (source.includes("REQUIREMENT_GENERATE_JSON_REQUEST")) {
+      // Stage 3.8.5: deterministic fake generation (test).
+      payload = {
+        requirements: [
+          {
+            title: "Users can book appointments (fake AI)",
+            description: "Patients can book an available appointment in a few steps.",
+            reqType: "FUNCTIONAL",
+            priority: "MUST",
+            rationale: "Core booking flow (fake generation).",
+            acceptanceCriteria: [
+              {
+                format: "GIVEN_WHEN_THEN",
+                text: "Given an available slot, when the patient confirms, then the appointment is created.",
+              },
+              { format: "CHECKLIST", text: "A confirmation is displayed after booking." },
+            ],
+            assumptions: ["Patients have accounts before booking."],
+          },
+          {
+            title: "Booking data is encrypted at rest (fake AI)",
+            description: "Stored booking data is encrypted at rest.",
+            reqType: "NONFUNCTIONAL",
+            priority: "SHOULD",
+            acceptanceCriteria: [
+              { format: "CHECKLIST", text: "Stored records are unreadable without the key." },
+            ],
+          },
+        ],
+        openQuestions: ["Which login methods are in MVP scope?"],
+      };
+    } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
+      // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
+      const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);
+      const action = actionMatch?.[1] ?? "";
+      const revisePayload: Record<string, unknown> = {
+        notes: [`Fake provider revise output (test).`],
+      };
+      if (action === "GENERATE_CRITERIA" || action === "EDGE_CASES") {
+        revisePayload.criteria = [
+          {
+            format: "GIVEN_WHEN_THEN",
+            text: "Given a booked slot, when the patient cancels, then the slot becomes available again.",
+          },
+          { format: "CHECKLIST", text: "Duplicate submissions do not create double bookings." },
+        ];
+      } else if (action === "SPLIT") {
+        revisePayload.splitCandidates = [
+          {
+            title: "Split part A (fake AI)",
+            description: "First independent slice of the requirement.",
+            rationale: "Can ship alone.",
+          },
+          {
+            title: "Split part B (fake AI)",
+            description: "Second independent slice of the requirement.",
+            rationale: "Depends on part A.",
+          },
+        ];
+      } else if (action === "IDENTIFY_ASSUMPTIONS") {
+        revisePayload.assumptions = [
+          "Fake provider assumption: patients have accounts before booking.",
+        ];
+      } else {
+        revisePayload.revisedDescription =
+          "Fake provider revised description (test): the system lets patients book available slots and confirms each booking.";
+        if (action === "REWRITE_STORY") {
+          revisePayload.revisedTitle = "As a patient, I can book appointments (fake AI)";
+        }
+      }
+      payload = revisePayload;
+    } else if (source.includes("REQUIREMENT_QUALITY_JSON_REQUEST")) {
+      // Stage 3.8.9: deterministic fake quality critique (test). The
+      // AMBIGUITY finding fires only when a vague term appears in the
+      // requirement title/description, mirroring the deterministic
+      // VAGUE_TERMS rule in quality.service.ts — a competent critic does
+      // not flag clean wording, and the golden dataset measures that.
+      const vagueTerm =
+        /\b(very fast|fast|quickly|user-friendly|easy to use|intuitive|robust|seamless|scalable|flexible|appropriate|reasonable)\b/i;
+      const reqText = [...source.matchAll(/(?:Requirement [^:\n]*:|Description:)\s*([^\n]*)/g)]
+        .map((m) => m[1] ?? "")
+        .join(" ");
+      const findings: Array<Record<string, string>> = [];
+      if (vagueTerm.test(reqText)) {
+        findings.push({
+          dimension: "AMBIGUITY",
+          title: "Subjective quality term",
+          detail: "Fake provider finding: the wording is not measurable as written.",
+          severity: "HIGH",
+          suggestion: "State a measurable target chosen by the team.",
+        });
+      }
+      findings.push({
+        dimension: "TESTABILITY",
+        title: "No verifiable completion condition",
+        detail: "Fake provider finding: completion cannot be checked objectively yet.",
+        severity: "MEDIUM",
+      });
+      payload = {
+        findings,
+        summary: "Fake provider quality critique (test).",
+      };
+    } else if (source.includes("REQUIREMENT_DEDUPE_JSON_REQUEST")) {
+      // Stage 3.8.10: deterministic fake pair verdicts; pair labels are
+      // extracted from the service prompt like COMPARE ids.
+      const labels = [...source.matchAll(/Pair\s+(P\d+):/g)].map((m) => m[1] ?? "");
+      const uniqueLabels = [...new Set(labels)].filter(Boolean).slice(0, 20);
+      payload = {
+        verdicts: uniqueLabels.map((pair, i) => ({
+          pair,
+          kind: i === 0 ? "DUPLICATE" : i === 1 ? "CONFLICT" : "RELATED",
+          confidence: Math.max(0.5, 0.9 - i * 0.1),
+          explanation: "Fake provider verdict (test).",
+        })),
+      };
     }
     // 3.4.15: deterministic fake quality critique. The quality service
     // lists blocks as "block <id>: <text>"; anchor findings to the
-    // first two block ids found.
-    if (source.includes("QUALITY_JSON_REQUEST")) {
+    // first two block ids found. Guarded: the Stage 3.8 requirements
+    // marker REQUIREMENT_QUALITY_JSON_REQUEST contains this substring
+    // and must not be overwritten by the document-critique shape.
+    if (
+      source.includes("QUALITY_JSON_REQUEST") &&
+      !source.includes("REQUIREMENT_QUALITY_JSON_REQUEST")
+    ) {
       const ids = [...source.matchAll(/block\s+([A-Za-z0-9_-]+):/g)].map((m) => m[1] ?? "");
       const unique = [...new Set(ids)].filter(Boolean).slice(0, 2);
       payload = {

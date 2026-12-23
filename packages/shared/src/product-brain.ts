@@ -1,5 +1,15 @@
 import { z } from "zod";
 import { idSchema, timestampSchema } from "./schemas.js";
+import {
+  acceptanceCriterionSchema,
+  prioritizationSchema,
+  requirementLifecycleSchema,
+  requirementOriginSchema,
+  requirementRiskLevelSchema,
+  requirementScopeSchema,
+  requirementTypeSchema,
+  verificationMethodSchema,
+} from "./requirements/core.js";
 
 // Phase 2.2: Product Brain contracts.
 // One common identity for every knowledge type. Strict per-type payloads in code.
@@ -61,6 +71,25 @@ export const requirementPayloadSchema = z
   .object({
     statement: longText,
     priority: z.enum(["MUST", "SHOULD", "COULD", "WONT"]).optional(),
+    // Stage 3.8.2 extension: all optional, backward-compatible with 2.x/3.7 rows.
+    key: z.string().trim().min(1).max(24).optional(),
+    reqType: requirementTypeSchema.optional(),
+    lifecycle: requirementLifecycleSchema.optional(),
+    scope: requirementScopeSchema.optional(),
+    prioritization: prioritizationSchema.optional(),
+    parentId: idSchema.nullable().optional(),
+    rationale: optionalText.optional(),
+    businessObjective: optionalText.optional(),
+    targetUser: z.string().trim().max(300).optional(),
+    ownerId: idSchema.nullable().optional(),
+    assignedReviewerId: idSchema.nullable().optional(),
+    releaseTarget: z.string().trim().max(120).optional(),
+    riskLevel: requirementRiskLevelSchema.optional(),
+    verificationMethod: verificationMethodSchema.optional(),
+    openQuestions: z.array(z.string().trim().min(1).max(500)).max(24).optional(),
+    origin: requirementOriginSchema.optional(),
+    criteriaException: z.boolean().optional(),
+    acceptanceCriteria: z.array(acceptanceCriterionSchema).max(50).optional(),
   })
   .strict();
 export const featurePayloadSchema = z
