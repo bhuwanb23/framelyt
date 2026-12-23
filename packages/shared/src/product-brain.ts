@@ -1,6 +1,13 @@
 import { z } from "zod";
 import { idSchema, timestampSchema } from "./schemas.js";
 import {
+  decisionAlternativeSchema,
+  decisionCategorySchema,
+  decisionKeySchema,
+  decisionLifecycleStatusSchema,
+  decisionRationaleSectionsSchema,
+} from "./decisions/core.js";
+import {
   acceptanceCriterionSchema,
   prioritizationSchema,
   requirementLifecycleSchema,
@@ -116,6 +123,20 @@ export const decisionPayloadSchema = z
     choice: longText,
     rationale: optionalText,
     decisionStatus: z.enum(["PROPOSED", "ACCEPTED", "REJECTED", "SUPERSEDED"]).optional(),
+    // Stage 3.11.2 hybrid extension (all optional; lifecycleStatus wins
+    // over legacy decisionStatus at read time, ACCEPTED -> APPROVED).
+    decisionKey: decisionKeySchema.optional(),
+    category: decisionCategorySchema.optional(),
+    lifecycleStatus: decisionLifecycleStatusSchema.optional(),
+    description: z.string().trim().max(8000).optional(),
+    selectedAlternativeId: idSchema.nullable().optional(),
+    alternatives: z.array(decisionAlternativeSchema).max(20).optional(),
+    rationaleSections: decisionRationaleSectionsSchema.optional(),
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+    ownerId: idSchema.nullable().optional(),
+    reviewerId: idSchema.nullable().optional(),
+    approvedBy: idSchema.nullable().optional(),
+    reviewConditions: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
   })
   .strict();
 export const taskPayloadSchema = z

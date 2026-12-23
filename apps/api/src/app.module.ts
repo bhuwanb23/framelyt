@@ -24,6 +24,7 @@ import { CanvasModule } from "./canvas/canvas.module.js";
 import { IdeationModule } from "./ideation/ideation.module.js";
 import { TasksModule } from "./tasks/tasks.module.js";
 import { RequirementsModule } from "./requirements/requirements.module.js";
+import { DecisionsModule } from "./decisions/decisions.module.js";
 import { RoadmapsModule } from "./roadmaps/roadmaps.module.js";
 
 @Module({
@@ -53,6 +54,7 @@ import { RoadmapsModule } from "./roadmaps/roadmaps.module.js";
     TasksModule,
     RequirementsModule,
     RoadmapsModule,
+    DecisionsModule,
   ],
 })
 export class AppModule {}

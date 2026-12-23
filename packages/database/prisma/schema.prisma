@@ -197,6 +197,10 @@ model Project {
   roadmapApprovalRequests RoadmapApprovalRequest[]
   roadmapShares RoadmapShare[]
   roadmapComments RoadmapComment[]
+  decisionRevisions DecisionRevision[]
+  decisionReviews DecisionReview[]
+  decisionEvidence DecisionEvidence[]
+  changeRequests ChangeRequest[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -242,6 +246,9 @@ model ProductEntity {
   roadmapApprovalRequests RoadmapApprovalRequest[] @relation("RoadmapApprovalRequests")
   roadmapShares RoadmapShare[] @relation("RoadmapShares")
   roadmapComments RoadmapComment[] @relation("RoadmapComments")
+  decisionRevisions DecisionRevision[] @relation("DecisionRevisions")
+  decisionReviews DecisionReview[] @relation("DecisionReviews")
+  decisionEvidence DecisionEvidence[] @relation("DecisionEvidence")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1904,6 +1911,95 @@ model RoadmapComment {
   @@index([projectId])
   @@index([itemId])
   @@map("roadmap_comments")
+}
+
+model DecisionRevision {
+  id           String    @id @default(cuid())
+  decisionId   String
+  projectId    String
+  version      Int
+  snapshotJson String
+  changeReason String?
+  actorId      String
+  createdAt    DateTime  @default(now())
+
+  decision ProductEntity @relation("DecisionRevisions", fields: [decisionId], references: [id], onDelete: Cascade)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([decisionId, version])
+  @@index([projectId])
+  @@map("decision_revisions")
+}
+
+model DecisionReview {
+  id         String   @id @default(cuid())
+  decisionId String
+  projectId  String
+  reviewerId String
+  // ENUM PENDING | APPROVED | CHANGES_REQUESTED | REJECTED
+  status     String   @default("PENDING")
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  decision ProductEntity @relation("DecisionReviews", fields: [decisionId], references: [id], onDelete: Cascade)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([decisionId])
+  @@index([projectId])
+  @@map("decision_reviews")
+}
+
+model DecisionEvidence {
+  id         String   @id @default(cuid())
+  decisionId String
+  projectId  String
+  // ENUM RESEARCH | CUSTOMER_FEEDBACK | TECHNICAL_FINDING | PRODUCT_METRIC | ASSUMPTION | OTHER
+  kind       String
+  // ENUM SUPPORTING | OPPOSING | CONTEXT
+  stance     String   @default("CONTEXT")
+  title      String
+  summary    String?
+  sourceUrl  String?
+  entityId   String?
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  decision ProductEntity @relation("DecisionEvidence", fields: [decisionId], references: [id], onDelete: Cascade)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([decisionId])
+  @@index([projectId])
+  @@map("decision_evidence")
+}
+
+model ChangeRequest {
+  id                    String    @id @default(cuid())
+  projectId             String
+  workspaceId           String
+  changeKey             String?
+  title                 String
+  description           String?
+  reason                String
+  initiatingDecisionId  String?
+  // ENUM DRAFT | SUBMITTED | ANALYZING | READY_FOR_REVIEW | APPROVED | REJECTED | APPLYING | APPLIED | FAILED | CANCELLED
+  status                String    @default("DRAFT")
+  requesterId           String
+  reviewerId            String?
+  targetEntityIdsJson   String    @default("[]")
+  operationsJson        String    @default("[]")
+  impactAssessmentJson  String?
+  expectedVersionsJson  String    @default("{}")
+  version               Int       @default(1)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([status])
+  @@map("change_requests")
 }
 
 model RequirementBaseline {
