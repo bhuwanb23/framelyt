@@ -13843,4 +13843,371 @@ describe("API integration", () => {
       .set("Cookie", outsider)
       .expect(404);
   });
+  it("Subphase 3.10.18: trace returns full Brain chain (requirement/decision/milestone progress/verifications/downstream); cross-project link rejected; unlinked task empty chain", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `trace-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Trace Owner");
+    const outsider = await register(`trace-outsider-${stamp}@example.com`, "Trace Outsider");
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Trace WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    async function mkProject(name: string): Promise<string> {
+      const res = await api()
+        .post(`/api/v1/workspaces/${workspaceId}/projects`)
+        .set("Cookie", owner)
+        .send({ name, status: "ACTIVE" })
+        .expect(201);
+      return res.body.id as string;
+    }
+    const projectId = await mkProject("Trace Project A");
+    const otherProjectId = await mkProject("Trace Project B");
+
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+    async function seedEntity(
+      project: string,
+      type: string,
+      title: string,
+      payload: Record<string, unknown>,
+    ) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: project } },
+          type,
+          title,
+          payloadJson: JSON.stringify(payload),
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const requirement = await seedEntity(projectId, "REQUIREMENT", "Google sign-in", {
+      statement: "Users can sign in with Google OAuth",
+    });
+    const decision = await seedEntity(projectId, "DECISION", "Use OAuth provider", {
+      question: "How should users sign in?",
+      choice: "Delegated OAuth",
+      rationale: "Avoid storing passwords",
+    });
+    const milestone = await seedEntity(projectId, "MILESTONE", "Auth launch", {
+      targetDate: "2026-03-01T00:00:00.000Z",
+    });
+    const foreignMilestone = await seedEntity(otherProjectId, "MILESTONE", "Foreign launch", {
+      targetDate: "2026-04-01T00:00:00.000Z",
+    });
+
+    async function mkTask(title: string) {
+      const res = await api()
+        .post(`/api/v1/projects/${projectId}/tasks`)
+        .set("Cookie", owner)
+        .send({
+          title,
+          acceptanceCriteria: [`${title} verified`],
+          estimate: { value: 4, unit: "HOURS", uncertain: false },
+        })
+        .expect(201);
+      return res.body as { id: string; key: string; version: number };
+    }
+    async function moveTo(taskId: string, version: number, toStatus: string): Promise<number> {
+      const res = await api()
+        .post(`/api/v1/tasks/${taskId}/transition`)
+        .set("Cookie", owner)
+        .send({ toStatus, version })
+        .expect(201);
+      return res.body.version as number;
+    }
+    function link(taskId: string, kind: string, id: string) {
+      return api()
+        .post(`/api/v1/tasks/${taskId}/source-links`)
+        .set("Cookie", owner)
+        .send({ kind, id });
+    }
+
+    const traced = await mkTask("Google OAuth button");
+    await link(traced.id, "REQUIREMENT", requirement.id).expect(201);
+    await link(traced.id, "DECISION", decision.id).expect(201);
+    await link(traced.id, "MILESTONE", milestone.id).expect(201);
+
+    // Cross-project milestone link must be rejected.
+    await link(traced.id, "MILESTONE", foreignMilestone.id).expect(400);
+
+    // Sibling task on the same milestone, driven to DONE -> milestone progress 1/2.
+    const sibling = await mkTask("Google OAuth callback");
+    const siblingLink = await link(sibling.id, "MILESTONE", milestone.id).expect(201);
+    let v = siblingLink.body.version as number;
+    for (const s of ["READY", "IN_PROGRESS", "IN_REVIEW", "DONE"])
+      v = await moveTo(sibling.id, v, s);
+
+    // Downstream dependent + one passed / one pending verification.
+    const downstream = await mkTask("Session management");
+    await api()
+      .post(`/api/v1/tasks/${traced.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: downstream.id, type: "BLOCKS" })
+      .expect(201);
+    await prisma.taskVerification.create({
+      data: {
+        taskId: traced.id,
+        method: "MANUAL_REVIEW",
+        evidence: "Button clicked",
+        result: "PASSED",
+        createdById: ownerUser!.id,
+      },
+    });
+    await prisma.taskVerification.create({
+      data: {
+        taskId: traced.id,
+        method: "MANUAL_REVIEW",
+        evidence: "Pending review",
+        result: "PENDING",
+        createdById: ownerUser!.id,
+      },
+    });
+
+    const traceRes = await api()
+      .get(`/api/v1/tasks/${traced.id}/trace`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(traceRes.body.taskId).toBe(traced.id);
+    expect(traceRes.body.requirement.id).toBe(requirement.id);
+    expect(traceRes.body.requirement.statement).toBe("Users can sign in with Google OAuth");
+    expect(traceRes.body.decision.id).toBe(decision.id);
+    expect(traceRes.body.decision.choice).toBe("Delegated OAuth");
+    expect(traceRes.body.rationale).toBe("Avoid storing passwords");
+    expect(traceRes.body.milestone.id).toBe(milestone.id);
+    expect(traceRes.body.milestone.totalTasks).toBe(2);
+    expect(traceRes.body.milestone.doneTasks).toBe(1);
+    expect(traceRes.body.milestone.progress).toBeCloseTo(0.5);
+    expect(traceRes.body.roadmapItem).toBeNull();
+    expect(traceRes.body.verifications).toMatchObject({
+      total: 2,
+      passed: 1,
+      pending: 1,
+      failed: 0,
+    });
+    expect(traceRes.body.downstream).toHaveLength(1);
+    expect(traceRes.body.downstream[0].key).toBe(downstream.key);
+
+    // Unlinked task: empty chain, never an error.
+    const lonely = await mkTask("Unlinked chore");
+    const empty = await api()
+      .get(`/api/v1/tasks/${lonely.id}/trace`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(empty.body.requirement).toBeNull();
+    expect(empty.body.decision).toBeNull();
+    expect(empty.body.milestone).toBeNull();
+    expect(empty.body.rationale).toBeNull();
+    expect(empty.body.downstream).toEqual([]);
+    expect(empty.body.verifications.total).toBe(0);
+
+    await api().get(`/api/v1/tasks/${traced.id}/trace`).set("Cookie", outsider).expect(404);
+  });
+
+  it("Subphase 3.10.19: statement change creates PENDING impact (zero writes pre-approval), subset approve applies only selected, reject applies nothing, ACTIVE sprint task never auto-cancelled", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `living-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Living Owner");
+    const outsider = await register(`living-outsider-${stamp}@example.com`, "Living Outsider");
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Living WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Living Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+    const requirement = await prisma.productEntity.create({
+      data: {
+        workspace: { connect: { id: workspaceId } },
+        project: { connect: { id: projectId } },
+        type: "REQUIREMENT",
+        title: "Google sign-in",
+        payloadJson: JSON.stringify({ statement: "Users can sign in with Google OAuth" }),
+        creator: { connect: { id: ownerUser!.id } },
+        updater: { connect: { id: ownerUser!.id } },
+      },
+    });
+
+    async function mkTask(title: string, extra: Record<string, unknown> = {}) {
+      const res = await api()
+        .post(`/api/v1/projects/${projectId}/tasks`)
+        .set("Cookie", owner)
+        .send({
+          title,
+          acceptanceCriteria: [`${title} verified`],
+          estimate: { value: 4, unit: "HOURS", uncertain: false },
+          ...extra,
+        })
+        .expect(201);
+      return res.body as { id: string; key: string; version: number };
+    }
+    function link(taskId: string, kind: string, id: string) {
+      return api()
+        .post(`/api/v1/tasks/${taskId}/source-links`)
+        .set("Cookie", owner)
+        .send({ kind, id });
+    }
+
+    const epic = await mkTask("Auth epic", { kind: "EPIC" });
+    const direct1 = await mkTask("Google OAuth button", { parentId: epic.id });
+    await link(direct1.id, "REQUIREMENT", requirement.id).expect(201);
+    const direct2 = await mkTask("Google testing suite", { parentId: epic.id });
+    await link(direct2.id, "REQUIREMENT", requirement.id).expect(201);
+    const possible = await mkTask("Session timeout handling", { parentId: epic.id });
+    await link(possible.id, "REQUIREMENT", requirement.id).expect(201);
+    const unrelated = await mkTask("Google branding audit", { parentId: epic.id });
+    const sprintTask = await mkTask("Google OAuth in sprint");
+    await link(sprintTask.id, "REQUIREMENT", requirement.id).expect(201);
+
+    // Put sprintTask in an ACTIVE sprint before the statement change.
+    const sprintRes = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/sprints`)
+      .set("Cookie", owner)
+      .send({
+        name: "Living Sprint",
+        startDate: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
+        endDate: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+      })
+      .expect(201);
+    const sprintId = sprintRes.body.sprint.id as string;
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/sprints/${sprintId}/start`)
+      .set("Cookie", owner)
+      .expect(201);
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/sprints/${sprintId}/tasks`)
+      .set("Cookie", owner)
+      .send({ taskIds: [sprintTask.id] })
+      .expect(201);
+
+    // Hook: changing the requirement statement via the Brain API records a PENDING impact.
+    await api()
+      .patch(`/api/v1/entities/${requirement.id}`)
+      .set("Cookie", owner)
+      .send({
+        payload: { statement: "Users can sign in with Microsoft OAuth" },
+        expectedVersion: requirement.version,
+      })
+      .expect(200);
+
+    const list = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/impacts`)
+      .set("Cookie", owner)
+      .expect(200);
+    const pending = (
+      list.body as {
+        id: string;
+        status: string;
+        requirementEntityId: string;
+        report: {
+          directTaskIds: string[];
+          possibleTaskIds: string[];
+          proposedChanges: { changeId: string; taskId: string }[];
+          consequences: { activeSprintTaskIds: string[] };
+        };
+      }[]
+    ).filter((i) => i.status === "PENDING" && i.requirementEntityId === requirement.id);
+    expect(pending).toHaveLength(1);
+    const impact = pending[0]!;
+    expect([...impact.report.directTaskIds].sort()).toEqual(
+      [direct1.id, direct2.id, sprintTask.id].sort(),
+    );
+    expect(impact.report.possibleTaskIds).toContain(possible.id);
+    expect(impact.report.directTaskIds).not.toContain(unrelated.id);
+    expect(impact.report.possibleTaskIds).not.toContain(unrelated.id);
+    expect(impact.report.consequences.activeSprintTaskIds).toContain(sprintTask.id);
+
+    // Nothing was written to tasks yet.
+    const before1 = await api().get(`/api/v1/tasks/${direct1.id}`).set("Cookie", owner).expect(200);
+    expect(before1.body.title).toBe("Google OAuth button");
+
+    // Approve ONLY direct1's title change.
+    const direct1Change = impact.report.proposedChanges.find(
+      (c) => c.taskId === direct1.id && c.changeId.endsWith("#title"),
+    )!;
+    const approved = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/impacts/${impact.id}/approve`)
+      .set("Cookie", owner)
+      .send({ changeIds: [direct1Change.changeId] })
+      .expect(201);
+    expect(approved.body.status).toBe("APPLIED");
+
+    const after1 = await api().get(`/api/v1/tasks/${direct1.id}`).set("Cookie", owner).expect(200);
+    expect(after1.body.title).toBe("Microsoft OAuth button");
+    const after2 = await api().get(`/api/v1/tasks/${direct2.id}`).set("Cookie", owner).expect(200);
+    expect(after2.body.title).toBe("Google testing suite"); // unselected -> untouched
+
+    // Deciding twice is a conflict.
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/impacts/${impact.id}/approve`)
+      .set("Cookie", owner)
+      .send({ changeIds: [] })
+      .expect(409);
+
+    // Explicit analyze + reject applies nothing; sprint task keeps status + membership.
+    const analyzed = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/impacts/analyze`)
+      .set("Cookie", owner)
+      .send({
+        requirementId: requirement.id,
+        beforeText: "Users can sign in with Microsoft OAuth",
+        afterText: "Users can sign in with Apple OAuth",
+      })
+      .expect(201);
+    expect(analyzed.body.status).toBe("PENDING");
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/impacts/${analyzed.body.id}/reject`)
+      .set("Cookie", owner)
+      .expect(201);
+    const sprintAfter = await api()
+      .get(`/api/v1/tasks/${sprintTask.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(sprintAfter.body.title).toBe("Google OAuth in sprint"); // rejected impact changed nothing
+    expect(sprintAfter.body.status).not.toBe("CANCELLED");
+    expect(sprintAfter.body.sprintId).toBe(sprintId);
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/tasks/impacts`)
+      .set("Cookie", outsider)
+      .expect(404);
+  });
 });

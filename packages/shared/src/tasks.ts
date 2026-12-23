@@ -1988,3 +1988,244 @@ export const taskTraceSchema = z.object({
   rationale: z.string().nullable(),
 });
 export type TaskTrace = z.infer<typeof taskTraceSchema>;
+
+// ---------------------------------------------------------------------------
+// Stage 3.10.19: Living Tasks — requirement change impact analysis (pure)
+// ---------------------------------------------------------------------------
+
+export interface ImpactTaskInput {
+  id: string;
+  key: string;
+  kind: TaskKind;
+  title: string;
+  description: string | null;
+  parentId: string | null;
+  sprintId: string | null;
+  sourceLinks: { kind: string; id: string }[];
+}
+
+export const proposedTaskChangeSchema = z.object({
+  changeId: z.string(),
+  taskId: z.string(),
+  taskKey: z.string(),
+  field: z.enum(["title", "description"]),
+  before: z.string(),
+  after: z.string(),
+  rationale: z.string(),
+  confidence: z.number(),
+  tier: z.enum(["direct", "possible"]),
+  matchedTerms: z.array(z.string()),
+  inActiveSprint: z.boolean(),
+});
+export type ProposedTaskChange = z.infer<typeof proposedTaskChangeSchema>;
+
+export const requirementChangeReportSchema = z.object({
+  removedTerms: z.array(z.string()),
+  addedTerms: z.array(z.string()),
+  directTaskIds: z.array(z.string()),
+  possibleTaskIds: z.array(z.string()),
+  proposedChanges: z.array(proposedTaskChangeSchema),
+  consequences: z.object({
+    activeSprintTaskIds: z.array(z.string()),
+    milestoneIds: z.array(z.string()),
+    warnings: z.array(z.string()),
+  }),
+});
+export type RequirementChangeReport = z.infer<typeof requirementChangeReportSchema>;
+
+export const taskChangeImpactDtoSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  requirementEntityId: z.string(),
+  beforeText: z.string(),
+  afterText: z.string(),
+  status: z.enum(["PENDING", "APPLIED", "REJECTED"]),
+  report: requirementChangeReportSchema,
+  decidedById: z.string().nullable(),
+  decidedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type TaskChangeImpactDto = z.infer<typeof taskChangeImpactDtoSchema>;
+
+export const analyzeImpactRequestSchema = z.object({
+  requirementId: z.string().min(1),
+  beforeText: z.string().min(1).max(10000),
+  afterText: z.string().min(1).max(10000),
+});
+export type AnalyzeImpactRequest = z.infer<typeof analyzeImpactRequestSchema>;
+
+export const approveImpactRequestSchema = z.object({
+  changeIds: z.array(z.string().min(1)).max(200),
+});
+export type ApproveImpactRequest = z.infer<typeof approveImpactRequestSchema>;
+
+const IMPACT_STOPWORDS = new Set([
+  "the",
+  "and",
+  "with",
+  "for",
+  "that",
+  "this",
+  "from",
+  "are",
+  "can",
+  "users",
+  "user",
+  "should",
+  "must",
+  "will",
+  "have",
+  "has",
+  "into",
+  "than",
+  "then",
+  "them",
+  "they",
+]);
+
+function tokenizeImpactText(text: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of text.toLowerCase().match(/[a-z0-9]+/g) ?? []) {
+    if (raw.length >= 3 && !IMPACT_STOPWORDS.has(raw)) tokens.add(raw);
+  }
+  return tokens;
+}
+
+function replaceTerm(text: string, term: string, replacement: string): string {
+  const pattern = new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi");
+  return text.replace(pattern, (match) =>
+    match.charAt(0) === match.charAt(0).toUpperCase()
+      ? replacement.charAt(0).toUpperCase() + replacement.slice(1)
+      : replacement,
+  );
+}
+
+/**
+ * Scope-diff a requirement statement change against project tasks.
+ * direct = linked to the requirement and mentions a removed term;
+ * possible = linked, no removed-term mention, but shares an epic with a direct
+ * task or sits in an ACTIVE sprint. ACTIVE-sprint/milestone effects are
+ * warnings only — proposals never touch status or sprint membership.
+ */
+export function analyzeRequirementChange(
+  beforeText: string,
+  afterText: string,
+  requirementId: string,
+  tasks: ImpactTaskInput[],
+  activeSprintIds: string[],
+): RequirementChangeReport {
+  const beforeTokens = tokenizeImpactText(beforeText);
+  const afterTokens = tokenizeImpactText(afterText);
+  const removedTerms = [...beforeTokens].filter((t) => !afterTokens.has(t)).sort();
+  const addedTerms = [...afterTokens].filter((t) => !beforeTokens.has(t)).sort();
+  const activeSprints = new Set(activeSprintIds);
+
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const linked = tasks.filter((t) =>
+    t.sourceLinks.some((l) => l.kind === "REQUIREMENT" && l.id === requirementId),
+  );
+
+  function epicRootId(task: ImpactTaskInput): string | null {
+    let cur: ImpactTaskInput | undefined = task;
+    const seen = new Set<string>();
+    while (cur && cur.parentId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      const parent = byId.get(cur.parentId);
+      if (!parent) return null;
+      if (parent.kind === "EPIC") return parent.id;
+      cur = parent;
+    }
+    return null;
+  }
+
+  const direct: { task: ImpactTaskInput; matched: string[] }[] = [];
+  for (const t of linked) {
+    const haystack = tokenizeImpactText(`${t.title}\n${t.description ?? ""}`);
+    const matched = removedTerms.filter((term) => haystack.has(term));
+    if (matched.length > 0) direct.push({ task: t, matched });
+  }
+  const directIds = new Set(direct.map((d) => d.task.id));
+  const directEpicRoots = new Set(
+    direct.map((d) => epicRootId(d.task)).filter((v): v is string => v != null),
+  );
+
+  const possible = linked.filter((t) => {
+    if (directIds.has(t.id)) return false;
+    const root = epicRootId(t);
+    const sameEpic = root != null && directEpicRoots.has(root);
+    const inActiveSprint = t.sprintId != null && activeSprints.has(t.sprintId);
+    return sameEpic || inActiveSprint;
+  });
+
+  const replacement = addedTerms.length > 0 ? addedTerms[0]! : null;
+  const proposedChanges: ProposedTaskChange[] = [];
+  const warnings: string[] = [];
+  const impactedIds: string[] = [...directIds, ...possible.map((t) => t.id)];
+
+  for (const { task, matched } of direct) {
+    const inActiveSprint = task.sprintId != null && activeSprints.has(task.sprintId);
+    if (inActiveSprint) {
+      warnings.push(
+        `${task.key} is in an ACTIVE sprint: any approved change is text-only; sprint commitments are never auto-modified or cancelled.`,
+      );
+    }
+    if (replacement == null) continue;
+    const fields: { field: "title" | "description"; text: string; base: number }[] = [
+      { field: "title", text: task.title, base: 0.8 },
+      ...(task.description
+        ? [{ field: "description" as const, text: task.description, base: 0.6 }]
+        : []),
+    ];
+    for (const f of fields) {
+      const fieldTokens = tokenizeImpactText(f.text);
+      const hit = matched.filter((term) => fieldTokens.has(term));
+      if (hit.length === 0) continue;
+      let after = f.text;
+      for (const term of hit) after = replaceTerm(after, term, replacement);
+      proposedChanges.push({
+        changeId: `${task.id}#${f.field}`,
+        taskId: task.id,
+        taskKey: task.key,
+        field: f.field,
+        before: f.text,
+        after,
+        rationale: `Requirement no longer mentions "${hit.join('", "')}"; replaced with "${replacement}" from the new statement.`,
+        confidence: Math.min(0.95, f.base + (hit.length > 1 ? 0.1 : 0)),
+        tier: "direct",
+        matchedTerms: hit,
+        inActiveSprint,
+      });
+    }
+  }
+
+  const milestoneIds = [
+    ...new Set(
+      tasks
+        .filter((t) => impactedIds.includes(t.id))
+        .flatMap((t) => t.sourceLinks.filter((l) => l.kind === "MILESTONE").map((l) => l.id)),
+    ),
+  ].sort();
+  if (milestoneIds.length > 0) {
+    warnings.push(
+      `${impactedIds.length} impacted task(s) are linked to ${milestoneIds.length} milestone(s); milestone scope is not auto-adjusted.`,
+    );
+  }
+
+  return {
+    removedTerms,
+    addedTerms,
+    directTaskIds: [...directIds].sort(),
+    possibleTaskIds: possible.map((t) => t.id).sort(),
+    proposedChanges,
+    consequences: {
+      activeSprintTaskIds: impactedIds
+        .filter((id) => {
+          const t = byId.get(id);
+          return t?.sprintId != null && activeSprints.has(t.sprintId);
+        })
+        .sort(),
+      milestoneIds,
+      warnings,
+    },
+  };
+}

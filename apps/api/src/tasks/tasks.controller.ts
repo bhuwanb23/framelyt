@@ -30,6 +30,8 @@ import {
   reorderBacklogRequestSchema,
   taskSourceLinkSchema,
   updateTaskRiskRequestSchema,
+  analyzeImpactRequestSchema,
+  approveImpactRequestSchema,
   transitionTaskRequestSchema,
   updateTaskRequestSchema,
   updateWorkflowRequestSchema,
@@ -43,6 +45,8 @@ import {
   type SprintSummaryDto,
   type UpdateSprintRequest,
   type UpdateTaskRiskRequest,
+  type AnalyzeImpactRequest,
+  type ApproveImpactRequest,
   type CreateFromArtifactRequest,
   type CreateDependencyRequest,
   type CreateTaskRequest,
@@ -373,6 +377,55 @@ export class TasksController {
     @Body(new ZodValidationPipe(updateTaskRiskRequestSchema)) body: UpdateTaskRiskRequest,
   ) {
     return this.tasks.updateRisk(req.user?.id ?? "", projectId, decodeURIComponent(riskKey), body);
+  }
+
+  @Post("projects/:projectId/tasks/impacts/analyze")
+  @ApiOperation({
+    summary: "Analyze a requirement statement change and persist a PENDING impact (member+)",
+  })
+  analyzeImpact(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(analyzeImpactRequestSchema)) body: AnalyzeImpactRequest,
+  ) {
+    return this.tasks.analyzeImpact(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:projectId/tasks/impacts")
+  @ApiOperation({ summary: "List requirement change impacts (PENDING first)" })
+  listImpacts(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.tasks.listImpacts(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:projectId/tasks/impacts/:impactId")
+  @ApiOperation({ summary: "Get one requirement change impact with its report" })
+  getImpact(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("impactId") impactId: string,
+  ) {
+    return this.tasks.getImpact(req.user?.id ?? "", projectId, impactId);
+  }
+
+  @Post("projects/:projectId/tasks/impacts/:impactId/approve")
+  @ApiOperation({ summary: "Apply only the selected proposed changes (member+)" })
+  approveImpact(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("impactId") impactId: string,
+    @Body(new ZodValidationPipe(approveImpactRequestSchema)) body: ApproveImpactRequest,
+  ) {
+    return this.tasks.approveImpact(req.user?.id ?? "", projectId, impactId, body);
+  }
+
+  @Post("projects/:projectId/tasks/impacts/:impactId/reject")
+  @ApiOperation({ summary: "Reject a pending impact without applying anything (member+)" })
+  rejectImpact(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("impactId") impactId: string,
+  ) {
+    return this.tasks.rejectImpact(req.user?.id ?? "", projectId, impactId);
   }
 
   @Get("tasks/:id/assignment-suggestions")

@@ -1,7 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
-  advisoryBlocked,
   agentInvokeRequestSchema,
   canAgentToolRun,
   EXECUTION_AGENT_SUMMARY_MARKER,

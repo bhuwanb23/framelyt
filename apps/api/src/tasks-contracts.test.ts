@@ -28,6 +28,8 @@ import {
   selectSprintCandidates,
   computeProgressDashboard,
   detectRisks,
+  analyzeRequirementChange,
+  type ImpactTaskInput,
   type RiskTaskInput,
   type ProgressActivityInput as RiskActivityInput,
   computeSprintBurndown,
@@ -799,5 +801,114 @@ describe("Stage 3.10.17 risk detection", () => {
     expect(sprint).toHaveLength(1);
     expect(sprint[0]!.riskKey).toBe("sprint-overcommit:s1");
     expect(sprint[0]!.impactedTaskIds).toEqual(["sp"]);
+  });
+});
+
+describe("Stage 3.10.19 requirement change impact", () => {
+  const it2 = (over: Partial<ImpactTaskInput>): ImpactTaskInput => ({
+    id: "t",
+    key: "TASK-001",
+    kind: "TASK",
+    title: "Untitled",
+    description: null,
+    parentId: null,
+    sprintId: null,
+    sourceLinks: [],
+    ...over,
+  });
+  const REQ = "req1";
+
+  it("Google->Microsoft: direct on linked mentioners, possible for epic siblings + active-sprint linked, unrelated excluded", () => {
+    const epic = it2({ id: "e1", key: "EPIC-1", kind: "EPIC", title: "Auth epic" });
+    const tasks: ImpactTaskInput[] = [
+      epic,
+      it2({
+        id: "t1",
+        key: "TASK-001",
+        title: "Google OAuth button",
+        parentId: "e1",
+        sourceLinks: [
+          { kind: "REQUIREMENT", id: REQ },
+          { kind: "MILESTONE", id: "m1" },
+        ],
+      }),
+      it2({
+        id: "t2",
+        key: "TASK-002",
+        title: "Sign-in tests",
+        description: "Test Google sign-in flows",
+        parentId: "e1",
+        sourceLinks: [{ kind: "REQUIREMENT", id: REQ }],
+      }),
+      it2({
+        id: "t3",
+        key: "TASK-003",
+        title: "Session timeout handling",
+        parentId: "e1",
+        sourceLinks: [{ kind: "REQUIREMENT", id: REQ }],
+      }),
+      it2({
+        id: "t4",
+        key: "TASK-004",
+        title: "Google branding audit",
+        parentId: "e1",
+        sourceLinks: [],
+      }),
+      it2({
+        id: "t5",
+        key: "TASK-005",
+        title: "OAuth error states",
+        sprintId: "s1",
+        sourceLinks: [{ kind: "REQUIREMENT", id: REQ }],
+      }),
+    ];
+    const report = analyzeRequirementChange(
+      "Users can sign in with Google OAuth",
+      "Users can sign in with Microsoft OAuth",
+      REQ,
+      tasks,
+      ["s1"],
+    );
+    expect(report.removedTerms).toEqual(["google"]);
+    expect(report.addedTerms).toEqual(["microsoft"]);
+    expect(report.directTaskIds).toEqual(["t1", "t2"]);
+    expect(report.possibleTaskIds).toEqual(["t3", "t5"]);
+    expect(report.directTaskIds).not.toContain("t4");
+    expect(report.possibleTaskIds).not.toContain("t4");
+
+    const byTaskField = Object.fromEntries(
+      report.proposedChanges.map((c) => [`${c.taskId}#${c.field}`, c]),
+    );
+    expect(byTaskField["t1#title"]!.after).toBe("Microsoft OAuth button");
+    expect(byTaskField["t1#title"]!.confidence).toBe(0.8);
+    expect(byTaskField["t1#title"]!.changeId).toBe("t1#title");
+    expect(byTaskField["t2#description"]!.after).toBe("Test Microsoft sign-in flows");
+    expect(byTaskField["t2#description"]!.confidence).toBe(0.6);
+
+    expect(report.consequences.activeSprintTaskIds).toEqual(["t5"]);
+    expect(report.consequences.milestoneIds).toEqual(["m1"]);
+    expect(report.consequences.warnings.join(" ")).toContain("milestone");
+  });
+
+  it("no added term -> flags direct tasks but proposes no text changes", () => {
+    const tasks: ImpactTaskInput[] = [
+      it2({
+        id: "t1",
+        key: "TASK-001",
+        title: "Google OAuth button",
+        sourceLinks: [{ kind: "REQUIREMENT", id: REQ }],
+      }),
+    ];
+    const report = analyzeRequirementChange(
+      "Users can sign in with Google OAuth",
+      "Users can sign in with OAuth",
+      REQ,
+      tasks,
+      [],
+    );
+    expect(report.removedTerms).toEqual(["google"]);
+    expect(report.addedTerms).toEqual([]);
+    expect(report.directTaskIds).toEqual(["t1"]);
+    expect(report.proposedChanges).toEqual([]);
   });
 });

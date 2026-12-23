@@ -40,6 +40,7 @@ import {
   type SprintBurndown,
   type TaskRiskDto,
   type TaskTrace,
+  type TaskChangeImpactDto,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
@@ -72,6 +73,9 @@ import {
   getRisks as fetchRisks,
   updateRisk as patchRisk,
   getTaskTrace as fetchTaskTrace,
+  listImpacts as fetchImpacts,
+  approveImpact as approveImpactApi,
+  rejectImpact as rejectImpactApi,
   completeSprint,
   createSprint,
   listSprints,
@@ -146,6 +150,9 @@ export function ExecutionStudio(): JSX.Element {
   const [agentCalls, setAgentCalls] = useState<ExecutionAgentCallDto[]>([]);
   const [progress, setProgress] = useState<ProgressDashboard | null>(null);
   const [risks, setRisks] = useState<TaskRiskDto[]>([]);
+  const [impacts, setImpacts] = useState<TaskChangeImpactDto[]>([]);
+  const [selectedImpactId, setSelectedImpactId] = useState<string>("");
+  const [checkedChanges, setCheckedChanges] = useState<Record<string, boolean>>({});
   const [burndown, setBurndown] = useState<SprintBurndown | null>(null);
   const [burndownSprintId, setBurndownSprintId] = useState<string>("");
   const [backlogItems, setBacklogItems] = useState<BacklogEntry[]>([]);
@@ -205,6 +212,9 @@ export function ExecutionStudio(): JSX.Element {
       void fetchRisks(projectId)
         .then(setRisks)
         .catch(() => undefined);
+      void fetchImpacts(projectId)
+        .then(setImpacts)
+        .catch(() => undefined);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load tasks");
@@ -236,6 +246,46 @@ export function ExecutionStudio(): JSX.Element {
         .catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update risk");
+    }
+  };
+
+  const refreshImpacts = () => {
+    if (!projectId) return;
+    void fetchImpacts(projectId)
+      .then(setImpacts)
+      .catch(() => undefined);
+  };
+
+  const handleSelectImpact = (impact: TaskChangeImpactDto) => {
+    setSelectedImpactId(impact.id);
+    const initial: Record<string, boolean> = {};
+    for (const c of impact.report.proposedChanges) initial[c.changeId] = true;
+    setCheckedChanges(initial);
+  };
+
+  const handleApproveImpact = async (impact: TaskChangeImpactDto) => {
+    if (!projectId) return;
+    const changeIds = impact.report.proposedChanges
+      .filter((c) => checkedChanges[c.changeId])
+      .map((c) => c.changeId);
+    try {
+      await approveImpactApi(projectId, impact.id, changeIds);
+      setSelectedImpactId("");
+      refreshImpacts();
+      void reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not approve impact");
+    }
+  };
+
+  const handleRejectImpact = async (impact: TaskChangeImpactDto) => {
+    if (!projectId) return;
+    try {
+      await rejectImpactApi(projectId, impact.id);
+      setSelectedImpactId("");
+      refreshImpacts();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reject impact");
     }
   };
 
@@ -806,6 +856,130 @@ export function ExecutionStudio(): JSX.Element {
               ))}
             </ul>
           )}
+        </div>
+
+        {/* 3.10.19: Living Tasks — requirement change impacts awaiting human approval. */}
+        <div data-testid="living-panel" className="mt-3 rounded border p-3">
+          <p className="font-medium">Living Tasks — pending changes</p>
+          {impacts.filter((i) => i.status === "PENDING").length === 0 ? (
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              No pending requirement-change impacts.
+            </p>
+          ) : (
+            <ul className="mt-2 list-none space-y-1">
+              {impacts
+                .filter((i) => i.status === "PENDING")
+                .map((impact) => (
+                  <li key={impact.id}>
+                    <button
+                      type="button"
+                      data-testid="impact-row"
+                      className={cn(
+                        "w-full rounded border px-2 py-1 text-left text-sm",
+                        impact.id === selectedImpactId && "font-semibold",
+                      )}
+                      onClick={() => handleSelectImpact(impact)}
+                    >
+                      “{impact.beforeText}” → “{impact.afterText}” (
+                      {impact.report.proposedChanges.length} proposed change
+                      {impact.report.proposedChanges.length === 1 ? "" : "s"})
+                      {impact.report.consequences.activeSprintTaskIds.length > 0
+                        ? " · ACTIVE sprint"
+                        : ""}
+                      {impact.report.consequences.milestoneIds.length > 0 ? " · milestone" : ""}
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          )}
+          {(() => {
+            const impact = impacts.find((i) => i.id === selectedImpactId && i.status === "PENDING");
+            if (!impact) return null;
+            return (
+              <div
+                data-testid="impact-detail"
+                className="mt-2 space-y-2 rounded border p-2 text-sm"
+              >
+                <p>
+                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    Before:{" "}
+                  </span>
+                  {impact.beforeText}
+                </p>
+                <p>
+                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    After:{" "}
+                  </span>
+                  {impact.afterText}
+                </p>
+                {impact.report.removedTerms.length > 0 ? (
+                  <p className="text-xs">
+                    Removed terms: {impact.report.removedTerms.join(", ")} · Added:{" "}
+                    {impact.report.addedTerms.join(", ") || "—"}
+                  </p>
+                ) : null}
+                {impact.report.consequences.warnings.map((w) => (
+                  <p key={w} className="text-xs" style={{ color: "#b45309" }}>
+                    ⚠ {w}
+                  </p>
+                ))}
+                {impact.report.proposedChanges.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    No proposed task changes — nothing to apply.
+                  </p>
+                ) : (
+                  <ul className="list-none space-y-1">
+                    {impact.report.proposedChanges.map((change) => (
+                      <li key={change.changeId} className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          data-testid="impact-change-checkbox"
+                          data-change-id={change.changeId}
+                          checked={!!checkedChanges[change.changeId]}
+                          onChange={(e) =>
+                            setCheckedChanges((prev) => ({
+                              ...prev,
+                              [change.changeId]: e.target.checked,
+                            }))
+                          }
+                        />
+                        <span className="text-xs">
+                          <span className="font-medium">
+                            {change.taskKey} {change.field}
+                          </span>{" "}
+                          ({change.tier}, confidence {Math.round(change.confidence * 100)}%)
+                          {change.inActiveSprint ? " · ACTIVE sprint task" : ""}
+                          <br />
+                          <span style={{ color: "var(--muted)" }}>− {change.before}</span>
+                          <br />+ {change.after}
+                          <br />
+                          <span style={{ color: "var(--muted)" }}>{change.rationale}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    data-testid="impact-approve-button"
+                    className="rounded border px-2 py-1 text-xs font-medium"
+                    onClick={() => void handleApproveImpact(impact)}
+                  >
+                    Approve selected
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="impact-reject-button"
+                    className="rounded border px-2 py-1 text-xs"
+                    onClick={() => void handleRejectImpact(impact)}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* 3.10.15: AI execution agent — ASK reads, PLAN proposes, AGENT drafts. */}

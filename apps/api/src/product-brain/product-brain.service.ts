@@ -21,6 +21,7 @@ import {
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service";
 import { ChangesService } from "../changes/changes.service.js";
+import { TasksService } from "../tasks/tasks.service.js";
 import { diffEntity } from "../changes/diff.engine.js";
 import {
   PRODUCT_BRAIN_REPOSITORY,
@@ -101,6 +102,7 @@ export class ProductBrainService {
     @Inject(PRODUCT_BRAIN_REPOSITORY) private readonly repo: ProductBrainRepository,
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(ChangesService) private readonly changes: ChangesService,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   private async loadProjectForWrite(userId: string, projectId: string) {
@@ -220,6 +222,29 @@ export class ProductBrainService {
       });
     }
     await writeAudit(userId, "entity.updated", entityId, { version: updated.version });
+    // 3.10.19 Living Tasks: a REQUIREMENT statement change with linked tasks
+    // records a PENDING change impact for human review. Never blocks the
+    // entity update, and never writes tasks by itself.
+    if (row.type === "REQUIREMENT" && input.payload !== undefined) {
+      const beforeStatement =
+        typeof before.payload.statement === "string" ? before.payload.statement : "";
+      const afterStatement =
+        typeof after.payload.statement === "string" ? after.payload.statement : "";
+      if (beforeStatement && afterStatement && beforeStatement !== afterStatement) {
+        try {
+          await this.tasks.recordRequirementStatementChange(
+            userId,
+            row.projectId,
+            entityId,
+            beforeStatement,
+            afterStatement,
+            true,
+          );
+        } catch {
+          // Impact recording is best-effort; the entity update already committed.
+        }
+      }
+    }
     return toEntityDto(updated);
   }
 

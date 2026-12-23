@@ -76,6 +76,10 @@ import {
   computeProgressDashboard,
   detectRisks,
   taskTraceSchema,
+  analyzeRequirementChange,
+  taskChangeImpactDtoSchema,
+  type AnalyzeImpactRequest,
+  type ApproveImpactRequest,
   downstreamImpact,
   taskRiskDtoSchema,
   type UpdateTaskRiskRequest,
@@ -959,7 +963,24 @@ export class TasksService {
     const link = taskSourceLinkSchema.parse(rawLink);
     const { task, project } = await this.loadForWrite(userId, taskId);
     const links = parseSourceLinks(task.sourceLinksJson);
-    if (!links.some((l) => l.kind === link.kind && l.id === link.id)) links.push(link);
+    if (!links.some((l) => l.kind === link.kind && l.id === link.id)) {
+      // 3.10.18: when a Brain entity (REQUIREMENT/DECISION/MILESTONE/
+      // ROADMAP_ITEM/PRODUCT_ENTITY) with this id exists, it must belong to
+      // this project and match the kind — cross-project links are rejected.
+      // Nonexistent ids stay opaque references (pre-existing 3.10.2 behavior;
+      // strict resolution happens on the capture path via resolveSource).
+      const brainKinds = ["REQUIREMENT", "DECISION", "MILESTONE", "ROADMAP_ITEM", "PRODUCT_ENTITY"];
+      if (brainKinds.includes(link.kind)) {
+        const entity = await prisma.productEntity.findUnique({ where: { id: link.id } });
+        if (entity && (entity.projectId !== project.id || entity.type !== link.kind)) {
+          // PRODUCT_ENTITY is the generic kind: any type matches, project must match.
+          if (!(link.kind === "PRODUCT_ENTITY" && entity.projectId === project.id)) {
+            throw new BadRequestException("Source artifact not found in this project");
+          }
+        }
+      }
+      links.push(link);
+    }
     const updated = await prisma.task.update({
       where: { id: taskId },
       data: { sourceLinksJson: JSON.stringify(links), version: { increment: 1 } },
@@ -1995,6 +2016,221 @@ export class TasksService {
       downstream,
       rationale: decisionRationale || null,
     });
+  }
+
+  private async loadImpactTasks(projectId: string) {
+    const rows = await prisma.task.findMany({
+      where: { projectId, archivedAt: null },
+      select: {
+        id: true,
+        key: true,
+        kind: true,
+        title: true,
+        description: true,
+        parentId: true,
+        sprintId: true,
+        sourceLinksJson: true,
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      key: r.key,
+      kind: r.kind as never,
+      title: r.title,
+      description: r.description,
+      parentId: r.parentId,
+      sprintId: r.sprintId,
+      sourceLinks: parseSourceLinks(r.sourceLinksJson).map((l) => ({ kind: l.kind, id: l.id })),
+    }));
+  }
+
+  private toImpactDto(row: {
+    id: string;
+    projectId: string;
+    requirementEntityId: string;
+    beforeJson: string;
+    afterJson: string;
+    reportJson: string;
+    status: string;
+    decidedById: string | null;
+    decidedAt: Date | null;
+    createdAt: Date;
+  }) {
+    const before = safeParse(row.beforeJson) as { statement?: unknown };
+    const after = safeParse(row.afterJson) as { statement?: unknown };
+    return taskChangeImpactDtoSchema.parse({
+      id: row.id,
+      projectId: row.projectId,
+      requirementEntityId: row.requirementEntityId,
+      beforeText: typeof before?.statement === "string" ? before.statement : "",
+      afterText: typeof after?.statement === "string" ? after.statement : "",
+      status: row.status,
+      report: safeParse(row.reportJson),
+      decidedById: row.decidedById,
+      decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    });
+  }
+
+  /**
+   * 3.10.19: analyze a requirement statement change and persist a PENDING
+   * impact. With onlyIfLinked, returns null (no row) when no task links to
+   * the requirement — used by the Product Brain update hook so unrelated
+   * statement edits stay silent. Never writes tasks.
+   */
+  async recordRequirementStatementChange(
+    userId: string,
+    projectId: string,
+    requirementId: string,
+    beforeText: string,
+    afterText: string,
+    onlyIfLinked: boolean,
+  ) {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const tasks = await this.loadImpactTasks(projectId);
+    const linkedCount = tasks.filter((t) =>
+      t.sourceLinks.some((l) => l.kind === "REQUIREMENT" && l.id === requirementId),
+    ).length;
+    if (onlyIfLinked && linkedCount === 0) return null;
+    const activeSprints = await prisma.sprint.findMany({
+      where: { projectId, status: "ACTIVE" },
+      select: { id: true },
+    });
+    const report = analyzeRequirementChange(
+      beforeText,
+      afterText,
+      requirementId,
+      tasks,
+      activeSprints.map((sp) => sp.id),
+    );
+    const row = await prisma.taskChangeImpact.create({
+      data: {
+        projectId,
+        workspaceId: project.workspaceId,
+        requirementEntityId: requirementId,
+        beforeJson: JSON.stringify({ statement: beforeText }),
+        afterJson: JSON.stringify({ statement: afterText }),
+        reportJson: JSON.stringify(report),
+        status: "PENDING",
+        createdById: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "impact.detected",
+      row.id,
+      project.workspaceId,
+      {
+        projectId,
+        requirementEntityId: requirementId,
+        direct: report.directTaskIds.length,
+        possible: report.possibleTaskIds.length,
+      },
+      "task_impact",
+    );
+    return this.toImpactDto(row);
+  }
+
+  async analyzeImpact(userId: string, projectId: string, input: AnalyzeImpactRequest) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "analyze requirement impact");
+    const entity = await prisma.productEntity.findUnique({ where: { id: input.requirementId } });
+    if (!entity || entity.projectId !== projectId || entity.type !== "REQUIREMENT") {
+      throw new BadRequestException("Requirement not found in this project");
+    }
+    void project;
+    return this.recordRequirementStatementChange(
+      userId,
+      projectId,
+      input.requirementId,
+      input.beforeText,
+      input.afterText,
+      false,
+    );
+  }
+
+  async listImpacts(userId: string, projectId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.taskChangeImpact.findMany({
+      where: { projectId },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 50,
+    });
+    return rows.map((r) => this.toImpactDto(r));
+  }
+
+  private async loadImpact(projectId: string, impactId: string) {
+    const row = await prisma.taskChangeImpact.findUnique({ where: { id: impactId } });
+    if (!row || row.projectId !== projectId) {
+      throw new NotFoundException("Impact not found in this project");
+    }
+    return row;
+  }
+
+  async getImpact(userId: string, projectId: string, impactId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    return this.toImpactDto(await this.loadImpact(projectId, impactId));
+  }
+
+  async approveImpact(
+    userId: string,
+    projectId: string,
+    impactId: string,
+    input: ApproveImpactRequest,
+  ) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "approve requirement impact");
+    const row = await this.loadImpact(projectId, impactId);
+    if (row.status !== "PENDING") {
+      throw new ConflictException("Impact has already been decided");
+    }
+    const report = taskChangeImpactDtoSchema.shape.report.parse(safeParse(row.reportJson));
+    const selected = report.proposedChanges.filter((c) => input.changeIds.includes(c.changeId));
+    // Apply ONLY the selected text changes through the normal update path
+    // (version/activity/audit all fire). Status and sprint membership are
+    // never touched here — ACTIVE sprint commitments stay intact.
+    for (const change of selected) {
+      const current = await this.getTask(userId, change.taskId);
+      await this.updateTask(userId, change.taskId, {
+        version: current.version,
+        ...(change.field === "title" ? { title: change.after } : { description: change.after }),
+      } as never);
+    }
+    const updated = await prisma.taskChangeImpact.update({
+      where: { id: impactId },
+      data: { status: "APPLIED", decidedById: userId, decidedAt: new Date() },
+    });
+    await writeAudit(
+      userId,
+      "impact.approved",
+      impactId,
+      project.workspaceId,
+      { projectId, changeIds: input.changeIds, applied: selected.length },
+      "task_impact",
+    );
+    return this.toImpactDto(updated);
+  }
+
+  async rejectImpact(userId: string, projectId: string, impactId: string) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "reject requirement impact");
+    const row = await this.loadImpact(projectId, impactId);
+    if (row.status !== "PENDING") {
+      throw new ConflictException("Impact has already been decided");
+    }
+    const updated = await prisma.taskChangeImpact.update({
+      where: { id: impactId },
+      data: { status: "REJECTED", decidedById: userId, decidedAt: new Date() },
+    });
+    await writeAudit(
+      userId,
+      "impact.rejected",
+      impactId,
+      project.workspaceId,
+      { projectId },
+      "task_impact",
+    );
+    return this.toImpactDto(updated);
   }
 
   async getProgressDashboard(userId: string, projectId: string, from?: string, to?: string) {

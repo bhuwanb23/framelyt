@@ -31,6 +31,8 @@ import type {
   TaskRiskDto,
   UpdateTaskRiskRequest,
   TaskTrace,
+  TaskChangeImpactDto,
+  AnalyzeImpactRequest,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -365,6 +367,37 @@ export function getSprintBurndown(projectId: string, sprintId: string): Promise<
 
 export function getTaskTrace(taskId: string): Promise<TaskTrace> {
   return apiFetch<TaskTrace>(`/tasks/${taskId}/trace`);
+}
+
+export function listImpacts(projectId: string): Promise<TaskChangeImpactDto[]> {
+  return apiFetch<TaskChangeImpactDto[]>(`/projects/${projectId}/tasks/impacts`);
+}
+
+export function analyzeImpact(
+  projectId: string,
+  input: AnalyzeImpactRequest,
+): Promise<TaskChangeImpactDto | null> {
+  return apiFetch<TaskChangeImpactDto | null>(`/projects/${projectId}/tasks/impacts/analyze`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function approveImpact(
+  projectId: string,
+  impactId: string,
+  changeIds: string[],
+): Promise<TaskChangeImpactDto> {
+  return apiFetch<TaskChangeImpactDto>(`/projects/${projectId}/tasks/impacts/${impactId}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ changeIds }),
+  });
+}
+
+export function rejectImpact(projectId: string, impactId: string): Promise<TaskChangeImpactDto> {
+  return apiFetch<TaskChangeImpactDto>(`/projects/${projectId}/tasks/impacts/${impactId}/reject`, {
+    method: "POST",
+  });
 }
 
 export function getRisks(projectId: string): Promise<TaskRiskDto[]> {
