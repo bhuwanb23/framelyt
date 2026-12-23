@@ -23,6 +23,16 @@ export const roadmapLifecycleStatusSchema = z.enum([
 ]);
 export type RoadmapLifecycleStatus = z.infer<typeof roadmapLifecycleStatusSchema>;
 
+/** Stage 3.9.20 branch lineage: where a roadmap copy came from. */
+export const roadmapLineageSchema = z
+  .object({
+    sourceRoadmapId: idSchema,
+    sourceScenarioId: idSchema.nullable().optional(),
+    branchName: z.string().trim().min(1).max(200),
+  })
+  .strict();
+export type RoadmapLineage = z.infer<typeof roadmapLineageSchema>;
+
 export const roadmapItemTypeSchema = z.enum([
   "INITIATIVE",
   "FEATURE",
@@ -83,6 +93,7 @@ export const roadmapDtoSchema = z
     description: z.string().trim().max(4000).nullable(),
     planningHorizon: roadmapPlanningHorizonSchema.nullable(),
     lifecycleStatus: roadmapLifecycleStatusSchema,
+    lineage: roadmapLineageSchema.nullable(),
     ownerId: idSchema.nullable(),
     templateKey: z.string().trim().max(80).nullable(),
     ...dtoBase,
@@ -167,6 +178,7 @@ export const createRoadmapInputSchema = z
     risks: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
     missingInputs: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
     hypothetical: z.boolean().optional(),
+    lineage: roadmapLineageSchema.optional(),
   })
   .strict();
 export type CreateRoadmapInput = z.infer<typeof createRoadmapInputSchema>;

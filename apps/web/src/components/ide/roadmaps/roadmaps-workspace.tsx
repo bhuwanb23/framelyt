@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   RoadmapDto,
   RoadmapItemDto,
@@ -24,6 +24,7 @@ import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
 import { RoadmapsPrioritizationPanel } from "./roadmaps-prioritization-panel";
 import { RoadmapsAgentPanel } from "./roadmaps-agent-panel";
 import { RoadmapsImpactPanel } from "./roadmaps-impact-panel";
+import { RoadmapsCollaborationPanel } from "./roadmaps-collaboration-panel";
 import { RoadmapsExportPanel } from "./roadmaps-export-panel";
 import { RoadmapsLifecyclePanel } from "./roadmaps-lifecycle-panel";
 import { RoadmapsRiskPanel } from "./roadmaps-risk-panel";
@@ -90,6 +91,28 @@ export function RoadmapsWorkspace() {
   const [editPriority, setEditPriority] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Stage 3.9.20: presentation mode (views-only) + "/" search shortcut.
+  const [presentation, setPresentation] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPresentation(false);
+        return;
+      }
+      if (e.key !== "/") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const loadRoadmaps = useCallback(async () => {
     if (!projectId) return;
@@ -179,6 +202,22 @@ export function RoadmapsWorkspace() {
   return (
     <div className="flex flex-col gap-4" style={{ padding: 4 }}>
       <h3 className="text-base font-semibold">Roadmap Studio</h3>
+      <button
+        type="button"
+        className="text-sm"
+        style={{
+          alignSelf: "flex-start",
+          border: "1px solid var(--border, #e4e4e7)",
+          borderRadius: 6,
+          padding: "4px 10px",
+          background: "transparent",
+          color: "inherit",
+          cursor: "pointer",
+        }}
+        onClick={() => setPresentation((p) => !p)}
+      >
+        {presentation ? "Exit presentation" : "Presentation"}
+      </button>
       {message ? (
         <p role="status" className="text-sm" style={{ color: "var(--muted)" }}>
           {message}
@@ -190,12 +229,16 @@ export function RoadmapsWorkspace() {
         </p>
       ) : null}
 
-      <div className="flex gap-4" style={{ alignItems: "flex-start" }}>
+      <div
+        className="flex gap-4"
+        style={{ alignItems: "flex-start", display: presentation ? "none" : undefined }}
+      >
         <section aria-label="Roadmap explorer" style={{ ...panelStyle, minWidth: 240 }}>
           <h4 className="text-sm font-semibold">Roadmaps</h4>
           <label className="text-sm" style={{ color: "var(--muted)" }}>
             Search roadmaps
             <input
+              ref={searchInputRef}
               aria-label="Search roadmaps"
               style={inputStyle}
               value={search}
@@ -436,6 +479,16 @@ export function RoadmapsWorkspace() {
         />
 
         <RoadmapsExportPanel roadmapId={selectedRoadmapId} />
+
+        <RoadmapsCollaborationPanel
+          roadmapId={selectedRoadmapId}
+          items={items}
+          roadmaps={roadmaps}
+          onChanged={async () => {
+            await loadRoadmaps();
+            if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+          }}
+        />
       </div>
 
       <RoadmapsViewsPanel

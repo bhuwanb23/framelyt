@@ -254,7 +254,15 @@ export function RoadmapsViewsPanel({
   );
   const renderRelease = () => <RoadmapsReleaseView items={filtered} onSelectItem={onSelectItem} />;
 
-  const renderGantt = () => <RoadmapsGanttView items={filtered} />;
+  const renderGantt = () => (
+    <RoadmapsGanttView
+      items={filtered}
+      onReschedule={async (item, startDate, endDate) => {
+        await updateRoadmapItem(item.id, { startDate, endDate, expectedVersion: item.version });
+        await onChanged();
+      }}
+    />
+  );
   const renderGraph = () => <RoadmapsGraphView items={filtered} />;
 
   const renderGoal = () => (

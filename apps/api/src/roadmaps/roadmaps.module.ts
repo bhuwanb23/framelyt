@@ -14,6 +14,9 @@ import { RoadmapsDependenciesService } from "./roadmaps-dependencies.service.js"
 import { RoadmapsLinksController } from "./roadmaps-links.controller.js";
 import { RoadmapsPrioritizationController } from "./roadmaps-prioritization.controller.js";
 import { RoadmapsBaselinesService } from "./roadmaps-baselines.service.js";
+import { RoadmapsBranchesService } from "./roadmaps-branches.service.js";
+import { RoadmapsCollaborationController } from "./roadmaps-collaboration.controller.js";
+import { RoadmapsCollaborationService } from "./roadmaps-collaboration.service.js";
 import { RoadmapsExportController } from "./roadmaps-export.controller.js";
 import { RoadmapsExportService } from "./roadmaps-export.service.js";
 import { RoadmapsPublicController } from "./roadmaps-public.controller.js";
@@ -55,6 +58,7 @@ import { RoadmapsService } from "./roadmaps.service.js";
     RoadmapsLifecycleController,
     RoadmapsExportController,
     RoadmapsPublicController,
+    RoadmapsCollaborationController,
   ],
   providers: [
     RoadmapsService,
@@ -75,6 +79,8 @@ import { RoadmapsService } from "./roadmaps.service.js";
     RoadmapsLifecycleService,
     RoadmapsBaselinesService,
     RoadmapsExportService,
+    RoadmapsCollaborationService,
+    RoadmapsBranchesService,
   ],
   exports: [RoadmapsService, RoadmapsCreationService, RoadmapsAiService],
 })

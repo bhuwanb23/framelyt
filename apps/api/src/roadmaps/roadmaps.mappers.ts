@@ -1,4 +1,5 @@
 import {
+  roadmapLineageSchema,
   roadmapPrioritizationSchema,
   roadmapTaskRefSchema,
   type RoadmapDto,
@@ -109,10 +110,16 @@ export function toRoadmapDto(row: RoadmapEntityRow): RoadmapDto {
       ["DRAFT", "IN_REVIEW", "APPROVED", "ACTIVE", "SUPERSEDED", "ARCHIVED"] as const,
       row.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
     ),
+    lineage: lineageOf(p.lineage),
     ownerId: stringOrNull(p.ownerId),
     templateKey: stringOrNull(p.templateKey),
     ...dtoBase(row),
   } as RoadmapDto;
+}
+
+function lineageOf(value: unknown) {
+  const parsed = roadmapLineageSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function taskRefsOf(value: unknown): RoadmapTaskRef[] {

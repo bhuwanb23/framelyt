@@ -185,6 +185,7 @@ model Project {
   roadmapBaselines RoadmapBaseline[]
   roadmapApprovalRequests RoadmapApprovalRequest[]
   roadmapShares RoadmapShare[]
+  roadmapComments RoadmapComment[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -229,6 +230,7 @@ model ProductEntity {
   roadmapBaselines RoadmapBaseline[] @relation("RoadmapBaselines")
   roadmapApprovalRequests RoadmapApprovalRequest[] @relation("RoadmapApprovalRequests")
   roadmapShares RoadmapShare[] @relation("RoadmapShares")
+  roadmapComments RoadmapComment[] @relation("RoadmapComments")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1537,6 +1539,30 @@ model RoadmapShare {
   @@index([roadmapId])
   @@index([projectId])
   @@map("roadmap_shares")
+}
+
+// Stage 3.9.20: threaded roadmap comments (one reply level; mentions
+// are stored-only in v1 — no notification delivery yet).
+model RoadmapComment {
+  id          String    @id @default(cuid())
+  roadmapId   String
+  projectId   String
+  itemId      String?
+  parentId    String?
+  authorId    String
+  body        String
+  mentionsJson String   @default("[]")
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapComments", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@index([itemId])
+  @@map("roadmap_comments")
 }
 
 model RequirementBaseline {

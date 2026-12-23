@@ -140,6 +140,7 @@ export class RoadmapsService {
     setOrDelete(base, "risks", input.risks);
     setOrDelete(base, "missingInputs", input.missingInputs);
     setOrDelete(base, "hypothetical", input.hypothetical);
+    setOrDelete(base, "lineage", input.lineage);
     // Stage 3.9.18: new roadmaps start their lifecycle as DRAFT.
     base.lifecycleStatus = "DRAFT";
     const payload = parseEntityPayload("ROADMAP", base);

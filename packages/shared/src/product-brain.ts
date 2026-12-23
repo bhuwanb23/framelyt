@@ -18,6 +18,7 @@ import {
   roadmapItemStatusSchema,
   roadmapItemTypeSchema,
   roadmapLifecycleStatusSchema,
+  roadmapLineageSchema,
   roadmapPlanningHorizonSchema,
   roadmapTaskRefSchema,
 } from "./roadmaps/core.js";
@@ -156,6 +157,7 @@ export const roadmapPayloadSchema = z
     description: optionalText.optional(),
     planningHorizon: roadmapPlanningHorizonSchema.optional(),
     lifecycleStatus: roadmapLifecycleStatusSchema.optional(),
+    lineage: roadmapLineageSchema.optional(),
     ownerId: idSchema.nullable().optional(),
     templateKey: z.string().trim().max(80).optional(),
     // Stage 3.9.5: generation provenance + honesty markers set at apply time.

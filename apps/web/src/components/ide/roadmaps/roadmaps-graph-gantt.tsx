@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { RoadmapItemDto } from "@onesource/shared";
 
 /**
@@ -7,7 +8,29 @@ import type { RoadmapItemDto } from "@onesource/shared";
  * Both are pure read renderings of canonical items — date computation
  * (scheduling) is 3.9.12, dependency authoring is 3.9.9.
  */
-export function RoadmapsGanttView({ items }: { items: RoadmapItemDto[] }) {
+const DAY_MS = 86_400_000;
+const toIsoDate = (t: number): string => new Date(t).toISOString().slice(0, 10);
+/** Stage 3.9.20: roll a weekend start forward to Monday (both dates shift equally). */
+function snapOffWeekend(start: number, end: number): [number, number] {
+  const day = new Date(start).getUTCDay();
+  if (day === 6) return [start + 2 * DAY_MS, end + 2 * DAY_MS];
+  if (day === 0) return [start + DAY_MS, end + DAY_MS];
+  return [start, end];
+}
+
+export function RoadmapsGanttView({
+  items,
+  onReschedule,
+}: {
+  items: RoadmapItemDto[];
+  onReschedule?: (item: RoadmapItemDto, startDate: string, endDate: string) => void | Promise<void>;
+}) {
+  const [drag, setDrag] = useState<{
+    itemId: string;
+    startX: number;
+    dx: number;
+    trackWidth: number;
+  } | null>(null);
   const dated = items.filter((i) => i.startDate && i.endDate);
   if (dated.length === 0) {
     return (
@@ -47,6 +70,7 @@ export function RoadmapsGanttView({ items }: { items: RoadmapItemDto[] }) {
               }}
             >
               <div
+                data-gantt-bar={item.id}
                 style={{
                   position: "absolute",
                   left: `${left}%`,
@@ -56,7 +80,51 @@ export function RoadmapsGanttView({ items }: { items: RoadmapItemDto[] }) {
                   borderRadius: 3,
                   background: "var(--accent, #2563eb)",
                   opacity: 0.75,
+                  cursor: onReschedule ? "grab" : undefined,
+                  transform:
+                    drag && drag.itemId === item.id ? `translateX(${drag.dx}px)` : undefined,
+                  touchAction: "none",
                 }}
+                onPointerDown={
+                  onReschedule
+                    ? (e) => {
+                        e.preventDefault();
+                        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                        setDrag({
+                          itemId: item.id,
+                          startX: e.clientX,
+                          dx: 0,
+                          trackWidth: e.currentTarget.parentElement?.clientWidth ?? 0,
+                        });
+                      }
+                    : undefined
+                }
+                onPointerMove={
+                  onReschedule
+                    ? (e) => {
+                        if (drag && drag.itemId === item.id) {
+                          setDrag({ ...drag, dx: e.clientX - drag.startX });
+                        }
+                      }
+                    : undefined
+                }
+                onPointerUp={
+                  onReschedule
+                    ? (e) => {
+                        if (!drag || drag.itemId !== item.id) return;
+                        const dx = e.clientX - drag.startX;
+                        const trackWidth = drag.trackWidth || 1;
+                        const spanDays = Math.max(span / DAY_MS, 1);
+                        const deltaDays = Math.round((dx / trackWidth) * spanDays);
+                        setDrag(null);
+                        if (deltaDays === 0) return;
+                        const startMs = new Date(item.startDate!).getTime() + deltaDays * DAY_MS;
+                        const endMs = new Date(item.endDate!).getTime() + deltaDays * DAY_MS;
+                        const [s, en] = snapOffWeekend(startMs, endMs);
+                        void onReschedule(item, toIsoDate(s), toIsoDate(en));
+                      }
+                    : undefined
+                }
               />
             </div>
           </div>

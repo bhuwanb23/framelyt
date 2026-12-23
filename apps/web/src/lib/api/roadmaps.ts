@@ -64,6 +64,12 @@ import type {
   RoadmapTemplateDto,
   UpdateRoadmapInput,
   UpdateRoadmapItemInput,
+  CreateRoadmapBranchInput,
+  CreateRoadmapCommentInput,
+  RoadmapActivityEntry,
+  RoadmapBulkUpdateInput,
+  RoadmapBulkUpdateResult,
+  RoadmapCommentDto,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -519,4 +525,49 @@ export async function downloadRoadmapExport(
     blob: await res.blob(),
     filename: match?.[1] ?? `roadmap-export.${query.format.toLowerCase()}`,
   };
+}
+
+/* Stage 3.9.20: collaboration (comments, bulk updates, activity, branches). */
+
+export function createRoadmapComment(
+  roadmapId: string,
+  input: CreateRoadmapCommentInput,
+): Promise<RoadmapCommentDto> {
+  return apiFetch<RoadmapCommentDto>(`/roadmaps/${roadmapId}/comments`, json(input));
+}
+
+export function listRoadmapComments(
+  roadmapId: string,
+  itemId?: string,
+): Promise<RoadmapCommentDto[]> {
+  const qs = itemId ? `?itemId=${encodeURIComponent(itemId)}` : "";
+  return apiFetch<RoadmapCommentDto[]>(`/roadmaps/${roadmapId}/comments${qs}`);
+}
+
+export function resolveRoadmapComment(
+  roadmapId: string,
+  commentId: string,
+): Promise<RoadmapCommentDto> {
+  return apiFetch<RoadmapCommentDto>(
+    `/roadmaps/${roadmapId}/comments/${commentId}/resolve`,
+    json({}),
+  );
+}
+
+export function bulkUpdateRoadmapItems(
+  roadmapId: string,
+  input: RoadmapBulkUpdateInput,
+): Promise<RoadmapBulkUpdateResult> {
+  return apiFetch<RoadmapBulkUpdateResult>(`/roadmaps/${roadmapId}/items/bulk-update`, json(input));
+}
+
+export function getRoadmapActivity(roadmapId: string): Promise<RoadmapActivityEntry[]> {
+  return apiFetch<RoadmapActivityEntry[]>(`/roadmaps/${roadmapId}/activity`);
+}
+
+export function createRoadmapBranch(
+  roadmapId: string,
+  input: CreateRoadmapBranchInput,
+): Promise<RoadmapDto> {
+  return apiFetch<RoadmapDto>(`/roadmaps/${roadmapId}/branches`, json(input));
 }
