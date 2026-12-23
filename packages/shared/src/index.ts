@@ -196,10 +196,12 @@ export * from "./tasks.js";
 export * from "./canvas.js";
 export * from "./ideation.js";
 export * from "./requirements.js";
-// Merge disambiguation: tasks and requirements both define DependencyType /
-// VerificationMethod with different value sets. The tasks versions keep the
-// root names; the requirements versions are exposed under explicit aliases.
-export type { DependencyType, VerificationMethod } from "./tasks.js";
+// Merge disambiguation: tasks, requirements, and roadmaps define
+// DependencyType / VerificationMethod / EstimateUnit with different value
+// sets. The tasks versions keep the root names; the others are exposed
+// under explicit aliases.
+export type { DependencyType, VerificationMethod, EstimateUnit } from "./tasks.js";
 export type { DependencyType as RequirementDependencyType } from "./requirements/intelligence.js";
 export type { VerificationMethod as RequirementVerificationMethod } from "./requirements/core.js";
+export type { EstimateUnit as RoadmapEstimateUnit } from "./roadmaps/core.js";
 export * from "./roadmaps.js";
