@@ -246,3 +246,183 @@ test("execution studio: create, decompose, assign, block, complete+verify, backl
     .getAttribute("data-testid");
   expect(afterFirst).not.toBe(beforeFirst);
 });
+
+// --- 3.10.13 + 3.10.14: sprints and synchronized execution views ------------
+
+async function boardDrag(page: Page, cardKey: string, targetStatus: string): Promise<void> {
+  // Two phases with a beat between: React must commit the dragstart state
+  // (dragged task id) before the drop handler reads it.
+  await page.evaluate((from) => {
+    const src = document.querySelector(`[data-testid="task-card-${from}"]`);
+    if (!src) throw new Error("drag source missing");
+    const dt = new DataTransfer();
+    (window as unknown as { __boardDt?: DataTransfer }).__boardDt = dt;
+    src.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: dt }));
+  }, cardKey);
+  await page.waitForTimeout(400);
+  await page.evaluate((to) => {
+    const dst = document.querySelector(`[data-testid="board-column-${to}"]`);
+    const src = document.querySelector('[data-testid^="task-card-"]');
+    if (!dst) throw new Error("drag target missing");
+    const dt = (window as unknown as { __boardDt?: DataTransfer }).__boardDt ?? new DataTransfer();
+    dst.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }),
+    );
+    dst.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    src?.dispatchEvent(new DragEvent("dragend", { bubbles: true, dataTransfer: dt }));
+  }, targetStatus);
+}
+
+test("execution studio: sprint lifecycle + board/calendar/timeline/my-tasks views stay in sync", async ({
+  page,
+}) => {
+  test.setTimeout(900_000);
+  // Dynamic current-month dates: the calendar opens on the current month.
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const ym = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  const sprintStart = `${ym}-01`;
+  const sprintEnd = `${ym}-28`;
+  const taskStart = `${ym}-10`;
+  const taskDue = `${ym}-15`;
+
+  await openIde(page);
+  await openStudio(page);
+
+  // Create + start a sprint from the Sprints panel.
+  await fillSettled(page.getByTestId("sprint-name-input"), "E2E Sprint");
+  await fillSettled(page.getByTestId("sprint-goal-input"), "Ship the dated task");
+  await fillSettled(page.getByTestId("sprint-start-date"), sprintStart);
+  await fillSettled(page.getByTestId("sprint-end-date"), sprintEnd);
+  await fillSettled(page.getByTestId("sprint-capacity-input"), "40");
+  await page.getByTestId("sprint-create-button").click();
+  await expect(page.getByTestId("sprints-panel")).toContainText("E2E Sprint", { timeout: 20_000 });
+  const sprintId = await page.evaluate(
+    () =>
+      [...document.querySelectorAll('[data-testid^="sprint-start-"]')]
+        .find((el) => el.tagName === "BUTTON")
+        ?.getAttribute("data-testid")
+        ?.replace("sprint-start-", "") ?? "",
+  );
+  expect(sprintId, "sprint start button present").toBeTruthy();
+  // Retry: a pre-hydration click is a no-op (known studio race).
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await page
+      .getByTestId(`sprint-start-${sprintId}`)
+      .click({ timeout: 10_000 })
+      .catch(() => undefined);
+    try {
+      await expect(page.getByTestId("sprints-panel")).toContainText("ACTIVE", { timeout: 8_000 });
+      break;
+    } catch {
+      // Retry the start click.
+    }
+  }
+  await expect(page.getByTestId("sprints-panel")).toContainText("ACTIVE", { timeout: 20_000 });
+
+  // Create the task, then refine: dates, sprint, self-assignment.
+  await fillSettled(page.getByTestId("task-create-input"), "Sprint dated task");
+  await page.getByTestId("task-create-button").click();
+  await expect(page.getByTestId("task-card-TASK-001")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("task-card-TASK-001").click();
+  await expect(page.getByTestId("task-editor")).toBeVisible({ timeout: 20_000 });
+  await fillTask(page);
+  await fillSettled(page.getByTestId("editor-start-date"), taskStart);
+  await fillSettled(page.getByTestId("editor-due-date"), taskDue);
+  await selectSettled(page.getByTestId("editor-sprint"), sprintId);
+  const selfValue = await page.evaluate(() => {
+    const select = document.querySelector<HTMLSelectElement>('[data-testid="editor-assignee"]');
+    return [...(select?.options ?? [])].find((o) => o.text.includes("Execution User"))?.value ?? "";
+  });
+  expect(selfValue, "self assignee option").toBeTruthy();
+  await selectSettled(page.getByTestId("editor-assignee"), selfValue);
+  await page.getByTestId("editor-save").click();
+  await expect(page.getByTestId("editor-title")).toHaveValue("Sprint dated task", {
+    timeout: 20_000,
+  });
+  await page.waitForTimeout(1200);
+
+  // My Tasks shows the self-assigned task.
+  await page.getByTestId("view-my-tasks").click();
+  await expect(page.getByTestId("my-tasks-view")).toContainText("Sprint dated task", {
+    timeout: 20_000,
+  });
+
+  // Board drag-and-drop moves BACKLOG -> READY -> IN_PROGRESS (lifecycle gate
+  // passes: criteria + estimate were filled in the editor).
+  await page.getByTestId("view-board").click();
+  await expect(page.getByTestId("task-board")).toBeAttached({ timeout: 20_000 });
+  await expect
+    .poll(
+      async () =>
+        page.getByTestId("board-column-BACKLOG").getByTestId("task-card-TASK-001").count(),
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+  await boardDrag(page, "TASK-001", "READY");
+  await expect
+    .poll(
+      async () => page.getByTestId("board-column-READY").getByTestId("task-card-TASK-001").count(),
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+  await boardDrag(page, "TASK-001", "IN_PROGRESS");
+  await expect
+    .poll(
+      async () =>
+        page.getByTestId("board-column-IN_PROGRESS").getByTestId("task-card-TASK-001").count(),
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+
+  // Sprint Board shows the same card (task is in the ACTIVE sprint).
+  await page.getByTestId("view-sprint-board").click();
+  await expect
+    .poll(
+      async () =>
+        page.getByTestId("board-column-IN_PROGRESS").getByTestId("task-card-TASK-001").count(),
+      { timeout: 20_000 },
+    )
+    .toBe(1);
+
+  // Calendar places the task on its due date; Timeline draws its span.
+  await page.getByTestId("view-calendar").click();
+  await expect(page.getByTestId("calendar-view")).toBeVisible({ timeout: 20_000 });
+  await expect(
+    page.getByTestId(`calendar-day-${taskDue}`).getByTestId("calendar-task-TASK-001"),
+  ).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("view-timeline").click();
+  await expect(page.getByTestId("timeline-view")).toBeVisible({ timeout: 20_000 });
+  // Playwright reports scroll-clipped elements as hidden; assert the bar's
+  // rendered width instead (a span bar has width, a marker would not appear here).
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => {
+          const el = document.querySelector('[data-testid="timeline-bar-TASK-001"]');
+          return el ? el.getBoundingClientRect().width : 0;
+        }),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
+
+  // Completing the sprint carries the unfinished task back to the backlog.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const completeBtn = page.getByTestId(`sprint-complete-${sprintId}`);
+    if ((await completeBtn.count()) === 0) break;
+    await completeBtn.click({ timeout: 10_000 }).catch(() => undefined);
+    try {
+      await expect(page.getByTestId("sprints-panel")).toContainText("COMPLETED", {
+        timeout: 8_000,
+      });
+      break;
+    } catch {
+      // Retry the complete click.
+    }
+  }
+  await expect(page.getByTestId("sprints-panel")).toContainText("COMPLETED", { timeout: 20_000 });
+  await page.getByTestId("view-sprint-board").click();
+  await expect(page.getByTestId("execution-studio")).toContainText("No active sprint", {
+    timeout: 20_000,
+  });
+});

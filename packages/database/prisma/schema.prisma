@@ -170,6 +170,7 @@ model Project {
   ideas            Idea[]
   taskKeyCounter   Int      @default(0)
   tasks            Task[]
+  sprints          Sprint[]
   executionMemberProfiles ExecutionMemberProfile[]
   taskWorkflow     TaskWorkflow?
   createdAt       DateTime  @default(now())
@@ -1302,7 +1303,9 @@ model Task {
   estimateValue         Float?
   estimateUnit          String    @default("HOURS") // HOURS | DAYS | POINTS
   estimateUncertain     Boolean   @default(false)
+  startDate             DateTime?
   dueDate               DateTime?
+  sprintId              String?
   acceptanceCriteriaJson String   @default("[]")
   sourceLinksJson       String    @default("[]")
   archivedAt            DateTime?
@@ -1320,11 +1323,34 @@ model Task {
   verifications    TaskVerification[]
   comments         TaskComment[]
   activities       TaskActivity[]
+  sprint           Sprint?            @relation(fields: [sprintId], references: [id], onDelete: SetNull)
 
   @@unique([projectId, key])
   @@index([projectId, status])
+  @@index([projectId, sprintId])
   @@index([parentId])
   @@map("tasks")
+}
+
+model Sprint {
+  id              String    @id @default(cuid())
+  projectId       String
+  workspaceId     String
+  name            String
+  goal            String?
+  status          String    @default("PLANNED") // PLANNED | ACTIVE | COMPLETED | CANCELLED
+  startDate       DateTime
+  endDate         DateTime
+  capacityHours   Float?
+  retrospective   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks   Task[]
+
+  @@index([projectId, status])
+  @@map("sprints")
 }
 
 model TaskDependency {

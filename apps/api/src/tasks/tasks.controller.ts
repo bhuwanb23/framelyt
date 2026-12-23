@@ -14,7 +14,11 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  addSprintTasksRequestSchema,
   bulkMoveRequestSchema,
+  completeSprintRequestSchema,
+  createSprintRequestSchema,
+  updateSprintRequestSchema,
   createDependencyRequestSchema,
   memberProfileSchema,
   createFromArtifactRequestSchema,
@@ -27,7 +31,12 @@ import {
   transitionTaskRequestSchema,
   updateTaskRequestSchema,
   updateWorkflowRequestSchema,
+  type AddSprintTasksRequest,
   type BulkMoveRequest,
+  type CompleteSprintRequest,
+  type CreateSprintRequest,
+  type SprintSummaryDto,
+  type UpdateSprintRequest,
   type CreateFromArtifactRequest,
   type CreateDependencyRequest,
   type CreateTaskRequest,
@@ -359,5 +368,100 @@ export class TasksController {
     @Body() body: { body?: string },
   ): Promise<TaskCommentDto> {
     return this.tasks.addComment(req.user?.id ?? "", id, body?.body ?? "");
+  }
+
+  // --- Sprints (3.10.13) ----------------------------------------------------
+
+  @Post("projects/:projectId/tasks/sprints")
+  @ApiOperation({ summary: "Create a sprint (member+)" })
+  createSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(createSprintRequestSchema)) body: CreateSprintRequest,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.createSprint(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:projectId/tasks/sprints")
+  @ApiOperation({ summary: "List sprints with progress/capacity summary" })
+  listSprints(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<SprintSummaryDto[]> {
+    return this.tasks.listSprints(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:projectId/tasks/sprints/:sprintId")
+  @ApiOperation({ summary: "Get one sprint with summary" })
+  getSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.getSprint(req.user?.id ?? "", projectId, sprintId);
+  }
+
+  @Patch("projects/:projectId/tasks/sprints/:sprintId")
+  @ApiOperation({ summary: "Update sprint planning fields (member+)" })
+  updateSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+    @Body(new ZodValidationPipe(updateSprintRequestSchema)) body: UpdateSprintRequest,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.updateSprint(req.user?.id ?? "", projectId, sprintId, body);
+  }
+
+  @Post("projects/:projectId/tasks/sprints/:sprintId/start")
+  @ApiOperation({ summary: "Start a planned sprint (member+)" })
+  startSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.startSprint(req.user?.id ?? "", projectId, sprintId);
+  }
+
+  @Post("projects/:projectId/tasks/sprints/:sprintId/complete")
+  @ApiOperation({ summary: "Complete sprint; unfinished tasks carry over to backlog (member+)" })
+  completeSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+    @Body(new ZodValidationPipe(completeSprintRequestSchema)) body: CompleteSprintRequest,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.completeSprint(req.user?.id ?? "", projectId, sprintId, body);
+  }
+
+  @Post("projects/:projectId/tasks/sprints/:sprintId/cancel")
+  @ApiOperation({ summary: "Cancel sprint; unfinished tasks carry over to backlog (member+)" })
+  cancelSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.cancelSprint(req.user?.id ?? "", projectId, sprintId);
+  }
+
+  @Post("projects/:projectId/tasks/sprints/:sprintId/tasks")
+  @ApiOperation({ summary: "Add tasks to a sprint (member+)" })
+  addTasksToSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+    @Body(new ZodValidationPipe(addSprintTasksRequestSchema)) body: AddSprintTasksRequest,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.addTasksToSprint(req.user?.id ?? "", projectId, sprintId, body);
+  }
+
+  @Post("projects/:projectId/tasks/sprints/:sprintId/remove-tasks")
+  @ApiOperation({ summary: "Remove tasks from a sprint back to backlog (member+)" })
+  removeTasksFromSprint(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+    @Body(new ZodValidationPipe(addSprintTasksRequestSchema)) body: AddSprintTasksRequest,
+  ): Promise<SprintSummaryDto> {
+    return this.tasks.removeTasksFromSprint(req.user?.id ?? "", projectId, sprintId, body);
   }
 }

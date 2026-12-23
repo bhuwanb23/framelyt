@@ -5,7 +5,10 @@ import {
   computeRollup,
   DEFAULT_TASK_WORKFLOW,
   ESTIMATE_UNIT_VALUES,
+  filterTasks,
+  groupTasksByDueDate,
   isValidTransition,
+  taskTimelineRange,
   TASK_PRIORITY_VALUES,
   TASK_SOURCE_KIND_VALUES,
   TASK_STATUS_VALUES,
@@ -24,6 +27,7 @@ import {
   type TaskSourceKind,
   type TaskStatus,
   type TaskVerificationDto,
+  type SprintSummaryDto,
   type TaskVerificationResult,
   type VerificationMethod,
 } from "@onesource/shared";
@@ -50,7 +54,12 @@ import {
   listTaskComments,
   listTasks,
   listVerifications,
+  cancelSprint,
+  completeSprint,
+  createSprint,
+  listSprints,
   removeDependency,
+  startSprint,
   reorderTasks,
   transitionTask,
   unlinkTaskSource,
@@ -59,6 +68,7 @@ import {
   type DecompositionPreview,
 } from "@/lib/api/tasks";
 import { apiFetch } from "@/lib/api-client";
+import { useSession } from "@/lib/auth-client";
 
 /**
  * Stage 3.10.3: Execution Studio.
@@ -91,7 +101,22 @@ export function ExecutionStudio(): JSX.Element {
   const [title, setTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [view, setView] = useState<"list" | "board" | "backlog">("list");
+  const [view, setView] = useState<
+    "list" | "board" | "backlog" | "calendar" | "timeline" | "sprintboard" | "mytasks"
+  >("list");
+  const [boardDragId, setBoardDragId] = useState<string | null>(null);
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  // 3.10.13: optional sprints (null sprintId tasks simply skip sprint flow).
+  const [sprints, setSprints] = useState<SprintSummaryDto[]>([]);
+  const [sprintName, setSprintName] = useState("");
+  const [sprintGoal, setSprintGoal] = useState("");
+  const [sprintStart, setSprintStart] = useState("");
+  const [sprintEnd, setSprintEnd] = useState("");
+  const [sprintCapacity, setSprintCapacity] = useState("");
+  const [retrospective, setRetrospective] = useState("");
   const [backlogItems, setBacklogItems] = useState<BacklogEntry[]>([]);
   const [backlogSearch, setBacklogSearch] = useState("");
   const [duplicateClusters, setDuplicateClusters] = useState<
@@ -137,6 +162,9 @@ export function ExecutionStudio(): JSX.Element {
       void getCapacity(projectId)
         .then(setCapacityRows)
         .catch(() => undefined);
+      void listSprints(projectId)
+        .then(setSprints)
+        .catch(() => undefined);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load tasks");
@@ -151,12 +179,57 @@ export function ExecutionStudio(): JSX.Element {
 
   const groups = useMemo(() => {
     const map = new Map<string, TaskDto[]>();
-    for (const g of ["Epics", "Backlog", "Active", "Done", "Archived"]) map.set(g, []);
-    for (const t of tasks) map.get(groupOf(t))?.push(t);
+    for (const g of ["Epics", "Backlog", "Active", "Done", "Archived", "Sprints"]) map.set(g, []);
+    for (const t of tasks) {
+      map.get(groupOf(t))?.push(t);
+      if (t.sprintId && !t.archivedAt) map.get("Sprints")?.push(t);
+    }
     return map;
   }, [tasks]);
 
   const selected = tasks.find((t) => t.id === selectedId) ?? null;
+
+  // 3.10.14: one canonical task list projected through shared filters into
+  // every view. Sprint Board narrows to the ACTIVE sprint; My Tasks to me.
+  const { data: session } = useSession();
+  const meId = session?.user?.id ?? null;
+  const activeSprint = sprints.find((s) => s.sprint.status === "ACTIVE") ?? null;
+  const viewTasks = useMemo(
+    () =>
+      filterTasks(
+        tasks.filter((t) => !t.archivedAt),
+        {
+          sprintId:
+            view === "sprintboard"
+              ? (activeSprint?.sprint.id ?? "__no-active-sprint__")
+              : undefined,
+          assigneeId: view === "mytasks" ? (meId ?? "__none__") : undefined,
+        },
+      ),
+    [tasks, view, activeSprint, meId],
+  );
+  const calGrouped = useMemo(() => groupTasksByDueDate(viewTasks), [viewTasks]);
+  const calYear = calMonth.getFullYear();
+  const calMon = calMonth.getMonth();
+  const calFirstWeekday = new Date(calYear, calMon, 1).getDay();
+  const calDaysInMonth = new Date(calYear, calMon + 1, 0).getDate();
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const timeline = useMemo(() => {
+    const rows = viewTasks
+      .map((t) => ({ task: t, range: taskTimelineRange(t) }))
+      .filter((r) => r.range.kind !== "none");
+    if (rows.length === 0) return null;
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const r of rows) {
+      const s = r.range.start ? Date.parse(r.range.start) : Number.POSITIVE_INFINITY;
+      const e = r.range.end ? Date.parse(r.range.end) : Number.NEGATIVE_INFINITY;
+      if (s < min) min = s;
+      if (e > max) max = e;
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return null;
+    return { rows, min, max };
+  }, [viewTasks]);
 
   // 3.10.6: hierarchy depth (parent chain) + leaf rollups for the explorer.
   const depthById = useMemo(() => {
@@ -199,11 +272,76 @@ export function ExecutionStudio(): JSX.Element {
     }
   }
 
+  // 3.10.13: sprint lifecycle handlers. Responses are summaries; task
+  // membership changes (assign/carryover) refresh via reload().
+  async function handleCreateSprint(): Promise<void> {
+    if (!projectId || !sprintName.trim() || !sprintStart || !sprintEnd) return;
+    try {
+      const created = await createSprint(projectId, {
+        name: sprintName.trim(),
+        goal: sprintGoal.trim() || undefined,
+        startDate: new Date(`${sprintStart}T00:00:00.000Z`).toISOString(),
+        endDate: new Date(`${sprintEnd}T00:00:00.000Z`).toISOString(),
+        capacityHours: sprintCapacity.trim() ? Number(sprintCapacity) : undefined,
+      });
+      setSprints((prev) => [created, ...prev.filter((s) => s.sprint.id !== created.sprint.id)]);
+      setSprintName("");
+      setSprintGoal("");
+      setSprintCapacity("");
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create sprint");
+    }
+  }
+
+  async function handleSprintAction(
+    sprintId: string,
+    action: "start" | "complete" | "cancel",
+  ): Promise<void> {
+    if (!projectId) return;
+    try {
+      const updated =
+        action === "start"
+          ? await startSprint(projectId, sprintId)
+          : action === "complete"
+            ? await completeSprint(projectId, sprintId, {
+                retrospective: retrospective.trim() || undefined,
+              })
+            : await cancelSprint(projectId, sprintId);
+      setSprints((prev) => prev.map((s) => (s.sprint.id === updated.sprint.id ? updated : s)));
+      if (action !== "start") setRetrospective("");
+      setError(null);
+      void reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sprint action failed");
+    }
+  }
+
+  // 3.10.14: kanban drag-and-drop reuses the lifecycle transition endpoint,
+  // so gates (3.10.7) apply identically in every view.
+  async function handleBoardDrop(target: TaskStatus): Promise<void> {
+    const id = boardDragId;
+    setBoardDragId(null);
+    if (!id) return;
+    const task = tasks.find((t) => t.id === id);
+    if (!task || task.status === target) return;
+    try {
+      const updated = await transitionTask(id, { toStatus: target, version: task.version });
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not move task");
+      void reload();
+    }
+  }
+
   function renderCard(task: TaskDto): JSX.Element {
     return (
       <button
         key={task.id}
         type="button"
+        draggable
+        onDragStart={() => setBoardDragId(task.id)}
         data-testid={`task-card-${task.key}`}
         onClick={() => setSelectedId(task.id)}
         className={cn(
@@ -233,7 +371,7 @@ export function ExecutionStudio(): JSX.Element {
         <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
           EXECUTION EXPLORER
         </p>
-        {["Epics", "Backlog", "Active", "Done", "Archived"].map((name) => (
+        {["Epics", "Backlog", "Active", "Done", "Archived", "Sprints"].map((name) => (
           <div key={name} className="mt-3" data-testid={`explorer-group-${name.toLowerCase()}`}>
             <p className="font-medium">
               {name}{" "}
@@ -293,7 +431,215 @@ export function ExecutionStudio(): JSX.Element {
             >
               Backlog
             </button>
+            <button
+              type="button"
+              data-testid="view-calendar"
+              onClick={() => setView("calendar")}
+              className={cn("rounded border px-2 py-1", view === "calendar" && "font-semibold")}
+            >
+              Calendar
+            </button>
+            <button
+              type="button"
+              data-testid="view-timeline"
+              onClick={() => setView("timeline")}
+              className={cn("rounded border px-2 py-1", view === "timeline" && "font-semibold")}
+            >
+              Timeline
+            </button>
+            <button
+              type="button"
+              data-testid="view-sprint-board"
+              onClick={() => setView("sprintboard")}
+              className={cn("rounded border px-2 py-1", view === "sprintboard" && "font-semibold")}
+            >
+              Sprint Board
+            </button>
+            <button
+              type="button"
+              data-testid="view-my-tasks"
+              onClick={() => setView("mytasks")}
+              className={cn("rounded border px-2 py-1", view === "mytasks" && "font-semibold")}
+            >
+              My Tasks
+            </button>
           </div>
+        </div>
+
+        {/* 3.10.13: optional sprint planning/lifecycle. */}
+        <div data-testid="sprints-panel" className="mt-3 rounded border p-3">
+          <p className="font-medium">Sprints</p>
+          <form
+            className="mt-2 flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCreateSprint();
+            }}
+          >
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Name
+              </span>
+              <input
+                data-testid="sprint-name-input"
+                value={sprintName}
+                onChange={(e) => setSprintName(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block flex-1">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Goal
+              </span>
+              <input
+                data-testid="sprint-goal-input"
+                value={sprintGoal}
+                onChange={(e) => setSprintGoal(e.target.value)}
+                className="mt-0.5 w-full rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Start
+              </span>
+              <input
+                data-testid="sprint-start-date"
+                type="date"
+                value={sprintStart}
+                onChange={(e) => setSprintStart(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                End
+              </span>
+              <input
+                data-testid="sprint-end-date"
+                type="date"
+                value={sprintEnd}
+                onChange={(e) => setSprintEnd(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Capacity (h)
+              </span>
+              <input
+                data-testid="sprint-capacity-input"
+                type="number"
+                min="0"
+                step="any"
+                value={sprintCapacity}
+                onChange={(e) => setSprintCapacity(e.target.value)}
+                className="mt-0.5 w-24 rounded border px-2 py-1.5"
+              />
+            </label>
+            <button
+              type="submit"
+              data-testid="sprint-create-button"
+              disabled={!sprintName.trim() || !sprintStart || !sprintEnd}
+              className="rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+            >
+              Create sprint
+            </button>
+          </form>
+          <div className="mt-2 flex flex-col gap-2">
+            {sprints.map((s) => {
+              const percent = Math.round(s.progress * 100);
+              const sprintTasks = tasks.filter((t) => t.sprintId === s.sprint.id && !t.archivedAt);
+              return (
+                <div
+                  key={s.sprint.id}
+                  data-testid={`sprint-row-${s.sprint.id}`}
+                  className="rounded border px-2 py-1.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{s.sprint.name}</span>
+                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs dark:bg-neutral-800">
+                      {s.sprint.status}
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--muted)" }}>
+                      {s.sprint.startDate.slice(0, 10)} → {s.sprint.endDate.slice(0, 10)}
+                    </span>
+                    <span className="text-xs">
+                      {s.doneTasks}/{s.totalTasks} done · {s.committedHours}h committed
+                      {s.sprint.capacityHours != null ? ` of ${s.sprint.capacityHours}h` : ""}
+                    </span>
+                    {s.sprint.status === "PLANNED" ? (
+                      <button
+                        type="button"
+                        data-testid={`sprint-start-${s.sprint.id}`}
+                        onClick={() => void handleSprintAction(s.sprint.id, "start")}
+                        className="rounded border px-2 py-0.5 text-xs font-medium"
+                      >
+                        Start sprint
+                      </button>
+                    ) : null}
+                    {s.sprint.status === "ACTIVE" ? (
+                      <button
+                        type="button"
+                        data-testid={`sprint-complete-${s.sprint.id}`}
+                        onClick={() => void handleSprintAction(s.sprint.id, "complete")}
+                        className="rounded border px-2 py-0.5 text-xs font-medium"
+                      >
+                        Complete sprint
+                      </button>
+                    ) : null}
+                    {s.sprint.status === "PLANNED" || s.sprint.status === "ACTIVE" ? (
+                      <button
+                        type="button"
+                        data-testid={`sprint-cancel-${s.sprint.id}`}
+                        onClick={() => void handleSprintAction(s.sprint.id, "cancel")}
+                        className="rounded border px-2 py-0.5 text-xs"
+                      >
+                        Cancel
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 h-1.5 rounded bg-neutral-200 dark:bg-neutral-700">
+                    <div
+                      className="h-1.5 rounded bg-emerald-500"
+                      style={{ width: `${percent}%` }}
+                    />
+                  </div>
+                  {s.sprint.goal ? (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      Goal: {s.sprint.goal}
+                    </p>
+                  ) : null}
+                  {s.sprint.retrospective ? (
+                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                      Retrospective: {s.sprint.retrospective}
+                    </p>
+                  ) : null}
+                  {sprintTasks.length > 0 ? (
+                    <p className="mt-1 text-xs">{sprintTasks.map((t) => t.key).join(", ")}</p>
+                  ) : null}
+                </div>
+              );
+            })}
+            {sprints.length === 0 ? (
+              <p style={{ color: "var(--muted)" }}>
+                No sprints yet — sprints are optional; backlog and board work without them.
+              </p>
+            ) : null}
+          </div>
+          {sprints.some((s) => s.sprint.status === "ACTIVE") ? (
+            <label className="mt-2 block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Retrospective (saved when the active sprint completes)
+              </span>
+              <textarea
+                data-testid="sprint-retrospective-input"
+                value={retrospective}
+                onChange={(e) => setRetrospective(e.target.value)}
+                rows={2}
+                className="mt-0.5 w-full rounded border px-2 py-1.5"
+              />
+            </label>
+          ) : null}
         </div>
 
         <form
@@ -529,32 +875,32 @@ export function ExecutionStudio(): JSX.Element {
 
         {!loading && view === "list" ? (
           <div data-testid="task-list" className="mt-4 flex flex-col gap-1">
-            {tasks
-              .filter((t) => !t.archivedAt)
-              .map((t) => (
-                <div
-                  key={t.id}
-                  className="flex items-center gap-2"
-                  style={{ paddingLeft: `${(depthById.get(t.id) ?? 0) * 18}px` }}
-                >
-                  <div className="min-w-0 flex-1">{renderCard(t)}</div>
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
-                    {t.status}
-                  </span>
-                </div>
-              ))}
-            {tasks.filter((t) => !t.archivedAt).length === 0 ? (
+            {viewTasks.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center gap-2"
+                style={{ paddingLeft: `${(depthById.get(t.id) ?? 0) * 18}px` }}
+              >
+                <div className="min-w-0 flex-1">{renderCard(t)}</div>
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  {t.status}
+                </span>
+              </div>
+            ))}
+            {viewTasks.length === 0 ? (
               <p style={{ color: "var(--muted)" }}>No tasks yet. Create the first one above.</p>
             ) : null}
           </div>
         ) : null}
 
-        {!loading && view === "board" ? (
+        {!loading && (view === "board" || view === "sprintboard") ? (
           <div data-testid="task-board" className="mt-4 flex gap-3 overflow-x-auto">
             {BOARD_COLUMNS.map((status) => (
               <div
                 key={status}
                 data-testid={`board-column-${status}`}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => void handleBoardDrop(status)}
                 className="w-52 shrink-0 rounded border p-2"
               >
                 <p
@@ -564,12 +910,168 @@ export function ExecutionStudio(): JSX.Element {
                   {status.replace("_", " ")}
                 </p>
                 <div className="mt-2 flex flex-col gap-1">
-                  {tasks
-                    .filter((t) => !t.archivedAt && t.status === status)
-                    .map((t) => renderCard(t))}
+                  {viewTasks.filter((t) => t.status === status).map((t) => renderCard(t))}
                 </div>
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {view === "sprintboard" && !activeSprint ? (
+          <p className="mt-3" style={{ color: "var(--muted)" }}>
+            No active sprint. Create a sprint above and start it to use the Sprint Board.
+          </p>
+        ) : null}
+
+        {view === "calendar" ? (
+          <div data-testid="calendar-view" className="mt-4">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="calendar-prev"
+                className="rounded border px-2 py-1"
+                onClick={() => setCalMonth(new Date(calYear, calMon - 1, 1))}
+              >
+                ‹
+              </button>
+              <p className="font-medium" data-testid="calendar-title">
+                {calMonth.toLocaleString("en-US", { month: "long" })} {calYear}
+              </p>
+              <button
+                type="button"
+                data-testid="calendar-next"
+                className="rounded border px-2 py-1"
+                onClick={() => setCalMonth(new Date(calYear, calMon + 1, 1))}
+              >
+                ›
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-7 gap-1">
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                <p key={d} className="text-center text-xs" style={{ color: "var(--muted)" }}>
+                  {d}
+                </p>
+              ))}
+              {Array.from({ length: calFirstWeekday }, (_, i) => (
+                <div key={`blank-${i}`} />
+              ))}
+              {Array.from({ length: calDaysInMonth }, (_, i) => {
+                const dayNum = i + 1;
+                const dayStr = `${calYear}-${pad2(calMon + 1)}-${pad2(dayNum)}`;
+                const dayTasks = calGrouped.byDate.get(dayStr) ?? [];
+                return (
+                  <div
+                    key={dayStr}
+                    data-testid={`calendar-day-${dayStr}`}
+                    className="min-h-16 rounded border p-1"
+                  >
+                    <p className="text-xs" style={{ color: "var(--muted)" }}>
+                      {dayNum}
+                    </p>
+                    <div className="mt-1 flex flex-col gap-0.5">
+                      {dayTasks.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          data-testid={`calendar-task-${t.key}`}
+                          onClick={() => setSelectedId(t.id)}
+                          className="truncate rounded bg-emerald-100 px-1 py-0.5 text-left text-xs dark:bg-emerald-900"
+                        >
+                          {t.key} {t.title}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {calGrouped.undated.length > 0 ? (
+              <div data-testid="calendar-undated" className="mt-3">
+                <p className="text-xs font-medium" style={{ color: "var(--muted)" }}>
+                  No due date
+                </p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {calGrouped.undated.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      data-testid={`calendar-task-${t.key}`}
+                      onClick={() => setSelectedId(t.id)}
+                      className="rounded border px-2 py-0.5 text-xs"
+                    >
+                      {t.key} {t.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {view === "timeline" ? (
+          <div data-testid="timeline-view" className="mt-4 flex w-full flex-col gap-1">
+            {timeline === null ? (
+              <p style={{ color: "var(--muted)" }}>
+                No dated tasks yet. Add a start or due date to see the timeline.
+              </p>
+            ) : (
+              timeline.rows.map(({ task: t, range }) => {
+                const span = timeline.max - timeline.min;
+                const left = ((Date.parse(range.start ?? "") - timeline.min) / span) * 100;
+                const width =
+                  range.kind === "span"
+                    ? Math.max(
+                        2,
+                        ((Date.parse(range.end ?? "") - Date.parse(range.start ?? "")) / span) *
+                          100,
+                      )
+                    : 0;
+                const overdue =
+                  !!t.dueDate && Date.parse(t.dueDate) < Date.now() && t.status !== "DONE";
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setSelectedId(t.id)}
+                    className="flex w-full items-center gap-2 text-left"
+                  >
+                    <span className="w-36 shrink-0 truncate text-xs">
+                      <span className="font-mono" style={{ color: "var(--muted)" }}>
+                        {t.key}
+                      </span>{" "}
+                      {t.title}
+                    </span>
+                    <span className="relative h-5 flex-1 rounded bg-neutral-100 dark:bg-neutral-800">
+                      {range.kind === "span" ? (
+                        <span
+                          data-testid={`timeline-bar-${t.key}`}
+                          className={`absolute top-1 h-3 rounded ${overdue ? "bg-red-400" : "bg-emerald-400"}`}
+                          style={{ left: `${left}%`, width: `${width}%` }}
+                        />
+                      ) : (
+                        <span
+                          data-testid={`timeline-marker-${t.key}`}
+                          className={`absolute top-1.5 h-2 w-2 rounded-full ${overdue ? "bg-red-400" : "bg-amber-500"}`}
+                          style={{ left: `${left}%` }}
+                        />
+                      )}
+                    </span>
+                    <span className="w-24 shrink-0 text-xs" style={{ color: "var(--muted)" }}>
+                      {(range.start ?? "").slice(0, 10)} → {(range.end ?? "").slice(0, 10)}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        ) : null}
+
+        {view === "mytasks" ? (
+          <div data-testid="my-tasks-view" className="mt-4 flex flex-col gap-1">
+            {viewTasks.map((t) => renderCard(t))}
+            {viewTasks.length === 0 ? (
+              <p style={{ color: "var(--muted)" }}>No tasks assigned to you.</p>
+            ) : null}
           </div>
         ) : null}
 
@@ -667,6 +1169,7 @@ export function ExecutionStudio(): JSX.Element {
             key={`${selected.id}:${selected.version}`}
             task={selected}
             allTasks={tasks}
+            sprints={sprints}
             workspaceId={ide.workspaceId}
             onSaved={(updated) =>
               setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
@@ -690,11 +1193,12 @@ export function ExecutionStudio(): JSX.Element {
  * All fields + source links + comments + activity. Save sends the optimistic
  * version; a 409 surfaces a reload action instead of silently overwriting.
  * Status changes go through the lifecycle endpoint (3.10.7 gates apply).
- * Sprint field is shown disabled — sprints arrive in 3.10.13.
+ * Sprint field (3.10.13) assigns the task to an optional sprint.
  */
 function TaskEditorPanel({
   task,
   allTasks,
+  sprints,
   workspaceId,
   onSaved,
   onArchived,
@@ -702,6 +1206,7 @@ function TaskEditorPanel({
 }: {
   task: TaskDto;
   allTasks: TaskDto[];
+  sprints: SprintSummaryDto[];
   workspaceId: string;
   onSaved: (task: TaskDto) => void;
   onArchived: (task: TaskDto) => void;
@@ -721,6 +1226,8 @@ function TaskEditorPanel({
   const [estimateUnit, setEstimateUnit] = useState<EstimateUnit>(task.estimateUnit);
   const [estimateUncertain, setEstimateUncertain] = useState(task.estimateUncertain);
   const [dueDate, setDueDate] = useState(task.dueDate ? task.dueDate.slice(0, 10) : "");
+  const [startDate, setStartDate] = useState(task.startDate ? task.startDate.slice(0, 10) : "");
+  const [sprintId, setSprintId] = useState(task.sprintId ?? "");
   const [criteriaText, setCriteriaText] = useState(task.acceptanceCriteria.join("\n"));
   const [members, setMembers] = useState<MemberDto[]>([]);
   const [verifications, setVerifications] = useState<TaskVerificationDto[]>([]);
@@ -801,6 +1308,9 @@ function TaskEditorPanel({
             : { value: parsedEstimate, unit: estimateUnit, uncertain: estimateUncertain },
         dueDate: dueDate ? new Date(`${dueDate}T00:00:00.000Z`).toISOString() : undefined,
         clearDueDate: !dueDate && !!task.dueDate,
+        startDate: startDate ? new Date(`${startDate}T00:00:00.000Z`).toISOString() : undefined,
+        clearStartDate: !startDate && !!task.startDate,
+        sprintId: sprintId || null,
         acceptanceCriteria: criteriaText
           .split("\n")
           .map((s) => s.trim())
@@ -1034,11 +1544,19 @@ function TaskEditorPanel({
           <span className="text-xs" style={{ color: "var(--muted)" }}>
             Sprint
           </span>
-          <input
-            disabled
-            value="Sprints arrive in 3.10.13"
-            className="mt-0.5 w-full rounded border px-2 py-1.5 opacity-60"
-          />
+          <select
+            data-testid="editor-sprint"
+            value={sprintId}
+            onChange={(e) => setSprintId(e.target.value)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          >
+            <option value="">None (backlog)</option>
+            {sprints.map((s) => (
+              <option key={s.sprint.id} value={s.sprint.id}>
+                {s.sprint.name} ({s.sprint.status})
+              </option>
+            ))}
+          </select>
         </label>
         <div className="flex items-end gap-2">
           <label className="block flex-1">
@@ -1085,6 +1603,18 @@ function TaskEditorPanel({
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
+            className="mt-0.5 w-full rounded border px-2 py-1.5"
+          />
+        </label>
+        <label className="block">
+          <span className="text-xs" style={{ color: "var(--muted)" }}>
+            Start date
+          </span>
+          <input
+            data-testid="editor-start-date"
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
             className="mt-0.5 w-full rounded border px-2 py-1.5"
           />
         </label>

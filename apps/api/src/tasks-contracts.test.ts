@@ -18,7 +18,14 @@ import {
   isValidTransition,
   validateHierarchyMove,
   validateTaskDecomposition,
+  createSprintRequestSchema,
+  computeSprintSummary,
+  partitionCarryover,
+  filterTasks,
+  groupTasksByDueDate,
+  taskTimelineRange,
   type HierarchyTask,
+  type SprintSummaryTaskInput,
 } from "@onesource/shared";
 
 describe("Stage 3.10.1 task contracts", () => {
@@ -329,5 +336,141 @@ describe("Stage 3.10.12 Definition of Ready + duplicates", () => {
       { id: "3", title: "Other" },
     ]);
     expect(clusters).toEqual([{ normalizedTitle: "reset password", taskIds: ["1", "2"] }]);
+  });
+});
+
+describe("Stage 3.10.13 sprints", () => {
+  it("validates sprint dates (end on or after start)", () => {
+    expect(
+      createSprintRequestSchema.safeParse({
+        name: "S1",
+        startDate: "2026-01-05T00:00:00.000Z",
+        endDate: "2026-01-01T00:00:00.000Z",
+      }).success,
+    ).toBe(false);
+    expect(
+      createSprintRequestSchema.safeParse({
+        name: "S1",
+        startDate: "2026-01-01T00:00:00.000Z",
+        endDate: "2026-01-05T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("computes summary excluding cancelled from committed hours and progress", () => {
+    const tasks: SprintSummaryTaskInput[] = [
+      { status: "DONE", estimateValue: 2, estimateUnit: "DAYS" },
+      { status: "IN_PROGRESS", estimateValue: 10, estimateUnit: "HOURS" },
+      { status: "CANCELLED", estimateValue: 5, estimateUnit: "HOURS" },
+      { status: "BACKLOG", estimateValue: null, estimateUnit: "POINTS" },
+    ];
+    const s = computeSprintSummary(tasks);
+    expect(s.totalTasks).toBe(4);
+    expect(s.doneTasks).toBe(1);
+    expect(s.cancelledTasks).toBe(1);
+    expect(s.committedHours).toBe(26);
+    expect(s.completedHours).toBe(16);
+    expect(s.progress).toBeCloseTo(1 / 3);
+  });
+
+  it("partitions carryover: unfinished returns to backlog, done/cancelled retained", () => {
+    expect(
+      partitionCarryover([
+        { id: "1", status: "DONE" },
+        { id: "2", status: "IN_PROGRESS" },
+        { id: "3", status: "CANCELLED" },
+        { id: "4", status: "BACKLOG" },
+      ]),
+    ).toEqual({ carryoverIds: ["2", "4"], retainedIds: ["1", "3"] });
+  });
+
+  it("create-task schema accepts startDate and sprintId", () => {
+    const p = createTaskRequestSchema.parse({
+      title: "X",
+      startDate: "2026-01-01T00:00:00.000Z",
+      sprintId: "sprint-1",
+    });
+    expect(p.startDate).toBe("2026-01-01T00:00:00.000Z");
+    expect(p.sprintId).toBe("sprint-1");
+  });
+});
+
+describe("Stage 3.10.14 view projections", () => {
+  const vtasks = [
+    {
+      id: "e1",
+      title: "Epic One",
+      status: "BACKLOG" as const,
+      assigneeId: null,
+      sprintId: null,
+      parentId: null,
+      dueDate: null,
+      startDate: null,
+    },
+    {
+      id: "t1",
+      title: "Alpha task",
+      status: "IN_PROGRESS" as const,
+      assigneeId: "me",
+      sprintId: "s1",
+      parentId: "e1",
+      dueDate: "2026-01-05T00:00:00.000Z",
+      startDate: "2026-01-02T00:00:00.000Z",
+    },
+    {
+      id: "t2",
+      title: "Beta task",
+      status: "DONE" as const,
+      assigneeId: "other",
+      sprintId: "s1",
+      parentId: "e1",
+      dueDate: "2026-01-05T00:00:00.000Z",
+      startDate: null,
+    },
+    {
+      id: "t3",
+      title: "Gamma chore",
+      status: "BACKLOG" as const,
+      assigneeId: "me",
+      sprintId: null,
+      parentId: null,
+      dueDate: null,
+      startDate: null,
+    },
+  ];
+
+  it("filterTasks applies status/assignee/sprint/epic/search identically", () => {
+    expect(filterTasks(vtasks, { statuses: ["DONE"] }).map((t) => t.id)).toEqual(["t2"]);
+    expect(filterTasks(vtasks, { assigneeId: "me" }).map((t) => t.id)).toEqual(["t1", "t3"]);
+    expect(filterTasks(vtasks, { sprintId: "s1" }).map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(filterTasks(vtasks, { epicId: "e1" }).map((t) => t.id)).toEqual(["e1", "t1", "t2"]);
+    expect(filterTasks(vtasks, { search: "ALPHA" }).map((t) => t.id)).toEqual(["t1"]);
+    expect(filterTasks(vtasks, {}).length).toBe(4);
+  });
+
+  it("groupTasksByDueDate buckets by day and keeps undated tasks", () => {
+    const { byDate, undated } = groupTasksByDueDate(vtasks);
+    expect([...byDate.keys()]).toEqual(["2026-01-05"]);
+    expect(byDate.get("2026-01-05")?.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(undated.map((t) => t.id)).toEqual(["e1", "t3"]);
+  });
+
+  it("taskTimelineRange handles span, due-only, start-only, none, and swapped dates", () => {
+    expect(taskTimelineRange(vtasks[1])).toEqual({
+      start: "2026-01-02T00:00:00.000Z",
+      end: "2026-01-05T00:00:00.000Z",
+      kind: "span",
+    });
+    expect(taskTimelineRange(vtasks[2]).kind).toBe("due-only");
+    expect(taskTimelineRange({ startDate: "2026-01-02T00:00:00.000Z", dueDate: null }).kind).toBe(
+      "due-only",
+    );
+    expect(taskTimelineRange(vtasks[3]).kind).toBe("none");
+    expect(
+      taskTimelineRange({
+        startDate: "2026-01-09T00:00:00.000Z",
+        dueDate: "2026-01-05T00:00:00.000Z",
+      }),
+    ).toEqual({ start: "2026-01-05T00:00:00.000Z", end: "2026-01-09T00:00:00.000Z", kind: "span" });
   });
 });

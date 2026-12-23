@@ -13087,4 +13087,252 @@ describe("API integration", () => {
     expect(duplicates.body[0].normalizedTitle).toBe("reset password");
     expect(duplicates.body[0].tasks).toHaveLength(2);
   });
+  it("Subphase 3.10.13: sprint lifecycle with carryover, single-active guard, viewer/outsider authz, startDate round-trip", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `sprint-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Sprint Owner");
+    const viewerEmail = `sprint-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Sprint Viewer");
+    const viewer = await signIn(viewerEmail);
+    const outsiderEmail = `sprint-outsider-${stamp}@example.com`;
+    await register(outsiderEmail, "Sprint Outsider");
+    const outsider = await signIn(outsiderEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Sprint WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Sprint Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+    const base = `/api/v1/projects/${projectId}/tasks/sprints`;
+
+    const s1 = await api()
+      .post(base)
+      .set("Cookie", owner)
+      .send({
+        name: "Sprint 1",
+        goal: "Ship password reset",
+        startDate: "2026-01-05T00:00:00.000Z",
+        endDate: "2026-01-16T00:00:00.000Z",
+        capacityHours: 40,
+      })
+      .expect(201);
+    expect(s1.body.sprint.status).toBe("PLANNED");
+    expect(s1.body.sprint.capacityHours).toBe(40);
+    expect(s1.body.totalTasks).toBe(0);
+    const sprint1Id = s1.body.sprint.id as string;
+
+    const s2 = await api()
+      .post(base)
+      .set("Cookie", owner)
+      .send({
+        name: "Sprint 2",
+        startDate: "2026-01-19T00:00:00.000Z",
+        endDate: "2026-01-30T00:00:00.000Z",
+      })
+      .expect(201);
+    const sprint2Id = s2.body.sprint.id as string;
+
+    // endDate before startDate is rejected by the schema.
+    await api()
+      .post(base)
+      .set("Cookie", owner)
+      .send({
+        name: "Bad sprint",
+        startDate: "2026-01-10T00:00:00.000Z",
+        endDate: "2026-01-01T00:00:00.000Z",
+      })
+      .expect(400);
+
+    // Tasks: one driven to DONE, one left IN_PROGRESS, one BACKLOG, one outside.
+    const doneTask = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({
+        title: "Reset token service",
+        acceptanceCriteria: ["Token expires in 15m"],
+        estimate: { value: 8, unit: "HOURS", uncertain: false },
+      })
+      .expect(201);
+    const wipTask = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({
+        title: "Reset email template",
+        acceptanceCriteria: ["Branded email sent"],
+        estimate: { value: 4, unit: "HOURS", uncertain: false },
+        startDate: "2026-01-06T00:00:00.000Z",
+        dueDate: "2026-01-09T00:00:00.000Z",
+      })
+      .expect(201);
+    const backlogTask = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Reset audit log" })
+      .expect(201);
+    const outsideTask = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({
+        title: "Datable chore",
+        startDate: "2026-02-02T00:00:00.000Z",
+      })
+      .expect(201);
+
+    // Create with an unknown sprintId is rejected.
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", owner)
+      .send({ title: "Bad sprint task", sprintId: "does-not-exist" })
+      .expect(400);
+
+    // Add three tasks to Sprint 1; a nonexistent id in the batch rejects all.
+    const added = await api()
+      .post(`${base}/${sprint1Id}/tasks`)
+      .set("Cookie", owner)
+      .send({ taskIds: [doneTask.body.id, wipTask.body.id, backlogTask.body.id] })
+      .expect(201);
+    expect(added.body.totalTasks).toBe(3);
+    expect(added.body.committedHours).toBe(12);
+    await api()
+      .post(`${base}/${sprint1Id}/tasks`)
+      .set("Cookie", owner)
+      .send({ taskIds: [outsideTask.body.id, "does-not-exist"] })
+      .expect(400);
+
+    // Drive DONE task through the lifecycle; WIP task to IN_PROGRESS.
+    async function moveTo(taskId: string, version: number, toStatus: string): Promise<number> {
+      const res = await api()
+        .post(`/api/v1/tasks/${taskId}/transition`)
+        .set("Cookie", owner)
+        .send({ toStatus, version })
+        .expect(201);
+      return res.body.version as number;
+    }
+    // Sprint membership bumped DB versions; fetch fresh ones before transitions.
+    const doneFresh = await api()
+      .get(`/api/v1/tasks/${doneTask.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    let v = doneFresh.body.version as number;
+    v = await moveTo(doneTask.body.id, v, "READY");
+    v = await moveTo(doneTask.body.id, v, "IN_PROGRESS");
+    v = await moveTo(doneTask.body.id, v, "IN_REVIEW");
+    await moveTo(doneTask.body.id, v, "DONE");
+    const wipFresh = await api()
+      .get(`/api/v1/tasks/${wipTask.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    let wv = wipFresh.body.version as number;
+    wv = await moveTo(wipTask.body.id, wv, "READY");
+    await moveTo(wipTask.body.id, wv, "IN_PROGRESS");
+
+    // Authz: viewer can read but not mutate; outsider sees nothing (404).
+    await api().get(base).set("Cookie", viewer).expect(200);
+    await api()
+      .post(base)
+      .set("Cookie", viewer)
+      .send({
+        name: "Viewer sprint",
+        startDate: "2026-02-02T00:00:00.000Z",
+        endDate: "2026-02-13T00:00:00.000Z",
+      })
+      .expect(403);
+    await api().get(base).set("Cookie", outsider).expect(404);
+    await api().get(`${base}/${sprint1Id}`).set("Cookie", outsider).expect(404);
+
+    // Start Sprint 1; starting Sprint 2 while one is ACTIVE conflicts (409).
+    const started = await api()
+      .post(`${base}/${sprint1Id}/start`)
+      .set("Cookie", owner)
+      .send({})
+      .expect(201);
+    expect(started.body.sprint.status).toBe("ACTIVE");
+    await api().post(`${base}/${sprint2Id}/start`).set("Cookie", owner).send({}).expect(409);
+
+    // Complete Sprint 1 with a retrospective: DONE retained, others carry over.
+    const completed = await api()
+      .post(`${base}/${sprint1Id}/complete`)
+      .set("Cookie", owner)
+      .send({ retrospective: "Token work went smoothly; email copy needs review." })
+      .expect(201);
+    expect(completed.body.sprint.status).toBe("COMPLETED");
+    expect(completed.body.sprint.retrospective).toContain("Token work went smoothly");
+    expect(completed.body.totalTasks).toBe(1);
+    expect(completed.body.doneTasks).toBe(1);
+
+    const doneAfter = await api()
+      .get(`/api/v1/tasks/${doneTask.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(doneAfter.body.sprintId).toBe(sprint1Id);
+    const wipAfter = await api()
+      .get(`/api/v1/tasks/${wipTask.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(wipAfter.body.sprintId).toBeNull();
+    expect(wipAfter.body.startDate).toBe("2026-01-06T00:00:00.000Z");
+    const backlogAfter = await api()
+      .get(`/api/v1/tasks/${backlogTask.body.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(backlogAfter.body.sprintId).toBeNull();
+
+    // Carryover is recorded in task history.
+    const history = await api()
+      .get(`/api/v1/tasks/${wipTask.body.id}/history`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(
+      (history.body as { action: string }[]).some((h) => h.action === "sprint.carryover"),
+    ).toBe(true);
+
+    // clearStartDate round-trip (3.10.14 date handling).
+    const cleared = await api()
+      .patch(`/api/v1/tasks/${outsideTask.body.id}`)
+      .set("Cookie", owner)
+      .send({ version: outsideTask.body.version, clearStartDate: true })
+      .expect(200);
+    expect(cleared.body.startDate).toBeNull();
+
+    // Finished sprints no longer accept members.
+    await api()
+      .post(`${base}/${sprint1Id}/tasks`)
+      .set("Cookie", owner)
+      .send({ taskIds: [outsideTask.body.id] })
+      .expect(400);
+  });
 });

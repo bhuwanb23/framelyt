@@ -17,6 +17,8 @@ import {
   createFromArtifactRequestSchema,
   createDependencyRequestSchema,
   createTaskRequestSchema,
+  computeSprintSummary,
+  partitionCarryover,
   DEFAULT_TASK_WORKFLOW,
   findBlocksCycle,
   updateWorkflowRequestSchema,
@@ -42,6 +44,13 @@ import {
   type AssignmentSuggestion,
   type CreateDependencyRequest,
   type CreateTaskRequest,
+  type AddSprintTasksRequest,
+  type CompleteSprintRequest,
+  type CreateSprintRequest,
+  type SprintDto,
+  type SprintSummaryDto,
+  type SprintSummaryTaskInput,
+  type UpdateSprintRequest,
   type CreateVerificationRequest,
   type DependencyEdge,
   type EstimateUnit as EstimateUnitValue,
@@ -93,6 +102,8 @@ type TaskRow = {
   estimateUnit: string;
   estimateUncertain: boolean;
   dueDate: Date | null;
+  startDate: Date | null;
+  sprintId: string | null;
   acceptanceCriteriaJson: string;
   sourceLinksJson: string;
   archivedAt: Date | null;
@@ -145,11 +156,45 @@ function toDto(row: TaskRow): TaskDto {
     estimateUnit: row.estimateUnit as TaskDto["estimateUnit"],
     estimateUncertain: row.estimateUncertain,
     dueDate: row.dueDate?.toISOString() ?? null,
+    startDate: row.startDate?.toISOString() ?? null,
+    sprintId: row.sprintId ?? null,
     acceptanceCriteria: parseStringArray(row.acceptanceCriteriaJson),
     sourceLinks: parseSourceLinks(row.sourceLinksJson),
     archivedAt: row.archivedAt?.toISOString() ?? null,
     verified: (row.verifications ?? []).some((v) => v.result === "PASSED"),
     version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+type SprintRow = {
+  id: string;
+  projectId: string;
+  workspaceId: string;
+  name: string;
+  goal: string | null;
+  status: string;
+  startDate: Date;
+  endDate: Date;
+  capacityHours: number | null;
+  retrospective: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toSprintDto(row: SprintRow): SprintDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    goal: row.goal,
+    status: row.status as SprintDto["status"],
+    startDate: row.startDate.toISOString(),
+    endDate: row.endDate.toISOString(),
+    capacityHours: row.capacityHours,
+    retrospective: row.retrospective,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -161,11 +206,12 @@ async function writeAudit(
   entityId: string,
   workspaceId: string,
   metadata: Record<string, unknown> = {},
+  entity = "task",
 ): Promise<void> {
   await prisma.auditEvent.create({
     data: {
       action,
-      entity: "task",
+      entity,
       entityId,
       workspaceId,
       actorId,
@@ -320,6 +366,15 @@ export class TasksService {
       }
     }
 
+    // 3.10.13: sprint assignment must reference a sprint in this project.
+    if (input.sprintId) {
+      const sprint = await prisma.sprint.findFirst({
+        where: { id: input.sprintId, projectId },
+        select: { id: true },
+      });
+      if (!sprint) throw new BadRequestException("Sprint not found in this project");
+    }
+
     const created = await prisma.$transaction(async (tx) => {
       const updated = await tx.project.update({
         where: { id: projectId },
@@ -344,6 +399,8 @@ export class TasksService {
           estimateUnit: effEstimate?.unit ?? "HOURS",
           estimateUncertain: effEstimate?.uncertain ?? false,
           dueDate: input.dueDate ? new Date(input.dueDate) : null,
+          startDate: input.startDate ? new Date(input.startDate) : null,
+          sprintId: input.sprintId ?? null,
           acceptanceCriteriaJson: JSON.stringify(effCriteria),
           sourceLinksJson: JSON.stringify(input.sourceLinks ?? []),
         },
@@ -708,6 +765,14 @@ export class TasksService {
       effParent,
     );
     if (moveError) throw new BadRequestException(moveError);
+    // 3.10.13: sprint assignment must reference a sprint in this project.
+    if (input.sprintId) {
+      const sprint = await prisma.sprint.findFirst({
+        where: { id: input.sprintId, projectId: task.projectId },
+        select: { id: true },
+      });
+      if (!sprint) throw new BadRequestException("Sprint not found in this project");
+    }
 
     const before = {
       title: task.title,
@@ -732,6 +797,9 @@ export class TasksService {
     }
     if (input.dueDate !== undefined) data.dueDate = new Date(input.dueDate);
     if (input.clearDueDate) data.dueDate = null;
+    if (input.startDate !== undefined) data.startDate = new Date(input.startDate);
+    if (input.clearStartDate) data.startDate = null;
+    if (input.sprintId !== undefined) data.sprintId = input.sprintId;
     if (input.acceptanceCriteria !== undefined) {
       data.acceptanceCriteriaJson = JSON.stringify(input.acceptanceCriteria);
     }
@@ -1328,6 +1396,317 @@ export class TasksService {
       body: row.body,
       createdAt: row.createdAt.toISOString(),
     };
+  }
+
+  // --- Sprints (3.10.13: optional iterative delivery) ----------------------
+
+  private async loadSprint(projectId: string, sprintId: string): Promise<SprintRow> {
+    const sprint = await prisma.sprint.findFirst({ where: { id: sprintId, projectId } });
+    if (!sprint) throw new NotFoundException("Sprint not found");
+    return sprint as unknown as SprintRow;
+  }
+
+  private sprintSummaryFor(sprint: SprintRow, tasks: SprintSummaryTaskInput[]): SprintSummaryDto {
+    return { sprint: toSprintDto(sprint), ...computeSprintSummary(tasks) };
+  }
+
+  private async sprintSummary(sprint: SprintRow): Promise<SprintSummaryDto> {
+    const rows = await prisma.task.findMany({
+      where: { sprintId: sprint.id },
+      select: { status: true, estimateValue: true, estimateUnit: true },
+    });
+    return this.sprintSummaryFor(
+      sprint,
+      rows.map((r) => ({
+        status: r.status as TaskStatus,
+        estimateValue: r.estimateValue,
+        estimateUnit: r.estimateUnit as EstimateUnitValue,
+      })),
+    );
+  }
+
+  async createSprint(
+    userId: string,
+    projectId: string,
+    input: CreateSprintRequest,
+  ): Promise<SprintSummaryDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage sprints");
+    const sprint = await prisma.sprint.create({
+      data: {
+        projectId,
+        workspaceId: project.workspaceId,
+        name: input.name,
+        goal: input.goal ?? null,
+        status: "PLANNED",
+        startDate: new Date(input.startDate),
+        endDate: new Date(input.endDate),
+        capacityHours: input.capacityHours ?? null,
+      },
+    });
+    await writeAudit(
+      userId,
+      "sprint.created",
+      sprint.id,
+      project.workspaceId,
+      { projectId },
+      "sprint",
+    );
+    return this.sprintSummary(sprint as unknown as SprintRow);
+  }
+
+  async listSprints(userId: string, projectId: string): Promise<SprintSummaryDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const sprints = await prisma.sprint.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (sprints.length === 0) return [];
+    const rows = await prisma.task.findMany({
+      where: { projectId, sprintId: { in: sprints.map((s) => s.id) } },
+      select: { sprintId: true, status: true, estimateValue: true, estimateUnit: true },
+    });
+    const bySprint = new Map<string, SprintSummaryTaskInput[]>();
+    for (const r of rows) {
+      if (!r.sprintId) continue;
+      const list = bySprint.get(r.sprintId) ?? [];
+      list.push({
+        status: r.status as TaskStatus,
+        estimateValue: r.estimateValue,
+        estimateUnit: r.estimateUnit as EstimateUnitValue,
+      });
+      bySprint.set(r.sprintId, list);
+    }
+    return sprints.map((s) =>
+      this.sprintSummaryFor(s as unknown as SprintRow, bySprint.get(s.id) ?? []),
+    );
+  }
+
+  async getSprint(userId: string, projectId: string, sprintId: string): Promise<SprintSummaryDto> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const sprint = await this.loadSprint(projectId, sprintId);
+    return this.sprintSummary(sprint);
+  }
+
+  async updateSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+    input: UpdateSprintRequest,
+  ): Promise<SprintSummaryDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage sprints");
+    const sprint = await this.loadSprint(projectId, sprintId);
+    if (sprint.status === "COMPLETED" || sprint.status === "CANCELLED") {
+      throw new BadRequestException("A finished sprint cannot be edited");
+    }
+    const startDate = input.startDate ? new Date(input.startDate) : sprint.startDate;
+    const endDate = input.endDate ? new Date(input.endDate) : sprint.endDate;
+    if (endDate.getTime() < startDate.getTime()) {
+      throw new BadRequestException("endDate must be on or after startDate");
+    }
+    const updated = await prisma.sprint.update({
+      where: { id: sprintId },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.goal !== undefined ? { goal: input.goal } : {}),
+        ...(input.startDate !== undefined ? { startDate: new Date(input.startDate) } : {}),
+        ...(input.endDate !== undefined ? { endDate: new Date(input.endDate) } : {}),
+        ...(input.capacityHours !== undefined ? { capacityHours: input.capacityHours } : {}),
+      },
+    });
+    await writeAudit(
+      userId,
+      "sprint.updated",
+      sprintId,
+      sprint.workspaceId,
+      { projectId },
+      "sprint",
+    );
+    return this.sprintSummary(updated as unknown as SprintRow);
+  }
+
+  async startSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+  ): Promise<SprintSummaryDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage sprints");
+    const sprint = await this.loadSprint(projectId, sprintId);
+    if (sprint.status !== "PLANNED") {
+      throw new ConflictException("Only a planned sprint can be started");
+    }
+    const active = await prisma.sprint.findFirst({
+      where: { projectId, status: "ACTIVE", id: { not: sprintId } },
+      select: { id: true },
+    });
+    if (active) throw new ConflictException("Another sprint is already active in this project");
+    const updated = await prisma.sprint.update({
+      where: { id: sprintId },
+      data: { status: "ACTIVE" },
+    });
+    await writeAudit(
+      userId,
+      "sprint.started",
+      sprintId,
+      sprint.workspaceId,
+      { projectId },
+      "sprint",
+    );
+    return this.sprintSummary(updated as unknown as SprintRow);
+  }
+
+  private async finishSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+    target: "COMPLETED" | "CANCELLED",
+    retrospective?: string,
+  ): Promise<SprintSummaryDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage sprints");
+    const sprint = await this.loadSprint(projectId, sprintId);
+    if (sprint.status !== "ACTIVE") {
+      throw new ConflictException("Only an active sprint can be finished");
+    }
+    const tasks = await prisma.task.findMany({
+      where: { sprintId, archivedAt: null },
+      select: { id: true, status: true },
+    });
+    const { carryoverIds } = partitionCarryover(
+      tasks.map((t) => ({ id: t.id, status: t.status as TaskStatus })),
+    );
+    if (carryoverIds.length > 0) {
+      await prisma.task.updateMany({
+        where: { id: { in: carryoverIds } },
+        data: { sprintId: null, version: { increment: 1 } },
+      });
+      for (const taskId of carryoverIds) {
+        await this.recordActivity(
+          taskId,
+          userId,
+          "sprint.carryover",
+          { sprintId },
+          { sprintId: null },
+        );
+      }
+    }
+    const updated = await prisma.sprint.update({
+      where: { id: sprintId },
+      data: {
+        status: target,
+        ...(retrospective !== undefined ? { retrospective } : {}),
+      },
+    });
+    await writeAudit(
+      userId,
+      target === "COMPLETED" ? "sprint.completed" : "sprint.cancelled",
+      sprintId,
+      sprint.workspaceId,
+      { projectId, carryoverCount: carryoverIds.length },
+      "sprint",
+    );
+    return this.sprintSummary(updated as unknown as SprintRow);
+  }
+
+  async completeSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+    input: CompleteSprintRequest,
+  ): Promise<SprintSummaryDto> {
+    return this.finishSprint(userId, projectId, sprintId, "COMPLETED", input.retrospective);
+  }
+
+  async cancelSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+  ): Promise<SprintSummaryDto> {
+    return this.finishSprint(userId, projectId, sprintId, "CANCELLED");
+  }
+
+  async addTasksToSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+    input: AddSprintTasksRequest,
+  ): Promise<SprintSummaryDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage sprints");
+    const sprint = await this.loadSprint(projectId, sprintId);
+    if (sprint.status === "COMPLETED" || sprint.status === "CANCELLED") {
+      throw new BadRequestException("Tasks cannot be added to a finished sprint");
+    }
+    const ids = [...new Set(input.taskIds)];
+    const tasks = await prisma.task.findMany({
+      where: { id: { in: ids }, projectId },
+      select: { id: true, sprintId: true, archivedAt: true },
+    });
+    if (tasks.length !== ids.length) {
+      throw new BadRequestException("Some tasks were not found in this project");
+    }
+    if (tasks.some((t) => t.archivedAt)) {
+      throw new BadRequestException("Archived tasks cannot be added to a sprint");
+    }
+    await prisma.task.updateMany({
+      where: { id: { in: ids } },
+      data: { sprintId, version: { increment: 1 } },
+    });
+    for (const t of tasks) {
+      await this.recordActivity(
+        t.id,
+        userId,
+        "sprint.assigned",
+        { sprintId: t.sprintId },
+        { sprintId },
+      );
+    }
+    await writeAudit(
+      userId,
+      "sprint.tasks_added",
+      sprintId,
+      sprint.workspaceId,
+      { projectId, taskIds: ids },
+      "sprint",
+    );
+    return this.sprintSummary(sprint);
+  }
+
+  async removeTasksFromSprint(
+    userId: string,
+    projectId: string,
+    sprintId: string,
+    input: AddSprintTasksRequest,
+  ): Promise<SprintSummaryDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "manage sprints");
+    const sprint = await this.loadSprint(projectId, sprintId);
+    const ids = [...new Set(input.taskIds)];
+    const tasks = await prisma.task.findMany({
+      where: { id: { in: ids }, projectId, sprintId },
+      select: { id: true },
+    });
+    if (tasks.length !== ids.length) {
+      throw new BadRequestException("Some tasks are not in this sprint");
+    }
+    await prisma.task.updateMany({
+      where: { id: { in: ids } },
+      data: { sprintId: null, version: { increment: 1 } },
+    });
+    for (const t of tasks) {
+      await this.recordActivity(t.id, userId, "sprint.removed", { sprintId }, { sprintId: null });
+    }
+    await writeAudit(
+      userId,
+      "sprint.tasks_removed",
+      sprintId,
+      sprint.workspaceId,
+      { projectId, taskIds: ids },
+      "sprint",
+    );
+    return this.sprintSummary(sprint);
   }
 }
 

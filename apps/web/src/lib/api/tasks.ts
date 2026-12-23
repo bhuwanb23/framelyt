@@ -1,6 +1,11 @@
 import type {
+  AddSprintTasksRequest,
   BulkMoveRequest,
+  CompleteSprintRequest,
   CreateFromArtifactRequest,
+  CreateSprintRequest,
+  SprintSummaryDto,
+  UpdateSprintRequest,
   CreateTaskRequest,
   CreateDependencyRequest,
   AssignmentSuggestion,
@@ -163,9 +168,7 @@ export function removeDependency(
   });
 }
 
-export function getDependencyGraph(
-  projectId: string,
-): Promise<{
+export function getDependencyGraph(projectId: string): Promise<{
   edges: TaskDependencyDto[];
   advisoryBlocked: { taskId: string; blockedBy: string[] }[];
 }> {
@@ -245,4 +248,85 @@ export function addTaskComment(taskId: string, body: string): Promise<TaskCommen
     method: "POST",
     body: JSON.stringify({ body }),
   });
+}
+
+// --- Sprints (3.10.13) ------------------------------------------------------
+
+export function createSprint(
+  projectId: string,
+  input: CreateSprintRequest,
+): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listSprints(projectId: string): Promise<SprintSummaryDto[]> {
+  return apiFetch<SprintSummaryDto[]>(`/projects/${projectId}/tasks/sprints`);
+}
+
+export function getSprint(projectId: string, sprintId: string): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints/${sprintId}`);
+}
+
+export function updateSprint(
+  projectId: string,
+  sprintId: string,
+  input: UpdateSprintRequest,
+): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints/${sprintId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function startSprint(projectId: string, sprintId: string): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints/${sprintId}/start`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function completeSprint(
+  projectId: string,
+  sprintId: string,
+  input: CompleteSprintRequest,
+): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints/${sprintId}/complete`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function cancelSprint(projectId: string, sprintId: string): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints/${sprintId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function addTasksToSprint(
+  projectId: string,
+  sprintId: string,
+  input: AddSprintTasksRequest,
+): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(`/projects/${projectId}/tasks/sprints/${sprintId}/tasks`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeTasksFromSprint(
+  projectId: string,
+  sprintId: string,
+  input: AddSprintTasksRequest,
+): Promise<SprintSummaryDto> {
+  return apiFetch<SprintSummaryDto>(
+    `/projects/${projectId}/tasks/sprints/${sprintId}/remove-tasks`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
 }
