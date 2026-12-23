@@ -13,6 +13,11 @@ import { RoadmapsDependenciesController } from "./roadmaps-dependencies.controll
 import { RoadmapsDependenciesService } from "./roadmaps-dependencies.service.js";
 import { RoadmapsLinksController } from "./roadmaps-links.controller.js";
 import { RoadmapsPrioritizationController } from "./roadmaps-prioritization.controller.js";
+import { RoadmapsAgentAiService } from "./roadmaps-agent-ai.service.js";
+import { RoadmapsAgentController } from "./roadmaps-agent.controller.js";
+import { RoadmapsAgentService } from "./roadmaps-agent.service.js";
+import { RoadmapsRisksController } from "./roadmaps-risks.controller.js";
+import { RoadmapsRisksService } from "./roadmaps-risks.service.js";
 import { RoadmapsScenariosAdoptService } from "./roadmaps-scenarios-adopt.service.js";
 import { RoadmapsScenariosAiService } from "./roadmaps-scenarios-ai.service.js";
 import { RoadmapsScenariosController } from "./roadmaps-scenarios.controller.js";
@@ -36,6 +41,8 @@ import { RoadmapsService } from "./roadmaps.service.js";
     RoadmapsCapacityController,
     RoadmapsSchedulingController,
     RoadmapsScenariosController,
+    RoadmapsRisksController,
+    RoadmapsAgentController,
   ],
   providers: [
     RoadmapsService,
@@ -49,6 +56,9 @@ import { RoadmapsService } from "./roadmaps.service.js";
     RoadmapsScenariosService,
     RoadmapsScenariosAdoptService,
     RoadmapsScenariosAiService,
+    RoadmapsRisksService,
+    RoadmapsAgentService,
+    RoadmapsAgentAiService,
   ],
   exports: [RoadmapsService, RoadmapsCreationService, RoadmapsAiService],
 })

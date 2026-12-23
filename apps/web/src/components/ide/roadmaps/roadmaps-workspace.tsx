@@ -22,6 +22,8 @@ import { RoadmapsDependenciesPanel } from "./roadmaps-dependencies-panel";
 import { RoadmapsItemLinksPanel } from "./roadmaps-item-links-panel";
 import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
 import { RoadmapsPrioritizationPanel } from "./roadmaps-prioritization-panel";
+import { RoadmapsAgentPanel } from "./roadmaps-agent-panel";
+import { RoadmapsRiskPanel } from "./roadmaps-risk-panel";
 import { RoadmapsScenariosPanel } from "./roadmaps-scenarios-panel";
 import { RoadmapsSchedulingPanel } from "./roadmaps-scheduling-panel";
 import { RoadmapsViewsPanel } from "./roadmaps-views-panel";
@@ -414,6 +416,10 @@ export function RoadmapsWorkspace() {
         <RoadmapsSchedulingPanel projectId={projectId} roadmapId={selectedRoadmapId} />
 
         <RoadmapsScenariosPanel roadmapId={selectedRoadmapId} items={items} />
+
+        <RoadmapsRiskPanel roadmapId={selectedRoadmapId} projectId={projectId} items={items} />
+
+        <RoadmapsAgentPanel roadmapId={selectedRoadmapId} />
       </div>
 
       <RoadmapsViewsPanel

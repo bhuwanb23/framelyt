@@ -23,6 +23,13 @@ import type {
   RoadmapScenarioAssumptions,
   RoadmapScenarioDto,
   RoadmapScenarioExplanation,
+  DetectRoadmapRisksInput,
+  RoadmapRiskDto,
+  UpdateRoadmapRiskInput,
+  RoadmapAgentPlanInput,
+  RoadmapAgentPlanOutput,
+  RoadmapAgentRunInput,
+  RoadmapAgentRunOutput,
   SimulateRoadmapScenarioInput,
   SimulateRoadmapScenarioOutput,
   UpdateRoadmapScenarioInput,
@@ -344,4 +351,40 @@ export function explainRoadmapScenario(
     `/roadmaps/${roadmapId}/scenarios/${scenarioId}/explain`,
     json({}),
   );
+}
+
+export function detectRoadmapRisks(
+  roadmapId: string,
+  input: DetectRoadmapRisksInput,
+): Promise<RoadmapRiskDto[]> {
+  return apiFetch<RoadmapRiskDto[]>(`/roadmaps/${roadmapId}/risks/detect`, json(input));
+}
+
+export function listRoadmapRisks(roadmapId: string): Promise<RoadmapRiskDto[]> {
+  return apiFetch<RoadmapRiskDto[]>(`/roadmaps/${roadmapId}/risks`);
+}
+
+export function updateRoadmapRisk(
+  roadmapId: string,
+  riskId: string,
+  input: UpdateRoadmapRiskInput,
+): Promise<RoadmapRiskDto> {
+  return apiFetch<RoadmapRiskDto>(`/roadmaps/${roadmapId}/risks/${riskId}`, {
+    ...json(input),
+    method: "PATCH",
+  });
+}
+
+export function runRoadmapAgentTool(
+  roadmapId: string,
+  input: RoadmapAgentRunInput,
+): Promise<RoadmapAgentRunOutput> {
+  return apiFetch<RoadmapAgentRunOutput>(`/roadmaps/${roadmapId}/agent/run`, json(input));
+}
+
+export function planRoadmapAgent(
+  roadmapId: string,
+  input: RoadmapAgentPlanInput,
+): Promise<RoadmapAgentPlanOutput> {
+  return apiFetch<RoadmapAgentPlanOutput>(`/roadmaps/${roadmapId}/agent/plan`, json(input));
 }

@@ -636,6 +636,22 @@ export class TestAiProvider implements AiProvider {
         ],
         risks: first ? [`${first} is exposed to the changed assumptions (fake AI).`] : [],
       };
+    } else if (source.includes("AGENT_PLAN_JSON_REQUEST")) {
+      // Stage 3.9.15: deterministic fake agent plan (read + analyze only).
+      payload = {
+        calls: [
+          {
+            tool: "roadmap.read",
+            input: {},
+            rationale: "Retrieve the current roadmap before proposing changes (fake AI).",
+          },
+          {
+            tool: "roadmap.analyze_dependencies",
+            input: {},
+            rationale: "Recheck the dependency graph after the requested change (fake AI).",
+          },
+        ],
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);

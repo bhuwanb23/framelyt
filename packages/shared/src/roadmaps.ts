@@ -7,3 +7,5 @@ export * from "./roadmaps/prioritization.js";
 export * from "./roadmaps/capacity.js";
 export * from "./roadmaps/scheduling.js";
 export * from "./roadmaps/scenarios.js";
+export * from "./roadmaps/risks.js";
+export * from "./roadmaps/agent.js";

@@ -181,6 +181,7 @@ model Project {
   roadmapTemplates RoadmapTemplate[]
   roadmapSavedViews RoadmapSavedView[]
   roadmapScenarios RoadmapScenario[]
+  roadmapRisks RoadmapRisk[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -221,6 +222,7 @@ model ProductEntity {
   requirementBranchItems RequirementBranchItem[] @relation("RequirementBranchItems")
   roadmapRevisions RoadmapRevision[] @relation("RoadmapRevisions")
   roadmapScenarios RoadmapScenario[] @relation("RoadmapScenarios")
+  roadmapRisks RoadmapRisk[] @relation("RoadmapRisks")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1435,6 +1437,35 @@ model RoadmapScenario {
   @@index([roadmapId])
   @@index([projectId])
   @@map("roadmap_scenarios")
+}
+
+// Stage 3.9.14: deterministic roadmap risks with review status/history.
+model RoadmapRisk {
+  id                  String   @id @default(cuid())
+  roadmapId           String
+  projectId           String
+  riskKey             String
+  category            String
+  severity            String
+  title               String
+  message             String
+  evidenceJson        String   @default("{}")
+  mitigation          String?
+  ownerId             String?
+  status              String   @default("OPEN")
+  occurrenceCount     Int      @default(1)
+  firstSeenAt         DateTime @default(now())
+  lastSeenAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapRisks", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([roadmapId, riskKey])
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_risks")
 }
 
 model RequirementBaseline {
