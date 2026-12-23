@@ -1,5 +1,12 @@
 import type {
   CompareAlternativesInput,
+  ChallengeDecisionInput,
+  CreateDecisionLinkInput,
+  DecisionLinksView,
+  MissingLinks,
+  RelatedDecision,
+  SupersessionChain,
+  ChallengeDecisionResult,
   CreateDecisionEvidenceInput,
   DecisionEvidenceDto,
   DecisionProvenance,
@@ -109,6 +116,36 @@ export function deleteDecisionEvidence(
 
 export function getDecisionProvenance(decisionId: string): Promise<DecisionProvenance> {
   return apiFetch<DecisionProvenance>(`/decisions/${decisionId}/provenance`);
+}
+
+export function challengeDecision(
+  decisionId: string,
+  input: ChallengeDecisionInput,
+): Promise<ChallengeDecisionResult> {
+  return apiFetch<ChallengeDecisionResult>(`/decisions/${decisionId}/challenge`, json(input));
+}
+
+export function createDecisionLink(
+  decisionId: string,
+  input: CreateDecisionLinkInput,
+): Promise<unknown> {
+  return apiFetch<unknown>(`/decisions/${decisionId}/links`, json(input));
+}
+
+export function listDecisionLinks(decisionId: string): Promise<DecisionLinksView> {
+  return apiFetch<DecisionLinksView>(`/decisions/${decisionId}/links`);
+}
+
+export function getSupersessionChain(decisionId: string): Promise<SupersessionChain> {
+  return apiFetch<SupersessionChain>(`/decisions/${decisionId}/supersession-chain`);
+}
+
+export function getRelatedDecisions(decisionId: string): Promise<RelatedDecision[]> {
+  return apiFetch<RelatedDecision[]>(`/decisions/${decisionId}/related`);
+}
+
+export function getMissingLinks(projectId: string): Promise<MissingLinks> {
+  return apiFetch<MissingLinks>(`/projects/${projectId}/decisions/missing-links`);
 }
 
 export function getDecisionHistory(decisionId: string): Promise<DecisionRevisionDto[]> {

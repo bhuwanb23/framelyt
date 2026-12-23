@@ -70,8 +70,17 @@ const RULES: Record<string, { types: string[]; targets: string[] }> = {
     targets: ["REQUIREMENT", "FEATURE", "GOAL", "MILESTONE", "PRODUCT"],
   },
   DECISION: {
-    types: ["SUPERSEDES", "DERIVED_FROM", "RELATES_TO", "REFERENCES"],
-    targets: ["DECISION", "GOAL", "REQUIREMENT", "INSIGHT"],
+    types: [
+      "SUPERSEDES",
+      "DERIVED_FROM",
+      "RELATES_TO",
+      "REFERENCES",
+      "SUPPORTS",
+      "EXCLUDES",
+      "AFFECTS",
+      "CONSTRAINS",
+    ],
+    targets: ["DECISION", "GOAL", "REQUIREMENT", "INSIGHT", "FEATURE", "ROADMAP", "SOURCE"],
   },
   GOAL: {
     types: ["DERIVED_FROM", "DEPENDS_ON", "RELATES_TO", "MEASURES", "REFERENCES"],

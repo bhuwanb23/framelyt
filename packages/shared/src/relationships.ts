@@ -3,7 +3,9 @@ import { idSchema, timestampSchema } from "./schemas.js";
 import { productEntityTypeSchema, verificationStatusSchema } from "./product-brain.js";
 
 // Phase 2.9: relationship contracts.
-// Nine types. Direction matters: source -> type -> target.
+// Thirteen types (9 original + 4 appended in Stage 3.11.10 for
+// DECISION SUPPORTS/EXCLUDES/AFFECTS/CONSTRAINS — append-only).
+// Direction matters: source -> type -> target.
 
 export const relationshipTypeSchema = z.enum([
   "SUPPORTED_BY",
@@ -15,6 +17,10 @@ export const relationshipTypeSchema = z.enum([
   "MEASURES",
   "SUPERSEDES",
   "REFERENCES",
+  "SUPPORTS",
+  "EXCLUDES",
+  "AFFECTS",
+  "CONSTRAINS",
 ]);
 export type RelationshipType = z.infer<typeof relationshipTypeSchema>;
 

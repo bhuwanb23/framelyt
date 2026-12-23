@@ -4,13 +4,16 @@ import { AuthModule } from "../auth/auth.module.js";
 import { DecisionsAnalysisService } from "./decisions-analysis.service.js";
 import { DecisionsCaptureService } from "./decisions-capture.service.js";
 import { DecisionsController } from "./decisions.controller.js";
+import { DecisionsChallengeService } from "./decisions-challenge.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
+import { RelationshipsModule } from "../relationships/relationships.module.js";
+import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
 
 /** Stage 3.11.2/3.11.4: Decision Intelligence domain module. */
 @Module({
-  imports: [AuthModule, AiModule],
+  imports: [AuthModule, AiModule, RelationshipsModule],
   controllers: [DecisionsController],
   providers: [
     DecisionsService,
@@ -18,6 +21,8 @@ import { DecisionsService } from "./decisions.service.js";
     DecisionsAnalysisService,
     DecisionsTradeoffService,
     DecisionsEvidenceService,
+    DecisionsChallengeService,
+    DecisionsLinksService,
   ],
   exports: [DecisionsService],
 })

@@ -900,6 +900,43 @@ export class TestAiProvider implements AiProvider {
         historicalContext: ["Revision history is preserved on the decision"],
         strategicAlignment: null,
       };
+    } else if (source.includes("DECISION_CHALLENGE_JSON_REQUEST")) {
+      // Stage 3.11.9: deterministic fake critique — security,
+      // maintenance burden, and unconsidered alternatives.
+      payload = {
+        summary:
+          "Critique (fake AI): the recorded choice carries security, maintenance, and alternatives risks that the record does not address.",
+        challenges: [
+          {
+            dimension: "Security responsibilities",
+            severity: "HIGH",
+            challenge:
+              "Building custom authentication takes on full security responsibility (credential storage, reset flows, breach surface) with no recorded security review.",
+            evidenceBasis: "No security evidence is recorded on this decision.",
+            suggestedMitigation:
+              "Adopt a proven auth provider or commission a security review first.",
+          },
+          {
+            dimension: "Maintenance burden",
+            severity: "MEDIUM",
+            challenge:
+              "A custom auth system creates a permanent maintenance burden: patches, compliance, and support the team has not costed.",
+            evidenceBasis: "No implementation-cost assumption is recorded.",
+            suggestedMitigation:
+              "Record a total-cost estimate including maintenance before committing.",
+          },
+          {
+            dimension: "Unconsidered alternatives",
+            severity: "MEDIUM",
+            challenge:
+              "Existing alternatives (managed identity providers, magic-link services) are not recorded as considered.",
+            evidenceBasis: "No alternatives are recorded on this decision.",
+            suggestedMitigation: "Record at least one managed alternative with its trade-offs.",
+          },
+        ],
+        strongestObjection:
+          "Security responsibility for a custom authentication system is assumed without any recorded security evidence.",
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);

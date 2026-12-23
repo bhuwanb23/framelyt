@@ -14,8 +14,15 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   compareAlternativesInputSchema,
+  challengeInputSchema,
+  type CreateDecisionLinkInput,
+  type DecisionLinksView,
+  type MissingLinks,
+  type RelatedDecision,
+  type SupersessionChain,
   confirmDecisionCaptureInputSchema,
   createDecisionEvidenceInputSchema,
+  createDecisionLinkInputSchema,
   createDecisionRecordInputSchema,
   decisionListQuerySchema,
   explainDecisionInputSchema,
@@ -27,6 +34,8 @@ import {
   type CreateDecisionEvidenceInput,
   type DecisionEvidenceDto,
   type DecisionProvenance,
+  type ChallengeDecisionInput,
+  type ChallengeDecisionResult,
   type ConfirmDecisionCaptureInput,
   type ConfirmDecisionCaptureResult,
   type CreateDecisionRecordInput,
@@ -44,6 +53,8 @@ import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { DecisionsAnalysisService } from "./decisions-analysis.service.js";
 import { DecisionsCaptureService } from "./decisions-capture.service.js";
+import { DecisionsChallengeService } from "./decisions-challenge.service.js";
+import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
@@ -60,6 +71,8 @@ export class DecisionsController {
     @Inject(DecisionsAnalysisService) private readonly analysis: DecisionsAnalysisService,
     @Inject(DecisionsTradeoffService) private readonly tradeoff: DecisionsTradeoffService,
     @Inject(DecisionsEvidenceService) private readonly evidence: DecisionsEvidenceService,
+    @Inject(DecisionsChallengeService) private readonly challenge: DecisionsChallengeService,
+    @Inject(DecisionsLinksService) private readonly links: DecisionsLinksService,
   ) {}
 
   @Post("projects/:id/decisions")
@@ -198,6 +211,59 @@ export class DecisionsController {
     @Param("id") decisionId: string,
   ): Promise<DecisionProvenance> {
     return this.evidence.provenance(req.user?.id ?? "", decisionId);
+  }
+
+  @Post("decisions/:id/challenge")
+  @ApiOperation({ summary: "AI critique of a recorded decision in a chosen mode (read-gated)" })
+  challengeDecision(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(challengeInputSchema)) body: ChallengeDecisionInput,
+  ): Promise<ChallengeDecisionResult> {
+    return this.challenge.challenge(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Post("decisions/:id/links")
+  @ApiOperation({ summary: "Create a decision link via the Relationship engine (member+)" })
+  createLink(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(createDecisionLinkInputSchema)) body: CreateDecisionLinkInput,
+  ) {
+    return this.links.createLink(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Get("decisions/:id/links")
+  @ApiOperation({ summary: "Decision incoming/outgoing links (member)" })
+  listLinks(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<DecisionLinksView> {
+    return this.links.listLinks(req.user?.id ?? "", decisionId);
+  }
+
+  @Get("decisions/:id/supersession-chain")
+  @ApiOperation({ summary: "Transitive supersession ancestors/successors (member)" })
+  supersessionChain(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<SupersessionChain> {
+    return this.links.supersessionChain(req.user?.id ?? "", decisionId);
+  }
+
+  @Get("decisions/:id/related")
+  @ApiOperation({ summary: "Related-decision discovery via shared neighbors (member)" })
+  relatedDecisions(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<RelatedDecision[]> {
+    return this.links.related(req.user?.id ?? "", decisionId);
+  }
+
+  @Get("projects/:id/decisions/missing-links")
+  @ApiOperation({ summary: "Approved decisions with zero links / no selected alternative" })
+  missingLinks(@Req() req: AuthedRequest, @Param("id") projectId: string): Promise<MissingLinks> {
+    return this.links.missingLinks(req.user?.id ?? "", projectId);
   }
 
   @Get("decisions/:id/history")

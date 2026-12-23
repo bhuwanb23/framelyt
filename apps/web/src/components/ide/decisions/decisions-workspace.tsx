@@ -6,6 +6,7 @@ import { useIde } from "@/features/ide/state/ide-context";
 import { createDecision, getDecision, listDecisions } from "../../../lib/api/decisions";
 import { DecisionsAssistantPanel } from "./decisions-assistant-panel";
 import { DecisionsEvidencePanel } from "./decisions-evidence-panel";
+import { DecisionsLinksPanel } from "./decisions-links-panel";
 import { DecisionsCapturePanel } from "./decisions-capture-panel";
 import { DecisionsDetailPanel } from "./decisions-detail-panel";
 
@@ -261,6 +262,8 @@ export function DecisionsWorkspace() {
       </div>
 
       <DecisionsEvidencePanel decision={detail} onChanged={reloadDetail} />
+
+      <DecisionsLinksPanel decision={detail} projectId={projectId} onChanged={reloadDetail} />
 
       <DecisionsCapturePanel projectId={projectId} onChanged={load} />
     </div>

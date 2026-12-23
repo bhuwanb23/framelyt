@@ -2,11 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import type {
+  ChallengeDecisionResult,
   CompareAlternativesOutput,
+  DecisionChallengeMode,
   DecisionDto,
   ExplainDecisionResult,
 } from "@onesource/shared";
-import { compareAlternatives, explainDecision } from "../../../lib/api/decisions";
+import {
+  challengeDecision,
+  compareAlternatives,
+  explainDecision,
+} from "../../../lib/api/decisions";
 
 /**
  * Stage 3.11.3 shell; 3.11.6 enables "Explain decision" (grounded
@@ -46,6 +52,8 @@ function ListBlock({ title, items }: { title: string; items: string[] }) {
 export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | null }) {
   const [analysis, setAnalysis] = useState<ExplainDecisionResult | null>(null);
   const [comparison, setComparison] = useState<CompareAlternativesOutput | null>(null);
+  const [critique, setCritique] = useState<ChallengeDecisionResult | null>(null);
+  const [challengeMode, setChallengeMode] = useState<DecisionChallengeMode>("CONSTRUCTIVE");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const prevIdRef = useRef<string | null>(null);
@@ -56,6 +64,7 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
       prevIdRef.current = id;
       setAnalysis(null);
       setComparison(null);
+      setCritique(null);
       setError(null);
       setBusy(false);
     }
@@ -82,6 +91,19 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
       setComparison(await compareAlternatives(decision.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to compare alternatives");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const challenge = async () => {
+    if (!decision) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setCritique(await challengeDecision(decision.id, { mode: challengeMode }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to challenge decision");
     } finally {
       setBusy(false);
     }
@@ -124,7 +146,27 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
       >
         Compare alternatives
       </button>
-      {["Challenge assumptions", "Generate change proposal"].map((label) => (
+      <select
+        aria-label="Challenge mode"
+        style={{ ...btnStyle, width: "100%" }}
+        value={challengeMode}
+        onChange={(e) => setChallengeMode(e.target.value as DecisionChallengeMode)}
+      >
+        <option value="CONSTRUCTIVE">Constructive review</option>
+        <option value="ADVERSARIAL">Adversarial review</option>
+        <option value="TECHNICAL">Technical review</option>
+        <option value="CUSTOMER_VALUE">Customer-value review</option>
+        <option value="BUSINESS_RISK">Business-risk review</option>
+      </select>
+      <button
+        type="button"
+        disabled={!decision || busy}
+        onClick={() => void challenge()}
+        style={{ ...btnStyle, opacity: decision && !busy ? 1 : 0.55 }}
+      >
+        Challenge assumptions
+      </button>
+      {["Generate change proposal"].map((label) => (
         <button key={label} type="button" disabled style={{ ...btnStyle, opacity: 0.55 }}>
           {label}
         </button>
@@ -182,6 +224,27 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
           <p className="text-sm" style={{ margin: 0 }}>
             {comparison.recommendationDraft}
           </p>
+        </div>
+      ) : null}
+      {critique ? (
+        <div aria-label="Decision critique" className="flex flex-col gap-2">
+          <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: 0 }}>
+            Critique ({critique.mode})
+          </p>
+          <p className="text-sm" style={{ margin: 0 }}>
+            {critique.summary}
+          </p>
+          <ul style={{ margin: 0, paddingLeft: 16 }}>
+            {critique.challenges.map((c) => (
+              <li key={`${c.dimension}-${c.challenge.slice(0, 24)}`} className="text-sm">
+                [{c.severity}] {c.dimension}: {c.challenge}
+                {c.suggestedMitigation ? ` (${c.suggestedMitigation})` : ""}
+              </li>
+            ))}
+          </ul>
+          {critique.strongestObjection ? (
+            <ListBlock title="Strongest objection" items={[critique.strongestObjection]} />
+          ) : null}
         </div>
       ) : null}
     </section>
