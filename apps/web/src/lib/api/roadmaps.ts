@@ -32,6 +32,19 @@ import type {
   RoadmapAgentRunOutput,
   RoadmapImpactPreviewInput,
   RoadmapImpactReport,
+  RoadmapLifecycleTransitionInput,
+  CreateRoadmapBaselineInput,
+  RoadmapBaselineDto,
+  RoadmapBaselineDiff,
+  RoadmapRestoreOutput,
+  CreateRoadmapApprovalRequestInput,
+  RoadmapApprovalRequestDto,
+  DecideRoadmapApprovalRequestInput,
+  CreateRoadmapShareInput,
+  RoadmapShareCreated,
+  RoadmapShareDto,
+  RoadmapExportAudience,
+  RoadmapExportFormat,
   SimulateRoadmapScenarioInput,
   SimulateRoadmapScenarioOutput,
   UpdateRoadmapScenarioInput,
@@ -400,4 +413,110 @@ export function previewRoadmapImpact(
 
 export function getRequirementRoadmapImpact(requirementId: string): Promise<RoadmapImpactReport> {
   return apiFetch<RoadmapImpactReport>(`/requirements/${requirementId}/roadmap-impact`);
+}
+
+export function transitionRoadmapLifecycle(
+  roadmapId: string,
+  input: RoadmapLifecycleTransitionInput,
+): Promise<RoadmapDto> {
+  return apiFetch<RoadmapDto>(`/roadmaps/${roadmapId}/lifecycle`, json(input));
+}
+
+export function createRoadmapBaseline(
+  roadmapId: string,
+  input: CreateRoadmapBaselineInput,
+): Promise<RoadmapBaselineDto> {
+  return apiFetch<RoadmapBaselineDto>(`/roadmaps/${roadmapId}/baselines`, json(input));
+}
+
+export function listRoadmapBaselines(roadmapId: string): Promise<RoadmapBaselineDto[]> {
+  return apiFetch<RoadmapBaselineDto[]>(`/roadmaps/${roadmapId}/baselines`);
+}
+
+export function getRoadmapBaseline(
+  roadmapId: string,
+  baselineId: string,
+): Promise<RoadmapBaselineDto> {
+  return apiFetch<RoadmapBaselineDto>(`/roadmaps/${roadmapId}/baselines/${baselineId}`);
+}
+
+export function diffRoadmapBaseline(
+  roadmapId: string,
+  baselineId: string,
+): Promise<RoadmapBaselineDiff> {
+  return apiFetch<RoadmapBaselineDiff>(`/roadmaps/${roadmapId}/baselines/${baselineId}/diff`);
+}
+
+export function restoreRoadmapBaseline(
+  roadmapId: string,
+  baselineId: string,
+): Promise<RoadmapRestoreOutput> {
+  return apiFetch<RoadmapRestoreOutput>(
+    `/roadmaps/${roadmapId}/baselines/${baselineId}/restore`,
+    json({}),
+  );
+}
+
+export function createRoadmapApprovalRequest(
+  roadmapId: string,
+  input: CreateRoadmapApprovalRequestInput,
+): Promise<RoadmapApprovalRequestDto> {
+  return apiFetch<RoadmapApprovalRequestDto>(
+    `/roadmaps/${roadmapId}/approval-requests`,
+    json(input),
+  );
+}
+
+export function listRoadmapApprovalRequests(
+  roadmapId: string,
+): Promise<RoadmapApprovalRequestDto[]> {
+  return apiFetch<RoadmapApprovalRequestDto[]>(`/roadmaps/${roadmapId}/approval-requests`);
+}
+
+export function decideRoadmapApprovalRequest(
+  roadmapId: string,
+  requestId: string,
+  input: DecideRoadmapApprovalRequestInput,
+): Promise<RoadmapApprovalRequestDto> {
+  return apiFetch<RoadmapApprovalRequestDto>(
+    `/roadmaps/${roadmapId}/approval-requests/${requestId}/decide`,
+    json(input),
+  );
+}
+
+export function createRoadmapShare(
+  roadmapId: string,
+  input: CreateRoadmapShareInput,
+): Promise<RoadmapShareCreated> {
+  return apiFetch<RoadmapShareCreated>(`/roadmaps/${roadmapId}/shares`, json(input));
+}
+
+export function listRoadmapShares(roadmapId: string): Promise<RoadmapShareDto[]> {
+  return apiFetch<RoadmapShareDto[]>(`/roadmaps/${roadmapId}/shares`);
+}
+
+export function revokeRoadmapShare(roadmapId: string, shareId: string): Promise<RoadmapShareDto> {
+  return apiFetch<RoadmapShareDto>(`/roadmaps/${roadmapId}/shares/${shareId}/revoke`, json({}));
+}
+
+const EXPORT_API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+
+export async function downloadRoadmapExport(
+  roadmapId: string,
+  query: { format: RoadmapExportFormat; audience: RoadmapExportAudience; baselineId?: string },
+): Promise<{ blob: Blob; filename: string }> {
+  const params = new URLSearchParams({ format: query.format, audience: query.audience });
+  if (query.baselineId) params.set("baselineId", query.baselineId);
+  const res = await fetch(`${EXPORT_API_BASE}/roadmaps/${roadmapId}/export?${params.toString()}`, {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(`Export failed (${res.status})`);
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return {
+    blob: await res.blob(),
+    filename: match?.[1] ?? `roadmap-export.${query.format.toLowerCase()}`,
+  };
 }

@@ -160,7 +160,11 @@ export class RoadmapsLifecycleService {
     });
     const updated = await prisma.productEntity.updateMany({
       where: expectedVersion ? { id: row.id, version: expectedVersion } : { id: row.id },
-      data: { payloadJson: JSON.stringify(validated), updatedBy: userId },
+      data: {
+        payloadJson: JSON.stringify(validated),
+        updatedBy: userId,
+        version: { increment: 1 },
+      },
     });
     if (updated.count === 0) {
       throw new ConflictException("Roadmap version conflict — reload before transitioning.");

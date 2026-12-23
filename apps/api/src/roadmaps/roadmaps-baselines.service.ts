@@ -343,6 +343,7 @@ export class RoadmapsBaselinesService {
         title: snapshot.roadmap.title,
         payloadJson: JSON.stringify(rmPayload),
         updatedBy: userId,
+        version: { increment: 1 },
       },
     });
     if (rmUpdated.count === 1) {
@@ -365,6 +366,7 @@ export class RoadmapsBaselinesService {
             status: snapItem.status,
             payloadJson: JSON.stringify(validated),
             updatedBy: userId,
+            version: { increment: 1 },
           },
         });
         if (res.count === 1) {
@@ -400,7 +402,11 @@ export class RoadmapsBaselinesService {
       });
       const res = await prisma.productEntity.updateMany({
         where: { id: row.id, version: row.version },
-        data: { payloadJson: JSON.stringify(validated), updatedBy: userId },
+        data: {
+          payloadJson: JSON.stringify(validated),
+          updatedBy: userId,
+          version: { increment: 1 },
+        },
       });
       if (res.count === 1) {
         cancelledItems += 1;

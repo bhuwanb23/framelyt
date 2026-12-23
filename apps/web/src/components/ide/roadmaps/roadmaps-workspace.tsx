@@ -24,6 +24,8 @@ import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
 import { RoadmapsPrioritizationPanel } from "./roadmaps-prioritization-panel";
 import { RoadmapsAgentPanel } from "./roadmaps-agent-panel";
 import { RoadmapsImpactPanel } from "./roadmaps-impact-panel";
+import { RoadmapsExportPanel } from "./roadmaps-export-panel";
+import { RoadmapsLifecyclePanel } from "./roadmaps-lifecycle-panel";
 import { RoadmapsRiskPanel } from "./roadmaps-risk-panel";
 import { RoadmapsScenariosPanel } from "./roadmaps-scenarios-panel";
 import { RoadmapsSchedulingPanel } from "./roadmaps-scheduling-panel";
@@ -423,6 +425,17 @@ export function RoadmapsWorkspace() {
         <RoadmapsAgentPanel roadmapId={selectedRoadmapId} />
 
         <RoadmapsImpactPanel roadmapId={selectedRoadmapId} projectId={projectId} />
+
+        <RoadmapsLifecyclePanel
+          roadmapId={selectedRoadmapId}
+          roadmap={roadmaps.find((r) => r.id === selectedRoadmapId) ?? null}
+          onChanged={async () => {
+            await loadRoadmaps();
+            if (selectedRoadmapId) await loadItems(selectedRoadmapId);
+          }}
+        />
+
+        <RoadmapsExportPanel roadmapId={selectedRoadmapId} />
       </div>
 
       <RoadmapsViewsPanel
