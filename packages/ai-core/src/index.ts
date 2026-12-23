@@ -214,6 +214,212 @@ export class TestAiProvider implements AiProvider {
     // Generation returns keyed nodes/edges; editing echoes real element
     // ids parsed from the prompt summary; refresh targets the named
     // stale element and stamps the current entity version from the prompt.
+    // 3.10.5: deterministic fake task decomposition. Deliberately invents an
+    // owner + due date on the first proposal and echoes the requirement
+    // title as a task (duplicate bait) so server validation has something
+    // real to strip/mark. Password-reset text maps to the blueprint example.
+    if (source.includes("TASK_DECOMPOSITION_JSON_REQUEST")) {
+      const reqMatch = source.match(/Requirement:\s*([\s\S]*?)(?:\nRequired JSON shape|$)/);
+      const requirement = (reqMatch?.[1] ?? "the requirement").trim().slice(0, 300);
+      const isPassword = /password/i.test(requirement);
+      const base = [
+        {
+          title: requirement,
+          type: "FEATURE_IMPLEMENTATION",
+          required: true,
+          assigneeId: "invented-owner-1",
+          dueDate: "2030-01-01T00:00:00.000Z",
+          estimateValue: 8,
+          estimateUnit: "HOURS",
+          estimateUncertain: false,
+          acceptanceCriteria: ["Requirement behavior implemented end to end"],
+        },
+      ];
+      const rest = isPassword
+        ? [
+            {
+              title: "Define password-reset flow",
+              type: "DESIGN",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Flow documented"],
+            },
+            {
+              title: "Implement reset-token generation",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Token issued on request"],
+            },
+            {
+              title: "Implement token validation",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              acceptanceCriteria: ["Invalid token rejected"],
+            },
+            {
+              title: "Create password-reset API",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 12,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["API rotates credentials with valid token"],
+            },
+            {
+              title: "Build reset-password UI",
+              type: "DESIGN",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["User can complete reset in the UI"],
+            },
+            {
+              title: "Add token expiration handling",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Expired token shows a clear message"],
+            },
+            {
+              title: "Implement abuse protection",
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Rate limiting enforced"],
+            },
+            {
+              title: "Add automated tests for password reset",
+              type: "TESTING",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Tests cover happy path and expired/invalid token"],
+            },
+            {
+              title: "Validate the complete password-reset user flow",
+              type: "TESTING",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Flow verified end to end with evidence"],
+            },
+            {
+              title: "Add password-reset metrics dashboard",
+              type: "FEATURE_IMPLEMENTATION",
+              required: false,
+              acceptanceCriteria: ["Reset funnel visible"],
+            },
+          ]
+        : [
+            {
+              title: `Design approach for: ${requirement}`,
+              type: "DESIGN",
+              required: true,
+              estimateValue: 4,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Approach documented"],
+            },
+            {
+              title: `Implement: ${requirement}`,
+              type: "FEATURE_IMPLEMENTATION",
+              required: true,
+              estimateValue: 16,
+              estimateUnit: "HOURS",
+              estimateUncertain: true,
+              acceptanceCriteria: ["Behavior implemented"],
+            },
+            {
+              title: `Test: ${requirement}`,
+              type: "TESTING",
+              required: true,
+              estimateValue: 8,
+              estimateUnit: "HOURS",
+              estimateUncertain: false,
+              acceptanceCriteria: ["Evidence recorded"],
+            },
+            {
+              title: `Verify end to end: ${requirement}`,
+              type: "TESTING",
+              required: true,
+              acceptanceCriteria: ["Verified with traceable evidence"],
+            },
+          ];
+      payload = { tasks: [...base, ...rest] };
+    }
+    // 3.10.15: deterministic fake execution-agent summary. Counts arrive in
+    // the prompt as key=value stats; the reply is derived from them only.
+    if (source.includes("EXECUTION_AGENT_SUMMARY_JSON_REQUEST")) {
+      const num = (label: string) => Number(source.match(new RegExp(`${label}=(\\d+)`))?.[1] ?? 0);
+      const total = num("total");
+      const done = num("done");
+      const blocked = num("blocked");
+      const ready = num("ready");
+      payload = {
+        summary: `Execution summary: ${done} of ${total} tasks complete (${total ? Math.round((done / total) * 100) : 0}%). ${blocked} blocked, ${ready} ready.`,
+        bullets: [
+          total === 0
+            ? "No tasks recorded for this scope yet."
+            : `${done} completed, ${total - done} remaining.`,
+          blocked > 0 ? `${blocked} task(s) blocked — review blockers first.` : "No blocked tasks.",
+          ready > 0 ? `${ready} task(s) ready for execution.` : "Nothing ready right now.",
+        ],
+      };
+    }
+    // 3.10.20: deterministic fake weekly-report narrative from prompt stats.
+    if (source.includes("WEEKLY_REPORT_JSON_REQUEST")) {
+      const num = (label: string) => Number(source.match(new RegExp(`${label}=(\\d+)`))?.[1] ?? 0);
+      const done = num("done");
+      const total = num("total");
+      const risks = num("risks");
+      const throughput = num("throughput");
+      payload = {
+        summary: `Weekly report: ${done} of ${total} tasks complete (${total ? Math.round((done / total) * 100) : 0}%), ${throughput} finished this period, ${risks} open risk(s).`,
+        bullets: [
+          total === 0
+            ? "No tasks in scope this week."
+            : `${done} completed, ${total - done} remaining.`,
+          risks > 0 ? `${risks} risk(s) need attention — see Risks panel.` : "No open risks.",
+          throughput > 0
+            ? `Throughput held at ${throughput} completion(s)/week.`
+            : "No completions recorded this period.",
+        ],
+      };
+    }
+    // 3.10.21: deterministic fake task brief from prompt stats.
+    if (source.includes("TASK_BRIEF_JSON_REQUEST")) {
+      const str = (label: string) => source.match(new RegExp(`${label}=(\\S+)`))?.[1] ?? "unknown";
+      const num = (label: string) => Number(source.match(new RegExp(`${label}=(\\d+)`))?.[1] ?? 0);
+      const key = str("key");
+      const status = str("status");
+      const priority = str("priority");
+      const links = num("links");
+      const comments = num("comments");
+      payload = {
+        summary: `Task ${key} is ${status} (${priority} priority) with ${links} linked source(s) and ${comments} comment(s).`,
+        bullets: [
+          status === "BLOCKED"
+            ? "Blocked — resolve the blocker before estimating further progress."
+            : `Current status: ${status}.`,
+          links > 0
+            ? `${links} source link(s) provide context — see Why-this-exists panel.`
+            : "No source links yet; add requirement/decision context.",
+          comments > 0 ? `${comments} comment(s) of discussion attached.` : "No discussion yet.",
+        ],
+      };
+    }
     if (source.includes("CANVAS_CRITIQUE_JSON_REQUEST")) {
       const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
       const first = ids[0] ?? "unknown";

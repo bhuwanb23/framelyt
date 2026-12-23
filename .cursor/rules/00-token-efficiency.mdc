@@ -1,0 +1,53 @@
+---
+description: Default token-efficient workflow — Serena symbol navigation first, Headroom compression for large outputs, narrow reads only.
+alwaysApply: true
+---
+
+# Token efficiency — defaults for every prompt in this project
+
+This project is wired with two MCP servers (`.cursor/mcp.json`): **Serena**
+(symbol-level code navigation via LSP) and **Headroom** (context compression
+via local proxy on `http://127.0.0.1:8787`). Use them by default instead of
+broad file reads and searches. Discover exact tool schemas once per session
+with `GetDynamicTools` (pattern `serena` / `headroom`), then prefer them.
+
+## Serena first for code
+
+- Locate code with `find_symbol` (`include_body: false`, shallow `depth`
+  first) and `get_symbols_overview` for a file's outline — do NOT read a
+  whole file to find where something lives.
+- Use `find_referencing_symbols` / `find_implementations` instead of
+  repo-wide grep to trace usage and callers.
+- Read a symbol body only when you are about to edit or reason about that
+  exact symbol. Prefer Serena edits (`replace_symbol_body`,
+  `insert_before_symbol`, `insert_after_symbol`) for targeted changes.
+- Use `search_for_pattern` scoped to specific paths with tight regexes
+  before falling back to generic `rg`.
+
+## Headroom for large outputs
+
+- For large search results, file lists, logs, or long documents, route
+  through Headroom compression (`headroom_compress` / retrieve tools,
+  schemas via discovery) and pull back only the slices you need with
+  `headroom_retrieve`, instead of absorbing full outputs into context.
+- If Headroom tools fail to connect, the proxy may be down — start it with
+  `headroom proxy --port 8787 --no-telemetry` (it also auto-starts at logon).
+  Don't burn tokens retrying blindly more than once.
+
+## Reading discipline (fallback)
+
+- Never read an entire file over ~300 lines without a symbols overview
+  first. Use `offset`/`limit` narrow ranges.
+- `rg` searches: set `head_limit`, narrow `path`/`glob`, prefer
+  `files_with_matches` first, then read only matched ranges.
+- Batch independent calls in one parallel block; avoid sequential
+  one-call-at-a-time exploration.
+- Do not re-read files already in context this session, and do not re-run
+  builds/test suites that already passed unless relevant code changed.
+
+## Fallbacks
+
+If Serena is unavailable or a symbol is not indexed yet (first use in an
+area may be slow), fall back to narrow `Read`/`rg` — token efficiency is
+the default, not a blocker. Never fabricate tool results; report plainly
+when a preferred tool is down.

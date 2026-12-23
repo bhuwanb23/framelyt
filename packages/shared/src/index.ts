@@ -192,6 +192,7 @@ export * from "./approvals.js";
 export * from "./audit.js";
 export * from "./ai-chat.js";
 export * from "./research.js";
+export * from "./tasks.js";
 export * from "./canvas.js";
 export * from "./ideation.js";
 export * from "./requirements.js";

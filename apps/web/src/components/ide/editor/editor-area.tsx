@@ -12,6 +12,7 @@ import { CanvasStudio } from "../canvas/canvas-studio";
 import { CanvasErrorBoundary } from "../canvas/canvas-error-boundary";
 import { ResearchWorkspace } from "../research/research-workspace";
 import { IdeationWorkspace } from "../ideation/ideation-workspace";
+import { ExecutionStudio } from "../tasks/execution-studio";
 import { RequirementsWorkspace } from "../requirements/requirements-workspace";
 import { RoadmapsWorkspace } from "../roadmaps/roadmaps-workspace";
 import { resolveEditorKind } from "./registry";
@@ -111,6 +112,8 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           <ResearchWorkspace />
         ) : tab.title === "Ideation" ? (
           <IdeationWorkspace />
+        ) : tab.title === "Tasks" ? (
+          <ExecutionStudio />
         ) : tab.title === "Requirements" ? (
           <RequirementsWorkspace />
         ) : tab.title === "Roadmaps" ? (

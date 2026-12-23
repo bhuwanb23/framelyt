@@ -17,11 +17,15 @@ import {
 async function bootstrap(): Promise<void> {
   // Phase 1.11: body limit. Nest 11 disables parsers only via config below;
   // we cap JSON size with the built-in Express adapter call after create.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // bodyParser:false + explicit useBodyParser below: Nest's default 100kb parser
+  // otherwise wins and the configured BODY_LIMIT never takes effect (3.10.23).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   app.setGlobalPrefix("api/v1", { exclude: [{ path: "auth", method: RequestMethod.ALL }] });
 
   const config = app.get(ConfigService);
-  const bodyLimit = config.get<string>("BODY_LIMIT") ?? "1mb";
+  // 3.10.23: default raised 1mb -> 3mb so the 3.10.22 import payload cap
+  // (2,000,000 chars of content) is reachable instead of dying at the parser.
+  const bodyLimit = config.get<string>("BODY_LIMIT") ?? "3mb";
   // Stage 2 final check: the limit is now real. Oversize bodies fail before routing.
   app.useBodyParser("json", { limit: bodyLimit });
   app.useBodyParser("urlencoded", { limit: bodyLimit, extended: true });
