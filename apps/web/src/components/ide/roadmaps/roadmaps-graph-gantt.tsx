@@ -9,7 +9,7 @@ import type { RoadmapItemDto } from "@onesource/shared";
  * (scheduling) is 3.9.12, dependency authoring is 3.9.9.
  */
 const DAY_MS = 86_400_000;
-const toIsoDate = (t: number): string => new Date(t).toISOString().slice(0, 10);
+const toIsoDate = (t: number): string => `${new Date(t).toISOString().slice(0, 10)}T00:00:00.000Z`;
 /** Stage 3.9.20: roll a weekend start forward to Monday (both dates shift equally). */
 function snapOffWeekend(start: number, end: number): [number, number] {
   const day = new Date(start).getUTCDay();
@@ -89,7 +89,11 @@ export function RoadmapsGanttView({
                   onReschedule
                     ? (e) => {
                         e.preventDefault();
-                        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                        try {
+                          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+                        } catch {
+                          // Synthetic pointers may not be capturable; drag still tracks.
+                        }
                         setDrag({
                           itemId: item.id,
                           startX: e.clientX,

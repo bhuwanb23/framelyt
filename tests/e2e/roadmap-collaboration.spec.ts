@@ -117,8 +117,8 @@ test("roadmap collaboration: comments/mentions/resolve, bulk, branch, activity, 
     expect(res.status(), `create ${title}`).toBe(201);
     return (await res.json()) as { id: string; version: number; startDate: string | null };
   };
-  const alpha = await mkItem("Alpha", "2026-01-05", "2026-01-09");
-  const beta = await mkItem("Beta", "2026-01-12", "2026-01-16");
+  const alpha = await mkItem("Alpha", "2026-01-05T00:00:00.000Z", "2026-01-09T00:00:00.000Z");
+  const beta = await mkItem("Beta", "2026-01-12T00:00:00.000Z", "2026-01-16T00:00:00.000Z");
 
   // --- Comments: mentions merge explicit ids ∪ @tokens in body. ---
   const commentRes = await request.post(`${API}/roadmaps/${roadmapId}/comments`, {
@@ -270,13 +270,15 @@ test("roadmap collaboration: comments/mentions/resolve, bulk, branch, activity, 
   // --- UI: collaboration panel posting, Gantt drag, presentation, shortcut. ---
   await page.reload();
   await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 30_000 });
+  await page
+    .getByRole("navigation", { name: /feature navigation/i })
+    .getByRole("button", { name: "Roadmaps", exact: true })
+    .click({ timeout: 20_000 });
   const explorer = page.getByLabel("Roadmap explorer", { exact: true });
-  await explorer
-    .getByRole("button", { name: /Collab Roadmap/, exact: false })
-    .first()
-    .click({
-      timeout: 20_000,
-    });
+  await expect(explorer).toBeVisible({ timeout: 15_000 });
+  await explorer.getByRole("button", { name: "Collab Roadmap", exact: true }).click({
+    timeout: 20_000,
+  });
 
   const panel = page.getByLabel("Roadmap collaboration", { exact: true });
   await expect(panel).toBeVisible({ timeout: 20_000 });
@@ -308,6 +310,7 @@ test("roadmap collaboration: comments/mentions/resolve, bulk, branch, activity, 
   const alphaBefore = (await alphaBeforeRes.json()) as { startDate: string | null };
   const bar = page.locator(`[data-gantt-bar="${alpha.id}"]`);
   await expect(bar).toBeVisible({ timeout: 20_000 });
+  await bar.scrollIntoViewIfNeeded();
   const box = await bar.boundingBox();
   expect(box).toBeTruthy();
   const cx = box!.x + box!.width / 2;
