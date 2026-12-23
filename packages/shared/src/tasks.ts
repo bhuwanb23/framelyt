@@ -90,6 +90,8 @@ export const TASK_SOURCE_KIND_VALUES = [
   "CONVERSATION",
   "PRODUCT_ENTITY",
   "DECISION",
+  "MILESTONE",
+  "ROADMAP_ITEM",
   "MANUAL",
 ] as const;
 export type TaskSourceKind = (typeof TASK_SOURCE_KIND_VALUES)[number];
@@ -1214,4 +1216,728 @@ export function taskTimelineRange(task: { startDate?: string | null; dueDate: st
   if (dueDate) return { start: dueDate, end: dueDate, kind: "due-only" };
   if (startDate) return { start: startDate, end: startDate, kind: "due-only" };
   return { start: null, end: null, kind: "none" };
+}
+
+// --- AI execution agent operations (3.10.15) -------------------------------
+export const AGENT_MODE_VALUES = ["ASK", "PLAN", "AGENT"] as const;
+export type ExecutionAgentMode = (typeof AGENT_MODE_VALUES)[number];
+
+export const AGENT_TOOL_VALUES = [
+  "task.search",
+  "task.read",
+  "task.create_draft",
+  "task.propose_update",
+  "task.generate_subtasks",
+  "task.analyze_dependencies",
+  "task.analyze_blockers",
+  "task.suggest_assignment",
+  "task.prepare_sprint",
+  "task.generate_summary",
+  "task.request_review",
+] as const;
+export type ExecutionAgentTool = (typeof AGENT_TOOL_VALUES)[number];
+
+const AGENT_READ_ONLY_TOOLS: ReadonlySet<ExecutionAgentTool> = new Set([
+  "task.search",
+  "task.read",
+  "task.analyze_dependencies",
+  "task.analyze_blockers",
+  "task.suggest_assignment",
+  "task.generate_summary",
+]);
+
+/** Mode matrix (pure): ASK = read-only tools; PLAN = everything except the
+ *  persisting draft tool (proposals only, nothing written); AGENT = all
+ *  tools, with propose_update still requiring explicit approval to apply. */
+export function canAgentToolRun(mode: ExecutionAgentMode, tool: ExecutionAgentTool): boolean {
+  if (mode === "ASK") return AGENT_READ_ONLY_TOOLS.has(tool);
+  if (mode === "PLAN") return tool !== "task.create_draft";
+  return true;
+}
+
+export const EXECUTION_AGENT_SUMMARY_MARKER = "EXECUTION_AGENT_SUMMARY_JSON_REQUEST";
+
+export const agentInvokeRequestSchema = z.object({
+  tool: z.enum(AGENT_TOOL_VALUES),
+  mode: z.enum(AGENT_MODE_VALUES),
+  input: z.record(z.string(), z.unknown()).default({}),
+});
+export type AgentInvokeRequest = z.infer<typeof agentInvokeRequestSchema>;
+
+export const sprintProposalSchema = z.object({
+  name: z.string(),
+  goal: z.string().nullable(),
+  candidateTaskIds: z.array(z.string()),
+  candidateKeys: z.array(z.string()),
+  skippedBlockedKeys: z.array(z.string()),
+  committedHours: z.number(),
+  capacityHours: z.number().nullable(),
+  overCapacity: z.boolean(),
+  rationale: z.array(z.string()),
+  risks: z.array(z.string()),
+});
+export type SprintProposal = z.infer<typeof sprintProposalSchema>;
+
+export const agentInvokeResultSchema = z.object({
+  invocationId: z.string(),
+  tool: z.enum(AGENT_TOOL_VALUES),
+  mode: z.enum(AGENT_MODE_VALUES),
+  applied: z.boolean(),
+  summary: z.string(),
+  data: z.unknown(),
+  proposal: sprintProposalSchema.nullable(),
+});
+export type AgentInvokeResult = z.infer<typeof agentInvokeResultSchema>;
+
+export const executionAgentCallDtoSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  actorId: z.string(),
+  mode: z.enum(AGENT_MODE_VALUES),
+  tool: z.enum(AGENT_TOOL_VALUES),
+  input: z.record(z.string(), z.unknown()),
+  output: z.record(z.string(), z.unknown()),
+  proposal: sprintProposalSchema.nullable(),
+  status: z.string(),
+  createdAt: z.string(),
+});
+export type ExecutionAgentCallDto = z.infer<typeof executionAgentCallDtoSchema>;
+
+export interface SprintCandidateTask {
+  id: string;
+  key: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  priorityRank: number;
+  estimateValue: number | null;
+  estimateUnit: EstimateUnit;
+}
+
+const PRIORITY_ORDER: Record<TaskPriority, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+};
+
+/** Deterministic sprint candidate selection (pure): READY tasks first by
+ *  priority then rank; advisory-blocked tasks are skipped (reported, never
+ *  silently included); greedy fill against capacity when one is given.
+ *  Unestimated tasks are selected last and add no committed hours. */
+export function selectSprintCandidates(
+  tasks: SprintCandidateTask[],
+  blockedTaskIds: ReadonlySet<string>,
+  capacityHours: number | null,
+): {
+  selected: SprintCandidateTask[];
+  skippedBlocked: SprintCandidateTask[];
+  committedHours: number;
+} {
+  const ready = tasks.filter((t) => t.status === "READY");
+  const skippedBlocked = ready.filter((t) => blockedTaskIds.has(t.id));
+  const candidates = ready
+    .filter((t) => !blockedTaskIds.has(t.id))
+    .sort((a, b) => {
+      const byPriority = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+      if (byPriority !== 0) return byPriority;
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      return a.key.localeCompare(b.key);
+    });
+  const selected: SprintCandidateTask[] = [];
+  let committedHours = 0;
+  for (const t of candidates) {
+    const h = estimateHours(t.estimateValue, t.estimateUnit);
+    if (capacityHours != null && committedHours + h > capacityHours && h > 0) continue;
+    selected.push(t);
+    committedHours += h;
+  }
+  return { selected, skippedBlocked, committedHours };
+}
+
+// --- Progress & delivery intelligence (3.10.16) -----------------------------
+// Deterministic only. Snapshot counts use current statuses; flow metrics
+// (throughput, cycle/lead time, burndown) derive from recorded status
+// activities, whose payload is { status, reason } in afterJson.
+export interface ProgressTaskInput {
+  id: string;
+  kind: TaskKind;
+  status: TaskStatus;
+  estimateValue: number | null;
+  estimateUnit: EstimateUnit;
+  parentId: string | null;
+  sprintId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProgressActivityInput {
+  taskId: string;
+  action: string;
+  afterJson: string | null;
+  createdAt: string;
+}
+
+export const progressDashboardSchema = z.object({
+  totalTasks: z.number(),
+  cancelledTasks: z.number(),
+  doneTasks: z.number(),
+  remainingTasks: z.number(),
+  blockedTasks: z.number(),
+  wipTasks: z.number(),
+  completionRate: z.number(),
+  weightedCompletionRate: z.number(),
+  throughputPerWeek: z.number(),
+  throughputByWeek: z.array(z.object({ weekStart: z.string(), count: z.number() })),
+  avgCycleHours: z.number().nullable(),
+  avgLeadHours: z.number().nullable(),
+  estimatedHours: z.number(),
+  actualCycleHours: z.number(),
+  sprintProgress: z.array(
+    z.object({
+      sprintId: z.string(),
+      totalTasks: z.number(),
+      doneTasks: z.number(),
+      progress: z.number(),
+    }),
+  ),
+  epicProgress: z.array(
+    z.object({ epicId: z.string(), total: z.number(), done: z.number(), percent: z.number() }),
+  ),
+  limitations: z.array(z.string()),
+});
+export type ProgressDashboard = z.infer<typeof progressDashboardSchema>;
+
+function progressAfterStatus(a: ProgressActivityInput): string | null {
+  if (!a.afterJson) return null;
+  try {
+    const v = JSON.parse(a.afterJson) as unknown;
+    if (v != null && typeof v === "object" && "status" in v) {
+      const s = (v as Record<string, unknown>).status;
+      return typeof s === "string" ? s : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function mondayWeekStart(iso: string): string {
+  const d = new Date(iso);
+  const shift = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - shift);
+  return d.toISOString().slice(0, 10);
+}
+
+const HOUR_MS = 3_600_000;
+
+export function computeProgressDashboard(
+  tasks: ProgressTaskInput[],
+  activities: ProgressActivityInput[],
+  opts: { from?: string; to?: string } = {},
+): ProgressDashboard {
+  const fromMs = opts.from ? Date.parse(opts.from) : Number.NEGATIVE_INFINITY;
+  const toMs = opts.to ? Date.parse(opts.to) : Number.POSITIVE_INFINITY;
+  const inWindow = (iso: string) => {
+    const t = Date.parse(iso);
+    return t >= fromMs && t <= toMs;
+  };
+
+  const cancelledTasks = tasks.filter((t) => t.status === "CANCELLED").length;
+  const included = tasks.filter((t) => t.status !== "CANCELLED");
+  const doneTasks = included.filter((t) => t.status === "DONE").length;
+  const denominator = included.length;
+  const completionRate = denominator > 0 ? doneTasks / denominator : 0;
+
+  let weightedDone = 0;
+  let weightedTotal = 0;
+  let estimatedHours = 0;
+  let unestimatedIncluded = 0;
+  for (const t of included) {
+    const h = estimateHours(t.estimateValue, t.estimateUnit);
+    if (t.estimateValue == null) unestimatedIncluded += 1;
+    weightedTotal += h;
+    estimatedHours += h;
+    if (t.status === "DONE") weightedDone += h;
+  }
+  const weightedCompletionRate = weightedTotal > 0 ? weightedDone / weightedTotal : 0;
+
+  // Per-task status events (in window), chronological.
+  const eventsByTask = new Map<string, { status: string; at: number }[]>();
+  for (const a of activities) {
+    if (!inWindow(a.createdAt)) continue;
+    const status = progressAfterStatus(a);
+    if (!status) continue;
+    const list = eventsByTask.get(a.taskId) ?? [];
+    list.push({ status, at: Date.parse(a.createdAt) });
+    eventsByTask.set(a.taskId, list);
+  }
+  for (const list of eventsByTask.values()) list.sort((x, y) => x.at - y.at);
+
+  const doneEvents: { taskId: string; atMs: number; iso: string }[] = [];
+  for (const a of activities) {
+    if (!inWindow(a.createdAt)) continue;
+    if (progressAfterStatus(a) === "DONE") {
+      doneEvents.push({ taskId: a.taskId, atMs: Date.parse(a.createdAt), iso: a.createdAt });
+    }
+  }
+  const weekCounts = new Map<string, number>();
+  for (const e of doneEvents) {
+    const w = mondayWeekStart(e.iso);
+    weekCounts.set(w, (weekCounts.get(w) ?? 0) + 1);
+  }
+  const throughputByWeek = [...weekCounts.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([weekStart, count]) => ({ weekStart, count }));
+  let weeksSpan = 1;
+  if (opts.from && opts.to) {
+    weeksSpan = Math.max(1, Math.ceil((toMs - fromMs) / (7 * 24 * HOUR_MS)));
+  } else if (throughputByWeek.length > 0) {
+    const first = Date.parse(throughputByWeek[0]!.weekStart);
+    const last = Date.parse(throughputByWeek[throughputByWeek.length - 1]!.weekStart);
+    weeksSpan = Math.max(1, Math.round((last - first) / (7 * 24 * HOUR_MS)) + 1);
+  }
+  const throughputPerWeek = doneEvents.length / weeksSpan;
+
+  let cycleSum = 0;
+  let cycleCount = 0;
+  let leadSum = 0;
+  let leadCount = 0;
+  const createdById = new Map(tasks.map((t) => [t.id, Date.parse(t.createdAt)]));
+  for (const [taskId, events] of eventsByTask) {
+    const firstWip = events.find((e) => e.status === "IN_PROGRESS");
+    const firstDone = events.find((e) => e.status === "DONE");
+    if (firstWip && firstDone && firstDone.at >= firstWip.at) {
+      cycleSum += (firstDone.at - firstWip.at) / HOUR_MS;
+      cycleCount += 1;
+    }
+    if (firstDone) {
+      const created = createdById.get(taskId);
+      if (created != null && firstDone.at >= created) {
+        leadSum += (firstDone.at - created) / HOUR_MS;
+        leadCount += 1;
+      }
+    }
+  }
+
+  const sprintGroups = new Map<string, ProgressTaskInput[]>();
+  for (const t of tasks) {
+    if (!t.sprintId) continue;
+    const list = sprintGroups.get(t.sprintId) ?? [];
+    list.push(t);
+    sprintGroups.set(t.sprintId, list);
+  }
+  const sprintProgress = [...sprintGroups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([sprintId, group]) => {
+      const s = computeSprintSummary(group);
+      return { sprintId, totalTasks: s.totalTasks, doneTasks: s.doneTasks, progress: s.progress };
+    });
+
+  const hierarchyTasks = tasks.map((t) => ({
+    id: t.id,
+    kind: t.kind,
+    parentId: t.parentId,
+    status: t.status,
+  }));
+  const epicProgress = tasks
+    .filter((t) => t.kind === "EPIC")
+    .map((t) => {
+      const r = computeRollup(hierarchyTasks, t.id);
+      return { epicId: t.id, total: r.total, done: r.done, percent: r.percent };
+    })
+    .sort((a, b) => a.epicId.localeCompare(b.epicId));
+
+  const limitations: string[] = [];
+  if (cancelledTasks > 0) {
+    limitations.push(
+      `${cancelledTasks} cancelled task(s) are excluded from completion denominators.`,
+    );
+  }
+  if (unestimatedIncluded > 0) {
+    limitations.push(
+      `${unestimatedIncluded} included task(s) have no estimate and are excluded from the weighted rate and estimated hours.`,
+    );
+  }
+  const doneWithoutCycle = doneTasks - cycleCount;
+  if (doneWithoutCycle > 0) {
+    limitations.push(
+      `${doneWithoutCycle} completed task(s) have no recorded IN_PROGRESS→DONE span and are excluded from cycle-time averages.`,
+    );
+  }
+  if (denominator === 0) limitations.push("No included tasks in scope.");
+
+  return {
+    totalTasks: tasks.length,
+    cancelledTasks,
+    doneTasks,
+    remainingTasks: denominator - doneTasks,
+    blockedTasks: tasks.filter((t) => t.status === "BLOCKED").length,
+    wipTasks: tasks.filter((t) => t.status === "IN_PROGRESS").length,
+    completionRate,
+    weightedCompletionRate,
+    throughputPerWeek,
+    throughputByWeek,
+    avgCycleHours: cycleCount > 0 ? cycleSum / cycleCount : null,
+    avgLeadHours: leadCount > 0 ? leadSum / leadCount : null,
+    estimatedHours,
+    actualCycleHours: cycleSum,
+    sprintProgress,
+    epicProgress,
+    limitations,
+  };
+}
+
+export const sprintBurndownSchema = z.object({
+  sprintId: z.string(),
+  series: z.array(
+    z.object({ date: z.string(), remaining: z.number(), remainingHours: z.number() }),
+  ),
+});
+export type SprintBurndown = z.infer<typeof sprintBurndownSchema>;
+
+/** Remaining-work series per day over the sprint window, reconstructed from
+ *  creation + DONE/CANCELLED status activities (deterministic). */
+export function computeSprintBurndown(
+  sprintId: string,
+  startDateIso: string,
+  endDateIso: string,
+  tasks: ProgressTaskInput[],
+  activities: ProgressActivityInput[],
+): SprintBurndown {
+  const firstDoneAt = new Map<string, number>();
+  const firstCancelledAt = new Map<string, number>();
+  for (const a of activities) {
+    const s = progressAfterStatus(a);
+    const at = Date.parse(a.createdAt);
+    if (s === "DONE" && !firstDoneAt.has(a.taskId)) firstDoneAt.set(a.taskId, at);
+    if (s === "CANCELLED" && !firstCancelledAt.has(a.taskId)) firstCancelledAt.set(a.taskId, at);
+  }
+  const series: SprintBurndown["series"] = [];
+  const startMs = Date.parse(startDateIso.slice(0, 10) + "T00:00:00.000Z");
+  const endMs = Date.parse(endDateIso.slice(0, 10) + "T23:59:59.999Z");
+  for (let dayMs = startMs; dayMs <= endMs && series.length < 366; dayMs += 24 * HOUR_MS) {
+    let remaining = 0;
+    let remainingHours = 0;
+    for (const t of tasks) {
+      if (Date.parse(t.createdAt) > dayMs) continue;
+      const doneAt = firstDoneAt.get(t.id);
+      if (doneAt != null && doneAt <= dayMs) continue;
+      const cancelledAt = firstCancelledAt.get(t.id);
+      if (cancelledAt != null && cancelledAt <= dayMs) continue;
+      remaining += 1;
+      remainingHours += estimateHours(t.estimateValue, t.estimateUnit);
+    }
+    series.push({ date: new Date(dayMs).toISOString().slice(0, 10), remaining, remainingHours });
+  }
+  return { sprintId, series };
+}
+
+// ---------------------------------------------------------------------------
+// Stage 3.10.17: Blocker & Risk Intelligence (deterministic detection)
+// ---------------------------------------------------------------------------
+
+export const RISK_SEVERITY_VALUES = ["LOW", "MEDIUM", "HIGH", "CRITICAL"] as const;
+export type TaskRiskSeverity = (typeof RISK_SEVERITY_VALUES)[number];
+
+/** A BLOCKED task only becomes a blocked-dependency risk at/after this many days blocked. */
+export const RISK_BLOCKED_MIN_DAYS = 2;
+/** IN_PROGRESS tasks with no activity for this many days are stale. */
+export const RISK_STALE_WIP_DAYS = 14;
+
+export interface RiskTaskInput {
+  id: string;
+  key: string;
+  kind: TaskKind;
+  status: TaskStatus;
+  priority: TaskPriority;
+  estimateValue: number | null;
+  estimateUnit: EstimateUnit;
+  assigneeId: string | null;
+  parentId: string | null;
+  sprintId: string | null;
+  dueDate: string | null;
+  acceptanceCriteria: string[];
+  updatedAt: string;
+}
+
+export interface RiskProfileInput {
+  userId: string;
+  capacityHours: number | null;
+}
+
+export interface RiskSprintInput {
+  id: string;
+  name: string;
+  capacityHours: number | null;
+}
+
+export interface DetectedRisk {
+  riskKey: string;
+  category: string;
+  severity: TaskRiskSeverity;
+  title: string;
+  explanation: string;
+  mitigation: string;
+  impactedTaskIds: string[];
+}
+
+export const taskRiskStateStatusSchema = z.enum(["OPEN", "ACKNOWLEDGED", "RESOLVED"]);
+export type TaskRiskStateStatus = z.infer<typeof taskRiskStateStatusSchema>;
+
+export const taskRiskDtoSchema = z.object({
+  riskKey: z.string(),
+  category: z.string(),
+  severity: z.enum(RISK_SEVERITY_VALUES),
+  title: z.string(),
+  explanation: z.string(),
+  mitigation: z.string(),
+  impactedTaskIds: z.array(z.string()),
+  ownerId: z.string().nullable(),
+  status: taskRiskStateStatusSchema,
+  note: z.string().nullable(),
+});
+export type TaskRiskDto = z.infer<typeof taskRiskDtoSchema>;
+
+export const updateTaskRiskRequestSchema = z.object({
+  ownerId: z.string().min(1).nullable().optional(),
+  status: taskRiskStateStatusSchema.optional(),
+  note: z.string().max(2000).nullable().optional(),
+});
+export type UpdateTaskRiskRequest = z.infer<typeof updateTaskRiskRequestSchema>;
+
+const RISK_SEVERITY_ORDER: Record<TaskRiskSeverity, number> = {
+  CRITICAL: 0,
+  HIGH: 1,
+  MEDIUM: 2,
+  LOW: 3,
+};
+
+export function detectRisks(
+  tasks: RiskTaskInput[],
+  edges: DependencyEdge[],
+  activities: ProgressActivityInput[],
+  profiles: RiskProfileInput[],
+  sprints: RiskSprintInput[],
+  nowIso: string,
+): DetectedRisk[] {
+  const nowMs = Date.parse(nowIso);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const risks: DetectedRisk[] = [];
+
+  // Status events per task, chronological, for blocked-duration + staleness.
+  const eventsByTask = new Map<string, { status: string; at: number }[]>();
+  const lastActivityAt = new Map<string, number>();
+  for (const a of activities) {
+    const at = Date.parse(a.createdAt);
+    const prev = lastActivityAt.get(a.taskId);
+    if (prev == null || at > prev) lastActivityAt.set(a.taskId, at);
+    const status = progressAfterStatus(a);
+    if (!status) continue;
+    const list = eventsByTask.get(a.taskId) ?? [];
+    list.push({ status, at });
+    eventsByTask.set(a.taskId, list);
+  }
+  for (const list of eventsByTask.values()) list.sort((x, y) => x.at - y.at);
+
+  function blockedDays(task: RiskTaskInput): number | null {
+    if (task.status !== "BLOCKED") return null;
+    const evs = eventsByTask.get(task.id) ?? [];
+    let since: number | null = null;
+    for (let i = evs.length - 1; i >= 0; i -= 1) {
+      if (evs[i]!.status === "BLOCKED") since = evs[i]!.at;
+      else break;
+    }
+    if (since == null) return null;
+    return (nowMs - since) / (24 * HOUR_MS);
+  }
+
+  const active = (t: RiskTaskInput) => t.status !== "DONE" && t.status !== "CANCELLED";
+
+  // 1) Blocked dependencies: one risk per long-blocked task, downstream impacted.
+  for (const t of tasks) {
+    const days = blockedDays(t);
+    if (days == null || days < RISK_BLOCKED_MIN_DAYS) continue;
+    const downstream = downstreamImpact(edges, t.id).filter((id) => {
+      const d = byId.get(id);
+      return d != null && active(d);
+    });
+    const impacted = downstream.length > 0 ? downstream : [t.id];
+    const wholeDays = Math.floor(days);
+    risks.push({
+      riskKey: `blocked-dependency:${t.id}`,
+      category: "blocked-dependency",
+      severity: days >= 7 ? "CRITICAL" : days >= 4 ? "HIGH" : "MEDIUM",
+      title: `Blocked dependency: ${t.key}`,
+      explanation: `${t.key} has been blocked for ${wholeDays} day(s) with ${downstream.length} downstream task(s) waiting on it.`,
+      mitigation: "Escalate the blocker, split the waiting work, or re-sequence dependents.",
+      impactedTaskIds: impacted,
+    });
+  }
+
+  // 2) Overloaded assignees: READY+IN_PROGRESS workload above weekly capacity.
+  for (const profile of profiles) {
+    if (profile.capacityHours == null || profile.capacityHours <= 0) continue;
+    const workload = computeWorkloadHours(tasks, profile.userId);
+    if (workload <= profile.capacityHours) continue;
+    const impacted = tasks
+      .filter(
+        (t) =>
+          t.assigneeId === profile.userId && (t.status === "READY" || t.status === "IN_PROGRESS"),
+      )
+      .map((t) => t.id);
+    risks.push({
+      riskKey: `overloaded-assignee:${profile.userId}`,
+      category: "overloaded-assignee",
+      severity: workload > profile.capacityHours * 1.5 ? "HIGH" : "MEDIUM",
+      title: "Assignee overloaded",
+      explanation: `Assignee carries ${workload}h of READY/WIP work against a ${profile.capacityHours}h capacity.`,
+      mitigation: "Reassign work, defer lower-priority items, or raise capacity explicitly.",
+      impactedTaskIds: impacted,
+    });
+  }
+
+  const readyPlus = (t: RiskTaskInput) =>
+    t.status === "READY" ||
+    t.status === "IN_PROGRESS" ||
+    t.status === "IN_REVIEW" ||
+    t.status === "BLOCKED";
+
+  for (const t of tasks) {
+    if (!active(t)) continue;
+    const highPriority = t.priority === "HIGH" || t.priority === "CRITICAL";
+    // 3) Unestimated READY/WIP.
+    if ((t.status === "READY" || t.status === "IN_PROGRESS") && t.estimateValue == null) {
+      risks.push({
+        riskKey: `unestimated:${t.id}`,
+        category: "unestimated",
+        severity: highPriority ? "HIGH" : "MEDIUM",
+        title: `Unestimated: ${t.key}`,
+        explanation: `${t.key} is ${t.status} without an estimate, so capacity planning cannot see it.`,
+        mitigation: "Estimate the task or record an explicit estimate exception.",
+        impactedTaskIds: [t.id],
+      });
+    }
+    // 4) Missing acceptance criteria at READY+.
+    if (readyPlus(t) && t.acceptanceCriteria.filter((c) => c.trim()).length === 0) {
+      risks.push({
+        riskKey: `missing-criteria:${t.id}`,
+        category: "missing-criteria",
+        severity: "MEDIUM",
+        title: `Missing acceptance criteria: ${t.key}`,
+        explanation: `${t.key} is ${t.status} but has no acceptance criteria to verify against.`,
+        mitigation: "Add verifiable acceptance criteria before further progress.",
+        impactedTaskIds: [t.id],
+      });
+    }
+    // 5) Overdue.
+    if (t.dueDate != null && Date.parse(t.dueDate) < nowMs) {
+      risks.push({
+        riskKey: `overdue:${t.id}`,
+        category: "overdue",
+        severity: highPriority ? "HIGH" : "MEDIUM",
+        title: `Overdue: ${t.key}`,
+        explanation: `${t.key} was due ${t.dueDate.slice(0, 10)} and is still ${t.status}.`,
+        mitigation: "Finish, re-plan the date with stakeholders, or descope.",
+        impactedTaskIds: [t.id],
+      });
+    }
+    // 6) Stale WIP.
+    if (t.status === "IN_PROGRESS") {
+      const last = lastActivityAt.get(t.id) ?? Date.parse(t.updatedAt);
+      const idleDays = (nowMs - last) / (24 * HOUR_MS);
+      if (idleDays > RISK_STALE_WIP_DAYS) {
+        risks.push({
+          riskKey: `stale-wip:${t.id}`,
+          category: "stale-wip",
+          severity: "MEDIUM",
+          title: `Stale work in progress: ${t.key}`,
+          explanation: `${t.key} has had no activity for ${Math.floor(idleDays)} day(s).`,
+          mitigation: "Resume work, split it, or move it back to READY.",
+          impactedTaskIds: [t.id],
+        });
+      }
+    }
+    // 7) Unassigned HIGH/CRITICAL.
+    if (
+      highPriority &&
+      (t.status === "READY" || t.status === "IN_PROGRESS") &&
+      t.assigneeId == null
+    ) {
+      risks.push({
+        riskKey: `unassigned:${t.id}`,
+        category: "unassigned",
+        severity: "HIGH",
+        title: `Unassigned high-priority task: ${t.key}`,
+        explanation: `${t.key} is ${t.priority} and ${t.status} but has no assignee.`,
+        mitigation: "Assign an owner before pulling it into active work.",
+        impactedTaskIds: [t.id],
+      });
+    }
+  }
+
+  // 8) Sprint overcommitment.
+  for (const sprint of sprints) {
+    if (sprint.capacityHours == null || sprint.capacityHours <= 0) continue;
+    const sprintTasks = tasks.filter((t) => t.sprintId === sprint.id && t.status !== "CANCELLED");
+    const committed = sprintTasks.reduce(
+      (sum, t) => sum + estimateHours(t.estimateValue, t.estimateUnit),
+      0,
+    );
+    if (committed <= sprint.capacityHours) continue;
+    risks.push({
+      riskKey: `sprint-overcommit:${sprint.id}`,
+      category: "sprint-overcommitment",
+      severity: committed > sprint.capacityHours * 1.25 ? "HIGH" : "MEDIUM",
+      title: `Sprint overcommitted: ${sprint.name}`,
+      explanation: `Sprint "${sprint.name}" commits ${committed}h against a ${sprint.capacityHours}h capacity.`,
+      mitigation: "Move work to backlog or increase capacity deliberately.",
+      impactedTaskIds: sprintTasks.map((t) => t.id),
+    });
+  }
+
+  // 9) Epic dependency risk: a long-blocked leaf undermines its epic.
+  const childrenByParent = new Map<string, RiskTaskInput[]>();
+  for (const t of tasks) {
+    if (t.parentId == null) continue;
+    const list = childrenByParent.get(t.parentId) ?? [];
+    list.push(t);
+    childrenByParent.set(t.parentId, list);
+  }
+  function descendants(rootId: string): RiskTaskInput[] {
+    const out: RiskTaskInput[] = [];
+    const queue = [rootId];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const child of childrenByParent.get(cur) ?? []) {
+        out.push(child);
+        queue.push(child.id);
+      }
+    }
+    return out;
+  }
+  for (const t of tasks) {
+    if (t.kind !== "EPIC") continue;
+    const blockedLeaves = descendants(t.id).filter((d) => {
+      const days = blockedDays(d);
+      return days != null && days >= RISK_BLOCKED_MIN_DAYS;
+    });
+    if (blockedLeaves.length === 0) continue;
+    const worst = Math.max(...blockedLeaves.map((d) => blockedDays(d) ?? 0));
+    risks.push({
+      riskKey: `epic-dependency:${t.id}`,
+      category: "epic-dependency",
+      severity: worst >= 4 ? "HIGH" : "MEDIUM",
+      title: `Epic at risk from blocked work: ${t.key}`,
+      explanation: `${blockedLeaves.length} task(s) under ${t.key} have been blocked for ${Math.floor(worst)}+ day(s).`,
+      mitigation: "Unblock the leaf tasks or trim epic scope to match reality.",
+      impactedTaskIds: blockedLeaves.map((d) => d.id),
+    });
+  }
+
+  risks.sort(
+    (a, b) =>
+      RISK_SEVERITY_ORDER[a.severity] - RISK_SEVERITY_ORDER[b.severity] ||
+      a.riskKey.localeCompare(b.riskKey),
+  );
+  return risks;
 }

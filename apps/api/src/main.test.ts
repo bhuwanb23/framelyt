@@ -13335,4 +13335,359 @@ describe("API integration", () => {
       .send({ taskIds: [outsideTask.body.id] })
       .expect(400);
   });
+  it("Subphase 3.10.15: agent modes enforced (ASK 403 on write, PLAN proposal-only, AGENT draft + approved update), prepare_sprint respects capacity/blockers, every call recorded", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `agent-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Agent Owner");
+    const viewerEmail = `agent-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Agent Viewer");
+    const viewer = await signIn(viewerEmail);
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Agent WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Agent Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+    const invoke = `/api/v1/projects/${projectId}/tasks/agent/invoke`;
+
+    async function mkTask(title: string, extra: Record<string, unknown> = {}) {
+      const res = await api()
+        .post(`/api/v1/projects/${projectId}/tasks`)
+        .set("Cookie", owner)
+        .send({
+          title,
+          acceptanceCriteria: [`${title} verified`],
+          estimate: { value: 8, unit: "HOURS", uncertain: false },
+          ...extra,
+        })
+        .expect(201);
+      return res.body as { id: string; key: string; version: number };
+    }
+    async function moveTo(taskId: string, version: number, toStatus: string): Promise<number> {
+      const res = await api()
+        .post(`/api/v1/tasks/${taskId}/transition`)
+        .set("Cookie", owner)
+        .send({ toStatus, version })
+        .expect(201);
+      return res.body.version as number;
+    }
+    async function drive(task: { id: string; version: number }, path: string[]): Promise<void> {
+      let v = task.version;
+      for (const s of path) v = await moveTo(task.id, v, s);
+    }
+
+    const blocker = await mkTask("Blocker API");
+    await drive(blocker, ["READY", "IN_PROGRESS", "BLOCKED"]);
+    const blockedReady = await mkTask("Downstream ready");
+    await drive(blockedReady, ["READY"]);
+    await api()
+      .post(`/api/v1/tasks/${blocker.id}/dependencies`)
+      .set("Cookie", owner)
+      .send({ toTaskId: blockedReady.id, type: "BLOCKS" })
+      .expect(201);
+    const readyHigh = await mkTask("High ready", { priority: "HIGH" });
+    await drive(readyHigh, ["READY"]);
+    // Give readyHigh a 16h estimate via PATCH (mkTask used 8h default).
+    const rhFresh = await api()
+      .get(`/api/v1/tasks/${readyHigh.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    await api()
+      .patch(`/api/v1/tasks/${readyHigh.id}`)
+      .set("Cookie", owner)
+      .send({
+        version: rhFresh.body.version,
+        estimate: { value: 16, unit: "HOURS", uncertain: false },
+      })
+      .expect(200);
+    const readyCrit = await mkTask("Critical ready", { priority: "CRITICAL" });
+    await drive(readyCrit, ["READY"]);
+
+    // ASK: reads allowed, writes forbidden (403), viewer may ASK but not PLAN.
+    const askSearch = await api()
+      .post(invoke)
+      .set("Cookie", viewer)
+      .send({ tool: "task.search", mode: "ASK", input: {} })
+      .expect(201);
+    expect(askSearch.body.applied).toBe(false);
+    expect((askSearch.body.data.tasks as unknown[]).length).toBeGreaterThanOrEqual(4);
+    await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({ tool: "task.create_draft", mode: "ASK", input: { title: "Nope" } })
+      .expect(403);
+    await api()
+      .post(invoke)
+      .set("Cookie", viewer)
+      .send({ tool: "task.prepare_sprint", mode: "PLAN", input: {} })
+      .expect(403);
+
+    // PLAN prepare_sprint: proposal only — capacity 10 fits CRITICAL 8h, skips
+    // the advisory-blocked READY task, persists no sprint.
+    const prep = await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({ tool: "task.prepare_sprint", mode: "PLAN", input: { capacityHours: 10 } })
+      .expect(201);
+    expect(prep.body.applied).toBe(false);
+    expect(prep.body.proposal.candidateKeys).toContain(readyCrit.key);
+    expect(prep.body.proposal.candidateKeys).not.toContain(blockedReady.key);
+    expect(prep.body.proposal.skippedBlockedKeys).toContain(blockedReady.key);
+    expect(prep.body.proposal.committedHours).toBeLessThanOrEqual(10);
+    const sprints = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/sprints`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(sprints.body).toHaveLength(0);
+
+    // PLAN cannot persist drafts either.
+    await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({ tool: "task.create_draft", mode: "PLAN", input: { title: "Plan draft" } })
+      .expect(403);
+
+    // AGENT create_draft persists a real task.
+    const draft = await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({ tool: "task.create_draft", mode: "AGENT", input: { title: "Agent draft task" } })
+      .expect(201);
+    expect(draft.body.applied).toBe(true);
+    expect(draft.body.data.task.title).toBe("Agent draft task");
+
+    // propose_update: unapproved → proposal only; approved → applied;
+    // protected status patch → never applied.
+    const unapproved = await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({
+        tool: "task.propose_update",
+        mode: "AGENT",
+        input: { taskId: readyCrit.id, patch: { title: "Renamed by agent" } },
+      })
+      .expect(201);
+    expect(unapproved.body.applied).toBe(false);
+    const critNow = await api()
+      .get(`/api/v1/tasks/${readyCrit.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(critNow.body.title).toBe("Critical ready");
+
+    const approvedRes = await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({
+        tool: "task.propose_update",
+        mode: "AGENT",
+        input: { taskId: readyCrit.id, approved: true, patch: { title: "Renamed by agent" } },
+      })
+      .expect(201);
+    expect(approvedRes.body.applied).toBe(true);
+    const critAfter = await api()
+      .get(`/api/v1/tasks/${readyCrit.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(critAfter.body.title).toBe("Renamed by agent");
+
+    const protectedRes = await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({
+        tool: "task.propose_update",
+        mode: "AGENT",
+        input: { taskId: readyCrit.id, approved: true, patch: { status: "DONE" } },
+      })
+      .expect(201);
+    expect(protectedRes.body.applied).toBe(false);
+    const critStill = await api()
+      .get(`/api/v1/tasks/${readyCrit.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(critStill.body.status).toBe("READY");
+
+    // Summary tool uses the deterministic fake provider.
+    const summary = await api()
+      .post(invoke)
+      .set("Cookie", owner)
+      .send({ tool: "task.generate_summary", mode: "ASK", input: {} })
+      .expect(201);
+    expect(summary.body.summary).toContain("Execution summary");
+    expect(Array.isArray(summary.body.data.bullets)).toBe(true);
+
+    // Every invocation recorded (including the 403s).
+    const calls = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/agent/calls`)
+      .set("Cookie", owner)
+      .expect(200);
+    const callRows = calls.body as { tool: string; status: string }[];
+    expect(callRows.length).toBeGreaterThanOrEqual(8);
+    expect(callRows.some((c) => c.status === "REJECTED")).toBe(true);
+    expect(callRows.some((c) => c.tool === "task.prepare_sprint")).toBe(true);
+  });
+  it("Subphase 3.10.16: progress dashboard exact rates + sprint burndown series", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `progress-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Progress Owner");
+    const outsider = await register(`progress-outsider-${stamp}@example.com`, "Progress Outsider");
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Progress WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Progress Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    async function mkTask(title: string, extra: Record<string, unknown> = {}) {
+      const res = await api()
+        .post(`/api/v1/projects/${projectId}/tasks`)
+        .set("Cookie", owner)
+        .send({ title, acceptanceCriteria: [`${title} verified`], ...extra })
+        .expect(201);
+      return res.body as { id: string; key: string; version: number };
+    }
+    async function moveTo(taskId: string, version: number, toStatus: string): Promise<number> {
+      const res = await api()
+        .post(`/api/v1/tasks/${taskId}/transition`)
+        .set("Cookie", owner)
+        .send({
+          toStatus,
+          version,
+          ...(toStatus === "CANCELLED" ? { reason: "Scope dropped" } : {}),
+        })
+        .expect(201);
+      return res.body.version as number;
+    }
+    async function drive(task: { id: string; version: number }, path: string[]): Promise<void> {
+      let v = task.version;
+      for (const s of path) v = await moveTo(task.id, v, s);
+    }
+
+    const doneTask = await mkTask("Progress done task", {
+      estimate: { value: 2, unit: "HOURS", uncertain: false },
+    });
+    await drive(doneTask, ["READY", "IN_PROGRESS", "IN_REVIEW", "DONE"]);
+    const readyTask = await mkTask("Progress ready task", {
+      estimate: { value: 6, unit: "HOURS", uncertain: false },
+    });
+    await drive(readyTask, ["READY"]);
+    await mkTask("Progress unestimated task");
+    const cancelledTask = await mkTask("Progress cancelled task", {
+      estimate: { value: 100, unit: "HOURS", uncertain: false },
+    });
+    await drive(cancelledTask, ["CANCELLED"]);
+
+    const dash = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/progress`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(dash.body.totalTasks).toBe(4);
+    expect(dash.body.cancelledTasks).toBe(1);
+    expect(dash.body.doneTasks).toBe(1);
+    expect(dash.body.remainingTasks).toBe(2);
+    expect(dash.body.wipTasks).toBe(0);
+    expect(dash.body.blockedTasks).toBe(0);
+    // count rate: 1 done / 3 included (cancelled excluded)
+    expect(dash.body.completionRate).toBeCloseTo(1 / 3);
+    // weighted rate: 2h done / (2h + 6h) estimated = 0.25 (unestimated + cancelled excluded)
+    expect(dash.body.weightedCompletionRate).toBeCloseTo(0.25);
+    expect(dash.body.estimatedHours).toBe(8);
+    expect(dash.body.throughputByWeek).toHaveLength(1);
+    expect(dash.body.throughputByWeek[0].count).toBe(1);
+    expect(dash.body.throughputPerWeek).toBe(1);
+    expect(dash.body.avgCycleHours).toBeGreaterThanOrEqual(0);
+    expect(dash.body.avgCycleHours).toBeLessThan(1);
+    expect(dash.body.avgLeadHours).toBeGreaterThanOrEqual(dash.body.avgCycleHours);
+    expect((dash.body.limitations as string[]).join(" ")).toContain("cancelled");
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/tasks/progress`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    const sprintRes = await api()
+      .post(`/api/v1/projects/${projectId}/tasks/sprints`)
+      .set("Cookie", owner)
+      .send({
+        name: "Progress Sprint",
+        startDate: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
+        endDate: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
+      })
+      .expect(201);
+    const sprintId = sprintRes.body.sprint.id as string;
+    await api()
+      .post(`/api/v1/projects/${projectId}/tasks/sprints/${sprintId}/tasks`)
+      .set("Cookie", owner)
+      .send({ taskIds: [doneTask.id, readyTask.id] })
+      .expect(201);
+
+    const burn = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/progress/sprints/${sprintId}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(burn.body.sprintId).toBe(sprintId);
+    const series = burn.body.series as {
+      date: string;
+      remaining: number;
+      remainingHours: number;
+    }[];
+    expect(series.length).toBeGreaterThanOrEqual(3);
+    for (const pt of series) expect(pt.remaining).toBeGreaterThanOrEqual(0);
+    const lastPt = series[series.length - 1]!;
+    // By the final day only the READY task (6h) remains; DONE + cancelled are excluded.
+    expect(lastPt.remaining).toBe(1);
+    expect(lastPt.remainingHours).toBe(6);
+  });
 });

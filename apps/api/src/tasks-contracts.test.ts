@@ -24,6 +24,12 @@ import {
   filterTasks,
   groupTasksByDueDate,
   taskTimelineRange,
+  canAgentToolRun,
+  selectSprintCandidates,
+  computeProgressDashboard,
+  computeSprintBurndown,
+  type ProgressTaskInput,
+  type ProgressActivityInput,
   type HierarchyTask,
   type SprintSummaryTaskInput,
 } from "@onesource/shared";
@@ -456,21 +462,216 @@ describe("Stage 3.10.14 view projections", () => {
   });
 
   it("taskTimelineRange handles span, due-only, start-only, none, and swapped dates", () => {
-    expect(taskTimelineRange(vtasks[1])).toEqual({
+    expect(taskTimelineRange(vtasks[1]!)).toEqual({
       start: "2026-01-02T00:00:00.000Z",
       end: "2026-01-05T00:00:00.000Z",
       kind: "span",
     });
-    expect(taskTimelineRange(vtasks[2]).kind).toBe("due-only");
+    expect(taskTimelineRange(vtasks[2]!).kind).toBe("due-only");
     expect(taskTimelineRange({ startDate: "2026-01-02T00:00:00.000Z", dueDate: null }).kind).toBe(
       "due-only",
     );
-    expect(taskTimelineRange(vtasks[3]).kind).toBe("none");
+    expect(taskTimelineRange(vtasks[3]!).kind).toBe("none");
     expect(
       taskTimelineRange({
         startDate: "2026-01-09T00:00:00.000Z",
         dueDate: "2026-01-05T00:00:00.000Z",
       }),
     ).toEqual({ start: "2026-01-05T00:00:00.000Z", end: "2026-01-09T00:00:00.000Z", kind: "span" });
+  });
+});
+
+describe("Stage 3.10.15 execution agent", () => {
+  it("mode matrix: ASK read-only, PLAN no draft persistence, AGENT all tools", () => {
+    expect(canAgentToolRun("ASK", "task.search")).toBe(true);
+    expect(canAgentToolRun("ASK", "task.read")).toBe(true);
+    expect(canAgentToolRun("ASK", "task.create_draft")).toBe(false);
+    expect(canAgentToolRun("ASK", "task.propose_update")).toBe(false);
+    expect(canAgentToolRun("ASK", "task.prepare_sprint")).toBe(false);
+    expect(canAgentToolRun("PLAN", "task.create_draft")).toBe(false);
+    expect(canAgentToolRun("PLAN", "task.prepare_sprint")).toBe(true);
+    expect(canAgentToolRun("PLAN", "task.propose_update")).toBe(true);
+    expect(canAgentToolRun("AGENT", "task.create_draft")).toBe(true);
+    expect(canAgentToolRun("AGENT", "task.request_review")).toBe(true);
+  });
+
+  it("selectSprintCandidates: priority order, blocked skipped, capacity greedy, unestimated last", () => {
+    const tasks = [
+      {
+        id: "a",
+        key: "TASK-001",
+        status: "READY" as const,
+        priority: "CRITICAL" as const,
+        priorityRank: 2,
+        estimateValue: 8,
+        estimateUnit: "HOURS" as const,
+      },
+      {
+        id: "b",
+        key: "TASK-002",
+        status: "READY" as const,
+        priority: "HIGH" as const,
+        priorityRank: 1,
+        estimateValue: 4,
+        estimateUnit: "HOURS" as const,
+      },
+      {
+        id: "c",
+        key: "TASK-003",
+        status: "READY" as const,
+        priority: "HIGH" as const,
+        priorityRank: 2,
+        estimateValue: 16,
+        estimateUnit: "HOURS" as const,
+      },
+      {
+        id: "d",
+        key: "TASK-004",
+        status: "BACKLOG" as const,
+        priority: "CRITICAL" as const,
+        priorityRank: 1,
+        estimateValue: 2,
+        estimateUnit: "HOURS" as const,
+      },
+      {
+        id: "e",
+        key: "TASK-005",
+        status: "READY" as const,
+        priority: "LOW" as const,
+        priorityRank: 1,
+        estimateValue: null,
+        estimateUnit: "POINTS" as const,
+      },
+    ];
+    const capped = selectSprintCandidates(tasks, new Set(["b"]), 20);
+    expect(capped.selected.map((t) => t.id)).toEqual(["a", "e"]);
+    expect(capped.skippedBlocked.map((t) => t.id)).toEqual(["b"]);
+    expect(capped.committedHours).toBe(8);
+    const uncapped = selectSprintCandidates(tasks, new Set(["b"]), null);
+    expect(uncapped.selected.map((t) => t.id)).toEqual(["a", "c", "e"]);
+    expect(uncapped.committedHours).toBe(24);
+  });
+});
+
+describe("Stage 3.10.16 progress dashboard", () => {
+  const base = "2026-01-05T09:00:00.000Z"; // Monday
+  const pt = (over: Partial<ProgressTaskInput>): ProgressTaskInput => ({
+    id: "t",
+    kind: "TASK",
+    status: "BACKLOG",
+    estimateValue: null,
+    estimateUnit: "HOURS",
+    parentId: null,
+    sprintId: null,
+    createdAt: base,
+    updatedAt: base,
+    ...over,
+  });
+  const act = (taskId: string, status: string, at: string): ProgressActivityInput => ({
+    taskId,
+    action: "task.status_changed",
+    afterJson: JSON.stringify({ status }),
+    createdAt: at,
+  });
+
+  it("excludes cancelled from denominators and diverges weighted vs count rate", () => {
+    const tasks: ProgressTaskInput[] = [
+      pt({ id: "a", status: "DONE", estimateValue: 2, estimateUnit: "HOURS" }),
+      pt({ id: "b", status: "READY", estimateValue: 6, estimateUnit: "HOURS" }),
+      pt({ id: "c", status: "READY", estimateValue: null }),
+      pt({ id: "d", status: "CANCELLED", estimateValue: 100, estimateUnit: "HOURS" }),
+    ];
+    const activities = [
+      act("a", "IN_PROGRESS", "2026-01-05T10:00:00.000Z"),
+      act("a", "DONE", "2026-01-05T14:00:00.000Z"),
+    ];
+    const d = computeProgressDashboard(tasks, activities);
+    expect(d.totalTasks).toBe(4);
+    expect(d.cancelledTasks).toBe(1);
+    expect(d.doneTasks).toBe(1);
+    // count rate: 1 done / 3 included = 1/3
+    expect(d.completionRate).toBeCloseTo(1 / 3);
+    // weighted: 2h done / (2+6)h estimated = 0.25 — diverges from count rate
+    expect(d.weightedCompletionRate).toBeCloseTo(0.25);
+    expect(d.estimatedHours).toBe(8);
+    expect(d.remainingTasks).toBe(2);
+    // cycle: IN_PROGRESS 10:00 -> DONE 14:00 = 4h; lead: created 09:00 -> DONE 14:00 = 5h
+    expect(d.avgCycleHours).toBe(4);
+    expect(d.avgLeadHours).toBe(5);
+    expect(d.actualCycleHours).toBe(4);
+    // throughput: 1 DONE event in one week span
+    expect(d.throughputByWeek).toEqual([{ weekStart: "2026-01-05", count: 1 }]);
+    expect(d.throughputPerWeek).toBe(1);
+    // limitations: cancelled + unestimated noted
+    const joined = d.limitations.join(" ");
+    expect(joined).toContain("cancelled");
+    expect(joined).toContain("no estimate");
+  });
+
+  it("reopened task counts by current status; throughput counts completion events", () => {
+    const tasks: ProgressTaskInput[] = [
+      pt({ id: "x", status: "IN_PROGRESS", estimateValue: 4, estimateUnit: "HOURS" }),
+    ];
+    const activities = [
+      act("x", "IN_PROGRESS", "2026-01-05T10:00:00.000Z"),
+      act("x", "DONE", "2026-01-06T10:00:00.000Z"),
+      act("x", "IN_PROGRESS", "2026-01-07T10:00:00.000Z"), // reopened
+      act("x", "DONE", "2026-01-08T10:00:00.000Z"),
+    ];
+    const d = computeProgressDashboard(tasks, activities);
+    expect(d.doneTasks).toBe(0);
+    expect(d.completionRate).toBe(0);
+    expect(d.wipTasks).toBe(1);
+    // cycle uses FIRST IN_PROGRESS -> FIRST DONE = 24h
+    expect(d.avgCycleHours).toBe(24);
+    // two DONE events, same week (Mon 2026-01-05) -> throughput 2
+    expect(d.throughputByWeek).toEqual([{ weekStart: "2026-01-05", count: 2 }]);
+    expect(d.throughputPerWeek).toBe(2);
+  });
+
+  it("burndown is monotonic non-increasing and excludes cancelled-on-day tasks", () => {
+    const tasks: ProgressTaskInput[] = [
+      pt({
+        id: "a",
+        status: "DONE",
+        estimateValue: 3,
+        estimateUnit: "HOURS",
+        createdAt: "2026-01-04T09:00:00.000Z",
+      }),
+      pt({
+        id: "b",
+        status: "READY",
+        estimateValue: 2,
+        estimateUnit: "HOURS",
+        createdAt: "2026-01-04T09:00:00.000Z",
+      }),
+      pt({
+        id: "c",
+        status: "CANCELLED",
+        estimateValue: 5,
+        estimateUnit: "HOURS",
+        createdAt: "2026-01-04T09:00:00.000Z",
+      }),
+    ];
+    const activities = [
+      act("a", "DONE", "2026-01-07T12:00:00.000Z"),
+      act("c", "CANCELLED", "2026-01-06T12:00:00.000Z"),
+    ];
+    const b = computeSprintBurndown(
+      "s1",
+      "2026-01-05T00:00:00.000Z",
+      "2026-01-08T00:00:00.000Z",
+      tasks,
+      activities,
+    );
+    expect(b.sprintId).toBe("s1");
+    const series = b.series;
+    expect(series.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < series.length; i += 1) {
+      expect(series[i]!.remaining).toBeLessThanOrEqual(series[i - 1]!.remaining);
+    }
+    // last day: only b remains
+    expect(series[series.length - 1]!.remaining).toBe(1);
+    expect(series[series.length - 1]!.remainingHours).toBe(2);
   });
 });

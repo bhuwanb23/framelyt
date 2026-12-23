@@ -171,6 +171,9 @@ model Project {
   taskKeyCounter   Int      @default(0)
   tasks            Task[]
   sprints          Sprint[]
+  executionAgentCalls ExecutionAgentCall[]
+  taskRiskStates   TaskRiskState[]
+  taskChangeImpacts TaskChangeImpact[]
   executionMemberProfiles ExecutionMemberProfile[]
   taskWorkflow     TaskWorkflow?
   createdAt       DateTime  @default(now())
@@ -1351,6 +1354,63 @@ model Sprint {
 
   @@index([projectId, status])
   @@map("sprints")
+}
+
+model ExecutionAgentCall {
+  id           String   @id @default(cuid())
+  projectId    String
+  workspaceId  String
+  actorId      String
+  mode         String // ASK | PLAN | AGENT
+  tool         String
+  inputJson    String   @default("{}")
+  outputJson   String   @default("{}")
+  proposalJson String?
+  status       String   @default("COMPLETED") // COMPLETED | REJECTED
+  createdAt    DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("execution_agent_calls")
+}
+
+model TaskRiskState {
+  id          String   @id @default(cuid())
+  projectId   String
+  riskKey     String
+  ownerId     String?
+  status      String   @default("OPEN") // OPEN | ACKNOWLEDGED | RESOLVED
+  note        String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, riskKey])
+  @@map("task_risk_states")
+}
+
+model TaskChangeImpact {
+  id                  String    @id @default(cuid())
+  projectId           String
+  workspaceId         String
+  requirementEntityId String
+  beforeJson          String
+  afterJson           String
+  reportJson          String
+  status              String    @default("PENDING") // PENDING | APPLIED | REJECTED
+  decidedById         String?
+  decidedAt           DateTime?
+  createdById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+  @@map("task_change_impacts")
 }
 
 model TaskDependency {

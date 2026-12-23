@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
 import {
+  AGENT_MODE_VALUES,
+  AGENT_TOOL_VALUES,
   computeRollup,
   DEFAULT_TASK_WORKFLOW,
   ESTIMATE_UNIT_VALUES,
@@ -27,9 +29,15 @@ import {
   type TaskSourceKind,
   type TaskStatus,
   type TaskVerificationDto,
+  type AgentInvokeResult,
+  type ExecutionAgentCallDto,
+  type ExecutionAgentMode,
+  type ExecutionAgentTool,
   type SprintSummaryDto,
   type TaskVerificationResult,
   type VerificationMethod,
+  type ProgressDashboard,
+  type SprintBurndown,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
@@ -55,6 +63,10 @@ import {
   listTasks,
   listVerifications,
   cancelSprint,
+  invokeAgent,
+  listAgentCalls,
+  getProgressDashboard as fetchProgressDashboard,
+  getSprintBurndown as fetchSprintBurndown,
   completeSprint,
   createSprint,
   listSprints,
@@ -117,6 +129,19 @@ export function ExecutionStudio(): JSX.Element {
   const [sprintEnd, setSprintEnd] = useState("");
   const [sprintCapacity, setSprintCapacity] = useState("");
   const [retrospective, setRetrospective] = useState("");
+  // 3.10.15: execution agent (ASK read-only / PLAN proposals / AGENT drafts).
+  const [agentMode, setAgentMode] = useState<ExecutionAgentMode>("PLAN");
+  const [agentTool, setAgentTool] = useState<ExecutionAgentTool>("task.prepare_sprint");
+  const [agentTaskId, setAgentTaskId] = useState("");
+  const [agentInput, setAgentInput] = useState("");
+  const [agentCapacity, setAgentCapacity] = useState("");
+  const [agentApproved, setAgentApproved] = useState(false);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentResult, setAgentResult] = useState<AgentInvokeResult | null>(null);
+  const [agentCalls, setAgentCalls] = useState<ExecutionAgentCallDto[]>([]);
+  const [progress, setProgress] = useState<ProgressDashboard | null>(null);
+  const [burndown, setBurndown] = useState<SprintBurndown | null>(null);
+  const [burndownSprintId, setBurndownSprintId] = useState<string>("");
   const [backlogItems, setBacklogItems] = useState<BacklogEntry[]>([]);
   const [backlogSearch, setBacklogSearch] = useState("");
   const [duplicateClusters, setDuplicateClusters] = useState<
@@ -165,6 +190,12 @@ export function ExecutionStudio(): JSX.Element {
       void listSprints(projectId)
         .then(setSprints)
         .catch(() => undefined);
+      void listAgentCalls(projectId)
+        .then(setAgentCalls)
+        .catch(() => undefined);
+      void fetchProgressDashboard(projectId)
+        .then(setProgress)
+        .catch(() => undefined);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load tasks");
@@ -176,6 +207,13 @@ export function ExecutionStudio(): JSX.Element {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    if (!projectId || !burndownSprintId) return;
+    void fetchSprintBurndown(projectId, burndownSprintId)
+      .then(setBurndown)
+      .catch(() => setBurndown(null));
+  }, [projectId, burndownSprintId]);
 
   const groups = useMemo(() => {
     const map = new Map<string, TaskDto[]>();
@@ -319,6 +357,47 @@ export function ExecutionStudio(): JSX.Element {
 
   // 3.10.14: kanban drag-and-drop reuses the lifecycle transition endpoint,
   // so gates (3.10.7) apply identically in every view.
+  async function handleRunAgent(): Promise<void> {
+    if (!projectId || agentBusy) return;
+    setAgentBusy(true);
+    try {
+      const input: Record<string, unknown> = {};
+      if (agentTaskId) input.taskId = agentTaskId;
+      const text = agentInput.trim();
+      if (text) {
+        input.title = text;
+        input.requirementText = text;
+        input.name = text;
+      }
+      if (agentCapacity.trim()) {
+        const cap = Number(agentCapacity);
+        if (!Number.isNaN(cap)) input.capacityHours = cap;
+      }
+      if (agentApproved) input.approved = true;
+      if (agentTool === "task.propose_update") {
+        input.patch = text ? { title: text } : { priority: "HIGH" };
+      }
+      const result = await invokeAgent(projectId, {
+        tool: agentTool,
+        mode: agentMode,
+        input,
+      });
+      setAgentResult(result);
+      setError(null);
+      void listAgentCalls(projectId)
+        .then(setAgentCalls)
+        .catch(() => undefined);
+      if (result.applied) void reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Agent run failed");
+      void listAgentCalls(projectId)
+        .then(setAgentCalls)
+        .catch(() => undefined);
+    } finally {
+      setAgentBusy(false);
+    }
+  }
+
   async function handleBoardDrop(target: TaskStatus): Promise<void> {
     const id = boardDragId;
     setBoardDragId(null);
@@ -464,6 +543,287 @@ export function ExecutionStudio(): JSX.Element {
               My Tasks
             </button>
           </div>
+        </div>
+
+        {/* 3.10.16: deterministic progress & delivery intelligence. */}
+        <div data-testid="progress-panel" className="mt-3 rounded border p-3">
+          <p className="font-medium">Progress</p>
+          {progress ? (
+            <div className="mt-2 space-y-2 text-sm">
+              <div className="grid grid-cols-3 gap-2" data-testid="progress-kpis">
+                <div className="rounded border p-2">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Completion
+                  </p>
+                  <p data-testid="progress-completion">
+                    {Math.round(progress.completionRate * 100)}% ({progress.doneTasks}/
+                    {progress.totalTasks - progress.cancelledTasks})
+                  </p>
+                </div>
+                <div className="rounded border p-2">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Weighted
+                  </p>
+                  <p data-testid="progress-weighted">
+                    {progress.weightedCompletionRate === null
+                      ? "n/a"
+                      : `${Math.round(progress.weightedCompletionRate * 100)}%`}
+                  </p>
+                </div>
+                <div className="rounded border p-2">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Remaining / WIP / Blocked
+                  </p>
+                  <p data-testid="progress-remaining">
+                    {progress.remainingTasks} / {progress.wipTasks} / {progress.blockedTasks}
+                  </p>
+                </div>
+                <div className="rounded border p-2">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Cycle / Lead (avg h)
+                  </p>
+                  <p data-testid="progress-cycle">
+                    {progress.avgCycleHours === null ? "n/a" : Math.round(progress.avgCycleHours)} /{" "}
+                    {progress.avgLeadHours === null ? "n/a" : Math.round(progress.avgLeadHours)}
+                  </p>
+                </div>
+                <div className="rounded border p-2">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Est vs actual cycle
+                  </p>
+                  <p data-testid="progress-est-actual">
+                    {Math.round(progress.estimatedHours)}h / {Math.round(progress.actualCycleHours)}
+                    h
+                  </p>
+                </div>
+                <div className="rounded border p-2">
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Throughput / week
+                  </p>
+                  <p data-testid="progress-throughput">
+                    {progress.throughputPerWeek === null
+                      ? "n/a"
+                      : progress.throughputPerWeek.toFixed(1)}
+                  </p>
+                </div>
+              </div>
+              {progress.throughputByWeek.length > 0 ? (
+                <div data-testid="progress-throughput-bars">
+                  {progress.throughputByWeek.map((w) => (
+                    <div key={w.weekStart} className="flex items-center gap-2">
+                      <span className="w-24 shrink-0 text-xs">{w.weekStart}</span>
+                      <span
+                        className="inline-block h-3 bg-sky-500"
+                        style={{ width: `${Math.max(2, w.count * 8)}px` }}
+                      />
+                      <span className="text-xs">{w.count}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {progress.sprintProgress.length > 0 ? (
+                <ul data-testid="progress-sprints" className="list-none space-y-0.5">
+                  {progress.sprintProgress.map((s) => (
+                    <li key={s.sprintId}>
+                      Sprint {s.sprintId.slice(0, 8)}: {s.doneTasks}/{s.totalTasks} done (
+                      {Math.round(s.progress * 100)}%)
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {progress.epicProgress.length > 0 ? (
+                <ul data-testid="progress-epics" className="list-none space-y-0.5">
+                  {progress.epicProgress.map((e) => (
+                    <li key={e.epicId}>
+                      Epic {e.epicId.slice(0, 8)}: {e.done}/{e.total} ({e.percent}%)
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div>
+                <label className="block">
+                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    Sprint burndown
+                  </span>
+                  <select
+                    data-testid="progress-burndown-sprint"
+                    value={burndownSprintId}
+                    onChange={(e) => setBurndownSprintId(e.target.value)}
+                    className="mt-0.5 rounded border px-2 py-1.5"
+                  >
+                    <option value="">Select sprint</option>
+                    {sprints.map((s) => (
+                      <option key={s.sprint.id} value={s.sprint.id}>
+                        {s.sprint.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {burndown ? (
+                  <div data-testid="progress-burndown" className="mt-1">
+                    {burndown.series.map((pt) => (
+                      <div key={pt.date} className="flex items-center gap-2">
+                        <span className="w-24 shrink-0 text-xs">{pt.date}</span>
+                        <span
+                          className="inline-block h-3 bg-emerald-500"
+                          style={{ width: `${Math.max(2, pt.remaining * 8)}px` }}
+                        />
+                        <span className="text-xs">
+                          {pt.remaining} left ({Math.round(pt.remainingHours)}h)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {progress.limitations.length > 0 ? (
+                <p
+                  data-testid="progress-limitations"
+                  className="text-xs"
+                  style={{ color: "var(--muted)" }}
+                >
+                  {progress.limitations.join(" ")}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              No progress data yet.
+            </p>
+          )}
+        </div>
+
+        {/* 3.10.15: AI execution agent — ASK reads, PLAN proposes, AGENT drafts. */}
+        <div data-testid="agent-panel" className="mt-3 rounded border p-3">
+          <p className="font-medium">Execution Agent</p>
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Mode
+              </span>
+              <select
+                data-testid="agent-mode"
+                value={agentMode}
+                onChange={(e) => setAgentMode(e.target.value as ExecutionAgentMode)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              >
+                {AGENT_MODE_VALUES.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Tool
+              </span>
+              <select
+                data-testid="agent-tool"
+                value={agentTool}
+                onChange={(e) => setAgentTool(e.target.value as ExecutionAgentTool)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              >
+                {AGENT_TOOL_VALUES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Task
+              </span>
+              <select
+                data-testid="agent-task-id"
+                value={agentTaskId}
+                onChange={(e) => setAgentTaskId(e.target.value)}
+                className="mt-0.5 rounded border px-2 py-1.5"
+              >
+                <option value="">—</option>
+                {tasks
+                  .filter((t) => !t.archivedAt)
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.key} — {t.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="block flex-1">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Input (title / requirement / sprint name)
+              </span>
+              <input
+                data-testid="agent-input"
+                value={agentInput}
+                onChange={(e) => setAgentInput(e.target.value)}
+                className="mt-0.5 w-full rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Capacity (h)
+              </span>
+              <input
+                data-testid="agent-capacity"
+                type="number"
+                min="0"
+                step="any"
+                value={agentCapacity}
+                onChange={(e) => setAgentCapacity(e.target.value)}
+                className="mt-0.5 w-24 rounded border px-2 py-1.5"
+              />
+            </label>
+            <label className="flex items-center gap-1 pb-1.5 text-xs">
+              <input
+                type="checkbox"
+                data-testid="agent-approved"
+                checked={agentApproved}
+                onChange={(e) => setAgentApproved(e.target.checked)}
+              />
+              I approve applying this change
+            </label>
+            <button
+              type="button"
+              data-testid="agent-run-button"
+              disabled={agentBusy}
+              onClick={() => void handleRunAgent()}
+              className="rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+            >
+              Run agent
+            </button>
+          </div>
+          {agentResult ? (
+            <div data-testid="agent-result" className="mt-2 rounded border px-2 py-1.5 text-xs">
+              <p>
+                {agentResult.summary}{" "}
+                <span style={{ color: "var(--muted)" }}>
+                  ({agentResult.tool} · {agentResult.mode} ·{" "}
+                  {agentResult.applied ? "applied" : "not applied"})
+                </span>
+              </p>
+              {agentResult.proposal ? (
+                <p className="mt-1">
+                  Proposal candidates: {agentResult.proposal.candidateKeys.join(", ") || "none"} ·{" "}
+                  {agentResult.proposal.committedHours}h committed
+                  {agentResult.proposal.risks.length
+                    ? ` · Risks: ${agentResult.proposal.risks.join("; ")}`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {agentCalls.length > 0 ? (
+            <ul data-testid="agent-history" className="mt-2 flex flex-col gap-0.5 text-xs">
+              {agentCalls.slice(0, 8).map((c) => (
+                <li key={c.id} style={{ color: "var(--muted)" }}>
+                  {c.tool} · {c.mode} · {c.status} · {c.createdAt.slice(0, 16).replace("T", " ")}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
 
         {/* 3.10.13: optional sprint planning/lifecycle. */}

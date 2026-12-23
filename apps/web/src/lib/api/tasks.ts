@@ -1,6 +1,9 @@
 import type {
   AddSprintTasksRequest,
+  AgentInvokeRequest,
+  AgentInvokeResult,
   BulkMoveRequest,
+  ExecutionAgentCallDto,
   CompleteSprintRequest,
   CreateFromArtifactRequest,
   CreateSprintRequest,
@@ -23,6 +26,8 @@ import type {
   TaskVerificationDto,
   TransitionTaskRequest,
   UpdateTaskRequest,
+  ProgressDashboard,
+  SprintBurndown,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -329,4 +334,28 @@ export function removeTasksFromSprint(
       body: JSON.stringify(input),
     },
   );
+}
+
+// --- AI execution agent (3.10.15) -------------------------------------------
+
+export function invokeAgent(
+  projectId: string,
+  input: AgentInvokeRequest,
+): Promise<AgentInvokeResult> {
+  return apiFetch<AgentInvokeResult>(`/projects/${projectId}/tasks/agent/invoke`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listAgentCalls(projectId: string): Promise<ExecutionAgentCallDto[]> {
+  return apiFetch<ExecutionAgentCallDto[]>(`/projects/${projectId}/tasks/agent/calls`);
+}
+
+export function getProgressDashboard(projectId: string): Promise<ProgressDashboard> {
+  return apiFetch<ProgressDashboard>(`/projects/${projectId}/tasks/progress`);
+}
+
+export function getSprintBurndown(projectId: string, sprintId: string): Promise<SprintBurndown> {
+  return apiFetch<SprintBurndown>(`/projects/${projectId}/tasks/progress/sprints/${sprintId}`);
 }

@@ -73,6 +73,10 @@ import {
   type TaskSourceLink,
   type TransitionTaskRequest,
   type UpdateTaskRequest,
+  computeProgressDashboard,
+  progressDashboardSchema,
+  computeSprintBurndown,
+  sprintBurndownSchema,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
@@ -515,6 +519,14 @@ export class TasksService {
         });
         if (!canvas || canvas.artifact.projectId !== projectId) throw notFound();
         return { title: canvas.artifact.title };
+      }
+      case "MILESTONE":
+      case "ROADMAP_ITEM": {
+        // 3.10.18: brain entities of the same kinds (ProductEntity.type).
+        const entity = await prisma.productEntity.findUnique({ where: { id: sourceId } });
+        if (!entity || entity.projectId !== projectId) throw notFound();
+        if (entity.type !== kind) throw notFound();
+        return { title: entity.title };
       }
     }
   }
@@ -1707,6 +1719,99 @@ export class TasksService {
       "sprint",
     );
     return this.sprintSummary(sprint);
+  }
+
+  async getProgressDashboard(userId: string, projectId: string, from?: string, to?: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const [rows, activities] = await Promise.all([
+      prisma.task.findMany({
+        where: { projectId, archivedAt: null },
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          estimateValue: true,
+          estimateUnit: true,
+          parentId: true,
+          sprintId: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.taskActivity.findMany({
+        where: { task: { projectId } },
+        select: { taskId: true, action: true, afterJson: true, createdAt: true },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+    const dash = computeProgressDashboard(
+      rows.map((r) => ({
+        id: r.id,
+        kind: r.kind as never,
+        status: r.status as never,
+        estimateValue: r.estimateValue,
+        estimateUnit: r.estimateUnit as never,
+        parentId: r.parentId,
+        sprintId: r.sprintId,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+      activities.map((a) => ({
+        taskId: a.taskId,
+        action: a.action,
+        afterJson: a.afterJson,
+        createdAt: a.createdAt.toISOString(),
+      })),
+      { from, to },
+    );
+    return progressDashboardSchema.parse(dash);
+  }
+
+  async getSprintBurndown(userId: string, projectId: string, sprintId: string) {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const sprint = await this.loadSprint(projectId, sprintId);
+    const rows = await prisma.task.findMany({
+      where: { projectId, sprintId },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        estimateValue: true,
+        estimateUnit: true,
+        parentId: true,
+        sprintId: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    const activities = await prisma.taskActivity.findMany({
+      where: { task: { projectId, sprintId } },
+      select: { taskId: true, action: true, afterJson: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    const burn = computeSprintBurndown(
+      sprint.id,
+      sprint.startDate ? sprint.startDate.toISOString() : new Date(0).toISOString(),
+      sprint.endDate ? sprint.endDate.toISOString() : new Date().toISOString(),
+      rows.map((r) => ({
+        id: r.id,
+        kind: r.kind as never,
+        status: r.status as never,
+        estimateValue: r.estimateValue,
+        estimateUnit: r.estimateUnit as never,
+        parentId: r.parentId,
+        sprintId: r.sprintId,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+      activities.map((a) => ({
+        taskId: a.taskId,
+        action: a.action,
+        afterJson: a.afterJson,
+        createdAt: a.createdAt.toISOString(),
+      })),
+    );
+    return sprintBurndownSchema.parse(burn);
   }
 }
 

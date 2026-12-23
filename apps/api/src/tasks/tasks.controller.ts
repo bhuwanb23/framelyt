@@ -15,6 +15,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   addSprintTasksRequestSchema,
+  agentInvokeRequestSchema,
   bulkMoveRequestSchema,
   completeSprintRequestSchema,
   createSprintRequestSchema,
@@ -32,6 +33,9 @@ import {
   updateTaskRequestSchema,
   updateWorkflowRequestSchema,
   type AddSprintTasksRequest,
+  type AgentInvokeRequest,
+  type AgentInvokeResult,
+  type ExecutionAgentCallDto,
   type BulkMoveRequest,
   type CompleteSprintRequest,
   type CreateSprintRequest,
@@ -61,6 +65,7 @@ import {
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { ExecutionAgentService } from "./execution-agent.service.js";
 import { TasksService } from "./tasks.service.js";
 
 /**
@@ -74,7 +79,10 @@ import { TasksService } from "./tasks.service.js";
 @UseGuards(AuthGuard)
 @Controller()
 export class TasksController {
-  constructor(@Inject(TasksService) private readonly tasks: TasksService) {}
+  constructor(
+    @Inject(TasksService) private readonly tasks: TasksService,
+    @Inject(ExecutionAgentService) private readonly agent: ExecutionAgentService,
+  ) {}
 
   @Post("projects/:projectId/tasks")
   @ApiOperation({ summary: "Create a task (member+)" })
@@ -317,6 +325,27 @@ export class TasksController {
     return this.tasks.getCapacity(req.user?.id ?? "", projectId);
   }
 
+  @Get("projects/:projectId/tasks/progress")
+  @ApiOperation({ summary: "Deterministic progress dashboard (rates, throughput, cycle/lead)" })
+  progress(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    return this.tasks.getProgressDashboard(req.user?.id ?? "", projectId, from, to);
+  }
+
+  @Get("projects/:projectId/tasks/progress/sprints/:sprintId")
+  @ApiOperation({ summary: "Sprint burndown series reconstructed from activities" })
+  sprintBurndown(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("sprintId") sprintId: string,
+  ) {
+    return this.tasks.getSprintBurndown(req.user?.id ?? "", projectId, sprintId);
+  }
+
   @Get("tasks/:id/assignment-suggestions")
   @ApiOperation({ summary: "Explainable assignment suggestions for a task" })
   assignmentSuggestions(
@@ -463,5 +492,26 @@ export class TasksController {
     @Body(new ZodValidationPipe(addSprintTasksRequestSchema)) body: AddSprintTasksRequest,
   ): Promise<SprintSummaryDto> {
     return this.tasks.removeTasksFromSprint(req.user?.id ?? "", projectId, sprintId, body);
+  }
+
+  // --- AI execution agent (3.10.15) -----------------------------------------
+
+  @Post("projects/:projectId/tasks/agent/invoke")
+  @ApiOperation({ summary: "Invoke an execution agent tool under ASK/PLAN/AGENT mode" })
+  invokeAgent(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(agentInvokeRequestSchema)) body: AgentInvokeRequest,
+  ): Promise<AgentInvokeResult> {
+    return this.agent.invoke(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:projectId/tasks/agent/calls")
+  @ApiOperation({ summary: "Recent agent invocations for this project" })
+  listAgentCalls(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+  ): Promise<ExecutionAgentCallDto[]> {
+    return this.agent.listCalls(req.user?.id ?? "", projectId);
   }
 }

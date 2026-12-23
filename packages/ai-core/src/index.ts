@@ -359,6 +359,25 @@ export class TestAiProvider implements AiProvider {
           ];
       payload = { tasks: [...base, ...rest] };
     }
+    // 3.10.15: deterministic fake execution-agent summary. Counts arrive in
+    // the prompt as key=value stats; the reply is derived from them only.
+    if (source.includes("EXECUTION_AGENT_SUMMARY_JSON_REQUEST")) {
+      const num = (label: string) => Number(source.match(new RegExp(`${label}=(\\d+)`))?.[1] ?? 0);
+      const total = num("total");
+      const done = num("done");
+      const blocked = num("blocked");
+      const ready = num("ready");
+      payload = {
+        summary: `Execution summary: ${done} of ${total} tasks complete (${total ? Math.round((done / total) * 100) : 0}%). ${blocked} blocked, ${ready} ready.`,
+        bullets: [
+          total === 0
+            ? "No tasks recorded for this scope yet."
+            : `${done} completed, ${total - done} remaining.`,
+          blocked > 0 ? `${blocked} task(s) blocked — review blockers first.` : "No blocked tasks.",
+          ready > 0 ? `${ready} task(s) ready for execution.` : "Nothing ready right now.",
+        ],
+      };
+    }
     if (source.includes("CANVAS_CRITIQUE_JSON_REQUEST")) {
       const ids = [...source.matchAll(/Element\s+(\S+)\s+\[/g)].map((m) => m[1] ?? "");
       const first = ids[0] ?? "unknown";
