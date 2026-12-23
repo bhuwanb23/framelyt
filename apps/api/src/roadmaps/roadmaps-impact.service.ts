@@ -324,7 +324,14 @@ export class RoadmapsImpactService {
         .map((l) => items.get(l.sourceId))
         .filter((i): i is ItemInfo => i !== undefined && i.roadmapId !== null);
       for (const item of linkedItems) {
-        if (lifecycle === "OUT_OF_SCOPE" || lifecycle === "REJECTED") {
+        // Removed-from-scope in 3.8 lifecycle terms: SUPERSEDED/ARCHIVED
+        // (OUT_OF_SCOPE/REJECTED kept for forward compatibility).
+        if (
+          lifecycle === "OUT_OF_SCOPE" ||
+          lifecycle === "REJECTED" ||
+          lifecycle === "SUPERSEDED" ||
+          lifecycle === "ARCHIVED"
+        ) {
           suggestions.push({
             type: "REVIEW_SCOPE",
             itemId: item.id,

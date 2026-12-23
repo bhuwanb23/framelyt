@@ -182,6 +182,8 @@ model Project {
   roadmapSavedViews RoadmapSavedView[]
   roadmapScenarios RoadmapScenario[]
   roadmapRisks RoadmapRisk[]
+  roadmapBaselines RoadmapBaseline[]
+  roadmapApprovalRequests RoadmapApprovalRequest[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -223,6 +225,8 @@ model ProductEntity {
   roadmapRevisions RoadmapRevision[] @relation("RoadmapRevisions")
   roadmapScenarios RoadmapScenario[] @relation("RoadmapScenarios")
   roadmapRisks RoadmapRisk[] @relation("RoadmapRisks")
+  roadmapBaselines RoadmapBaseline[] @relation("RoadmapBaselines")
+  roadmapApprovalRequests RoadmapApprovalRequest[] @relation("RoadmapApprovalRequests")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1466,6 +1470,50 @@ model RoadmapRisk {
   @@index([roadmapId])
   @@index([projectId])
   @@map("roadmap_risks")
+}
+
+// Stage 3.9.18: immutable named roadmap baselines (snapshotJson holds
+// roadmap payload + item payloads + edges + links at capture time).
+model RoadmapBaseline {
+  id           String   @id @default(cuid())
+  roadmapId    String
+  projectId    String
+  name         String
+  status       String   @default("ACTIVE")
+  snapshotJson String   @default("{}")
+  itemCount    Int      @default(0)
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapBaselines", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_baselines")
+}
+
+// Stage 3.9.18: roadmap approval requests with a decide flow.
+model RoadmapApprovalRequest {
+  id           String    @id @default(cuid())
+  roadmapId    String
+  projectId    String
+  status       String    @default("PENDING")
+  note         String?
+  requestedById String
+  decidedById  String?
+  decisionNote String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapApprovalRequests", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_approval_requests")
 }
 
 model RequirementBaseline {

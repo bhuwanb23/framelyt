@@ -12,6 +12,17 @@ import { isoDateStringSchema } from "./scheduling.js";
 export const roadmapPlanningHorizonSchema = z.enum(["QUARTER", "HALF_YEAR", "YEAR", "CUSTOM"]);
 export type RoadmapPlanningHorizon = z.infer<typeof roadmapPlanningHorizonSchema>;
 
+/** Stage 3.9.18 roadmap lifecycle (payload-carried; legacy rows read ACTIVE). */
+export const roadmapLifecycleStatusSchema = z.enum([
+  "DRAFT",
+  "IN_REVIEW",
+  "APPROVED",
+  "ACTIVE",
+  "SUPERSEDED",
+  "ARCHIVED",
+]);
+export type RoadmapLifecycleStatus = z.infer<typeof roadmapLifecycleStatusSchema>;
+
 export const roadmapItemTypeSchema = z.enum([
   "INITIATIVE",
   "FEATURE",
@@ -71,6 +82,7 @@ export const roadmapDtoSchema = z
     title: z.string().trim().min(1).max(300),
     description: z.string().trim().max(4000).nullable(),
     planningHorizon: roadmapPlanningHorizonSchema.nullable(),
+    lifecycleStatus: roadmapLifecycleStatusSchema,
     ownerId: idSchema.nullable(),
     templateKey: z.string().trim().max(80).nullable(),
     ...dtoBase,

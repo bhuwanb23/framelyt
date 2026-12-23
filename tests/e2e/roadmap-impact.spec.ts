@@ -38,7 +38,7 @@ interface ImpactReport {
   suggestions: Array<{ type: string; itemId: string | null; requirementId: string | null }>;
 }
 
-test("roadmap impact: OUT_OF_SCOPE report names item+milestone, stale flags, schedule delta, canonical untouched, panel UI", async ({
+test("roadmap impact: SUPERSEDED report names item+milestone, stale flags, schedule delta, canonical untouched, panel UI", async ({
   page,
   request,
 }) => {
@@ -168,11 +168,12 @@ test("roadmap impact: OUT_OF_SCOPE report names item+milestone, stale flags, sch
       version: number;
     }
   ).version;
+  // "Removed from MVP scope" in 3.8 lifecycle terms: APPROVED -> SUPERSEDED.
   const oosRes = await request.patch(`${API}/requirements/${reqId}`, {
     headers,
-    data: { lifecycle: "OUT_OF_SCOPE", expectedVersion: 4 },
+    data: { lifecycle: "SUPERSEDED", expectedVersion: 4 },
   });
-  expect(oosRes.status(), "OUT_OF_SCOPE walk").toBe(200);
+  expect(oosRes.status(), "SUPERSEDED walk").toBe(200);
 
   const report2 = (await (
     await request.get(`${API}/requirements/${reqId}/roadmap-impact`, { headers })

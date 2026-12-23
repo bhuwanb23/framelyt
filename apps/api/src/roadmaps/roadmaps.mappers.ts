@@ -102,6 +102,13 @@ export function toRoadmapDto(row: RoadmapEntityRow): RoadmapDto {
     title: row.title,
     description: stringOrNull(p.description),
     planningHorizon: pickNullable(p.planningHorizon, HORIZONS),
+    // Stage 3.9.18: payload lifecycle; legacy rows (pre-3.9.18) read ACTIVE
+    // unless the entity itself is archived.
+    lifecycleStatus: pick(
+      p.lifecycleStatus,
+      ["DRAFT", "IN_REVIEW", "APPROVED", "ACTIVE", "SUPERSEDED", "ARCHIVED"] as const,
+      row.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
+    ),
     ownerId: stringOrNull(p.ownerId),
     templateKey: stringOrNull(p.templateKey),
     ...dtoBase(row),

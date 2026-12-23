@@ -1,5 +1,4 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { prisma } from "@onesource/database";
 import {
   roadmapAgentAddItemInputSchema,
   roadmapAgentAnalyzeDependenciesInputSchema,
@@ -20,6 +19,7 @@ import {
   type RoadmapAgentTool,
 } from "@onesource/shared";
 import { RoadmapsDependenciesService } from "./roadmaps-dependencies.service.js";
+import { RoadmapsLifecycleService } from "./roadmaps-lifecycle.service.js";
 import { RoadmapsRisksService } from "./roadmaps-risks.service.js";
 import { RoadmapsScenariosService } from "./roadmaps-scenarios.service.js";
 import { RoadmapsSchedulingService } from "./roadmaps-scheduling.service.js";
@@ -56,25 +56,6 @@ function parseToolInput<T>(tool: string, schema: ToolSchema<T>, input: unknown):
   return parsed.data;
 }
 
-async function writeAudit(
-  actorId: string,
-  action: string,
-  entityId: string,
-  workspaceId: string,
-  metadata: Record<string, unknown> = {},
-): Promise<void> {
-  await prisma.auditEvent.create({
-    data: {
-      action,
-      entity: "roadmap",
-      entityId,
-      workspaceId,
-      actorId,
-      metadata: JSON.stringify(metadata),
-    },
-  });
-}
-
 const toTimestamp = (isoDate: string): string =>
   isoDate.includes("T") ? isoDate : `${isoDate}T00:00:00.000Z`;
 
@@ -86,6 +67,7 @@ export class RoadmapsAgentService {
     @Inject(RoadmapsSchedulingService) private readonly scheduling: RoadmapsSchedulingService,
     @Inject(RoadmapsScenariosService) private readonly scenarios: RoadmapsScenariosService,
     @Inject(RoadmapsRisksService) private readonly risks: RoadmapsRisksService,
+    @Inject(RoadmapsLifecycleService) private readonly lifecycle: RoadmapsLifecycleService,
   ) {}
 
   async run(
@@ -227,10 +209,9 @@ export class RoadmapsAgentService {
       }
       case "roadmap.request_review": {
         const parsed = parseToolInput(tool, roadmapAgentRequestReviewInputSchema, raw);
-        const roadmap = await this.roadmaps.getRoadmap(userId, roadmapId);
-        await writeAudit(userId, "roadmap.review.requested", roadmapId, roadmap.workspaceId, {
-          note: parsed.note ?? null,
-        });
+        // Stage 3.9.18: creates a real PENDING approval request (and
+        // moves DRAFT→IN_REVIEW); the REQUESTED receipt shape is kept.
+        await this.lifecycle.requestReview(userId, roadmapId, parsed.note);
         result = roadmapAgentRequestReviewOutputSchema.parse({
           roadmapId,
           status: "REQUESTED",

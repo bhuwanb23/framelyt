@@ -183,7 +183,14 @@ export class RoadmapsRisksService {
             : req?.status === "ARCHIVED"
               ? "ARCHIVED"
               : "DRAFT";
-      const description = typeof p.description === "string" ? p.description : "";
+      // Requirement text lives in payload.statement (DTO description
+      // derives from it); fall back to a literal description key.
+      const description =
+        typeof p.statement === "string"
+          ? p.statement
+          : typeof p.description === "string"
+            ? p.description
+            : "";
       return {
         itemId: l.sourceId,
         requirementId: l.targetId,
