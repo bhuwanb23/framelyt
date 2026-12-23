@@ -58,6 +58,12 @@ export interface DetectedRoadmapRisk {
   mitigation: string;
 }
 
+export interface RiskStaleLink {
+  itemId: string;
+  requirementId: string;
+  requirementTitle: string;
+}
+
 export interface RiskEngineInput {
   items: RiskEngineItem[];
   edges: RiskEngineEdge[];
@@ -65,6 +71,8 @@ export interface RiskEngineInput {
   capacityWarnings: string[];
   overAllocated: RiskOverAllocatedRow[];
   requirementLinks: RiskRequirementLink[];
+  /** Stage 3.9.17: IMPLEMENTS links older than the requirement's last change. */
+  staleLinks: RiskStaleLink[];
   roadmapHypothetical: boolean;
   roadmapTitle: string;
 }
@@ -87,6 +95,8 @@ const MITIGATIONS: Record<string, string> = {
     "Name an owner for the blocking item and agree an external commitment date with the owning team.",
   UNVALIDATED_ASSUMPTION:
     "Validate the roadmap's assumptions with stakeholders before treating dates as commitments.",
+  STALE_LINK:
+    "Re-verify the item against the latest requirement version, then re-link or update the item to match.",
 };
 
 function mitigationFor(category: string): string {
@@ -272,6 +282,20 @@ export function computeRisks(input: RiskEngineInput): DetectedRoadmapRisk[] {
       evidenceItemIds: [conflict.itemId],
       evidenceRequirementIds: [],
       mitigation: mitigationFor("SCHEDULE_CONFLICT"),
+    });
+  }
+
+  for (const stale of input.staleLinks) {
+    const item = byId.get(stale.itemId);
+    risks.push({
+      riskKey: `STALE_LINK:${stale.itemId}:${stale.requirementId}`,
+      category: "STALE_LINK",
+      severity: "MEDIUM",
+      title: `Stale link: ${item?.title ?? stale.itemId}`,
+      message: `"${item?.title ?? stale.itemId}" was linked to "${stale.requirementTitle}" before its latest change; the item may no longer match the requirement.`,
+      evidenceItemIds: [stale.itemId],
+      evidenceRequirementIds: [stale.requirementId],
+      mitigation: mitigationFor("STALE_LINK"),
     });
   }
 

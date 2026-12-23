@@ -297,6 +297,7 @@ export class RoadmapsService {
     setOrDelete(base, "committedDate", input.committedDate);
     setOrDelete(base, "dateConfidence", input.dateConfidence);
     setOrDelete(base, "prioritization", input.prioritization);
+    setOrDelete(base, "taskRefs", input.taskRefs);
     const payload = parseEntityPayload("ROADMAP_ITEM", base);
     const row = await prisma.productEntity.create({
       data: {
@@ -414,6 +415,7 @@ export class RoadmapsService {
       }));
     }
     setOrDelete(merged, "prioritization", input.prioritization);
+    setOrDelete(merged, "taskRefs", input.taskRefs);
     const planningStatus = input.planningStatus ?? current.planningStatus;
     const payload = parseEntityPayload("ROADMAP_ITEM", merged);
     const result = await prisma.productEntity.updateMany({

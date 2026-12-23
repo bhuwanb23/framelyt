@@ -6,12 +6,14 @@ import type {
   RoadmapLinkDto,
   RoadmapLinkTarget,
   RoadmapLinkType,
+  RoadmapTaskRef,
 } from "@onesource/shared";
 import {
   createRoadmapLink,
   deleteRoadmapLink,
   listRoadmapLinkTargets,
   listRoadmapLinks,
+  updateRoadmapItem,
 } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
@@ -67,10 +69,21 @@ export function RoadmapsItemLinksPanel({
     else setLinks([]);
   }, [item, loadLinks]);
 
+  const [refProvider, setRefProvider] = useState<"internal" | "external">("internal");
+  const [refExternalId, setRefExternalId] = useState("");
+  const [refTitle, setRefTitle] = useState("");
+  const [refUrl, setRefUrl] = useState("");
+
   const eligibleTargets = targets.filter((t) => {
     if (linkType === "IMPLEMENTS") return t.type === "REQUIREMENT";
     if (linkType === "CONTRIBUTES_TO") return t.type === "GOAL";
-    return true;
+    // Stage 3.9.16: RELATES_TO spans requirements, goals, decisions, opportunities.
+    return (
+      t.type === "REQUIREMENT" ||
+      t.type === "GOAL" ||
+      t.type === "DECISION" ||
+      t.type === "OPPORTUNITY"
+    );
   });
 
   const progress = (() => {
@@ -209,6 +222,112 @@ export function RoadmapsItemLinksPanel({
           >
             Add link
           </button>
+
+          <div
+            style={{
+              borderTop: "1px solid var(--border, #e4e4e7)",
+              paddingTop: 8,
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+            }}
+          >
+            <strong className="text-sm">Task references</strong>
+            <ul className="flex flex-col gap-1">
+              {(item.taskRefs ?? []).map((ref, idx) => (
+                <li key={idx} className="flex gap-2" style={{ alignItems: "center" }}>
+                  <span className="text-sm">
+                    {ref.provider} · {ref.externalId}
+                    {ref.title ? ` · ${ref.title}` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-sm font-semibold"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await updateRoadmapItem(item.id, {
+                          taskRefs: (item.taskRefs ?? []).filter((_, i) => i !== idx),
+                          expectedVersion: item.version,
+                        });
+                      })
+                    }
+                  >
+                    Remove task ref {ref.externalId}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {(item.taskRefs ?? []).length === 0 ? (
+              <p className="text-sm" style={{ color: "var(--muted)" }}>
+                No task references yet.
+              </p>
+            ) : null}
+            <label className="text-sm" style={{ color: "var(--muted)" }}>
+              Provider
+              <select
+                aria-label="Task ref provider"
+                style={inputStyle}
+                value={refProvider}
+                onChange={(e) => setRefProvider(e.target.value as "internal" | "external")}
+              >
+                <option value="internal">internal</option>
+                <option value="external">external</option>
+              </select>
+            </label>
+            <label className="text-sm" style={{ color: "var(--muted)" }}>
+              External ID
+              <input
+                aria-label="Task ref external ID"
+                style={inputStyle}
+                value={refExternalId}
+                onChange={(e) => setRefExternalId(e.target.value)}
+                placeholder="task-123 or GH-42"
+              />
+            </label>
+            <label className="text-sm" style={{ color: "var(--muted)" }}>
+              Title (optional)
+              <input
+                aria-label="Task ref title"
+                style={inputStyle}
+                value={refTitle}
+                onChange={(e) => setRefTitle(e.target.value)}
+              />
+            </label>
+            <label className="text-sm" style={{ color: "var(--muted)" }}>
+              URL (optional)
+              <input
+                aria-label="Task ref URL"
+                style={inputStyle}
+                value={refUrl}
+                onChange={(e) => setRefUrl(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="text-sm font-semibold"
+              disabled={busy || !refExternalId.trim()}
+              onClick={() =>
+                void run(async () => {
+                  const ref: RoadmapTaskRef = {
+                    provider: refProvider,
+                    externalId: refExternalId.trim(),
+                    ...(refTitle.trim() ? { title: refTitle.trim() } : {}),
+                    ...(refUrl.trim() ? { url: refUrl.trim() } : {}),
+                  };
+                  await updateRoadmapItem(item.id, {
+                    taskRefs: [...(item.taskRefs ?? []), ref],
+                    expectedVersion: item.version,
+                  });
+                  setRefExternalId("");
+                  setRefTitle("");
+                  setRefUrl("");
+                })
+              }
+            >
+              Add task ref
+            </button>
+          </div>
         </>
       )}
     </section>

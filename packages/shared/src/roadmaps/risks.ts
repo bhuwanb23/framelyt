@@ -18,6 +18,8 @@ export const roadmapRiskCategorySchema = z.enum([
   "MISSING_OWNERSHIP",
   "EXTERNAL_BLOCKER",
   "UNVALIDATED_ASSUMPTION",
+  // Stage 3.9.17: link predates the requirement's latest change.
+  "STALE_LINK",
 ]);
 export type RoadmapRiskCategory = z.infer<typeof roadmapRiskCategorySchema>;
 

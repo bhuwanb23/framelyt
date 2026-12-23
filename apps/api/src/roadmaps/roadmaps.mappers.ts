@@ -1,9 +1,11 @@
 import {
   roadmapPrioritizationSchema,
+  roadmapTaskRefSchema,
   type RoadmapDto,
   type RoadmapItemDto,
   type RoadmapPlanningHorizon,
   type RoadmapPrioritization,
+  type RoadmapTaskRef,
 } from "@onesource/shared";
 
 /**
@@ -106,6 +108,12 @@ export function toRoadmapDto(row: RoadmapEntityRow): RoadmapDto {
   } as RoadmapDto;
 }
 
+function taskRefsOf(value: unknown): RoadmapTaskRef[] {
+  if (!Array.isArray(value)) return [];
+  const parsed = roadmapTaskRefSchema.array().max(50).safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
+
 function prioritizationOf(value: unknown): RoadmapPrioritization | null {
   const parsed = roadmapPrioritizationSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -141,6 +149,7 @@ export function toRoadmapItemDto(
     dateApproved: p.dateApproved === true,
     readinessCriteria: readinessCriteria(p.readinessCriteria),
     prioritization: prioritizationOf(p.prioritization),
+    taskRefs: taskRefsOf(p.taskRefs),
     dependencyIds: links.dependencyIds,
     requirementIds: links.requirementIds,
     goalIds: links.goalIds,

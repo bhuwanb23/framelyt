@@ -78,6 +78,22 @@ export const roadmapDtoSchema = z
   .strict();
 export type RoadmapDto = z.infer<typeof roadmapDtoSchema>;
 
+/**
+ * Stage 3.9.16: roadmap item → task reference contract. Task
+ * Management is its own (future) feature; 3.9 only freezes the stable
+ * reference shape so items can point at internal/external tasks
+ * without a duplicated execution system.
+ */
+export const roadmapTaskRefSchema = z
+  .object({
+    provider: z.enum(["internal", "external"]),
+    externalId: z.string().trim().min(1).max(200),
+    title: z.string().trim().max(300).optional(),
+    url: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type RoadmapTaskRef = z.infer<typeof roadmapTaskRefSchema>;
+
 export const roadmapItemDtoSchema = z
   .object({
     id: idSchema,
@@ -100,6 +116,8 @@ export const roadmapItemDtoSchema = z
     dateApproved: z.boolean(),
     readinessCriteria: z.array(readinessCriterionSchema).max(50),
     prioritization: roadmapPrioritizationSchema.nullable(),
+    /** Task references (3.9.16 contract; empty when none recorded). */
+    taskRefs: z.array(roadmapTaskRefSchema).max(50),
     /** Derived from Relationship rows (Wave D writes; read view from Wave A is []). */
     dependencyIds: z.array(idSchema).max(500),
     /** Derived requirement links (Wave C); empty until linked. */
@@ -170,6 +188,7 @@ export const createRoadmapItemInputSchema = z
     committedDate: timestampSchema.optional(),
     dateConfidence: dateConfidenceSchema.optional(),
     prioritization: roadmapPrioritizationSchema.optional(),
+    taskRefs: z.array(roadmapTaskRefSchema).max(50).optional(),
   })
   .strict();
 export type CreateRoadmapItemInput = z.infer<typeof createRoadmapItemInputSchema>;
@@ -193,6 +212,7 @@ export const updateRoadmapItemInputSchema = z
     dateApproved: z.boolean().optional(),
     readinessCriteria: z.array(readinessCriterionSchema).max(50).optional(),
     prioritization: roadmapPrioritizationSchema.nullable().optional(),
+    taskRefs: z.array(roadmapTaskRefSchema).max(50).nullable().optional(),
     expectedVersion: z.number().int().min(1),
   })
   .strict();

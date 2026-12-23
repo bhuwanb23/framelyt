@@ -31,7 +31,7 @@ export type RoadmapLinkDto = z.infer<typeof roadmapLinkDtoSchema>;
 export const roadmapLinkTargetSchema = z
   .object({
     id: idSchema,
-    type: z.enum(["REQUIREMENT", "GOAL"]),
+    type: z.enum(["REQUIREMENT", "GOAL", "DECISION", "OPPORTUNITY"]),
     title: z.string().trim().max(300),
     key: z.string().trim().max(24).nullable(),
   })

@@ -18,6 +18,7 @@ import {
   roadmapItemStatusSchema,
   roadmapItemTypeSchema,
   roadmapPlanningHorizonSchema,
+  roadmapTaskRefSchema,
 } from "./roadmaps/core.js";
 import { roadmapPrioritizationSchema } from "./roadmaps/prioritization.js";
 
@@ -183,6 +184,7 @@ export const roadmapItemPayloadSchema = z
     dateApproved: z.boolean().optional(),
     readinessCriteria: z.array(readinessCriterionSchema).max(50).optional(),
     prioritization: roadmapPrioritizationSchema.optional(),
+    taskRefs: z.array(roadmapTaskRefSchema).max(50).optional(),
   })
   .strict();
 

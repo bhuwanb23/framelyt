@@ -173,7 +173,16 @@ export class RoadmapsRisksService {
     const requirementLinks = linkRows.map((l) => {
       const req = reqById.get(l.targetId);
       const p = req ? parsePayload(req.payloadJson) : {};
-      const lifecycle = typeof p.lifecycleStatus === "string" ? p.lifecycleStatus : null;
+      // Requirement lifecycle lives in payload.lifecycle (not *Status);
+      // legacy fallback mirrors the requirements mapper.
+      const lifecycle =
+        typeof p.lifecycle === "string"
+          ? p.lifecycle
+          : req?.status === "ACTIVE"
+            ? "APPROVED"
+            : req?.status === "ARCHIVED"
+              ? "ARCHIVED"
+              : "DRAFT";
       const description = typeof p.description === "string" ? p.description : "";
       return {
         itemId: l.sourceId,
@@ -181,6 +190,16 @@ export class RoadmapsRisksService {
         lifecycleStatus: lifecycle,
         hasDescription: description.trim().length > 0,
       };
+    });
+
+    // Stage 3.9.17: an IMPLEMENTS link created before the requirement's
+    // latest update is stale — the item was scoped against older text.
+    const staleLinks = linkRows.flatMap((l) => {
+      const req = reqById.get(l.targetId);
+      if (!req) return [];
+      return req.updatedAt > l.createdAt
+        ? [{ itemId: l.sourceId, requirementId: l.targetId, requirementTitle: req.title }]
+        : [];
     });
 
     const earliestStart = itemRows
@@ -251,6 +270,7 @@ export class RoadmapsRisksService {
       capacityWarnings,
       overAllocated,
       requirementLinks,
+      staleLinks,
       roadmapHypothetical: roadmapPayload.hypothetical === true,
       roadmapTitle: roadmap.title,
     });

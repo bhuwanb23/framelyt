@@ -30,6 +30,8 @@ import type {
   RoadmapAgentPlanOutput,
   RoadmapAgentRunInput,
   RoadmapAgentRunOutput,
+  RoadmapImpactPreviewInput,
+  RoadmapImpactReport,
   SimulateRoadmapScenarioInput,
   SimulateRoadmapScenarioOutput,
   UpdateRoadmapScenarioInput,
@@ -387,4 +389,15 @@ export function planRoadmapAgent(
   input: RoadmapAgentPlanInput,
 ): Promise<RoadmapAgentPlanOutput> {
   return apiFetch<RoadmapAgentPlanOutput>(`/roadmaps/${roadmapId}/agent/plan`, json(input));
+}
+
+export function previewRoadmapImpact(
+  roadmapId: string,
+  input: RoadmapImpactPreviewInput,
+): Promise<RoadmapImpactReport> {
+  return apiFetch<RoadmapImpactReport>(`/roadmaps/${roadmapId}/impact-preview`, json(input));
+}
+
+export function getRequirementRoadmapImpact(requirementId: string): Promise<RoadmapImpactReport> {
+  return apiFetch<RoadmapImpactReport>(`/requirements/${requirementId}/roadmap-impact`);
 }

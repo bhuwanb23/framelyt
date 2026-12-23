@@ -21,10 +21,13 @@ import { parsePayload } from "./roadmaps.mappers.js";
 
 const LINK_TYPES: RoadmapLinkType[] = ["IMPLEMENTS", "CONTRIBUTES_TO", "RELATES_TO"];
 
+// Stage 3.9.16 (§20 boundary): items link to requirements, goals, and
+// decisions through the Product Brain; OPPORTUNITY (Ideation) is the
+// fourth RELATES_TO flavor. IMPLEMENTS/CONTRIBUTES_TO stay strict.
 const TARGET_TYPES: Record<RoadmapLinkType, string[]> = {
   IMPLEMENTS: ["REQUIREMENT"],
   CONTRIBUTES_TO: ["GOAL"],
-  RELATES_TO: ["REQUIREMENT", "GOAL"],
+  RELATES_TO: ["REQUIREMENT", "GOAL", "DECISION", "OPPORTUNITY"],
 };
 
 async function writeAudit(
@@ -163,7 +166,7 @@ export class RoadmapsLinksService {
   async listLinkTargets(userId: string, projectId: string): Promise<RoadmapLinkTarget[]> {
     await this.authz.assertProjectAccess(userId, projectId);
     const rows = await prisma.productEntity.findMany({
-      where: { projectId, type: { in: ["REQUIREMENT", "GOAL"] } },
+      where: { projectId, type: { in: ["REQUIREMENT", "GOAL", "DECISION", "OPPORTUNITY"] } },
       orderBy: { createdAt: "asc" },
       take: 500,
     });
@@ -171,7 +174,7 @@ export class RoadmapsLinksService {
       const payload = parsePayload(row.payloadJson);
       return {
         id: row.id,
-        type: row.type as "REQUIREMENT" | "GOAL",
+        type: row.type as "REQUIREMENT" | "GOAL" | "DECISION" | "OPPORTUNITY",
         title: row.title,
         key: typeof payload.key === "string" ? payload.key : null,
       };
