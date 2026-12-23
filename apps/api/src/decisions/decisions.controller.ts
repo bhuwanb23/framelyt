@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   Param,
@@ -12,24 +13,39 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  compareAlternativesInputSchema,
   confirmDecisionCaptureInputSchema,
+  createDecisionEvidenceInputSchema,
   createDecisionRecordInputSchema,
   decisionListQuerySchema,
+  explainDecisionInputSchema,
   extractDecisionsInputSchema,
+  updateDecisionEvidenceInputSchema,
   updateDecisionRecordInputSchema,
+  type CompareAlternativesInput,
+  type CompareAlternativesOutput,
+  type CreateDecisionEvidenceInput,
+  type DecisionEvidenceDto,
+  type DecisionProvenance,
   type ConfirmDecisionCaptureInput,
   type ConfirmDecisionCaptureResult,
   type CreateDecisionRecordInput,
   type DecisionDto,
   type DecisionListQuery,
   type DecisionRevisionDto,
+  type ExplainDecisionInput,
+  type ExplainDecisionResult,
   type ExtractDecisionsInput,
   type ExtractDecisionsOutput,
+  type UpdateDecisionEvidenceInput,
   type UpdateDecisionRecordInput,
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { DecisionsAnalysisService } from "./decisions-analysis.service.js";
 import { DecisionsCaptureService } from "./decisions-capture.service.js";
+import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
+import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
 
 /** Stage 3.11.2: decision records (hybrid ProductEntity domain). */
@@ -41,6 +57,9 @@ export class DecisionsController {
   constructor(
     @Inject(DecisionsService) private readonly decisions: DecisionsService,
     @Inject(DecisionsCaptureService) private readonly capture: DecisionsCaptureService,
+    @Inject(DecisionsAnalysisService) private readonly analysis: DecisionsAnalysisService,
+    @Inject(DecisionsTradeoffService) private readonly tradeoff: DecisionsTradeoffService,
+    @Inject(DecisionsEvidenceService) private readonly evidence: DecisionsEvidenceService,
   ) {}
 
   @Post("projects/:id/decisions")
@@ -102,6 +121,83 @@ export class DecisionsController {
     body: ConfirmDecisionCaptureInput,
   ): Promise<ConfirmDecisionCaptureResult> {
     return this.capture.confirm(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("decisions/:id/explain")
+  @ApiOperation({
+    summary: "Explain a recorded decision from its rationale/evidence/history (read-gated)",
+  })
+  explainDecision(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(explainDecisionInputSchema)) body: ExplainDecisionInput,
+  ): Promise<ExplainDecisionResult> {
+    return this.analysis.explain(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Post("decisions/:id/compare")
+  @ApiOperation({
+    summary: "Deterministic weighted trade-off comparison of recorded alternatives (read-gated)",
+  })
+  compareAlternatives(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(compareAlternativesInputSchema)) body: CompareAlternativesInput,
+  ): Promise<CompareAlternativesOutput> {
+    return this.tradeoff.compare(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Post("decisions/:id/evidence")
+  @ApiOperation({ summary: "Add evidence to a decision (member+)" })
+  createEvidence(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(createDecisionEvidenceInputSchema))
+    body: CreateDecisionEvidenceInput,
+  ): Promise<DecisionEvidenceDto> {
+    return this.evidence.createEvidence(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Get("decisions/:id/evidence")
+  @ApiOperation({ summary: "List decision evidence (member)" })
+  listEvidence(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<DecisionEvidenceDto[]> {
+    return this.evidence.listEvidence(req.user?.id ?? "", decisionId);
+  }
+
+  @Patch("decisions/:id/evidence/:evidenceId")
+  @ApiOperation({ summary: "Update decision evidence (member+)" })
+  updateEvidence(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Param("evidenceId") evidenceId: string,
+    @Body(new ZodValidationPipe(updateDecisionEvidenceInputSchema))
+    body: UpdateDecisionEvidenceInput,
+  ): Promise<DecisionEvidenceDto> {
+    return this.evidence.updateEvidence(req.user?.id ?? "", decisionId, evidenceId, body);
+  }
+
+  @Delete("decisions/:id/evidence/:evidenceId")
+  @ApiOperation({ summary: "Remove decision evidence (member+)" })
+  removeEvidence(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Param("evidenceId") evidenceId: string,
+  ): Promise<{ deleted: true }> {
+    return this.evidence.removeEvidence(req.user?.id ?? "", decisionId, evidenceId);
+  }
+
+  @Get("decisions/:id/provenance")
+  @ApiOperation({
+    summary: "Provenance trace: decision, rationale completeness, evidence, history, links",
+  })
+  getProvenance(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<DecisionProvenance> {
+    return this.evidence.provenance(req.user?.id ?? "", decisionId);
   }
 
   @Get("decisions/:id/history")

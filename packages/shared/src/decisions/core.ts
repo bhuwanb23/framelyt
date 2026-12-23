@@ -350,3 +350,56 @@ export const createDecisionEvidenceInputSchema = z
   })
   .strict();
 export type CreateDecisionEvidenceInput = z.infer<typeof createDecisionEvidenceInputSchema>;
+
+export const updateDecisionEvidenceInputSchema = z
+  .object({
+    kind: decisionEvidenceKindSchema.optional(),
+    stance: decisionEvidenceStanceSchema.optional(),
+    title: z.string().trim().min(1).max(300).optional(),
+    summary: z.string().trim().max(4000).nullable().optional(),
+    sourceUrl: z.string().trim().max(2000).nullable().optional(),
+    entityId: idSchema.nullable().optional(),
+  })
+  .strict()
+  .refine((o) => Object.keys(o).length > 0, { message: "at least one field is required" });
+export type UpdateDecisionEvidenceInput = z.infer<typeof updateDecisionEvidenceInputSchema>;
+
+/**
+ * Stage 3.11.8 rationale completeness: which of the six questions a
+ * decision record answers (problem, alternatives, why-selected,
+ * evidence, uncertainty, reconsideration triggers).
+ */
+export const rationaleCompletenessSchema = z
+  .object({
+    sections: z.object({
+      problem: z.boolean(),
+      alternativesConsidered: z.boolean(),
+      whySelected: z.boolean(),
+      evidence: z.boolean(),
+      uncertainty: z.boolean(),
+      reconsiderationTriggers: z.boolean(),
+    }),
+    completeCount: z.number().int().min(0).max(6),
+    totalSections: z.literal(6),
+    missingSections: z.array(z.string()),
+  })
+  .strict();
+export type RationaleCompleteness = z.infer<typeof rationaleCompletenessSchema>;
+
+export const decisionLinkedEntitySchema = z
+  .object({
+    id: idSchema,
+    title: z.string(),
+    type: z.string(),
+  })
+  .strict();
+export type DecisionLinkedEntity = z.infer<typeof decisionLinkedEntitySchema>;
+
+/** Full provenance trace: decision → rationale, evidence, history, links. */
+export interface DecisionProvenance {
+  decision: DecisionDto;
+  rationaleCompleteness: RationaleCompleteness;
+  evidence: DecisionEvidenceDto[];
+  revisions: DecisionRevisionDto[];
+  linkedEntities: DecisionLinkedEntity[];
+}

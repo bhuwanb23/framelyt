@@ -13,6 +13,10 @@
         "--enable-gui-log-window",
         "false"
       ]
+    },
+    "headroom": {
+      "command": "headroom",
+      "args": ["mcp", "serve"]
     }
   }
 }

@@ -5,6 +5,7 @@ import type { DecisionDto } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { createDecision, getDecision, listDecisions } from "../../../lib/api/decisions";
 import { DecisionsAssistantPanel } from "./decisions-assistant-panel";
+import { DecisionsEvidencePanel } from "./decisions-evidence-panel";
 import { DecisionsCapturePanel } from "./decisions-capture-panel";
 import { DecisionsDetailPanel } from "./decisions-detail-panel";
 
@@ -256,8 +257,10 @@ export function DecisionsWorkspace() {
 
         <DecisionsDetailPanel decision={detail} onChanged={reloadDetail} />
 
-        <DecisionsAssistantPanel hasDecision={detail !== null} />
+        <DecisionsAssistantPanel decision={detail} />
       </div>
+
+      <DecisionsEvidencePanel decision={detail} onChanged={reloadDetail} />
 
       <DecisionsCapturePanel projectId={projectId} onChanged={load} />
     </div>

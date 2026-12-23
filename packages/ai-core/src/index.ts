@@ -886,6 +886,20 @@ export class TestAiProvider implements AiProvider {
           },
         ],
       };
+    } else if (source.includes("DECISION_EXPLAIN_JSON_REQUEST")) {
+      // Stage 3.11.6: deterministic fake explanation grounded in the
+      // recorded context supplied by the service.
+      payload = {
+        summary:
+          "Recorded explanation (fake AI): this decision and its recorded context are summarized from the project record.",
+        rationaleSummary: "The recorded rationale is summarized in the decision record (fake AI).",
+        supportingEvidence: ["Recorded evidence cited in the decision context"],
+        recordedAssumptions: ["Assumptions recorded on the decision"],
+        unresolvedQuestions: [],
+        affectedEntities: ["Entities linked to this decision"],
+        historicalContext: ["Revision history is preserved on the decision"],
+        strategicAlignment: null,
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);

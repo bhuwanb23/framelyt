@@ -1,10 +1,18 @@
 import type {
+  CompareAlternativesInput,
+  CreateDecisionEvidenceInput,
+  DecisionEvidenceDto,
+  DecisionProvenance,
+  UpdateDecisionEvidenceInput,
+  CompareAlternativesOutput,
   ConfirmDecisionCaptureInput,
   ConfirmDecisionCaptureResult,
   CreateDecisionRecordInput,
   DecisionDto,
   DecisionListQuery,
   DecisionRevisionDto,
+  ExplainDecisionInput,
+  ExplainDecisionResult,
   ExtractDecisionsInput,
   ExtractDecisionsOutput,
   UpdateDecisionRecordInput,
@@ -52,6 +60,55 @@ export function updateDecision(
     ...json(input),
     method: "PATCH",
   });
+}
+
+export function explainDecision(
+  decisionId: string,
+  input: ExplainDecisionInput = {},
+): Promise<ExplainDecisionResult> {
+  return apiFetch<ExplainDecisionResult>(`/decisions/${decisionId}/explain`, json(input));
+}
+
+export function compareAlternatives(
+  decisionId: string,
+  input: CompareAlternativesInput = {},
+): Promise<CompareAlternativesOutput> {
+  return apiFetch<CompareAlternativesOutput>(`/decisions/${decisionId}/compare`, json(input));
+}
+
+export function listDecisionEvidence(decisionId: string): Promise<DecisionEvidenceDto[]> {
+  return apiFetch<DecisionEvidenceDto[]>(`/decisions/${decisionId}/evidence`);
+}
+
+export function createDecisionEvidence(
+  decisionId: string,
+  input: CreateDecisionEvidenceInput,
+): Promise<DecisionEvidenceDto> {
+  return apiFetch<DecisionEvidenceDto>(`/decisions/${decisionId}/evidence`, json(input));
+}
+
+export function updateDecisionEvidence(
+  decisionId: string,
+  evidenceId: string,
+  input: UpdateDecisionEvidenceInput,
+): Promise<DecisionEvidenceDto> {
+  return apiFetch<DecisionEvidenceDto>(`/decisions/${decisionId}/evidence/${evidenceId}`, {
+    ...json(input),
+    method: "PATCH",
+  });
+}
+
+export function deleteDecisionEvidence(
+  decisionId: string,
+  evidenceId: string,
+): Promise<{ deleted: true }> {
+  return apiFetch<{ deleted: true }>(`/decisions/${decisionId}/evidence/${evidenceId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getDecisionProvenance(decisionId: string): Promise<DecisionProvenance> {
+  return apiFetch<DecisionProvenance>(`/decisions/${decisionId}/provenance`);
 }
 
 export function getDecisionHistory(decisionId: string): Promise<DecisionRevisionDto[]> {

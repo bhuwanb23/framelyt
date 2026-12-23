@@ -1,15 +1,24 @@
 import { Module } from "@nestjs/common";
 import { AiModule } from "../ai/ai.module.js";
 import { AuthModule } from "../auth/auth.module.js";
+import { DecisionsAnalysisService } from "./decisions-analysis.service.js";
 import { DecisionsCaptureService } from "./decisions-capture.service.js";
 import { DecisionsController } from "./decisions.controller.js";
+import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
+import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
 
 /** Stage 3.11.2/3.11.4: Decision Intelligence domain module. */
 @Module({
   imports: [AuthModule, AiModule],
   controllers: [DecisionsController],
-  providers: [DecisionsService, DecisionsCaptureService],
+  providers: [
+    DecisionsService,
+    DecisionsCaptureService,
+    DecisionsAnalysisService,
+    DecisionsTradeoffService,
+    DecisionsEvidenceService,
+  ],
   exports: [DecisionsService],
 })
 export class DecisionsModule {}

@@ -1,11 +1,92 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import type {
+  CompareAlternativesOutput,
+  DecisionDto,
+  ExplainDecisionResult,
+} from "@onesource/shared";
+import { compareAlternatives, explainDecision } from "../../../lib/api/decisions";
+
 /**
- * Stage 3.11.3: AI Decision Assistant region. Actions are filled by
- * their waves (3.11.6 analysis, 3.11.9 challenge, 3.11.7 compare,
- * 3.11.12 change proposal); Wave C ships the shell.
+ * Stage 3.11.3 shell; 3.11.6 enables "Explain decision" (grounded
+ * in the recorded rationale/evidence/history, explicit
+ * not-recorded case). Challenge (3.11.9), compare (3.11.7), and
+ * change proposal (3.11.12) buttons remain staged.
  */
-export function DecisionsAssistantPanel({ hasDecision }: { hasDecision: boolean }) {
+
+const btnStyle: React.CSSProperties = {
+  border: "1px solid var(--border, #e4e4e7)",
+  borderRadius: 6,
+  padding: "4px 10px",
+  background: "transparent",
+  color: "inherit",
+  fontSize: 14,
+  textAlign: "left",
+};
+
+function ListBlock({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: "4px 0" }}>
+        {title}
+      </p>
+      <ul style={{ margin: 0, paddingLeft: 16 }}>
+        {items.map((item) => (
+          <li key={item} className="text-sm">
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | null }) {
+  const [analysis, setAnalysis] = useState<ExplainDecisionResult | null>(null);
+  const [comparison, setComparison] = useState<CompareAlternativesOutput | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const prevIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = decision?.id ?? null;
+    if (prevIdRef.current !== id) {
+      prevIdRef.current = id;
+      setAnalysis(null);
+      setComparison(null);
+      setError(null);
+      setBusy(false);
+    }
+  }, [decision]);
+
+  const explain = async () => {
+    if (!decision) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setAnalysis(await explainDecision(decision.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to explain decision");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const compare = async () => {
+    if (!decision) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setComparison(await compareAlternatives(decision.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to compare alternatives");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section
       aria-label="AI Decision Assistant"
@@ -22,35 +103,87 @@ export function DecisionsAssistantPanel({ hasDecision }: { hasDecision: boolean 
       <h4 className="text-sm font-semibold" style={{ margin: 0 }}>
         AI Decision Assistant
       </h4>
-      <p className="text-sm" style={{ color: "var(--muted)" }}>
-        {hasDecision
-          ? "Explain, challenge, and compare actions arrive with the analysis waves (3.11.6–3.11.9)."
+      <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        {decision
+          ? "Explain is grounded in the recorded rationale, evidence, and history."
           : "Select a decision to unlock assistant actions."}
       </p>
-      {[
-        "Explain decision",
-        "Challenge assumptions",
-        "Compare alternatives",
-        "Generate change proposal",
-      ].map((label) => (
-        <button
-          key={label}
-          type="button"
-          disabled
-          className="text-sm"
-          style={{
-            border: "1px solid var(--border, #e4e4e7)",
-            borderRadius: 6,
-            padding: "4px 10px",
-            background: "transparent",
-            color: "inherit",
-            opacity: 0.55,
-            textAlign: "left",
-          }}
-        >
+      <button
+        type="button"
+        disabled={!decision || busy}
+        onClick={() => void explain()}
+        style={{ ...btnStyle, opacity: decision && !busy ? 1 : 0.55 }}
+      >
+        {busy ? "Explaining…" : "Explain decision"}
+      </button>
+      <button
+        type="button"
+        disabled={!decision || busy}
+        onClick={() => void compare()}
+        style={{ ...btnStyle, opacity: decision && !busy ? 1 : 0.55 }}
+      >
+        Compare alternatives
+      </button>
+      {["Challenge assumptions", "Generate change proposal"].map((label) => (
+        <button key={label} type="button" disabled style={{ ...btnStyle, opacity: 0.55 }}>
           {label}
         </button>
       ))}
+      {error ? (
+        <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
+          {error}
+        </p>
+      ) : null}
+      {analysis ? (
+        <div aria-label="Decision explanation" className="flex flex-col gap-2">
+          <p className="text-sm" style={{ margin: 0 }}>
+            {analysis.summary}
+          </p>
+          {analysis.rationaleRecorded ? (
+            <ListBlock
+              title="Recorded rationale"
+              items={analysis.rationaleSummary ? [analysis.rationaleSummary] : []}
+            />
+          ) : (
+            <p role="status" className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+              Rationale was not recorded for this decision.
+            </p>
+          )}
+          <ListBlock title="Supporting evidence" items={analysis.supportingEvidence} />
+          <ListBlock title="Recorded assumptions" items={analysis.recordedAssumptions} />
+          <ListBlock title="Unresolved questions" items={analysis.unresolvedQuestions} />
+          <ListBlock title="Affected entities" items={analysis.affectedEntities} />
+          <ListBlock title="Historical context" items={analysis.historicalContext} />
+          {analysis.strategicAlignment ? (
+            <ListBlock title="Strategic alignment" items={[analysis.strategicAlignment]} />
+          ) : null}
+        </div>
+      ) : null}
+      {comparison ? (
+        <div aria-label="Alternative comparison" className="flex flex-col gap-2">
+          <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: 0 }}>
+            Alternative trade-offs
+          </p>
+          <ul style={{ margin: 0, paddingLeft: 16 }}>
+            {comparison.alternatives
+              .slice()
+              .sort(
+                (a, b) =>
+                  comparison.ranking.indexOf(a.alternativeId) -
+                  comparison.ranking.indexOf(b.alternativeId),
+              )
+              .map((a) => (
+                <li key={a.alternativeId} className="text-sm">
+                  {a.title} — {a.weightedScore}/10
+                  {a.sourceCounts.AI_ASSUMPTION > 0 ? " (includes AI assumptions)" : ""}
+                </li>
+              ))}
+          </ul>
+          <p className="text-sm" style={{ margin: 0 }}>
+            {comparison.recommendationDraft}
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }
