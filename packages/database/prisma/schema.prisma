@@ -187,6 +187,16 @@ model Project {
   requirementComments RequirementComment[]
   requirementBranches RequirementBranch[]
   requirementSavedFilters RequirementSavedFilter[]
+  roadmapRevisions RoadmapRevision[]
+  capacityPlans    CapacityPlan[]
+  roadmapTemplates RoadmapTemplate[]
+  roadmapSavedViews RoadmapSavedView[]
+  roadmapScenarios RoadmapScenario[]
+  roadmapRisks RoadmapRisk[]
+  roadmapBaselines RoadmapBaseline[]
+  roadmapApprovalRequests RoadmapApprovalRequest[]
+  roadmapShares RoadmapShare[]
+  roadmapComments RoadmapComment[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -225,6 +235,13 @@ model ProductEntity {
   requirementAnalyses  RequirementAnalysis[] @relation("RequirementAnalyses")
   requirementComments  RequirementComment[]  @relation("RequirementComments")
   requirementBranchItems RequirementBranchItem[] @relation("RequirementBranchItems")
+  roadmapRevisions RoadmapRevision[] @relation("RoadmapRevisions")
+  roadmapScenarios RoadmapScenario[] @relation("RoadmapScenarios")
+  roadmapRisks RoadmapRisk[] @relation("RoadmapRisks")
+  roadmapBaselines RoadmapBaseline[] @relation("RoadmapBaselines")
+  roadmapApprovalRequests RoadmapApprovalRequest[] @relation("RoadmapApprovalRequests")
+  roadmapShares RoadmapShare[] @relation("RoadmapShares")
+  roadmapComments RoadmapComment[] @relation("RoadmapComments")
 
   @@index([projectId, type])
   @@index([workspaceId])
@@ -1653,6 +1670,240 @@ model RequirementRevision {
   @@unique([entityId, version])
   @@index([entityId])
   @@map("requirement_revisions")
+}
+
+// Stage 3.9: roadmap immutable revision snapshots (mirror RequirementRevision).
+model RoadmapRevision {
+  id           String   @id @default(cuid())
+  entityId     String
+  projectId    String
+  version      Int
+  snapshotJson String
+  changeReason String?
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  entity  ProductEntity @relation("RoadmapRevisions", fields: [entityId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, version])
+  @@index([entityId])
+  @@map("roadmap_revisions")
+}
+
+// Stage 3.9.11: capacity plans and dated availability/allocation entries.
+model CapacityPlan {
+  id          String   @id @default(cuid())
+  projectId   String
+  workspaceId String
+  name        String
+  unit        String   @default("PERSON_DAYS") // HOURS | PERSON_DAYS | DAYS
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entries CapacityEntry[]
+
+  @@index([projectId])
+  @@map("capacity_plans")
+}
+
+model CapacityEntry {
+  id             String   @id @default(cuid())
+  capacityPlanId String
+  userId         String
+  role           String?
+  periodStart    String // ISO date (YYYY-MM-DD) the entry applies to
+  kind           String // AVAILABILITY | ALLOCATION | HOLIDAY | COMMITMENT
+  value          Float    @default(0)
+  itemId         String?
+  note           String?
+  createdById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  capacityPlan CapacityPlan @relation(fields: [capacityPlanId], references: [id], onDelete: Cascade)
+
+  @@index([capacityPlanId])
+  @@index([userId])
+  @@map("capacity_entries")
+}
+
+// Stage 3.9.4: user-saved custom roadmap templates (built-ins are code constants).
+model RoadmapTemplate {
+  id            String   @id @default(cuid())
+  projectId     String
+  workspaceId   String
+  name          String
+  definitionJson String
+  createdById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("roadmap_templates")
+}
+
+// Stage 3.9.6: per-user saved roadmap views (view type + shared filters).
+model RoadmapSavedView {
+  id          String   @id @default(cuid())
+  projectId   String
+  roadmapId   String?
+  userId      String
+  name        String
+  viewType    String
+  filtersJson String   @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("roadmap_saved_views")
+}
+
+// Stage 3.9.13: AI scenario simulations — cloned assumptions + computed
+// snapshot over a roadmap baseline; canonical items are never mutated.
+model RoadmapScenario {
+  id             String   @id @default(cuid())
+  roadmapId      String
+  projectId      String
+  name           String
+  description    String?
+  status         String   @default("DRAFT")
+  assumptionsJson String  @default("{}")
+  snapshotJson   String   @default("{}")
+  createdById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapScenarios", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_scenarios")
+}
+
+// Stage 3.9.14: deterministic roadmap risks with review status/history.
+model RoadmapRisk {
+  id                  String   @id @default(cuid())
+  roadmapId           String
+  projectId           String
+  riskKey             String
+  category            String
+  severity            String
+  title               String
+  message             String
+  evidenceJson        String   @default("{}")
+  mitigation          String?
+  ownerId             String?
+  status              String   @default("OPEN")
+  occurrenceCount     Int      @default(1)
+  firstSeenAt         DateTime @default(now())
+  lastSeenAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapRisks", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([roadmapId, riskKey])
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_risks")
+}
+
+// Stage 3.9.18: immutable named roadmap baselines (snapshotJson holds
+// roadmap payload + item payloads + edges + links at capture time).
+model RoadmapBaseline {
+  id           String   @id @default(cuid())
+  roadmapId    String
+  projectId    String
+  name         String
+  status       String   @default("ACTIVE")
+  snapshotJson String   @default("{}")
+  itemCount    Int      @default(0)
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapBaselines", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_baselines")
+}
+
+// Stage 3.9.18: roadmap approval requests with a decide flow.
+model RoadmapApprovalRequest {
+  id           String    @id @default(cuid())
+  roadmapId    String
+  projectId    String
+  status       String    @default("PENDING")
+  note         String?
+  requestedById String
+  decidedById  String?
+  decisionNote String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapApprovalRequests", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_approval_requests")
+}
+
+// Stage 3.9.19: shareable read-only links. Only the SHA-256 hash of
+// the token is stored; the plaintext is returned once at creation.
+model RoadmapShare {
+  id          String    @id @default(cuid())
+  roadmapId   String
+  projectId   String
+  tokenHash   String    @unique
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapShares", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@map("roadmap_shares")
+}
+
+// Stage 3.9.20: threaded roadmap comments (one reply level; mentions
+// are stored-only in v1 — no notification delivery yet).
+model RoadmapComment {
+  id          String    @id @default(cuid())
+  roadmapId   String
+  projectId   String
+  itemId      String?
+  parentId    String?
+  authorId    String
+  body        String
+  mentionsJson String   @default("[]")
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  roadmap ProductEntity @relation("RoadmapComments", fields: [roadmapId], references: [id], onDelete: Cascade)
+  project Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([projectId])
+  @@index([itemId])
+  @@map("roadmap_comments")
 }
 
 model RequirementBaseline {

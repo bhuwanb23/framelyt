@@ -1,0 +1,32 @@
+---
+description: Default token-efficient code access — Serena symbolic tools first, bounded outputs always
+alwaysApply: true
+---
+
+# Token efficiency — Serena first, bounded outputs always
+
+This workspace is wired with the **Serena** MCP server (`.cursor/mcp.json`, project config in `.serena/project.yml`) for symbolic code intelligence. Use it by default, every task, unless a tool is unsuitable for the file type.
+
+## Code navigation & editing — Serena first
+
+- First Serena use in each session: call `initial_instructions` (the server requires it before coding work).
+- Before reading ANY source file over ~150 lines, call `get_symbols_overview` on it and read only the symbols you need (`find_symbol` with `include_body: false` for signatures; `include_body: true` only for the exact symbol you will edit).
+- Finding usages/references/definitions: `find_referencing_symbols`, `find_implementations`, `find_declaration` — never grep-then-read-every-hit.
+- Type/lint feedback after edits: `get_diagnostics_for_file` on touched files instead of full-project typecheck runs.
+- Filename/text searching Serena cannot do (the ide context has no `list_dir`/`find_file`/`search_for_pattern`): use host glob/rg narrowly — `rg -l` (files only) before `rg -n`, always scoped to a subdirectory, never repo-wide dumps.
+- Edits: `replace_symbol_body`, `insert_after_symbol`, `insert_before_symbol`, `rename_symbol`, `safe_delete_symbol`, `replace_content` / `replace_in_files` (regex-scoped) — small targeted edits, never whole-file rewrites.
+- Fall back to full `ReadFile` only for non-code files (config, docs, logs, JSON) or when Serena cannot serve the request — and even then read bounded ranges (`offset`/`limit`, ≤250 lines at a time), never a whole large file blindly.
+
+## Large outputs — bound them by construction
+
+- Long-running shell commands (tests, builds, typecheck): redirect full output to a log file under `brag-output\work\`, then read bounded slices (`-Tail`, `-First`, targeted `Select-String`). Never stream hundreds of log lines into context.
+- Keep every shell command's stdout bounded by construction (`Select-Object -First/-Last N`, `--quiet`, summary flags, counts/groupings instead of raw dumps).
+- For broad results (search hits, diffs, JSON dumps): filter in-shell first (project fields, unique lines, counts per file), then read only the slices that matter.
+
+## If Serena is unavailable in a session
+
+Behave token-efficiently anyway with native tools: outline a file first (`rg -n` for `export (function|class|const|interface|type)`), read minimal line ranges around the symbols you need, prefer `rg -l` (files only) before `rg -n` (lines), and apply the same output-bounding rules above. Mention in your reply that Serena was unavailable so the user knows to restart Cursor to reconnect it.
+
+## Note on Headroom (evaluated 2026-12-22, not enabled)
+
+Headroom 0.25.0 was installed and wired as an MCP server, but its `headroom_compress` tool hangs indefinitely on this machine: the call blocks in the Rust extension `headroom._core.detect_content_type` (magika detection chain in `content_router.py:_detect_content`) for **every** input type — verified via isolated subprocess tests (log lines, JSON, plaintext, code all >15s timeout) and a py-spy stack dump. Token savings here therefore come from Serena + the output-bounding discipline above. Revisit Headroom only after an upstream fix; to re-enable, re-add a `headroom` server (`headroom mcp serve`) to `.cursor/mcp.json` and re-run a compress smoke test first. Re-evaluated 2026-12-22 (Wave 0 of stage 3.9.12–13): direct `headroom.compress()` no longer hangs (<1s, subprocess-timeout-tested) but applies zero compression to a 22k-char log payload (in == out, no transforms) — still NO-GO per the compressed-output criterion; do not register. Re-tested 2026-12-23 with CompressConfig(compress_user_messages=True): user/tool messages are protected by default (transform `router:protected:user_message`, saved=0), and unprotecting them hangs >25s in subprocess timeout tests — definitive NO-GO; per-todo fallback is bounded slices/logs. Final regression evidence (2026-12-23, Stage 3.9.14–3.9.22 close-out): Serena namespace never appeared in-agent across all waves (checked repeatedly via tool discovery; fallback outline-first reads used throughout), Headroom compress not re-attempted per wave (proven NO-GO above; bounded detached-log slices are the recorded substitute), all suites green — units 74/16/249, typecheck 21/21, E2E 19/19 roadmap+requirements specs.

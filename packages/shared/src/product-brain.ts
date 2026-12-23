@@ -10,6 +10,19 @@ import {
   requirementTypeSchema,
   verificationMethodSchema,
 } from "./requirements/core.js";
+import {
+  dateConfidenceSchema,
+  estimateUnitSchema,
+  nowNextLaterSchema,
+  readinessCriterionSchema,
+  roadmapItemStatusSchema,
+  roadmapItemTypeSchema,
+  roadmapLifecycleStatusSchema,
+  roadmapLineageSchema,
+  roadmapPlanningHorizonSchema,
+  roadmapTaskRefSchema,
+} from "./roadmaps/core.js";
+import { roadmapPrioritizationSchema } from "./roadmaps/prioritization.js";
 
 // Phase 2.2: Product Brain contracts.
 // One common identity for every knowledge type. Strict per-type payloads in code.
@@ -33,6 +46,8 @@ export const productEntityTypeSchema = z.enum([
   "METRIC",
   "ASSUMPTION",
   "RISK",
+  "ROADMAP",
+  "ROADMAP_ITEM",
 ]);
 export type ProductEntityType = z.infer<typeof productEntityTypeSchema>;
 
@@ -134,6 +149,49 @@ export const riskPayloadSchema = z
   })
   .strict();
 
+// Stage 3.9.2: roadmap container + planning item payloads. Item lifecycle
+// (PROPOSED..CANCELLED) lives in payload.planningStatus; entity status mirrors
+// DRAFT/ACTIVE/ARCHIVED. Dates are ISO timestamp strings.
+export const roadmapPayloadSchema = z
+  .object({
+    description: optionalText.optional(),
+    planningHorizon: roadmapPlanningHorizonSchema.optional(),
+    lifecycleStatus: roadmapLifecycleStatusSchema.optional(),
+    lineage: roadmapLineageSchema.optional(),
+    ownerId: idSchema.nullable().optional(),
+    templateKey: z.string().trim().max(80).optional(),
+    // Stage 3.9.5: generation provenance + honesty markers set at apply time.
+    assumptions: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    risks: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    missingInputs: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    hypothetical: z.boolean().optional(),
+  })
+  .strict();
+
+export const roadmapItemPayloadSchema = z
+  .object({
+    roadmapId: idSchema,
+    itemType: roadmapItemTypeSchema,
+    parentId: idSchema.nullable().optional(),
+    planningStatus: roadmapItemStatusSchema.optional(),
+    priority: z.number().min(0).max(10000).optional(),
+    startDate: timestampSchema.optional(),
+    endDate: timestampSchema.optional(),
+    estimateValue: z.number().min(0).max(100000).optional(),
+    estimateUnit: estimateUnitSchema.optional(),
+    ownerId: idSchema.nullable().optional(),
+    description: optionalText.optional(),
+    nowNextLater: nowNextLaterSchema.optional(),
+    targetDate: timestampSchema.optional(),
+    committedDate: timestampSchema.optional(),
+    dateConfidence: dateConfidenceSchema.optional(),
+    dateApproved: z.boolean().optional(),
+    readinessCriteria: z.array(readinessCriterionSchema).max(50).optional(),
+    prioritization: roadmapPrioritizationSchema.optional(),
+    taskRefs: z.array(roadmapTaskRefSchema).max(50).optional(),
+  })
+  .strict();
+
 export const entityPayloadSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("PRODUCT"), payload: productPayloadSchema }),
   z.object({ type: z.literal("SOURCE"), payload: sourcePayloadSchema }),
@@ -148,6 +206,8 @@ export const entityPayloadSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("METRIC"), payload: metricPayloadSchema }),
   z.object({ type: z.literal("ASSUMPTION"), payload: assumptionPayloadSchema }),
   z.object({ type: z.literal("RISK"), payload: riskPayloadSchema }),
+  z.object({ type: z.literal("ROADMAP"), payload: roadmapPayloadSchema }),
+  z.object({ type: z.literal("ROADMAP_ITEM"), payload: roadmapItemPayloadSchema }),
 ]);
 export type EntityPayloadInput = z.infer<typeof entityPayloadSchema>;
 

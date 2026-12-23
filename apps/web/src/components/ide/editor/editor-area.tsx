@@ -14,6 +14,7 @@ import { ResearchWorkspace } from "../research/research-workspace";
 import { IdeationWorkspace } from "../ideation/ideation-workspace";
 import { ExecutionStudio } from "../tasks/execution-studio";
 import { RequirementsWorkspace } from "../requirements/requirements-workspace";
+import { RoadmapsWorkspace } from "../roadmaps/roadmaps-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { EntityPreview } from "../preview/entity-preview";
@@ -115,6 +116,8 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           <ExecutionStudio />
         ) : tab.title === "Requirements" ? (
           <RequirementsWorkspace />
+        ) : tab.title === "Roadmaps" ? (
+          <RoadmapsWorkspace />
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
             This section arrives with its own feature phase. The shell proves layout, tabs, and
