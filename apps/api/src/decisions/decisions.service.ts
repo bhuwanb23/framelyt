@@ -15,6 +15,7 @@ import {
   snapshotOf,
   toDecisionDto,
   type DecisionEntityRow,
+  type DecisionSupersession,
 } from "./decisions.mappers.js";
 
 /**
@@ -116,6 +117,10 @@ export class DecisionsService {
     setOrDelete(base, "ownerId", input.ownerId);
     setOrDelete(base, "reviewerId", input.reviewerId);
     setOrDelete(base, "reviewConditions", input.reviewConditions);
+    setOrDelete(base, "reviewDueAt", input.reviewDueAt);
+    setOrDelete(base, "captureSource", input.captureSource);
+    setOrDelete(base, "captureClassification", input.captureClassification);
+    setOrDelete(base, "captureSourceRef", input.captureSourceRef);
     const payload = parseEntityPayload("DECISION", base);
     const row = await prisma.productEntity.create({
       data: {
@@ -148,7 +153,40 @@ export class DecisionsService {
   async getDecision(userId: string, decisionId: string): Promise<DecisionDto> {
     const { row } = await this.loadDecisionRow(decisionId, userId, false);
     const count = await prisma.decisionEvidence.count({ where: { decisionId } });
-    return toDecisionDto(row, count);
+    const maps = await this.supersessionMaps([row.id]);
+    return toDecisionDto(row, count, maps.get(row.id));
+  }
+
+  /**
+   * SUPERSEDES edges among the given decisions (source supersedes target).
+   * Fills supersededBy (incoming) + supersedes (outgoing) per decision.
+   */
+  private async supersessionMaps(ids: string[]): Promise<Map<string, DecisionSupersession>> {
+    const out = new Map<string, DecisionSupersession>(
+      ids.map((id) => [id, { supersededById: null, supersedesIds: [] }]),
+    );
+    if (ids.length === 0) return out;
+    const edges = await prisma.relationship.findMany({
+      where: {
+        type: "SUPERSEDES",
+        OR: [{ sourceId: { in: ids } }, { targetId: { in: ids } }],
+      },
+      select: { sourceId: true, targetId: true },
+      take: 2000,
+    });
+    const ensure = (id: string): DecisionSupersession => {
+      let entry = out.get(id);
+      if (!entry) {
+        entry = { supersededById: null, supersedesIds: [] };
+        out.set(id, entry);
+      }
+      return entry;
+    };
+    for (const edge of edges) {
+      ensure(edge.sourceId).supersedesIds.push(edge.targetId);
+      ensure(edge.targetId).supersededById = edge.sourceId;
+    }
+    return out;
   }
 
   async listDecisions(
@@ -159,17 +197,25 @@ export class DecisionsService {
     await this.authz.assertProjectAccess(userId, projectId);
     const rows = await prisma.productEntity.findMany({
       where: { projectId, type: "DECISION" },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: query.order ?? "asc" },
       take: 1000,
     });
     const counts = await this.evidenceCounts(projectId);
     const needle = query.search?.toLowerCase();
-    return (rows as unknown as DecisionEntityRow[])
-      .map((r) => toDecisionDto(r, counts.get(r.id) ?? 0))
+    const entityRows = rows as unknown as DecisionEntityRow[];
+    const maps = await this.supersessionMaps(entityRows.map((r) => r.id));
+    return entityRows
+      .map((r) => toDecisionDto(r, counts.get(r.id) ?? 0, maps.get(r.id)))
       .filter((d) => {
         if (query.status && d.status !== query.status) return false;
         if (query.category && d.category !== query.category) return false;
         if (query.ownerId && d.ownerId !== query.ownerId) return false;
+        if (
+          query.authoritativeOnly === "true" &&
+          !(d.status === "APPROVED" && d.supersededByDecisionId === null)
+        ) {
+          return false;
+        }
         if (
           needle &&
           ![d.title, d.question, d.choice, d.decisionKey ?? ""]
@@ -206,6 +252,7 @@ export class DecisionsService {
     setOrDelete(next, "ownerId", input.ownerId);
     setOrDelete(next, "reviewerId", input.reviewerId);
     setOrDelete(next, "reviewConditions", input.reviewConditions);
+    setOrDelete(next, "reviewDueAt", input.reviewDueAt);
     const payload = parseEntityPayload("DECISION", next);
     const result = await prisma.productEntity.updateMany({
       where: { id: decisionId, version: input.expectedVersion },

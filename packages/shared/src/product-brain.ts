@@ -2,6 +2,8 @@ import { z } from "zod";
 import { idSchema, timestampSchema } from "./schemas.js";
 import {
   decisionAlternativeSchema,
+  decisionCaptureClassificationSchema,
+  decisionCaptureSourceSchema,
   decisionCategorySchema,
   decisionKeySchema,
   decisionLifecycleStatusSchema,
@@ -137,6 +139,11 @@ export const decisionPayloadSchema = z
     reviewerId: idSchema.nullable().optional(),
     approvedBy: idSchema.nullable().optional(),
     reviewConditions: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+    reviewDueAt: timestampSchema.optional(),
+    // Stage 3.11.4 capture provenance.
+    captureSource: decisionCaptureSourceSchema.optional(),
+    captureClassification: decisionCaptureClassificationSchema.optional(),
+    captureSourceRef: z.string().trim().max(500).optional(),
   })
   .strict();
 export const taskPayloadSchema = z

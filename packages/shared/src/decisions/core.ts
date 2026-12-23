@@ -150,6 +150,13 @@ export interface DecisionDto {
   reviewerId: string | null;
   approvedBy: string | null;
   reviewConditions: string[];
+  reviewDueAt: string | null;
+  /** Decision whose SUPERSEDES edge points at this one (3.11.5 repository). */
+  supersededByDecisionId: string | null;
+  /** Decisions this one supersedes via outgoing SUPERSEDES edges. */
+  supersedesDecisionIds: string[];
+  /** Capture provenance when the decision originated from extraction (3.11.4). */
+  capture: DecisionCaptureProvenance | null;
   evidenceCount: number;
   version: number;
   createdAt: string;
@@ -158,6 +165,38 @@ export interface DecisionDto {
 
 const longText = z.string().trim().max(8000);
 const shortIdList = z.array(z.string().trim().min(1).max(500)).max(50);
+
+export const decisionCaptureSourceSchema = z.enum([
+  "MEETING_NOTES",
+  "AI_CONVERSATION",
+  "PRD",
+  "RESEARCH_REPORT",
+  "REQUIREMENT_REVIEW",
+  "ROADMAP_PLANNING",
+  "SPRINT_REVIEW",
+  "CANVAS_DISCUSSION",
+  "MANUAL_INPUT",
+]);
+export type DecisionCaptureSource = z.infer<typeof decisionCaptureSourceSchema>;
+
+/** AI must never promote RECOMMENDATION/ASSUMPTION/UNRESOLVED into approved choices (§8). */
+export const decisionCaptureClassificationSchema = z.enum([
+  "EXPLICIT_DECISION",
+  "PROPOSED_DECISION",
+  "RECOMMENDATION",
+  "ASSUMPTION",
+  "UNRESOLVED_DISCUSSION",
+]);
+export type DecisionCaptureClassification = z.infer<typeof decisionCaptureClassificationSchema>;
+
+export const decisionCaptureProvenanceSchema = z
+  .object({
+    source: decisionCaptureSourceSchema,
+    classification: decisionCaptureClassificationSchema,
+    sourceRef: z.string().nullable(),
+  })
+  .strict();
+export type DecisionCaptureProvenance = z.infer<typeof decisionCaptureProvenanceSchema>;
 
 export const createDecisionRecordInputSchema = z
   .object({
@@ -174,6 +213,10 @@ export const createDecisionRecordInputSchema = z
     ownerId: idSchema.nullable().optional(),
     reviewerId: idSchema.nullable().optional(),
     reviewConditions: shortIdList.optional(),
+    reviewDueAt: timestampSchema.optional(),
+    captureSource: decisionCaptureSourceSchema.optional(),
+    captureClassification: decisionCaptureClassificationSchema.optional(),
+    captureSourceRef: z.string().trim().max(500).optional(),
   })
   .strict();
 export type CreateDecisionRecordInput = z.infer<typeof createDecisionRecordInputSchema>;
@@ -193,6 +236,7 @@ export const updateDecisionRecordInputSchema = z
     ownerId: idSchema.nullable().optional(),
     reviewerId: idSchema.nullable().optional(),
     reviewConditions: shortIdList.optional(),
+    reviewDueAt: timestampSchema.nullable().optional(),
     expectedVersion: z.number().int().min(1),
   })
   .strict();
@@ -215,6 +259,10 @@ export const decisionListQuerySchema = z
     status: decisionLifecycleStatusSchema.optional(),
     category: decisionCategorySchema.optional(),
     ownerId: idSchema.optional(),
+    /** Chronology direction over createdAt (default asc). */
+    order: z.enum(["asc", "desc"]).optional(),
+    /** "true" keeps only APPROVED decisions not superseded by another. */
+    authoritativeOnly: z.enum(["true", "false"]).optional(),
   })
   .strict();
 export type DecisionListQuery = z.infer<typeof decisionListQuerySchema>;

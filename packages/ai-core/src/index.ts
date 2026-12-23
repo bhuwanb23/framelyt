@@ -858,6 +858,34 @@ export class TestAiProvider implements AiProvider {
           },
         ],
       };
+    } else if (source.includes("DECISION_EXTRACT_JSON_REQUEST")) {
+      // Stage 3.11.4: deterministic fake extraction — one explicit
+      // decision and one recommendation (never auto-approved).
+      payload = {
+        candidates: [
+          {
+            title: "Use magic-link sign-in (fake AI)",
+            question: "How should users sign in for the MVP?",
+            choice: "Email magic link instead of passwords",
+            rationale: "Passwordless sign-in was agreed in the session (fake AI).",
+            classification: "EXPLICIT_DECISION",
+            confidence: 0.92,
+            alternativeTitles: ["Custom passwords", "Social login"],
+            evidenceTitles: ["Support ticket trend"],
+            relatedEntityIds: [],
+          },
+          {
+            title: "Consider a WhatsApp channel (fake AI)",
+            question: "Should we add WhatsApp messaging in Phase 2?",
+            choice: "Explore WhatsApp in Phase 2",
+            classification: "RECOMMENDATION",
+            confidence: 0.55,
+            alternativeTitles: [],
+            evidenceTitles: [],
+            relatedEntityIds: [],
+          },
+        ],
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);

@@ -1,5 +1,6 @@
 import {
   decisionAlternativeSchema,
+  decisionCaptureProvenanceSchema,
   decisionCategorySchema,
   decisionKeySchema,
   decisionRationaleSectionsSchema,
@@ -45,7 +46,16 @@ export function snapshotOf(row: DecisionEntityRow): Record<string, unknown> {
   return { title: row.title, version: row.version, payload: parsePayload(row.payloadJson) };
 }
 
-export function toDecisionDto(row: DecisionEntityRow, evidenceCount = 0): DecisionDto {
+export interface DecisionSupersession {
+  supersededById: string | null;
+  supersedesIds: string[];
+}
+
+export function toDecisionDto(
+  row: DecisionEntityRow,
+  evidenceCount = 0,
+  supersession: DecisionSupersession = { supersededById: null, supersedesIds: [] },
+): DecisionDto {
   const p = parsePayload(row.payloadJson);
   const keyRaw = str(p, "decisionKey");
   const categoryParsed = decisionCategorySchema.safeParse(p.category);
@@ -83,6 +93,17 @@ export function toDecisionDto(row: DecisionEntityRow, evidenceCount = 0): Decisi
     reviewerId: str(p, "reviewerId"),
     approvedBy: str(p, "approvedBy"),
     reviewConditions,
+    reviewDueAt: str(p, "reviewDueAt"),
+    supersededByDecisionId: supersession.supersededById,
+    supersedesDecisionIds: supersession.supersedesIds,
+    capture: (() => {
+      const parsed = decisionCaptureProvenanceSchema.safeParse({
+        source: p.captureSource,
+        classification: p.captureClassification,
+        sourceRef: str(p, "captureSourceRef"),
+      });
+      return parsed.success ? parsed.data : null;
+    })(),
     evidenceCount,
     version: row.version,
     createdAt: row.createdAt.toISOString(),
