@@ -38,6 +38,8 @@ import {
   type VerificationMethod,
   type ProgressDashboard,
   type SprintBurndown,
+  type TaskRiskDto,
+  type TaskTrace,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
@@ -67,6 +69,9 @@ import {
   listAgentCalls,
   getProgressDashboard as fetchProgressDashboard,
   getSprintBurndown as fetchSprintBurndown,
+  getRisks as fetchRisks,
+  updateRisk as patchRisk,
+  getTaskTrace as fetchTaskTrace,
   completeSprint,
   createSprint,
   listSprints,
@@ -140,6 +145,7 @@ export function ExecutionStudio(): JSX.Element {
   const [agentResult, setAgentResult] = useState<AgentInvokeResult | null>(null);
   const [agentCalls, setAgentCalls] = useState<ExecutionAgentCallDto[]>([]);
   const [progress, setProgress] = useState<ProgressDashboard | null>(null);
+  const [risks, setRisks] = useState<TaskRiskDto[]>([]);
   const [burndown, setBurndown] = useState<SprintBurndown | null>(null);
   const [burndownSprintId, setBurndownSprintId] = useState<string>("");
   const [backlogItems, setBacklogItems] = useState<BacklogEntry[]>([]);
@@ -196,6 +202,9 @@ export function ExecutionStudio(): JSX.Element {
       void fetchProgressDashboard(projectId)
         .then(setProgress)
         .catch(() => undefined);
+      void fetchRisks(projectId)
+        .then(setRisks)
+        .catch(() => undefined);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load tasks");
@@ -214,6 +223,21 @@ export function ExecutionStudio(): JSX.Element {
       .then(setBurndown)
       .catch(() => setBurndown(null));
   }, [projectId, burndownSprintId]);
+
+  const handleRiskUpdate = async (
+    riskKey: string,
+    patch: { status?: "OPEN" | "ACKNOWLEDGED" | "RESOLVED"; ownerId?: string | null },
+  ) => {
+    if (!projectId) return;
+    try {
+      await patchRisk(projectId, riskKey, patch);
+      void fetchRisks(projectId)
+        .then(setRisks)
+        .catch(() => undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update risk");
+    }
+  };
 
   const groups = useMemo(() => {
     const map = new Map<string, TaskDto[]>();
@@ -690,6 +714,97 @@ export function ExecutionStudio(): JSX.Element {
             <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
               No progress data yet.
             </p>
+          )}
+        </div>
+
+        {/* 3.10.17: deterministic blocker & risk intelligence with ownership/review state. */}
+        <div data-testid="risks-panel" className="mt-3 rounded border p-3">
+          <p className="font-medium">Risks</p>
+          {risks.length === 0 ? (
+            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              No risks detected.
+            </p>
+          ) : (
+            <ul className="mt-2 list-none space-y-2">
+              {risks.map((risk) => (
+                <li
+                  key={risk.riskKey}
+                  data-testid="risk-row"
+                  data-risk-key={risk.riskKey}
+                  className="rounded border p-2 text-sm"
+                >
+                  <p>
+                    <span
+                      className="mr-1 inline-block rounded px-1 text-xs font-semibold"
+                      style={{
+                        background:
+                          risk.severity === "CRITICAL"
+                            ? "#dc2626"
+                            : risk.severity === "HIGH"
+                              ? "#ea580c"
+                              : risk.severity === "MEDIUM"
+                                ? "#ca8a04"
+                                : "#65a30d",
+                        color: "#fff",
+                      }}
+                    >
+                      {risk.severity}
+                    </span>
+                    <span className="font-medium">{risk.title}</span>
+                    <span className="ml-1 text-xs" style={{ color: "var(--muted)" }}>
+                      ({risk.status}
+                      {risk.ownerId ? " · owned" : ""})
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-xs">{risk.explanation}</p>
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    Mitigation: {risk.mitigation}
+                  </p>
+                  {risk.impactedTaskIds.length > 0 ? (
+                    <p className="mt-0.5 text-xs">
+                      Impacted:{" "}
+                      {risk.impactedTaskIds.map((taskId) => {
+                        const t = tasks.find((x) => x.id === taskId);
+                        return (
+                          <button
+                            key={taskId}
+                            type="button"
+                            className="mr-1 underline"
+                            onClick={() => setSelectedId(taskId)}
+                          >
+                            {t?.key ?? taskId.slice(0, 8)}
+                          </button>
+                        );
+                      })}
+                    </p>
+                  ) : null}
+                  <div className="mt-1 flex gap-1">
+                    {risk.status === "OPEN" ? (
+                      <button
+                        type="button"
+                        data-testid="risk-ack-button"
+                        className="rounded border px-2 py-0.5 text-xs"
+                        onClick={() =>
+                          void handleRiskUpdate(risk.riskKey, { status: "ACKNOWLEDGED" })
+                        }
+                      >
+                        Acknowledge
+                      </button>
+                    ) : null}
+                    {risk.status !== "RESOLVED" ? (
+                      <button
+                        type="button"
+                        data-testid="risk-resolve-button"
+                        className="rounded border px-2 py-0.5 text-xs"
+                        onClick={() => void handleRiskUpdate(risk.riskKey, { status: "RESOLVED" })}
+                      >
+                        Resolve
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
 
@@ -1541,6 +1656,7 @@ export function ExecutionStudio(): JSX.Element {
               const fresh = await getTask(selected.id);
               setTasks((prev) => prev.map((t) => (t.id === fresh.id ? fresh : t)));
             }}
+            onSelectTask={setSelectedId}
           />
         ) : null}
       </div>
@@ -1563,6 +1679,7 @@ function TaskEditorPanel({
   onSaved,
   onArchived,
   onReload,
+  onSelectTask,
 }: {
   task: TaskDto;
   allTasks: TaskDto[];
@@ -1571,6 +1688,7 @@ function TaskEditorPanel({
   onSaved: (task: TaskDto) => void;
   onArchived: (task: TaskDto) => void;
   onReload: () => Promise<void>;
+  onSelectTask?: (id: string) => void;
 }): JSX.Element {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
@@ -1601,6 +1719,7 @@ function TaskEditorPanel({
   const [depDirection, setDepDirection] = useState<
     "BLOCKS" | "BLOCKED_BY" | "RELATES_TO" | "DUPLICATES" | "SUPERSEDES"
   >("BLOCKED_BY");
+  const [trace, setTrace] = useState<TaskTrace | null>(null);
   const [comments, setComments] = useState<TaskCommentDto[]>([]);
   const [activity, setActivity] = useState<TaskActivityDto[]>([]);
   const [commentText, setCommentText] = useState("");
@@ -1633,6 +1752,9 @@ function TaskEditorPanel({
     void getTaskHistory(task.id)
       .then((h) => alive && setActivity(h))
       .catch(() => undefined);
+    void fetchTaskTrace(task.id)
+      .then((t) => alive && setTrace(t))
+      .catch(() => alive && setTrace(null));
     return () => {
       alive = false;
     };
@@ -1743,6 +1865,85 @@ function TaskEditorPanel({
             </button>
           ) : null}
         </span>
+      </div>
+
+      {/* 3.10.18: "Why this exists" traceability — Brain chain, read-only. */}
+      <div data-testid="trace-panel" className="mt-3 rounded border p-3">
+        <p className="font-medium">Why this exists</p>
+        {trace ? (
+          <div className="mt-1 space-y-1 text-sm">
+            {trace.requirement ? (
+              <p data-testid="trace-requirement">
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  Requirement:{" "}
+                </span>
+                {trace.requirement.title} — {trace.requirement.statement}
+              </p>
+            ) : (
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                No linked requirement.
+              </p>
+            )}
+            {trace.decision ? (
+              <p data-testid="trace-decision">
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  Decision:{" "}
+                </span>
+                {trace.decision.title} → {trace.decision.choice}
+                {trace.decision.rationale ? ` (${trace.decision.rationale})` : ""}
+              </p>
+            ) : null}
+            {trace.milestone ? (
+              <p data-testid="trace-milestone">
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  Milestone:{" "}
+                </span>
+                {trace.milestone.title} — {Math.round(trace.milestone.progress * 100)}% (
+                {trace.milestone.doneTasks}/{trace.milestone.totalTasks} tasks done)
+              </p>
+            ) : null}
+            {trace.roadmapItem ? (
+              <p data-testid="trace-roadmap">
+                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  Roadmap item:{" "}
+                </span>
+                {trace.roadmapItem.title}
+              </p>
+            ) : null}
+            <p data-testid="trace-verifications" className="text-xs">
+              Verification: {trace.verifications.passed} passed · {trace.verifications.pending}{" "}
+              pending · {trace.verifications.failed} failed (of {trace.verifications.total})
+            </p>
+            {trace.downstream.length > 0 ? (
+              <p data-testid="trace-downstream" className="text-xs">
+                Delay affects:{" "}
+                {trace.downstream.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    className="mr-1 underline"
+                    onClick={() => onSelectTask?.(d.id)}
+                  >
+                    {d.key}
+                  </button>
+                ))}
+              </p>
+            ) : (
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                No downstream dependents.
+              </p>
+            )}
+            {trace.rationale ? (
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                Rationale: {trace.rationale}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            No traceability data.
+          </p>
+        )}
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3">

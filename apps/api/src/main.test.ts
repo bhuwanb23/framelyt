@@ -13690,4 +13690,157 @@ describe("API integration", () => {
     expect(lastPt.remaining).toBe(1);
     expect(lastPt.remainingHours).toBe(6);
   });
+  it("Subphase 3.10.17: blocked-dependency risk detects 3 impacted tasks; ownership persists; viewer read-only", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    async function signIn(email: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-in/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `risk-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "Risk Owner");
+    const viewerEmail = `risk-viewer-${stamp}@example.com`;
+    await register(viewerEmail, "Risk Viewer");
+    const viewer = await signIn(viewerEmail);
+    const outsider = await register(`risk-outsider-${stamp}@example.com`, "Risk Outsider");
+
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `Risk WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", owner)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const proj = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "Risk Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = proj.body.id as string;
+
+    async function mkTask(title: string) {
+      const res = await api()
+        .post(`/api/v1/projects/${projectId}/tasks`)
+        .set("Cookie", owner)
+        .send({
+          title,
+          acceptanceCriteria: [`${title} verified`],
+          estimate: { value: 4, unit: "HOURS", uncertain: false },
+        })
+        .expect(201);
+      return res.body as { id: string; key: string; version: number };
+    }
+
+    const blocker = await mkTask("Risk blocker");
+    const deps = [
+      await mkTask("Risk dependent one"),
+      await mkTask("Risk dependent two"),
+      await mkTask("Risk dependent three"),
+    ];
+    for (const dep of deps) {
+      await api()
+        .post(`/api/v1/tasks/${blocker.id}/dependencies`)
+        .set("Cookie", owner)
+        .send({ toTaskId: dep.id, type: "BLOCKS" })
+        .expect(201);
+    }
+    // Backdate the blockage: blocker went IN_PROGRESS 5d ago, BLOCKED 4d ago.
+    // Clear API-written activities first (creation snapshot would break the trailing BLOCKED run).
+    const day = 24 * 3600 * 1000;
+    await prisma.taskActivity.deleteMany({ where: { taskId: blocker.id } });
+    await prisma.task.update({ where: { id: blocker.id }, data: { status: "BLOCKED" } });
+    await prisma.taskActivity.create({
+      data: {
+        taskId: blocker.id,
+        actorId: "seed",
+        action: "task.status_changed",
+        afterJson: JSON.stringify({ status: "IN_PROGRESS" }),
+        createdAt: new Date(Date.now() - 5 * day),
+      },
+    });
+    await prisma.taskActivity.create({
+      data: {
+        taskId: blocker.id,
+        actorId: "seed",
+        action: "task.status_changed",
+        afterJson: JSON.stringify({ status: "BLOCKED" }),
+        createdAt: new Date(Date.now() - 4 * day),
+      },
+    });
+
+    const risksRes = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/risks`)
+      .set("Cookie", owner)
+      .expect(200);
+    const all = risksRes.body as {
+      riskKey: string;
+      category: string;
+      severity: string;
+      impactedTaskIds: string[];
+      status: string;
+      ownerId: string | null;
+    }[];
+    const blockedRisk = all.find((r) => r.riskKey === `blocked-dependency:${blocker.id}`);
+    expect(blockedRisk).toBeDefined();
+    expect(blockedRisk!.severity).toBe("HIGH"); // 4 days blocked
+    expect([...blockedRisk!.impactedTaskIds].sort()).toEqual(deps.map((d) => d.id).sort());
+    expect(blockedRisk!.status).toBe("OPEN");
+    expect(blockedRisk!.ownerId).toBeNull();
+
+    // Viewer can read but not mutate.
+    await api().get(`/api/v1/projects/${projectId}/tasks/risks`).set("Cookie", viewer).expect(200);
+    await api()
+      .patch(
+        `/api/v1/projects/${projectId}/tasks/risks/${encodeURIComponent(blockedRisk!.riskKey)}`,
+      )
+      .set("Cookie", viewer)
+      .send({ status: "RESOLVED" })
+      .expect(403);
+
+    // Owner acknowledges + assigns; persisted state merges into later reads.
+    await api()
+      .patch(
+        `/api/v1/projects/${projectId}/tasks/risks/${encodeURIComponent(blockedRisk!.riskKey)}`,
+      )
+      .set("Cookie", owner)
+      .send({
+        status: "ACKNOWLEDGED",
+        ownerId: "risk-owner-user",
+        note: "Vendor delayed credentials",
+      })
+      .expect(200);
+    const after = await api()
+      .get(`/api/v1/projects/${projectId}/tasks/risks`)
+      .set("Cookie", owner)
+      .expect(200);
+    const merged = (after.body as typeof all).find((r) => r.riskKey === blockedRisk!.riskKey);
+    expect(merged!.status).toBe("ACKNOWLEDGED");
+    expect(merged!.ownerId).toBe("risk-owner-user");
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/tasks/risks`)
+      .set("Cookie", outsider)
+      .expect(404);
+  });
 });

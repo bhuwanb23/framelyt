@@ -74,6 +74,11 @@ import {
   type TransitionTaskRequest,
   type UpdateTaskRequest,
   computeProgressDashboard,
+  detectRisks,
+  taskTraceSchema,
+  downstreamImpact,
+  taskRiskDtoSchema,
+  type UpdateTaskRiskRequest,
   progressDashboardSchema,
   computeSprintBurndown,
   sprintBurndownSchema,
@@ -1719,6 +1724,277 @@ export class TasksService {
       "sprint",
     );
     return this.sprintSummary(sprint);
+  }
+
+  async getRisks(userId: string, projectId: string) {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const [rows, edgeRows, activities, states, sprintRows] = await Promise.all([
+      prisma.task.findMany({
+        where: { projectId, archivedAt: null },
+        select: {
+          id: true,
+          key: true,
+          kind: true,
+          status: true,
+          priority: true,
+          estimateValue: true,
+          estimateUnit: true,
+          assigneeId: true,
+          parentId: true,
+          sprintId: true,
+          dueDate: true,
+          acceptanceCriteriaJson: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.taskDependency.findMany({
+        where: { fromTask: { projectId } },
+        select: { fromTaskId: true, toTaskId: true, type: true },
+      }),
+      prisma.taskActivity.findMany({
+        where: { task: { projectId } },
+        select: { taskId: true, action: true, afterJson: true, createdAt: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.taskRiskState.findMany({ where: { projectId } }),
+      prisma.sprint.findMany({
+        where: { projectId },
+        select: { id: true, name: true, capacityHours: true },
+      }),
+    ]);
+    const { profileByUser } = await this.loadCapacityInputs(projectId, project.workspaceId);
+    const profiles = [...profileByUser.entries()].map(([profileUserId, prof]) => ({
+      userId: profileUserId,
+      capacityHours: prof.capacityHoursPerWeek ?? null,
+    }));
+    const tasks = rows.map((r) => ({
+      id: r.id,
+      key: r.key,
+      kind: r.kind as never,
+      status: r.status as never,
+      priority: r.priority as never,
+      estimateValue: r.estimateValue,
+      estimateUnit: r.estimateUnit as never,
+      assigneeId: r.assigneeId,
+      parentId: r.parentId,
+      sprintId: r.sprintId,
+      dueDate: r.dueDate ? r.dueDate.toISOString() : null,
+      acceptanceCriteria: parseStringArray(r.acceptanceCriteriaJson),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+    const edges = edgeRows.map((e) => ({
+      fromTaskId: e.fromTaskId,
+      toTaskId: e.toTaskId,
+      type: e.type as never,
+    }));
+    const detected = detectRisks(
+      tasks,
+      edges,
+      activities.map((a) => ({
+        taskId: a.taskId,
+        action: a.action,
+        afterJson: a.afterJson,
+        createdAt: a.createdAt.toISOString(),
+      })),
+      profiles,
+      sprintRows,
+      new Date().toISOString(),
+    );
+    const stateByKey = new Map(states.map((st) => [st.riskKey, st]));
+    return detected.map((r) => {
+      const st = stateByKey.get(r.riskKey);
+      return taskRiskDtoSchema.parse({
+        ...r,
+        ownerId: st?.ownerId ?? null,
+        status: st?.status ?? "OPEN",
+        note: st?.note ?? null,
+      });
+    });
+  }
+
+  async updateRisk(
+    userId: string,
+    projectId: string,
+    riskKey: string,
+    input: UpdateTaskRiskRequest,
+  ) {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "update risk ownership");
+    const state = await prisma.taskRiskState.upsert({
+      where: { projectId_riskKey: { projectId, riskKey } },
+      create: {
+        projectId,
+        riskKey,
+        ownerId: input.ownerId ?? null,
+        status: input.status ?? "OPEN",
+        note: input.note ?? null,
+        updatedById: userId,
+      },
+      update: {
+        ...(input.ownerId !== undefined ? { ownerId: input.ownerId } : {}),
+        ...(input.status !== undefined ? { status: input.status } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        updatedById: userId,
+      },
+    });
+    await writeAudit(
+      userId,
+      "risk.updated",
+      riskKey,
+      project.workspaceId,
+      { projectId, riskKey, status: state.status, ownerId: state.ownerId },
+      "task_risk",
+    );
+    return taskRiskDtoSchema.parse({
+      riskKey: state.riskKey,
+      category: riskKey.split(":")[0] ?? "unknown",
+      severity: "MEDIUM",
+      title: riskKey,
+      explanation: "",
+      mitigation: "",
+      impactedTaskIds: [],
+      ownerId: state.ownerId,
+      status: state.status,
+      note: state.note,
+    });
+  }
+
+  async getTaskTrace(userId: string, taskId: string) {
+    const task = await this.getTask(userId, taskId);
+    const projectId = task.projectId;
+    const links = task.sourceLinks ?? [];
+    const firstLink = (kind: string) => links.find((l) => l.kind === kind) ?? null;
+
+    async function loadEntity(
+      link: { id: string } | null,
+      expectedType: string,
+    ): Promise<{ id: string; title: string; payload: Record<string, unknown> } | null> {
+      if (!link) return null;
+      const entity = await prisma.productEntity.findUnique({ where: { id: link.id } });
+      if (!entity || entity.projectId !== projectId || entity.type !== expectedType) return null;
+      let payload: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(entity.payloadJson) as unknown;
+        if (parsed != null && typeof parsed === "object")
+          payload = parsed as Record<string, unknown>;
+      } catch {
+        payload = {};
+      }
+      return { id: entity.id, title: entity.title, payload };
+    }
+    const asText = (v: unknown) => (typeof v === "string" ? v : "");
+
+    const requirementEntity = await loadEntity(firstLink("REQUIREMENT"), "REQUIREMENT");
+    const decisionEntity = await loadEntity(firstLink("DECISION"), "DECISION");
+    const milestoneEntity = await loadEntity(firstLink("MILESTONE"), "MILESTONE");
+    const roadmapEntity = await loadEntity(firstLink("ROADMAP_ITEM"), "ROADMAP_ITEM");
+
+    // Milestone progress: share of DONE among non-cancelled tasks linked to it.
+    let milestone: {
+      id: string;
+      title: string;
+      progress: number;
+      totalTasks: number;
+      doneTasks: number;
+    } | null = null;
+    if (milestoneEntity) {
+      const siblings = await prisma.task.findMany({
+        where: { projectId, archivedAt: null },
+        select: { status: true, sourceLinksJson: true },
+      });
+      let total = 0;
+      let done = 0;
+      for (const sib of siblings) {
+        if (sib.status === "CANCELLED") continue;
+        const parsedRaw = safeParse(sib.sourceLinksJson);
+        const parsed = Array.isArray(parsedRaw) ? parsedRaw : [];
+        const linked = parsed.some(
+          (l) =>
+            l != null &&
+            typeof l === "object" &&
+            (l as { kind?: unknown }).kind === "MILESTONE" &&
+            (l as { id?: unknown }).id === milestoneEntity.id,
+        );
+        if (!linked) continue;
+        total += 1;
+        if (sib.status === "DONE") done += 1;
+      }
+      milestone = {
+        id: milestoneEntity.id,
+        title: milestoneEntity.title,
+        progress: total > 0 ? done / total : 0,
+        totalTasks: total,
+        doneTasks: done,
+      };
+    }
+
+    const verRows = await prisma.taskVerification.groupBy({
+      by: ["result"],
+      where: { taskId },
+      _count: { _all: true },
+    });
+    const counts = { total: 0, passed: 0, pending: 0, failed: 0 };
+    for (const row of verRows) {
+      const n = row._count._all;
+      counts.total += n;
+      if (row.result === "PASSED") counts.passed += n;
+      else if (row.result === "PENDING") counts.pending += n;
+      else if (row.result === "FAILED") counts.failed += n;
+    }
+
+    const edgeRows = await prisma.taskDependency.findMany({
+      where: { fromTask: { projectId } },
+      select: { fromTaskId: true, toTaskId: true, type: true },
+    });
+    const downstreamIds = downstreamImpact(
+      edgeRows.map((e) => ({
+        fromTaskId: e.fromTaskId,
+        toTaskId: e.toTaskId,
+        type: e.type as never,
+      })),
+      taskId,
+    );
+    const downstreamRows =
+      downstreamIds.length > 0
+        ? await prisma.task.findMany({
+            where: { id: { in: downstreamIds }, projectId },
+            select: { id: true, key: true, title: true, status: true },
+          })
+        : [];
+    const downstreamById = new Map(downstreamRows.map((r) => [r.id, r]));
+    const downstream = downstreamIds
+      .map((id) => downstreamById.get(id))
+      .filter((r) => r != null)
+      .map((r) => ({ id: r!.id, key: r!.key, title: r!.title, status: r!.status as never }));
+
+    const decisionRationale = decisionEntity ? asText(decisionEntity.payload.rationale) : "";
+    return taskTraceSchema.parse({
+      taskId: task.id,
+      taskKey: task.key,
+      title: task.title,
+      status: task.status,
+      requirement: requirementEntity
+        ? {
+            id: requirementEntity.id,
+            title: requirementEntity.title,
+            statement: asText(requirementEntity.payload.statement),
+          }
+        : null,
+      decision: decisionEntity
+        ? {
+            id: decisionEntity.id,
+            title: decisionEntity.title,
+            question: asText(decisionEntity.payload.question),
+            choice: asText(decisionEntity.payload.choice),
+            rationale: decisionRationale || null,
+          }
+        : null,
+      milestone,
+      roadmapItem: roadmapEntity ? { id: roadmapEntity.id, title: roadmapEntity.title } : null,
+      verifications: counts,
+      downstream,
+      rationale: decisionRationale || null,
+    });
   }
 
   async getProgressDashboard(userId: string, projectId: string, from?: string, to?: string) {

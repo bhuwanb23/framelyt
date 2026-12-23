@@ -27,6 +27,9 @@ import {
   canAgentToolRun,
   selectSprintCandidates,
   computeProgressDashboard,
+  detectRisks,
+  type RiskTaskInput,
+  type ProgressActivityInput as RiskActivityInput,
   computeSprintBurndown,
   type ProgressTaskInput,
   type ProgressActivityInput,
@@ -673,5 +676,128 @@ describe("Stage 3.10.16 progress dashboard", () => {
     // last day: only b remains
     expect(series[series.length - 1]!.remaining).toBe(1);
     expect(series[series.length - 1]!.remainingHours).toBe(2);
+  });
+});
+
+describe("Stage 3.10.17 risk detection", () => {
+  const now = "2026-01-12T09:00:00.000Z";
+  const rt = (over: Partial<RiskTaskInput>): RiskTaskInput => ({
+    id: "t",
+    key: "TASK-001",
+    kind: "TASK",
+    status: "BACKLOG",
+    priority: "MEDIUM",
+    estimateValue: 4,
+    estimateUnit: "HOURS",
+    assigneeId: null,
+    parentId: null,
+    sprintId: null,
+    dueDate: null,
+    acceptanceCriteria: ["works"],
+    updatedAt: "2026-01-12T08:00:00.000Z",
+    ...over,
+  });
+  const act = (taskId: string, status: string, at: string): RiskActivityInput => ({
+    taskId,
+    action: "task.status_changed",
+    afterJson: JSON.stringify({ status }),
+    createdAt: at,
+  });
+
+  it("spec case: blocker blocked 4 days with 3 dependents -> one HIGH risk with exactly those impacted", () => {
+    const blocker = rt({ id: "b10", key: "TASK-010", status: "BLOCKED" });
+    const deps = ["d1", "d2", "d3"].map((id, i) =>
+      rt({ id, key: `TASK-01${i + 1}`, status: "READY" }),
+    );
+    const edges = deps.map((d) => ({ fromTaskId: "b10", toTaskId: d.id, type: "BLOCKS" as const }));
+    const activities = [
+      act("b10", "IN_PROGRESS", "2026-01-07T09:00:00.000Z"),
+      act("b10", "BLOCKED", "2026-01-08T09:00:00.000Z"), // 4 days before `now`
+    ];
+    const risks = detectRisks([blocker, ...deps], edges, activities, [], [], now);
+    const blocked = risks.filter((r) => r.category === "blocked-dependency");
+    expect(blocked).toHaveLength(1);
+    expect(blocked[0]!.riskKey).toBe("blocked-dependency:b10");
+    expect(blocked[0]!.severity).toBe("HIGH");
+    expect([...blocked[0]!.impactedTaskIds].sort()).toEqual(["d1", "d2", "d3"]);
+    expect(blocked[0]!.explanation).toContain("4 day");
+  });
+
+  it("sub-threshold: blocked 1 day is NOT flagged", () => {
+    const blocker = rt({ id: "b1", key: "TASK-010", status: "BLOCKED" });
+    const dep = rt({ id: "d1", status: "READY" });
+    const risks = detectRisks(
+      [blocker, dep],
+      [{ fromTaskId: "b1", toTaskId: "d1", type: "BLOCKS" }],
+      [act("b1", "BLOCKED", "2026-01-11T09:00:00.000Z")],
+      [],
+      [],
+      now,
+    );
+    expect(risks.filter((r) => r.category === "blocked-dependency")).toEqual([]);
+  });
+
+  it("overload, overdue, stale, unassigned, unestimated, overcommit each detected once", () => {
+    const user = "u1";
+    const tasks: RiskTaskInput[] = [
+      rt({ id: "o1", key: "TASK-101", status: "READY", assigneeId: user, estimateValue: 16 }),
+      rt({
+        id: "o2",
+        key: "TASK-102",
+        status: "IN_PROGRESS",
+        assigneeId: user,
+        estimateValue: 8,
+        updatedAt: "2026-01-12T08:00:00.000Z",
+      }),
+      rt({
+        id: "od",
+        key: "TASK-103",
+        status: "IN_PROGRESS",
+        priority: "HIGH",
+        assigneeId: "u9",
+        dueDate: "2026-01-10T00:00:00.000Z",
+        acceptanceCriteria: ["x"],
+      }),
+      rt({
+        id: "st",
+        key: "TASK-104",
+        status: "IN_PROGRESS",
+        updatedAt: "2025-12-20T09:00:00.000Z",
+      }),
+      rt({ id: "un", key: "TASK-105", status: "READY", priority: "CRITICAL", estimateValue: null }),
+      rt({
+        id: "sp",
+        key: "TASK-106",
+        status: "READY",
+        sprintId: "s1",
+        estimateValue: 30,
+        acceptanceCriteria: ["x"],
+      }),
+    ];
+    const activities = [act("o2", "IN_PROGRESS", "2026-01-12T08:00:00.000Z")];
+    const risks = detectRisks(
+      tasks,
+      [],
+      activities,
+      [{ userId: user, capacityHours: 10 }],
+      [{ id: "s1", name: "Sprint 1", capacityHours: 20 }],
+      now,
+    );
+    const byCategory = (c: string) => risks.filter((r) => r.category === c);
+
+    const overload = byCategory("overloaded-assignee");
+    expect(overload).toHaveLength(1);
+    expect(overload[0]!.riskKey).toBe("overloaded-assignee:u1");
+    expect([...overload[0]!.impactedTaskIds].sort()).toEqual(["o1", "o2"]);
+
+    expect(byCategory("overdue").map((r) => r.riskKey)).toEqual(["overdue:od"]);
+    expect(byCategory("stale-wip").map((r) => r.riskKey)).toEqual(["stale-wip:st"]);
+    expect(byCategory("unassigned").map((r) => r.riskKey)).toEqual(["unassigned:un"]);
+    expect(byCategory("unestimated").map((r) => r.riskKey)).toEqual(["unestimated:un"]);
+
+    const sprint = byCategory("sprint-overcommitment");
+    expect(sprint).toHaveLength(1);
+    expect(sprint[0]!.riskKey).toBe("sprint-overcommit:s1");
+    expect(sprint[0]!.impactedTaskIds).toEqual(["sp"]);
   });
 });

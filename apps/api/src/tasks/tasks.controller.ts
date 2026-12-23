@@ -29,6 +29,7 @@ import {
   decomposePreviewRequestSchema,
   reorderBacklogRequestSchema,
   taskSourceLinkSchema,
+  updateTaskRiskRequestSchema,
   transitionTaskRequestSchema,
   updateTaskRequestSchema,
   updateWorkflowRequestSchema,
@@ -41,6 +42,7 @@ import {
   type CreateSprintRequest,
   type SprintSummaryDto,
   type UpdateSprintRequest,
+  type UpdateTaskRiskRequest,
   type CreateFromArtifactRequest,
   type CreateDependencyRequest,
   type CreateTaskRequest,
@@ -246,6 +248,14 @@ export class TasksController {
     return this.tasks.unlinkSource(req.user?.id ?? "", id, body);
   }
 
+  @Get("tasks/:id/trace")
+  @ApiOperation({
+    summary: "Product Brain traceability chain for a task (missing links are nulls)",
+  })
+  trace(@Req() req: AuthedRequest, @Param("id") id: string) {
+    return this.tasks.getTaskTrace(req.user?.id ?? "", id);
+  }
+
   @Get("tasks/:id/history")
   @ApiOperation({ summary: "Task activity history" })
   history(@Req() req: AuthedRequest, @Param("id") id: string): Promise<TaskActivityDto[]> {
@@ -344,6 +354,25 @@ export class TasksController {
     @Param("sprintId") sprintId: string,
   ) {
     return this.tasks.getSprintBurndown(req.user?.id ?? "", projectId, sprintId);
+  }
+
+  @Get("projects/:projectId/tasks/risks")
+  @ApiOperation({
+    summary: "Live deterministic task risks merged with persisted ownership/review state",
+  })
+  risks(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.tasks.getRisks(req.user?.id ?? "", projectId);
+  }
+
+  @Patch("projects/:projectId/tasks/risks/:riskKey")
+  @ApiOperation({ summary: "Set risk owner/status/note (member+)" })
+  updateRisk(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Param("riskKey") riskKey: string,
+    @Body(new ZodValidationPipe(updateTaskRiskRequestSchema)) body: UpdateTaskRiskRequest,
+  ) {
+    return this.tasks.updateRisk(req.user?.id ?? "", projectId, decodeURIComponent(riskKey), body);
   }
 
   @Get("tasks/:id/assignment-suggestions")

@@ -28,6 +28,9 @@ import type {
   UpdateTaskRequest,
   ProgressDashboard,
   SprintBurndown,
+  TaskRiskDto,
+  UpdateTaskRiskRequest,
+  TaskTrace,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -358,4 +361,26 @@ export function getProgressDashboard(projectId: string): Promise<ProgressDashboa
 
 export function getSprintBurndown(projectId: string, sprintId: string): Promise<SprintBurndown> {
   return apiFetch<SprintBurndown>(`/projects/${projectId}/tasks/progress/sprints/${sprintId}`);
+}
+
+export function getTaskTrace(taskId: string): Promise<TaskTrace> {
+  return apiFetch<TaskTrace>(`/tasks/${taskId}/trace`);
+}
+
+export function getRisks(projectId: string): Promise<TaskRiskDto[]> {
+  return apiFetch<TaskRiskDto[]>(`/projects/${projectId}/tasks/risks`);
+}
+
+export function updateRisk(
+  projectId: string,
+  riskKey: string,
+  input: UpdateTaskRiskRequest,
+): Promise<TaskRiskDto> {
+  return apiFetch<TaskRiskDto>(
+    `/projects/${projectId}/tasks/risks/${encodeURIComponent(riskKey)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
 }

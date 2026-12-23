@@ -1941,3 +1941,50 @@ export function detectRisks(
   );
   return risks;
 }
+
+// ---------------------------------------------------------------------------
+// Stage 3.10.18: Product Brain traceability (lean links, read-only)
+// ---------------------------------------------------------------------------
+
+export const taskTraceSchema = z.object({
+  taskId: z.string(),
+  taskKey: z.string(),
+  title: z.string(),
+  status: z.enum(TASK_STATUS_VALUES),
+  requirement: z.object({ id: z.string(), title: z.string(), statement: z.string() }).nullable(),
+  decision: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      question: z.string(),
+      choice: z.string(),
+      rationale: z.string().nullable(),
+    })
+    .nullable(),
+  milestone: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      progress: z.number(),
+      totalTasks: z.number(),
+      doneTasks: z.number(),
+    })
+    .nullable(),
+  roadmapItem: z.object({ id: z.string(), title: z.string() }).nullable(),
+  verifications: z.object({
+    total: z.number(),
+    passed: z.number(),
+    pending: z.number(),
+    failed: z.number(),
+  }),
+  downstream: z.array(
+    z.object({
+      id: z.string(),
+      key: z.string(),
+      title: z.string(),
+      status: z.enum(TASK_STATUS_VALUES),
+    }),
+  ),
+  rationale: z.string().nullable(),
+});
+export type TaskTrace = z.infer<typeof taskTraceSchema>;
