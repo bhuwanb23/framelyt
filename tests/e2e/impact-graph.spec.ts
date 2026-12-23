@@ -1,0 +1,132 @@
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * Stage 3.12.4: Impact Graph Explorer journey.
+ * Sign up -> workspace/project -> IDE, seed a 4-entity Product Brain
+ * fixture via the same-origin API, open the Graph tab, verify the
+ * projection renders (nodes/edges), the inspector responds to node
+ * selection, and Trace/Analyze mode stubs are reachable.
+ */
+
+async function openIde(page: Page, stamp: number): Promise<void> {
+  const email = `graph-${stamp}@example.com`;
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click();
+  await page.getByLabel(/name/i).fill("Graph User");
+  await page.getByLabel(/email/i).fill(email);
+  await page.getByLabel(/password/i).fill("TestPass123!");
+  await page.getByRole("button", { name: /create account/i }).click();
+  await expect(page).toHaveURL(/\/workspace/, { timeout: 30_000 });
+
+  await page.getByLabel(/new workspace name/i).fill(`Graph Workspace ${stamp}`);
+  await page.getByRole("button", { name: /create workspace/i }).click();
+  await page.getByRole("link", { name: new RegExp(`graph workspace ${stamp}`, "i") }).click();
+  await page.getByLabel(/new project name/i).fill("Graph Project");
+  await page.getByRole("button", { name: /create project/i }).click();
+  await page.getByRole("link", { name: /open ide/i }).click();
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 20_000 });
+}
+
+interface Seeded {
+  requirementId: string;
+  decisionId: string;
+}
+
+/** Seed entities + relationships through the browser session (same-origin fetch). */
+async function seedBrain(page: Page, stamp: number): Promise<Seeded> {
+  return page.evaluate(async (wsName) => {
+    const headers = { "Content-Type": "application/json" };
+    const unwrap = (j: unknown): Array<Record<string, unknown>> => {
+      if (Array.isArray(j)) return j as Array<Record<string, unknown>>;
+      const obj = j as Record<string, unknown>;
+      const list = obj.workspaces ?? obj.projects ?? obj.items ?? obj.data;
+      return Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
+    };
+    const wsRes = await fetch("http://localhost:4000/api/v1/workspaces", {
+      credentials: "include",
+    });
+    const workspaces = unwrap(await wsRes.json());
+    const ws = workspaces.find((w) => String(w.name).includes(wsName));
+    if (!ws) throw new Error(`workspace not found: ${wsName}`);
+    const wsId = String(ws.id);
+
+    const projRes = await fetch(`http://localhost:4000/api/v1/workspaces/${wsId}/projects`, {
+      credentials: "include",
+    });
+    const projects = unwrap(await projRes.json());
+    const project = projects.find((p) => String(p.name).includes("Graph Project"));
+    if (!project) throw new Error("project not found");
+    const projectId = String(project.id);
+
+    async function createEntity(type: string, title: string, payload: Record<string, unknown>) {
+      const res = await fetch(`http://localhost:4000/api/v1/projects/${projectId}/entities`, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify({ type, title, status: "ACTIVE", payload }),
+      });
+      if (!res.ok) throw new Error(`createEntity ${type} -> ${res.status}`);
+      return (await res.json()) as { id: string };
+    }
+    async function link(sourceId: string, targetId: string, type: string) {
+      const res = await fetch(`http://localhost:4000/api/v1/entities/${sourceId}/relationships`, {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: JSON.stringify({ targetId, type }),
+      });
+      if (!res.ok) throw new Error(`link ${type} -> ${res.status}`);
+    }
+
+    const requirement = await createEntity("REQUIREMENT", "WhatsApp integration", {
+      statement: "Users can chat over WhatsApp from the CRM",
+    });
+    const decision = await createEntity("DECISION", "Use WhatsApp API", {
+      question: "How to integrate WhatsApp?",
+      choice: "Official WhatsApp Business API",
+      rationale: "Compliance and reliability",
+    });
+    const goal = await createEntity("GOAL", "Activation lift", {
+      outcome: "Activation rate rises after WhatsApp launch",
+    });
+    const insight = await createEntity("INSIGHT", "Users ask for WhatsApp", {
+      evidenceSummary: "Support tickets repeatedly request WhatsApp messaging",
+    });
+    await link(requirement.id, decision.id, "SUPPORTED_BY");
+    await link(decision.id, goal.id, "DERIVED_FROM");
+    await link(insight.id, requirement.id, "REFERENCES");
+    return { requirementId: requirement.id, decisionId: decision.id };
+  }, `Graph Workspace ${stamp}`);
+}
+
+test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs reachable", async ({
+  page,
+}) => {
+  test.setTimeout(600_000);
+  const stamp = Date.now();
+  await openIde(page, stamp);
+  const seeded = await seedBrain(page, stamp);
+
+  await page.getByRole("button", { name: /^graph$/i }).click();
+  await expect(page.getByTestId("graph-explorer")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+  await expect(page.getByTestId("graph-edge")).toHaveCount(3, { timeout: 20_000 });
+  await expect(page.getByTestId("graph-counts")).toContainText("4 nodes", { timeout: 10_000 });
+
+  // Inspector: select the requirement node.
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  await expect(page.getByTestId("graph-inspector-title")).toContainText("WhatsApp integration", {
+    timeout: 10_000,
+  });
+  await expect(page.getByTestId("graph-inspector-outgoing").first()).toBeVisible({
+    timeout: 10_000,
+  });
+
+  // Mode stubs.
+  await page.getByTestId("graph-mode-trace").click();
+  await expect(page.getByTestId("graph-trace-placeholder")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-mode-analyze").click();
+  await expect(page.getByTestId("graph-analyze-placeholder")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-mode-explore").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+});

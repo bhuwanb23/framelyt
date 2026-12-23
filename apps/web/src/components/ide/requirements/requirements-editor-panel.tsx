@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useIde } from "@/features/ide/state/ide-context";
+import { openEntityInGraph } from "@/components/ide/graph/open-in-graph";
 import {
   REQUIREMENT_LIFECYCLE_TRANSITIONS,
   type RequirementDto,
@@ -54,6 +56,7 @@ export function RequirementsEditorPanel({
   onChanged,
   onListChanged,
 }: Props) {
+  const ide = useIde();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [reqType, setReqType] = useState<RequirementType>("FUNCTIONAL");
@@ -238,6 +241,16 @@ export function RequirementsEditorPanel({
         <span className="text-xs text-muted-foreground">
           {req.lifecycle} · version {req.version}
         </span>
+      </div>
+      <div>
+        <button
+          type="button"
+          data-testid="requirement-open-in-graph"
+          onClick={() => openEntityInGraph(ide, requirement.id)}
+          className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        >
+          Open in Impact Graph
+        </button>
       </div>
       {error ? (
         <p role="alert" className="text-sm text-destructive">

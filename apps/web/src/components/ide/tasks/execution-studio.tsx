@@ -59,6 +59,7 @@ import {
   type TaskExportFormat,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
+import { openEntityInGraph } from "@/components/ide/graph/open-in-graph";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { cn } from "@/lib/utils";
 import {
@@ -2548,6 +2549,7 @@ function TaskEditorPanel({
   onReload: () => Promise<void>;
   onSelectTask?: (id: string) => void;
 }): JSX.Element {
+  const ide = useIde();
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
   const [type, setType] = useState<TaskDto["type"]>(task.type);
@@ -2788,6 +2790,16 @@ function TaskEditorPanel({
                 No linked requirement.
               </p>
             )}
+            {trace.requirement ? (
+              <button
+                type="button"
+                data-testid="task-open-in-graph"
+                onClick={() => trace.requirement && openEntityInGraph(ide, trace.requirement.id)}
+                className="mt-1 rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Open in Impact Graph
+              </button>
+            ) : null}
             {trace.decision ? (
               <p data-testid="trace-decision">
                 <span className="text-xs" style={{ color: "var(--muted)" }}>
