@@ -10,6 +10,9 @@ import { RelationshipsModule } from "../relationships/relationships.module.js";
 import { ChangeRequestsService } from "./decisions-changes.service.js";
 import { DecisionsDetectionService } from "./decisions-detection.service.js";
 import { DecisionsImpactService } from "./decisions-impact.service.js";
+import { DecisionsSimulationService } from "./decisions-simulation.service.js";
+import { DecisionsProposalService } from "./decisions-proposal.service.js";
+import { RoadmapsModule } from "../roadmaps/roadmaps.module.js";
 import { DecisionsLifecycleService } from "./decisions-lifecycle.service.js";
 import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
@@ -17,7 +20,7 @@ import { DecisionsService } from "./decisions.service.js";
 
 /** Stage 3.11.2/3.11.4: Decision Intelligence domain module. */
 @Module({
-  imports: [AuthModule, AiModule, RelationshipsModule],
+  imports: [AuthModule, AiModule, RelationshipsModule, RoadmapsModule],
   controllers: [DecisionsController],
   providers: [
     DecisionsService,
@@ -31,6 +34,8 @@ import { DecisionsService } from "./decisions.service.js";
     ChangeRequestsService,
     DecisionsDetectionService,
     DecisionsImpactService,
+    DecisionsSimulationService,
+    DecisionsProposalService,
   ],
   exports: [DecisionsService],
 })

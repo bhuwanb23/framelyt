@@ -109,6 +109,10 @@ export function createRoadmapItem(
   return apiFetch<RoadmapItemDto>(`/projects/${projectId}/roadmap-items`, json(input));
 }
 
+export function listProjectRoadmaps(projectId: string): Promise<RoadmapDto[]> {
+  return apiFetch<RoadmapDto[]>(`/projects/${projectId}/roadmaps`);
+}
+
 export function listRoadmapItems(roadmapId: string): Promise<RoadmapItemDto[]> {
   return apiFetch<RoadmapItemDto[]>(`/roadmaps/${roadmapId}/items`);
 }

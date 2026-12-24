@@ -82,6 +82,6 @@ import { RoadmapsService } from "./roadmaps.service.js";
     RoadmapsCollaborationService,
     RoadmapsBranchesService,
   ],
-  exports: [RoadmapsService, RoadmapsCreationService, RoadmapsAiService],
+  exports: [RoadmapsService, RoadmapsCreationService, RoadmapsAiService, RoadmapsScenariosService],
 })
 export class RoadmapsModule {}

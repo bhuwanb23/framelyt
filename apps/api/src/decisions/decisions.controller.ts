@@ -17,6 +17,8 @@ import {
   challengeInputSchema,
   analyzeImpactInputSchema,
   confirmDetectionInputSchema,
+  generateOperationsInputSchema,
+  simulateChangeInputSchema,
   dismissDetectionInputSchema,
   changeRequestListQuerySchema,
   changeRequestTransitionInputSchema,
@@ -50,8 +52,12 @@ import {
   type ConfirmDetectionInput,
   type DecisionEvidenceDto,
   type AnalyzeImpactInput,
+  type ChangeSimulationDto,
   type DismissDetectionInput,
+  type SimulateChangeInput,
+  type GenerateOperationsInput,
   type ImpactAnalysisReport,
+  type ProposalResult,
   type DecisionProvenance,
   type ChallengeDecisionInput,
   type ChangeRequestDto,
@@ -83,6 +89,8 @@ import { DecisionsLifecycleService } from "./decisions-lifecycle.service.js";
 import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsDetectionService } from "./decisions-detection.service.js";
 import { DecisionsImpactService } from "./decisions-impact.service.js";
+import { DecisionsSimulationService } from "./decisions-simulation.service.js";
+import { DecisionsProposalService } from "./decisions-proposal.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
@@ -105,6 +113,8 @@ export class DecisionsController {
     @Inject(ChangeRequestsService) private readonly changes: ChangeRequestsService,
     @Inject(DecisionsDetectionService) private readonly detections: DecisionsDetectionService,
     @Inject(DecisionsImpactService) private readonly impact: DecisionsImpactService,
+    @Inject(DecisionsSimulationService) private readonly simulations: DecisionsSimulationService,
+    @Inject(DecisionsProposalService) private readonly proposals: DecisionsProposalService,
   ) {}
 
   @Post("projects/:id/decisions")
@@ -461,6 +471,49 @@ export class DecisionsController {
     @Param("id") id: string,
   ): Promise<ImpactAnalysisReport> {
     return this.impact.getReport(req.user?.id ?? "", id);
+  }
+
+  @Post("change-requests/:id/generate-operations")
+  @ApiOperation({
+    summary: "AI-drafted operations for a draft change request (server-validated, never applied)",
+  })
+  generateChangeOperations(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(generateOperationsInputSchema)) body: GenerateOperationsInput,
+  ): Promise<ProposalResult> {
+    return this.proposals.generate(req.user?.id ?? "", id, body);
+  }
+
+  @Post("change-requests/:id/simulate")
+  @ApiOperation({
+    summary:
+      "Simulate a change scenario on an isolated roadmap clone (never mutates canonical state)",
+  })
+  simulateChange(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(simulateChangeInputSchema)) body: SimulateChangeInput,
+  ): Promise<ChangeSimulationDto> {
+    return this.simulations.simulate(req.user?.id ?? "", id, body);
+  }
+
+  @Get("change-requests/:id/simulations")
+  @ApiOperation({ summary: "List simulations run for a change request" })
+  listChangeSimulations(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ChangeSimulationDto[]> {
+    return this.simulations.list(req.user?.id ?? "", id);
+  }
+
+  @Get("change-simulations/:id")
+  @ApiOperation({ summary: "Get one change simulation" })
+  getChangeSimulation(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ChangeSimulationDto> {
+    return this.simulations.get(req.user?.id ?? "", id);
   }
 
   @Post("change-detections/:id/ai-classify")

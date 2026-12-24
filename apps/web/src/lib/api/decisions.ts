@@ -20,6 +20,9 @@ import type {
   DecisionEvidenceDto,
   DismissDetectionInput,
   ImpactAnalysisReport,
+  ChangeSimulationDto,
+  ProposalResult,
+  SimulateChangeInput,
   DecisionProvenance,
   UpdateDecisionEvidenceInput,
   CompareAlternativesOutput,
@@ -235,6 +238,27 @@ export function analyzeChangeImpact(
 
 export function getChangeImpactReport(id: string): Promise<ImpactAnalysisReport> {
   return apiFetch<ImpactAnalysisReport>(`/change-requests/${id}/impact-report`);
+}
+
+export function generateChangeOperations(
+  changeRequestId: string,
+  input: { goal?: string } = {},
+): Promise<ProposalResult> {
+  return apiFetch<ProposalResult>(
+    `/change-requests/${changeRequestId}/generate-operations`,
+    json(input),
+  );
+}
+
+export function simulateChange(
+  changeRequestId: string,
+  input: SimulateChangeInput,
+): Promise<ChangeSimulationDto> {
+  return apiFetch<ChangeSimulationDto>(`/change-requests/${changeRequestId}/simulate`, json(input));
+}
+
+export function listChangeSimulations(changeRequestId: string): Promise<ChangeSimulationDto[]> {
+  return apiFetch<ChangeSimulationDto[]>(`/change-requests/${changeRequestId}/simulations`);
 }
 
 export function getDecisionHistory(decisionId: string): Promise<DecisionRevisionDto[]> {

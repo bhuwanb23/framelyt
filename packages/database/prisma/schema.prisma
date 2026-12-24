@@ -202,6 +202,7 @@ model Project {
   decisionEvidence DecisionEvidence[]
   changeRequests ChangeRequest[]
   changeDetections ChangeDetection[]
+  changeSimulations ChangeSimulation[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -2028,9 +2029,32 @@ model ChangeRequest {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  changeSimulations ChangeSimulation[]
+
   @@index([projectId])
   @@index([status])
   @@map("change_requests")
+}
+
+model ChangeSimulation {
+  id                 String   @id @default(cuid())
+  changeRequestId    String
+  projectId          String
+  roadmapId          String
+  kind               String
+  label              String?
+  assumptionsJson    String   @default("{}")
+  outputJson         String
+  canonicalUnchanged Boolean  @default(false)
+  createdBy          String?
+  createdAt          DateTime @default(now())
+
+  changeRequest ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([changeRequestId])
+  @@index([projectId])
+  @@map("change_simulations")
 }
 
 model RequirementBaseline {

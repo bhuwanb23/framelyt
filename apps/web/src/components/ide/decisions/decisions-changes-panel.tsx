@@ -5,6 +5,7 @@ import {
   CHANGE_REQUEST_TRANSITIONS,
   type ChangeRequestDto,
   type ChangeRequestStatus,
+  type ProposalResult,
   type DecisionDto,
   type ImpactAnalysisReport,
   type ImpactLevel,
@@ -12,6 +13,7 @@ import {
 import {
   analyzeChangeImpact,
   createChangeRequest,
+  generateChangeOperations,
   getChangeImpactReport,
   listChangeRequests,
   transitionChangeRequest,
@@ -57,6 +59,15 @@ const btnStyle: React.CSSProperties = {
   color: "inherit",
 };
 
+const boxStyle: React.CSSProperties = {
+  border: "1px solid var(--border, #e4e4e7)",
+  borderRadius: 6,
+  padding: 10,
+  display: "flex",
+  flexDirection: "column",
+  gap: 6,
+};
+
 export function DecisionsChangesPanel({
   projectId,
   decision,
@@ -70,6 +81,7 @@ export function DecisionsChangesPanel({
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ImpactAnalysisReport | null>(null);
   const [reportForId, setReportForId] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<ProposalResult | null>(null);
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -121,6 +133,16 @@ export function DecisionsChangesPanel({
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No impact report yet — run Analyze impact first");
+    }
+  };
+
+  const generateOps = async (req: ChangeRequestDto) => {
+    try {
+      setProposal(await generateChangeOperations(req.id));
+      setError(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Operation generation failed");
     }
   };
 
@@ -176,20 +198,36 @@ export function DecisionsChangesPanel({
             <button type="button" style={btnStyle} onClick={() => void showReport(r)}>
               Impact report
             </button>
+            <button type="button" style={btnStyle} onClick={() => void generateOps(r)}>
+              Generate operations
+            </button>
           </li>
         ))}
       </ul>
+      {proposal ? (
+        <div style={boxStyle}>
+          <p className="text-sm font-semibold" style={{ margin: 0 }}>
+            AI proposal — {proposal.operations.length} operation(s) drafted
+          </p>
+          <ul className="flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {proposal.operations.map((op, i) => (
+              <li key={i} className="text-sm">
+                {op.kind} · {op.summary}
+                {op.payload?.requiresApproval === true
+                  ? " · requires approval (protected target)"
+                  : ""}
+              </li>
+            ))}
+          </ul>
+          {proposal.droppedTargetIds.length > 0 ? (
+            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+              Dropped unknown targets: {proposal.droppedTargetIds.length}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {report && reportForId ? (
-        <div
-          style={{
-            border: "1px solid var(--border, #e4e4e7)",
-            borderRadius: 6,
-            padding: 10,
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-        >
+        <div style={boxStyle}>
           <p className="text-sm font-semibold" style={{ margin: 0 }}>
             Impact report —{" "}
             {requests.find((r) => r.id === reportForId)?.changeKey ?? "change request"}

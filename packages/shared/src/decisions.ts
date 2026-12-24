@@ -8,3 +8,5 @@ export * from "./decisions/challenge.js";
 export * from "./decisions/links.js";
 export * from "./decisions/detection.js";
 export * from "./decisions/impact.js";
+export * from "./decisions/simulation.js";
+export * from "./decisions/proposal.js";

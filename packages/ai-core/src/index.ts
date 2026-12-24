@@ -990,6 +990,48 @@ export class TestAiProvider implements AiProvider {
         rationale:
           "Fake AI POTENTIAL pass (test): flagged a candidate sharing vocabulary with the change.",
       };
+    } else if (source.includes("DECISION_PROPOSE_JSON_REQUEST")) {
+      // Stage 3.11.16: deterministic fake proposal — operate on the
+      // first candidate sharing vocabulary with the change title,
+      // plus a superseding-decision operation.
+      const crMatch = /Change request: (.+)/.exec(source);
+      const changeTitle = (crMatch?.[1] ?? "").toLowerCase();
+      let matchedId: string | null = null;
+      for (const line of source.split("\n")) {
+        if (!line.startsWith("Candidate:")) continue;
+        const idMatch = /Candidate: ([\w]+) —/.exec(line);
+        const words = line
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length > 3);
+        if (idMatch && words.some((w) => changeTitle.includes(w))) {
+          matchedId = idMatch[1]!;
+          break;
+        }
+      }
+      payload = {
+        operations: [
+          ...(matchedId
+            ? [
+                {
+                  kind: "SCOPE_REMOVE",
+                  targetEntityId: matchedId,
+                  summary:
+                    "Fake AI (test): move target out of current scope per the change request.",
+                  payload: { reason: "Deterministic fake proposal for tests." },
+                },
+              ]
+            : []),
+          {
+            kind: "CREATE_DECISION",
+            targetEntityId: null,
+            summary: "Fake AI (test): record a superseding decision for this change.",
+            payload: { reason: "Traceability: decision log entry for the change." },
+          },
+        ],
+        rationale:
+          "Fake AI proposal (test): scope-remove the matched candidate and log a superseding decision.",
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);
