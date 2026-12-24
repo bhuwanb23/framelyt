@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /**
  * Stage 3.13.4: slide editor foundation — seeded deck/slide via API,
@@ -6,7 +6,20 @@ import { expect, test } from "@playwright/test";
  * persisted at pointer-up, add/delete elements, stale-version notice.
  */
 
-const BASE = "http://127.0.0.1:4000";
+async function fillSettled(locator: ReturnType<Page["getByLabel"]>, value: string): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await locator.fill(value);
+    try {
+      await expect(locator).toHaveValue(value, { timeout: 5_000 });
+      return;
+    } catch {
+      // Hydration reset the value; refill.
+    }
+  }
+  await expect(locator).toHaveValue(value, { timeout: 15_000 });
+}
+
+const API = "http://localhost:4000/api/v1";
 
 type Json = Record<string, unknown>;
 
@@ -24,29 +37,43 @@ test("slide editor: text edit, drag, add/delete elements, stale notice", async (
   page,
   request,
 }) => {
-  const suffix = Math.random().toString(36).slice(2, 8);
-  const email = `pres-edit-${suffix}@example.com`;
-  const password = "password123";
+  test.setTimeout(300_000);
+  const stamp = Date.now();
+  const email = `pres-edit-${stamp}@example.com`;
+  const wsName = `PresEdit WS ${stamp}`;
 
-  const signedUp = await readJson(
-    await request.post(`${BASE}/auth/signup`, { data: { email, password, name: "Editor" } }),
-  );
-  const token = signedUp.token as string;
-  const headers = { Authorization: `Bearer ${token}` };
+  await page.goto("/login");
+  await page.getByRole("button", { name: /create an account/i }).click({ timeout: 20_000 });
+  await fillSettled(page.getByLabel(/name/i), "Editor User");
+  await fillSettled(page.getByLabel(/email/i), email);
+  await fillSettled(page.getByLabel(/password/i), "TestPass123!");
+  await page
+    .getByRole("button", { name: "Create account", exact: true })
+    .click({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/workspace/, { timeout: 30_000 });
 
-  const project = await readJson(
-    await request.post(`${BASE}/projects`, { headers, data: { name: `Editor project ${suffix}` } }),
-  );
-  const projectId = project.id as string;
+  await fillSettled(page.getByLabel(/new workspace name/i), wsName);
+  await page.getByRole("button", { name: /create workspace/i }).click({ timeout: 20_000 });
+  await page.getByRole("link", { name: new RegExp(wsName, "i") }).click({ timeout: 20_000 });
+  await fillSettled(page.getByLabel(/new project name/i), "Editor Project");
+  await page.getByRole("button", { name: /create project/i }).click({ timeout: 20_000 });
+  await expect(page.getByText("Editor Project").first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("link", { name: /open ide/i }).click({ timeout: 20_000 });
+  await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 30_000 });
+  const projectId = /\/projects\/([^/]+)/.exec(page.url())?.[1] ?? "";
+  expect(projectId).toBeTruthy();
+
+  const cookies = await page.context().cookies("http://localhost:4000");
+  const headers = { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; ") };
 
   const deck = await readJson(
-    await request.post(`${BASE}/projects/${projectId}/presentations`, {
+    await request.post(`${API}/projects/${projectId}/presentations`, {
       headers,
       data: { title: "Editor deck" },
     }),
   );
   const slide = await readJson(
-    await request.post(`${BASE}/presentations/${deck.id}/slides`, {
+    await request.post(`${API}/presentations/${deck.id}/slides`, {
       headers,
       data: {
         expectedVersion: deck.version,
@@ -76,27 +103,21 @@ test("slide editor: text edit, drag, add/delete elements, stale notice", async (
   );
   const slideId = slide.id as string;
 
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page).toHaveURL(/\/workspace$/, { timeout: 20000 });
-  await page.getByRole("link", { name: /Editor project/ }).click();
   await page
     .getByRole("navigation")
     .getByRole("button", { name: "Presentations", exact: true })
     .click();
-  await expect(page.getByLabel("Presentation studio")).toBeVisible({ timeout: 20000 });
+  await expect(page.getByLabel("Presentation studio")).toBeVisible({ timeout: 20_000 });
 
   const stage = page.getByLabel("Slide editor");
   await expect(stage.locator('[data-element-id="t-1"]')).toContainText("Placeholder title");
 
   // Inline text edit via inspector.
   await stage.locator('[data-element-id="t-1"]').click();
-  await page.getByLabel("Element text").fill("Launch Narrative 2026");
+  await fillSettled(page.getByLabel("Element text"), "Launch Narrative 2026");
   await page.getByRole("button", { name: "Save text", exact: true }).click();
   await expect(stage.locator('[data-element-id="t-1"]')).toContainText("Launch Narrative 2026", {
-    timeout: 15000,
+    timeout: 15_000,
   });
 
   // Drag the text element right; persisted position must move.
@@ -110,7 +131,7 @@ test("slide editor: text edit, drag, add/delete elements, stale notice", async (
   await page.mouse.up();
 
   await page.waitForTimeout(1500);
-  const afterDrag = await readJson(await request.get(`${BASE}/slides/${slideId}`, { headers }));
+  const afterDrag = await readJson(await request.get(`${API}/slides/${slideId}`, { headers }));
   const moved = (afterDrag.elements as Array<{ id: string; x: number }>).find(
     (el) => el.id === "t-1",
   );
@@ -119,25 +140,25 @@ test("slide editor: text edit, drag, add/delete elements, stale notice", async (
   // Add a shape element, then delete it via the inspector.
   await stage.getByRole("button", { name: "Add shape element", exact: true }).click();
   await page.waitForTimeout(1500);
-  const afterAdd = await readJson(await request.get(`${BASE}/slides/${slideId}`, { headers }));
+  const afterAdd = await readJson(await request.get(`${API}/slides/${slideId}`, { headers }));
   expect((afterAdd.elements as unknown[]).length).toBe(3);
 
   await page.getByRole("button", { name: /SHAPE/ }).first().click();
   await page.getByRole("button", { name: "Delete element", exact: true }).click();
   await page.waitForTimeout(1500);
-  const afterDelete = await readJson(await request.get(`${BASE}/slides/${slideId}`, { headers }));
+  const afterDelete = await readJson(await request.get(`${API}/slides/${slideId}`, { headers }));
   expect((afterDelete.elements as unknown[]).length).toBe(2);
 
   // Stale version: bump the slide server-side, then save from the UI.
-  const fresh = await readJson(await request.get(`${BASE}/slides/${slideId}`, { headers }));
+  const fresh = await readJson(await request.get(`${API}/slides/${slideId}`, { headers }));
   await readJson(
-    await request.patch(`${BASE}/slides/${slideId}`, {
+    await request.patch(`${API}/slides/${slideId}`, {
       headers,
       data: { speakerNotes: "external edit", expectedVersion: fresh.version },
     }),
   );
   await stage.locator('[data-element-id="t-1"]').click();
-  await page.getByLabel("Element text").fill("Stale overwrite attempt");
+  await fillSettled(page.getByLabel("Element text"), "Stale overwrite attempt");
   await page.getByRole("button", { name: "Save text", exact: true }).click();
-  await expect(page.getByText(/changed elsewhere/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(/changed elsewhere/)).toBeVisible({ timeout: 15_000 });
 });

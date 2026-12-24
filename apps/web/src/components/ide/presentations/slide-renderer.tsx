@@ -1,7 +1,15 @@
 "use client";
 
 import { useRef, type JSX, type PointerEvent as ReactPointerEvent } from "react";
-import { SLIDE_HEIGHT, SLIDE_WIDTH, type SlideElement } from "@onesource/shared";
+import {
+  SLIDE_HEIGHT,
+  SLIDE_WIDTH,
+  resolvePresentationTheme,
+  themeCssVariables,
+  type PresentationLayoutRegion,
+  type PresentationThemeOverrides,
+  type SlideElement,
+} from "@onesource/shared";
 
 /**
  * Stage 3.13.3/3.13.4: DOM slide renderer. Elements are positioned
@@ -13,6 +21,11 @@ import { SLIDE_HEIGHT, SLIDE_WIDTH, type SlideElement } from "@onesource/shared"
 
 interface SlideRendererProps {
   elements: SlideElement[];
+  /** 3.13.5: dashed region guides for the slide's applied layout. */
+  guides?: PresentationLayoutRegion[];
+  /** 3.13.6: deck theme; unknown/null resolves to DEFAULT. */
+  themeId?: string | null;
+  themeOverrides?: PresentationThemeOverrides | null;
   selectedElementId?: string | null;
   onSelectElement?: (elementId: string) => void;
   onMoveElement?: (elementId: string, x: number, y: number) => void;
@@ -29,35 +42,83 @@ function clampRound(value: number): number {
 
 export function SlideRenderer({
   elements,
+  guides,
+  themeId,
+  themeOverrides,
   selectedElementId,
   onSelectElement,
   onMoveElement,
   onMoveEnd,
 }: SlideRendererProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const theme = resolvePresentationTheme(themeId, themeOverrides);
+  const tokens = theme.tokens;
+
+  // Drag state lives in a ref so move/up handlers always read the
+  // pointer-down snapshot; pointer capture keeps events flowing to
+  // the dragged element even when it moves under the cursor.
+  const dragRef = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    rect: DOMRect;
+  } | null>(null);
+
+  const dragPosition = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const drag = dragRef.current;
+    if (!drag) return null;
+    const dx = ((clientX - drag.startX) / drag.rect.width) * SLIDE_WIDTH;
+    const dy = ((clientY - drag.startY) / drag.rect.height) * SLIDE_HEIGHT;
+    return { x: clampRound(drag.origX + dx), y: clampRound(drag.origY + dy) };
+  };
 
   const handlePointerDown = (event: ReactPointerEvent, element: SlideElement) => {
     onSelectElement?.(element.id);
     if (!onMoveElement) return;
     const rect = boxRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width === 0) return;
     event.preventDefault();
-    const startX = event.clientX;
-    const startY = event.clientY;
-    const origX = element.x;
-    const origY = element.y;
-    const onMove = (ev: PointerEvent) => {
-      const dx = ((ev.clientX - startX) / rect.width) * SLIDE_WIDTH;
-      const dy = ((ev.clientY - startY) / rect.height) * SLIDE_HEIGHT;
-      onMoveElement(element.id, clampRound(origX + dx), clampRound(origY + dy));
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Capture is an enhancement; window-level fallbacks are unnecessary
+      // because React re-renders keep handlers attached to the element.
+    }
+    dragRef.current = {
+      id: element.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      origX: element.x,
+      origY: element.y,
+      rect,
     };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      onMoveEnd?.(element.id);
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent) => {
+    if (!onMoveElement) return;
+    const pos = dragPosition(event.clientX, event.clientY);
+    if (pos && dragRef.current) onMoveElement(dragRef.current.id, pos.x, pos.y);
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent) => {
+    const drag = dragRef.current;
+    dragRef.current = null;
+    if (!drag) return;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Already released.
+    }
+    // Final position from the up event itself, applied synchronously
+    // before onMoveEnd so the workspace persists the dragged spot.
+    if (onMoveElement) {
+      const dx = ((event.clientX - drag.startX) / drag.rect.width) * SLIDE_WIDTH;
+      const dy = ((event.clientY - drag.startY) / drag.rect.height) * SLIDE_HEIGHT;
+      onMoveElement(drag.id, clampRound(drag.origX + dx), clampRound(drag.origY + dy));
+    }
+    onMoveEnd?.(drag.id);
   };
 
   const pick = (element: SlideElement) => ({
@@ -65,6 +126,9 @@ export function SlideRenderer({
     onPointerDown: onMoveElement
       ? (event: ReactPointerEvent) => handlePointerDown(event, element)
       : undefined,
+    onPointerMove: onMoveElement ? handlePointerMove : undefined,
+    onPointerUp: onMoveElement ? handlePointerUp : undefined,
+    onPointerCancel: onMoveElement ? handlePointerUp : undefined,
   });
 
   const renderElement = (element: SlideElement): JSX.Element => {
@@ -89,10 +153,12 @@ export function SlideRenderer({
             style={{
               ...style,
               position: "absolute",
-              fontSize: element.fontSize ? `${element.fontSize}px` : undefined,
+              fontSize: `${element.fontSize ?? tokens.bodySize}px`,
+              fontFamily:
+                (element.fontSize ?? tokens.bodySize) >= 36 ? tokens.headingFont : tokens.bodyFont,
               fontWeight: element.fontWeight,
               textAlign: element.align,
-              color: element.color,
+              color: element.color ?? tokens.text,
               overflow: "hidden",
             }}
             {...pick(element)}
@@ -113,11 +179,11 @@ export function SlideRenderer({
                 ? `${element.strokeWidth ?? 1}px solid ${element.stroke}`
                 : undefined,
               borderRadius:
-                element.shape === "ROUNDED"
-                  ? "12px"
-                  : element.shape === "ELLIPSE"
-                    ? "50%"
-                    : undefined,
+                element.shape === "ELLIPSE"
+                  ? "50%"
+                  : element.shape === "ROUNDED"
+                    ? `${tokens.radius + 4}px`
+                    : `${tokens.radius}px`,
             }}
             {...pick(element)}
           />
@@ -160,12 +226,13 @@ export function SlideRenderer({
             style={{
               ...style,
               position: "absolute",
-              border: "1px dashed var(--border, #999)",
+              border: `1px dashed ${tokens.border}`,
+              background: tokens.surface,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               fontSize: "11px",
-              color: "var(--muted)",
+              color: tokens.muted,
               overflow: "hidden",
             }}
             {...pick(element)}
@@ -180,14 +247,36 @@ export function SlideRenderer({
     <div
       ref={boxRef}
       data-testid="slide-renderer"
-      style={{
-        position: "relative",
-        width: "100%",
-        aspectRatio: `${SLIDE_WIDTH} / ${SLIDE_HEIGHT}`,
-        background: "#ffffff",
-        overflow: "hidden",
-      }}
+      data-theme-id={theme.id}
+      style={
+        {
+          position: "relative",
+          width: "100%",
+          aspectRatio: `${SLIDE_WIDTH} / ${SLIDE_HEIGHT}`,
+          background: tokens.background,
+          color: tokens.text,
+          fontFamily: tokens.bodyFont,
+          overflow: "hidden",
+          ...themeCssVariables(tokens),
+        } as React.CSSProperties
+      }
     >
+      {guides?.map((region) => (
+        <div
+          key={region.slotId}
+          data-testid="layout-guide"
+          data-slot-id={region.slotId}
+          style={{
+            position: "absolute",
+            left: pct(region.x, SLIDE_WIDTH),
+            top: pct(region.y, SLIDE_HEIGHT),
+            width: pct(region.width, SLIDE_WIDTH),
+            height: pct(region.height, SLIDE_HEIGHT),
+            border: `1px dashed ${tokens.accent}`,
+            pointerEvents: "none",
+          }}
+        />
+      ))}
       {elements.map((el) => renderElement(el))}
     </div>
   );

@@ -88,6 +88,7 @@ export function toPresentationDto(row: PresentationEntityRow): PresentationDto {
     description: payload.description ?? null,
     status: payload.lifecycleStatus,
     themeId: payload.themeId ?? null,
+    themeOverrides: payload.themeOverrides ?? null,
     slideIds: payload.slideIds,
     version: row.version,
     createdAt: row.createdAt.toISOString(),

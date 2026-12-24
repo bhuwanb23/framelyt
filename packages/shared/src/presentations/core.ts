@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, timestampSchema } from "../schemas.js";
+import { presentationThemeOverridesSchema } from "./themes.js";
 
 /**
  * Stage 3.13 AI Presentation Studio contracts (frozen in 3.13.1).
@@ -136,6 +137,7 @@ export const updatePresentationInputSchema = z
     title: shortText(200).optional(),
     description: shortText(2000).nullable().optional(),
     themeId: idSchema.nullable().optional(),
+    themeOverrides: presentationThemeOverridesSchema.nullable().optional(),
     expectedVersion: z.number().int().min(1),
   })
   .strict();
@@ -178,6 +180,7 @@ export const presentationDtoSchema = z
     description: shortText(2000).nullable(),
     status: presentationStatusSchema,
     themeId: idSchema.nullable(),
+    themeOverrides: presentationThemeOverridesSchema.nullable(),
     slideIds: z.array(idSchema).max(500),
     version: z.number().int().min(1),
     createdAt: timestampSchema,

@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState, type JSX } from "react";
-import type { SlideElement } from "@onesource/shared";
+import {
+  PRESENTATION_LAYOUTS,
+  getPresentationLayout,
+  isPresentationLayoutId,
+  type PresentationLayoutId,
+  type PresentationThemeOverrides,
+  type SlideElement,
+} from "@onesource/shared";
 import type { PresentationSlide } from "@/lib/api/presentations";
 import { SlideRenderer } from "./slide-renderer";
 
@@ -45,6 +52,9 @@ interface SlideEditorStageProps {
   onMoveElement: (elementId: string, x: number, y: number) => void;
   onMoveEnd: (elementId: string) => void;
   onAddElement: (kind: "TEXT" | "SHAPE") => void;
+  onApplyLayout: (layoutId: PresentationLayoutId | null) => void;
+  themeId?: string | null;
+  themeOverrides?: PresentationThemeOverrides | null;
 }
 
 export function SlideEditorStage({
@@ -56,7 +66,14 @@ export function SlideEditorStage({
   onMoveElement,
   onMoveEnd,
   onAddElement,
+  onApplyLayout,
+  themeId,
+  themeOverrides,
 }: SlideEditorStageProps): JSX.Element {
+  const guides =
+    slide.layoutId && isPresentationLayoutId(slide.layoutId)
+      ? getPresentationLayout(slide.layoutId).regions
+      : undefined;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
@@ -71,9 +88,31 @@ export function SlideEditorStage({
         >
           Add shape element
         </button>
+        <label className="flex items-center gap-1 text-xs" style={{ color: "var(--muted)" }}>
+          Layout
+          <select
+            aria-label="Slide layout"
+            style={{ ...btnStyle, padding: "3px 6px" }}
+            disabled={busy}
+            value={slide.layoutId ?? ""}
+            onChange={(e) =>
+              onApplyLayout(e.target.value === "" ? null : (e.target.value as PresentationLayoutId))
+            }
+          >
+            <option value="">Freeform</option>
+            {PRESENTATION_LAYOUTS.map((layout) => (
+              <option key={layout.id} value={layout.id}>
+                {layout.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <SlideRenderer
         elements={draftElements}
+        guides={guides}
+        themeId={themeId}
+        themeOverrides={themeOverrides}
         selectedElementId={selectedElementId}
         onSelectElement={onSelectElement}
         onMoveElement={onMoveElement}

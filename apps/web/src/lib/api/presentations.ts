@@ -1,4 +1,5 @@
 import type {
+  CreateFromTemplateInput,
   CreatePresentationInput,
   CreateSlideInput,
   DeleteSlideElementInput,
@@ -48,6 +49,16 @@ export function createPresentation(
   input: CreatePresentationInput,
 ): Promise<PresentationDto> {
   return apiFetch<PresentationDto>(`/projects/${projectId}/presentations`, json(input));
+}
+
+export function createPresentationFromTemplate(
+  projectId: string,
+  input: CreateFromTemplateInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(
+    `/projects/${projectId}/presentations/from-template`,
+    json(input),
+  );
 }
 
 export function listPresentations(

@@ -21,6 +21,20 @@ import {
   slidePayloadSchema,
   slideReferenceSchema,
   updatePresentationInputSchema,
+  PRESENTATION_LAYOUTS,
+  PRESENTATION_TEMPLATES,
+  PRESENTATION_THEMES,
+  applyLayout,
+  createFromTemplateInputSchema,
+  instantiatePresentationTemplate,
+  presentationTemplateSchema,
+  presentationThemeOverridesSchema,
+  presentationThemeSchema,
+  resolvePresentationTheme,
+  themeCssVariables,
+  getPresentationLayout,
+  presentationLayoutSchema,
+  type SlideElement,
 } from "./presentations.js";
 
 describe("presentation core contracts (3.13.1)", () => {
@@ -130,6 +144,7 @@ describe("presentation core contracts (3.13.1)", () => {
       description: null,
       status: "DRAFT",
       themeId: null,
+      themeOverrides: null,
       slideIds: ["slide-1"],
       version: 1,
       createdAt: "2026-12-24T00:00:00.000Z",
@@ -216,5 +231,266 @@ describe("presentation deck model (3.13.2)", () => {
     expect(reorderSlideIds(["a", "b"], ["a"])).toBeNull();
     expect(reorderSlideIds(["a", "b"], ["a", "a"])).toBeNull();
     expect(reorderSlideIds(["a", "b"], ["a", "z"])).toBeNull();
+  });
+});
+
+describe("presentation layouts (3.13.5)", () => {
+  const text = (id: string, value: string, extra: Partial<SlideElement> = {}): SlideElement =>
+    ({
+      id,
+      kind: "TEXT",
+      text: value,
+      x: 10,
+      y: 10,
+      width: 200,
+      height: 60,
+      ...extra,
+    }) as SlideElement;
+  const shape = (id: string): SlideElement =>
+    ({
+      id,
+      kind: "SHAPE",
+      shape: "RECT",
+      fill: "#123456",
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 80,
+    }) as SlideElement;
+
+  it("every built-in layout parses and fits the canvas", () => {
+    expect(PRESENTATION_LAYOUTS.map((l) => l.id)).toEqual([
+      "TITLE",
+      "TITLE_CONTENT",
+      "TWO_COLUMN",
+      "AGENDA",
+      "METRICS",
+      "ROADMAP",
+      "QUOTE",
+      "CLOSING",
+    ]);
+    for (const layout of PRESENTATION_LAYOUTS) {
+      expect(presentationLayoutSchema.parse(layout).id).toBe(layout.id);
+      expect(layout.regions.some((r) => r.primary)).toBe(true);
+      for (const r of layout.regions) {
+        expect(r.x + r.width).toBeLessThanOrEqual(1280);
+        expect(r.y + r.height).toBeLessThanOrEqual(720);
+      }
+    }
+    expect(() => getPresentationLayout("NOPE" as never)).toThrow();
+  });
+
+  it("applyLayout moves the title candidate into the primary slot and preserves content", () => {
+    const slide = {
+      layoutId: null,
+      elements: [
+        text("body-1", "Body copy"),
+        text("title-1", "Big title", { fontSize: 44 }),
+        shape("shape-1"),
+      ],
+    };
+    const out = applyLayout(slide, "TITLE_CONTENT");
+    expect(out.layoutId).toBe("TITLE_CONTENT");
+    const byId = new Map(out.elements.map((e) => [e.id, e]));
+    const title = byId.get("title-1");
+    expect(title?.kind).toBe("TEXT");
+    expect(title?.y).toBeLessThan(100);
+    expect(title?.x).toBeGreaterThanOrEqual(64);
+    const body = byId.get("body-1");
+    expect(body?.y).toBeGreaterThanOrEqual(190);
+    expect((body as { text?: string })?.text).toBe("Body copy");
+    // Shape has no media slot in TITLE_CONTENT: kept after slotted elements, in bounds.
+    const shp = byId.get("shape-1");
+    expect(shp).toBeTruthy();
+    expect(findOutOfBoundsElementIds(out.elements)).toEqual([]);
+    // Input not mutated.
+    expect(slide.elements[1]?.x).toBe(10);
+  });
+
+  it("applyLayout fills empty text slots with deterministic placeholders", () => {
+    const out = applyLayout(
+      { layoutId: null, elements: [text("t-1", "Only title")] },
+      "TWO_COLUMN",
+    );
+    const ids = out.elements.map((e) => e.id);
+    expect(ids).toContain("layout-two_column-left");
+    expect(ids).toContain("layout-two_column-right");
+    const right = out.elements.find((e) => e.id === "layout-two_column-right");
+    expect(right?.x).toBeGreaterThan(600);
+    expect(findOutOfBoundsElementIds(out.elements)).toEqual([]);
+  });
+
+  it("applyLayout routes non-TEXT into metric/roadmap slots before text slots", () => {
+    const metrics = applyLayout(
+      { layoutId: null, elements: [text("t-1", "KPIs"), shape("m-1"), shape("m-2")] },
+      "METRICS",
+    );
+    const m1 = metrics.elements.find((e) => e.id === "m-1");
+    const m2 = metrics.elements.find((e) => e.id === "m-2");
+    expect(m1?.x).toBeLessThan(200);
+    expect(m2?.x).toBeGreaterThan(400);
+    expect(findOutOfBoundsElementIds(metrics.elements)).toEqual([]);
+  });
+
+  it("applyLayout output parses as slide elements and clamps overflow", () => {
+    const out = applyLayout(
+      {
+        layoutId: null,
+        elements: [
+          text("t-1", "Title"),
+          text("t-2", "Extra 1"),
+          text("t-3", "Extra 2"),
+          text("t-4", "Overflow", { x: 1200, y: 700, width: 300, height: 100 }),
+        ],
+      },
+      "TITLE",
+    );
+    for (const el of out.elements) expect(slideElementSchema.parse(el).id).toBe(el.id);
+    expect(findOutOfBoundsElementIds(out.elements)).toEqual([]);
+    expect(out.elements.map((e) => e.id)).toContain("t-4");
+  });
+});
+
+describe("presentation themes (3.13.6)", () => {
+  it("every built-in theme parses with hex colors and bounded metrics", () => {
+    expect(PRESENTATION_THEMES.map((t) => t.id)).toEqual([
+      "DEFAULT",
+      "EXECUTIVE",
+      "MINIMAL",
+      "DARK",
+    ]);
+    for (const theme of PRESENTATION_THEMES) {
+      expect(presentationThemeSchema.parse(theme).id).toBe(theme.id);
+      expect(theme.tokens.background).toMatch(/^#[0-9a-fA-F]{6}$/);
+      expect(theme.tokens.headingSize).toBeGreaterThanOrEqual(24);
+    }
+  });
+
+  it("resolve falls back to DEFAULT for unknown/null ids and merges overrides", () => {
+    expect(resolvePresentationTheme(null).id).toBe("DEFAULT");
+    expect(resolvePresentationTheme("NOPE").id).toBe("DEFAULT");
+    expect(resolvePresentationTheme(undefined).id).toBe("DEFAULT");
+    const dark = resolvePresentationTheme("DARK");
+    expect(dark.tokens.background).toBe("#0f172a");
+    const branded = resolvePresentationTheme("EXECUTIVE", { accent: "#ff0000", radius: 2 });
+    expect(branded.id).toBe("EXECUTIVE");
+    expect(branded.tokens.accent).toBe("#ff0000");
+    expect(branded.tokens.radius).toBe(2);
+    // Untouched tokens still come from the base theme.
+    expect(branded.tokens.background).toBe(
+      PRESENTATION_THEMES.find((t) => t.id === "EXECUTIVE")?.tokens.background,
+    );
+    // Null overrides = base theme unchanged.
+    expect(resolvePresentationTheme("MINIMAL", null).tokens.radius).toBe(0);
+  });
+
+  it("overrides schema is strict and hex-bounded", () => {
+    expect(presentationThemeOverridesSchema.parse({ accent: "#abc" }).accent).toBe("#abc");
+    expect(() => presentationThemeOverridesSchema.parse({ accent: "red" })).toThrow();
+    expect(() => presentationThemeOverridesSchema.parse({ nope: 1 })).toThrow();
+    expect(() => presentationThemeOverridesSchema.parse({ radius: 999 })).toThrow();
+  });
+
+  it("css variables map every token", () => {
+    const vars = themeCssVariables(resolvePresentationTheme("DARK").tokens);
+    expect(vars["--pres-bg"]).toBe("#0f172a");
+    expect(vars["--pres-accent"]).toBe("#38bdf8");
+    expect(vars["--pres-heading-size"]).toBe("44px");
+    expect(vars["--pres-radius"]).toBe("10px");
+    expect(Object.keys(vars)).toHaveLength(12);
+  });
+
+  it("deck payload + update input accept theme overrides", () => {
+    const payload = presentationPayloadSchema.parse({
+      lifecycleStatus: "DRAFT",
+      slideIds: [],
+      themeId: "DARK",
+      themeOverrides: { accent: "#00ff00" },
+    });
+    expect(payload.themeOverrides?.accent).toBe("#00ff00");
+    const dto = presentationDtoSchema.parse({
+      id: "deck-1",
+      projectId: "proj-1",
+      title: "T",
+      description: null,
+      status: "DRAFT",
+      themeId: "DARK",
+      themeOverrides: { accent: "#00ff00" },
+      slideIds: [],
+      version: 1,
+      createdAt: "2026-12-24T00:00:00.000Z",
+      updatedAt: "2026-12-24T00:00:00.000Z",
+    });
+    expect(dto.themeOverrides?.accent).toBe("#00ff00");
+  });
+});
+
+describe("presentation templates (3.13.7)", () => {
+  it("every built-in template parses with a valid theme and >=3 slides", () => {
+    expect(PRESENTATION_TEMPLATES.map((t) => t.id)).toEqual([
+      "PITCH",
+      "EXECUTIVE_STATUS",
+      "ROADMAP_REVIEW",
+      "RETROSPECTIVE",
+      "LAUNCH",
+    ]);
+    for (const template of PRESENTATION_TEMPLATES) {
+      expect(presentationTemplateSchema.parse(template).id).toBe(template.id);
+      expect(template.slides.length).toBeGreaterThanOrEqual(3);
+      expect(["DEFAULT", "EXECUTIVE", "MINIMAL", "DARK"]).toContain(template.themeId);
+    }
+  });
+
+  it("every template instantiates to valid, in-bounds slides with layoutIds", () => {
+    for (const template of PRESENTATION_TEMPLATES) {
+      const instantiated = instantiatePresentationTemplate(template.id);
+      expect(instantiated.templateId).toBe(template.id);
+      expect(instantiated.themeId).toBe(template.themeId);
+      expect(instantiated.slides).toHaveLength(template.slides.length);
+      for (const [index, s] of instantiated.slides.entries()) {
+        const parsed = slidePayloadSchema.parse({
+          presentationId: "deck-1",
+          order: index,
+          layoutId: s.layoutId,
+          elements: s.elements,
+          speakerNotes: s.speakerNotes,
+        });
+        expect(parsed.layoutId).toBe(s.layoutId);
+        expect(findOutOfBoundsElementIds(parsed.elements)).toEqual([]);
+        const ids = parsed.elements.map((e) => e.id);
+        expect(new Set(ids).size).toBe(ids.length);
+      }
+    }
+  });
+
+  it("pitch template has the six-beat investor arc", () => {
+    const pitch = instantiatePresentationTemplate("PITCH");
+    expect(pitch.slides.map((s) => s.layoutId)).toEqual([
+      "TITLE",
+      "TITLE_CONTENT",
+      "TITLE_CONTENT",
+      "METRICS",
+      "TITLE_CONTENT",
+      "CLOSING",
+    ]);
+    const first = pitch.slides[0];
+    expect(
+      first?.elements.some((e) => e.kind === "TEXT" && e.text.includes("Investor Pitch")),
+    ).toBe(true);
+  });
+
+  it("from-template input is strict and enum-bounded", () => {
+    expect(
+      createFromTemplateInputSchema.parse({ templateId: "LAUNCH", title: "Go" }).templateId,
+    ).toBe("LAUNCH");
+    expect(() =>
+      createFromTemplateInputSchema.parse({ templateId: "NOPE", title: "Go" }),
+    ).toThrow();
+    expect(() =>
+      createFromTemplateInputSchema.parse({ templateId: "PITCH", title: "   " }),
+    ).toThrow();
+    expect(() =>
+      createFromTemplateInputSchema.parse({ templateId: "PITCH", title: "Go", extra: 1 }),
+    ).toThrow();
   });
 });

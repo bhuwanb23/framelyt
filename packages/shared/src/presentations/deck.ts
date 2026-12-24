@@ -7,6 +7,7 @@ import {
   slideElementBaseSchema,
   slideReferenceSchema,
 } from "./core.js";
+import { presentationThemeOverridesSchema } from "./themes.js";
 
 /**
  * Stage 3.13.2 data model: hybrid PRESENTATION/SLIDE payloads.
@@ -178,6 +179,7 @@ export const presentationPayloadSchema = z
     description: shortText(2000).nullable().optional(),
     lifecycleStatus: presentationStatusSchema,
     themeId: idSchema.nullable().optional(),
+    themeOverrides: presentationThemeOverridesSchema.nullable().optional(),
     templateId: idSchema.nullable().optional(),
     slideIds: z.array(idSchema).max(500),
   })

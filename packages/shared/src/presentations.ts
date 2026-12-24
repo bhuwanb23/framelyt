@@ -5,3 +5,6 @@
  */
 export * from "./presentations/core.js";
 export * from "./presentations/deck.js";
+export * from "./presentations/layouts.js";
+export * from "./presentations/themes.js";
+export * from "./presentations/templates.js";

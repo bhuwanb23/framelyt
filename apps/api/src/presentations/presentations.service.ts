@@ -9,10 +9,12 @@ import { prisma } from "@onesource/database";
 import {
   PRESENTATION_TRANSITION_TARGETS,
   PRESENTATION_STATUS_TRANSITIONS,
+  instantiatePresentationTemplate,
   parseEntityPayload,
   presentationPayloadSchema,
   reorderSlideIds,
   slidePayloadSchema,
+  type CreateFromTemplateInput,
   type CreatePresentationInput,
   type CreateSlideInput,
   type DeleteSlideElementInput,
@@ -253,6 +255,86 @@ export class PresentationsService {
     return toPresentationDto(typed);
   }
 
+  /**
+   * Stage 3.13.7: create a deck from a shared template skeleton.
+   * Slides are instantiated (layout-applied) server-side; the deck
+   * is born DRAFT with the template theme and a single revision
+   * bump recording the full slide list.
+   */
+  async createPresentationFromTemplate(
+    userId: string,
+    projectId: string,
+    input: CreateFromTemplateInput,
+  ): Promise<PresentationDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create presentations from templates");
+    if (project.status === "ARCHIVED") {
+      throw new ConflictException(
+        "This project is archived. Restore it before creating presentations.",
+      );
+    }
+    const instantiated = instantiatePresentationTemplate(input.templateId);
+    const payload = parseEntityPayload("PRESENTATION", {
+      lifecycleStatus: "DRAFT",
+      slideIds: [],
+      themeId: instantiated.themeId,
+      templateId: instantiated.templateId,
+    });
+    const row = await prisma.productEntity.create({
+      data: {
+        workspaceId: project.workspaceId,
+        projectId,
+        type: "PRESENTATION",
+        title: input.title,
+        status: "ACTIVE",
+        payloadJson: JSON.stringify(payload),
+        createdBy: userId,
+        updatedBy: userId,
+      },
+    });
+    const typed = row as unknown as PresentationEntityRow;
+    await this.writeRevision(typed, "created", userId);
+    const deckPayload = presentationPayloadOf(typed);
+
+    const slideIds: string[] = [];
+    for (const [index, slideSpec] of instantiated.slides.entries()) {
+      const slidePayload = parseEntityPayload("SLIDE", {
+        presentationId: typed.id,
+        order: index,
+        layoutId: slideSpec.layoutId,
+        elements: slideSpec.elements,
+        speakerNotes: slideSpec.speakerNotes,
+        references: [],
+      });
+      const slide = await prisma.productEntity.create({
+        data: {
+          workspaceId: project.workspaceId,
+          projectId,
+          type: "SLIDE",
+          title: input.title,
+          status: "ACTIVE",
+          payloadJson: JSON.stringify(slidePayload),
+          createdBy: userId,
+          updatedBy: userId,
+        },
+      });
+      slideIds.push(slide.id);
+    }
+
+    const fresh = await this.bumpDeck(
+      typed,
+      { ...deckPayload, slideIds },
+      userId,
+      "template-instantiated",
+    );
+    await this.writeAudit(userId, "presentation.created", typed.id, typed.workspaceId, {
+      version: fresh.version,
+      templateId: instantiated.templateId,
+      slideCount: slideIds.length,
+    });
+    return toPresentationDto(fresh);
+  }
+
   async listPresentations(
     userId: string,
     projectId: string,
@@ -291,6 +373,8 @@ export class PresentationsService {
       ...current,
       description: input.description !== undefined ? input.description : current.description,
       themeId: input.themeId !== undefined ? input.themeId : current.themeId,
+      themeOverrides:
+        input.themeOverrides !== undefined ? input.themeOverrides : current.themeOverrides,
     };
     const fresh = await this.bumpDeck(row, next, userId, "updated", input.title);
     return toPresentationDto(fresh);

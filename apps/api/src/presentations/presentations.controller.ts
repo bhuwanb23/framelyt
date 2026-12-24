@@ -14,6 +14,7 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  createFromTemplateInputSchema,
   createPresentationInputSchema,
   createSlideInputSchema,
   deleteSlideElementInputSchema,
@@ -24,6 +25,7 @@ import {
   updatePresentationInputSchema,
   updateSlideInputSchema,
   upsertSlideElementInputSchema,
+  type CreateFromTemplateInput,
   type CreatePresentationInput,
   type CreateSlideInput,
   type DeleteSlideElementInput,
@@ -62,6 +64,17 @@ export class PresentationsController {
     body: CreatePresentationInput,
   ): Promise<PresentationDto> {
     return this.presentations.createPresentation(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/presentations/from-template")
+  @ApiOperation({ summary: "Create a presentation from a template (3.13.7)" })
+  createPresentationFromTemplate(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createFromTemplateInputSchema))
+    body: CreateFromTemplateInput,
+  ): Promise<PresentationDto> {
+    return this.presentations.createPresentationFromTemplate(req.user?.id ?? "", projectId, body);
   }
 
   @Get("projects/:id/presentations")

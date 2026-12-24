@@ -1,12 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import {
+  PRESENTATION_TEMPLATES,
+  PRESENTATION_THEMES,
   PRESENTATION_STATUS_TRANSITIONS,
   PRESENTATION_TRANSITION_TARGETS,
+  applyLayout,
   type PresentationDto,
   type PresentationRevisionDto,
   type PresentationStatus,
+  type PresentationLayoutId,
+  type PresentationTemplateId,
+  type PresentationThemeId,
   type PresentationTransitionAction,
   type SlideElement,
   type SlideSummaryDto,
@@ -16,6 +22,7 @@ import {
   addSlide,
   addSlideElement,
   createPresentation,
+  createPresentationFromTemplate,
   deleteSlide,
   deleteSlideElement,
   getPresentation,
@@ -25,6 +32,7 @@ import {
   listSlides,
   reorderSlides,
   transitionPresentation,
+  updatePresentation,
   updateSlide,
   updateSlideElement,
   type PresentationSlide,
@@ -82,7 +90,12 @@ export function PresentationsWorkspace(): JSX.Element {
   const [selectedSlideId, setSelectedSlideId] = useState<string>("");
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [draftElements, setDraftElements] = useState<SlideElement[]>([]);
+  // Mirrors draftElements for drag-end reads: the renderer's window
+  // pointer-up listener closes over the props from pointer-down time,
+  // so state alone would be stale when onMoveEnd fires.
+  const draftElementsRef = useRef<SlideElement[]>([]);
   const [titleInput, setTitleInput] = useState("");
+  const [templateIdInput, setTemplateIdInput] = useState<string>("");
   const [notesDraft, setNotesDraft] = useState("");
   const [history, setHistory] = useState<PresentationRevisionDto[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -144,10 +157,13 @@ export function PresentationsWorkspace(): JSX.Element {
     const full = selectedSlideId ? fullSlides[selectedSlideId] : undefined;
     if (!full) {
       setDraftElements([]);
+      draftElementsRef.current = [];
       setSelectedElementId(null);
       return;
     }
-    setDraftElements(full.elements.map((el) => ({ ...el })));
+    const copies = full.elements.map((el) => ({ ...el }));
+    setDraftElements(copies);
+    draftElementsRef.current = copies;
     setSelectedElementId((current) =>
       current && full.elements.some((el) => el.id === current)
         ? current
@@ -187,6 +203,21 @@ export function PresentationsWorkspace(): JSX.Element {
       setDecks((rows) => [created, ...rows]);
       setDeckId(created.id);
       setNotice(`Created “${created.title}”`);
+    });
+
+  const onCreateFromTemplate = () =>
+    guard("create-template", async () => {
+      const title = titleInput.trim();
+      if (!title || !projectId || !templateIdInput) return;
+      const created = await createPresentationFromTemplate(projectId, {
+        title,
+        templateId: templateIdInput as PresentationTemplateId,
+      });
+      setTitleInput("");
+      setTemplateIdInput("");
+      setDecks((rows) => [created, ...rows]);
+      setDeckId(created.id);
+      setNotice(`Created “${created.title}” from template`);
     });
 
   const onTransition = (action: PresentationTransitionAction) => {
@@ -291,11 +322,13 @@ export function PresentationsWorkspace(): JSX.Element {
   };
 
   const onMoveElement = (elementId: string, x: number, y: number) => {
-    setDraftElements((prev) => prev.map((el) => (el.id === elementId ? { ...el, x, y } : el)));
+    const next = draftElementsRef.current.map((el) => (el.id === elementId ? { ...el, x, y } : el));
+    draftElementsRef.current = next;
+    setDraftElements(next);
   };
 
   const onMoveEnd = (elementId: string) => {
-    const draft = draftElements.find((el) => el.id === elementId);
+    const draft = draftElementsRef.current.find((el) => el.id === elementId);
     const saved = selectedSlide?.elements.find((el) => el.id === elementId);
     if (!draft || !saved) return;
     if (draft.x === saved.x && draft.y === saved.y) return;
@@ -355,6 +388,42 @@ export function PresentationsWorkspace(): JSX.Element {
     });
   };
 
+  // 3.13.5: apply a shared layout — pure transform over current
+  // draft elements, persisted as one version-checked slide update.
+  // Freeform (null) only clears layoutId, keeping positions.
+  const onApplyLayout = (layoutId: PresentationLayoutId | null) => {
+    if (!selectedSlide || !deck) return;
+    guard("apply-layout", async () => {
+      if (layoutId === null) {
+        await updateSlide(selectedSlide.id, {
+          layoutId: null,
+          expectedVersion: selectedSlide.version,
+        });
+        setNotice("Layout cleared (freeform)");
+      } else {
+        const next = applyLayout({ elements: draftElementsRef.current }, layoutId);
+        await updateSlide(selectedSlide.id, {
+          layoutId,
+          elements: next.elements,
+          expectedVersion: selectedSlide.version,
+        });
+        setNotice(`Layout applied: ${layoutId}`);
+      }
+      await loadDeck(deck.id);
+    });
+  };
+
+  // 3.13.6: switch the deck theme (built-in base; brand overrides
+  // persist on the deck and merge at render time).
+  const onThemeChange = (themeId: PresentationThemeId) => {
+    if (!deck) return;
+    guard("apply-theme", async () => {
+      await updatePresentation(deck.id, { themeId, expectedVersion: deck.version });
+      await loadDeck(deck.id);
+      setNotice(`Theme applied: ${themeId}`);
+    });
+  };
+
   const onDeleteElement = (elementId: string) => {
     if (!selectedSlide || !deck) return;
     guard("delete-element", async () => {
@@ -374,8 +443,11 @@ export function PresentationsWorkspace(): JSX.Element {
   ).filter(([, target]) => deck && PRESENTATION_STATUS_TRANSITIONS[deck.status].includes(target));
 
   return (
-    <section aria-label="Presentation studio" className="flex h-full min-h-0 flex-col">
-      <div className="grid min-h-0 flex-1 grid-cols-[230px_1fr_300px]">
+    <section
+      aria-label="Presentation studio"
+      className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col"
+    >
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[210px_minmax(320px,1fr)_280px] overflow-x-auto">
         <div
           aria-label="Slide navigator"
           className="flex min-h-0 flex-col gap-2 overflow-y-auto border-r p-3"
@@ -414,6 +486,30 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             Create presentation
           </button>
+          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+            Template
+            <select
+              aria-label="Presentation template"
+              style={inputStyle}
+              value={templateIdInput}
+              onChange={(e) => setTemplateIdInput(e.target.value)}
+            >
+              <option value="">Blank deck</option>
+              {PRESENTATION_TEMPLATES.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null || !titleInput.trim() || !templateIdInput}
+            onClick={() => void onCreateFromTemplate()}
+          >
+            Create from template
+          </button>
 
           <div className="mt-2 flex flex-col gap-2">
             {summaries.map((summary) => {
@@ -434,7 +530,11 @@ export function PresentationsWorkspace(): JSX.Element {
                     className="block w-full cursor-pointer"
                     onClick={() => setSelectedSlideId(summary.id)}
                   >
-                    <SlideRenderer elements={full?.elements ?? []} />
+                    <SlideRenderer
+                      elements={full?.elements ?? []}
+                      themeId={deck?.themeId}
+                      themeOverrides={deck?.themeOverrides}
+                    />
                     <span className="text-[11px]">
                       {summary.order + 1}. {summary.elementCount} elements
                     </span>
@@ -526,6 +626,9 @@ export function PresentationsWorkspace(): JSX.Element {
                   onMoveElement={onMoveElement}
                   onMoveEnd={onMoveEnd}
                   onAddElement={onAddElement}
+                  onApplyLayout={onApplyLayout}
+                  themeId={deck.themeId}
+                  themeOverrides={deck.themeOverrides}
                 />
               ) : (
                 <p className="text-sm" style={{ color: "var(--muted)" }}>
@@ -553,7 +656,24 @@ export function PresentationsWorkspace(): JSX.Element {
                 <div>Status: {deck.status}</div>
                 <div>Version: {deck.version}</div>
                 <div>Slides: {deck.slideIds.length}</div>
-                <div>Theme: {deck.themeId ?? "Default (3.13.6)"}</div>
+                <div>
+                  <label className="flex flex-col gap-1 font-semibold">
+                    Theme
+                    <select
+                      aria-label="Presentation theme"
+                      style={inputStyle}
+                      disabled={busy !== null}
+                      value={deck.themeId ?? "DEFAULT"}
+                      onChange={(e) => onThemeChange(e.target.value as PresentationThemeId)}
+                    >
+                      {PRESENTATION_THEMES.map((theme) => (
+                        <option key={theme.id} value={theme.id}>
+                          {theme.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <div>Description: {deck.description ?? "—"}</div>
               </dl>
             ) : (
