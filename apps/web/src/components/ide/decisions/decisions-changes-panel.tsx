@@ -6,9 +6,13 @@ import {
   type ChangeRequestDto,
   type ChangeRequestStatus,
   type DecisionDto,
+  type ImpactAnalysisReport,
+  type ImpactLevel,
 } from "@onesource/shared";
 import {
+  analyzeChangeImpact,
   createChangeRequest,
+  getChangeImpactReport,
   listChangeRequests,
   transitionChangeRequest,
 } from "../../../lib/api/decisions";
@@ -64,6 +68,8 @@ export function DecisionsChangesPanel({
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<ImpactAnalysisReport | null>(null);
+  const [reportForId, setReportForId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -93,6 +99,28 @@ export function DecisionsChangesPanel({
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to create change request");
+    }
+  };
+
+  const analyze = async (req: ChangeRequestDto) => {
+    try {
+      const result = await analyzeChangeImpact(req.id);
+      setReport(result);
+      setReportForId(req.id);
+      setError(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Impact analysis failed");
+    }
+  };
+
+  const showReport = async (req: ChangeRequestDto) => {
+    try {
+      setReport(await getChangeImpactReport(req.id));
+      setReportForId(req.id);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No impact report yet — run Analyze impact first");
     }
   };
 
@@ -142,9 +170,66 @@ export function DecisionsChangesPanel({
                 {NEXT_LABELS[action]}
               </button>
             ))}
+            <button type="button" style={btnStyle} onClick={() => void analyze(r)}>
+              Analyze impact
+            </button>
+            <button type="button" style={btnStyle} onClick={() => void showReport(r)}>
+              Impact report
+            </button>
           </li>
         ))}
       </ul>
+      {report && reportForId ? (
+        <div
+          style={{
+            border: "1px solid var(--border, #e4e4e7)",
+            borderRadius: 6,
+            padding: 10,
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <p className="text-sm font-semibold" style={{ margin: 0 }}>
+            Impact report —{" "}
+            {requests.find((r) => r.id === reportForId)?.changeKey ?? "change request"}
+          </p>
+          {(["CONFIRMED", "DIRECT", "INDIRECT", "POTENTIAL", "UNRESOLVED"] as ImpactLevel[]).map(
+            (level) => {
+              const rows = report.nodes.filter((n) => n.level === level);
+              if (rows.length === 0) return null;
+              return (
+                <div key={level}>
+                  <p className="text-sm font-semibold" style={{ margin: "4px 0" }}>
+                    {level} ({rows.length})
+                  </p>
+                  <ul
+                    className="flex flex-col gap-1"
+                    style={{ margin: 0, padding: 0, listStyle: "none" }}
+                  >
+                    {rows.map((n) => (
+                      <li key={n.entityId} className="text-sm">
+                        {n.entityType ?? "—"} · {n.title ?? n.entityId} · depth {n.depth}
+                        {n.viaType ? ` · via ${n.viaType}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            },
+          )}
+          {report.conflicts.length > 0 ? (
+            <p className="text-sm" style={{ color: "#b91c1c", margin: 0 }}>
+              Conflicts: {report.conflicts.map((c) => `${c.viaType} → ${c.entityId}`).join("; ")}
+            </p>
+          ) : null}
+          {report.nodes.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+              No affected artifacts found in the recorded graph.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {requests.length === 0 ? (
         <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
           No change requests yet.

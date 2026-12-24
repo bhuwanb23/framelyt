@@ -9,6 +9,7 @@ import { DecisionsEvidencePanel } from "./decisions-evidence-panel";
 import { DecisionsChangesPanel } from "./decisions-changes-panel";
 import { DecisionsLinksPanel } from "./decisions-links-panel";
 import { DecisionsCapturePanel } from "./decisions-capture-panel";
+import { DecisionsDetectionPanel } from "./decisions-detection-panel";
 import { DecisionsDetailPanel } from "./decisions-detail-panel";
 
 /**
@@ -267,6 +268,8 @@ export function DecisionsWorkspace() {
       <DecisionsLinksPanel decision={detail} projectId={projectId} onChanged={reloadDetail} />
 
       <DecisionsChangesPanel projectId={projectId} decision={detail} />
+
+      <DecisionsDetectionPanel projectId={projectId} />
 
       <DecisionsCapturePanel projectId={projectId} onChanged={load} />
     </div>

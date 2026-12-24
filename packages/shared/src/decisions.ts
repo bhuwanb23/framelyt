@@ -6,3 +6,5 @@ export * from "./decisions/analysis.js";
 export * from "./decisions/tradeoff.js";
 export * from "./decisions/challenge.js";
 export * from "./decisions/links.js";
+export * from "./decisions/detection.js";
+export * from "./decisions/impact.js";

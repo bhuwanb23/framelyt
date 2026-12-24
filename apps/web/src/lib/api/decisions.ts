@@ -18,9 +18,13 @@ import type {
   ChallengeDecisionResult,
   CreateDecisionEvidenceInput,
   DecisionEvidenceDto,
+  DismissDetectionInput,
+  ImpactAnalysisReport,
   DecisionProvenance,
   UpdateDecisionEvidenceInput,
   CompareAlternativesOutput,
+  ChangeDetectionDto,
+  ConfirmDetectionInput,
   ConfirmDecisionCaptureInput,
   ConfirmDecisionCaptureResult,
   CreateDecisionRecordInput,
@@ -222,8 +226,59 @@ export function transitionChangeRequest(
   return apiFetch<ChangeRequestDto>(`/change-requests/${id}/transition`, json(input));
 }
 
+export function analyzeChangeImpact(
+  id: string,
+  input: { hint?: string } = {},
+): Promise<ImpactAnalysisReport> {
+  return apiFetch<ImpactAnalysisReport>(`/change-requests/${id}/analyze`, json(input));
+}
+
+export function getChangeImpactReport(id: string): Promise<ImpactAnalysisReport> {
+  return apiFetch<ImpactAnalysisReport>(`/change-requests/${id}/impact-report`);
+}
+
 export function getDecisionHistory(decisionId: string): Promise<DecisionRevisionDto[]> {
   return apiFetch<DecisionRevisionDto[]>(`/decisions/${decisionId}/history`);
+}
+
+export interface ScanDetectionsResult {
+  scannedPairs: number;
+  created: number;
+  detections: ChangeDetectionDto[];
+}
+
+export function scanChangeDetections(projectId: string): Promise<ScanDetectionsResult> {
+  return apiFetch<ScanDetectionsResult>(`/projects/${projectId}/change-detections/scan`, {
+    method: "POST",
+  });
+}
+
+export function listChangeDetections(
+  projectId: string,
+  status?: string,
+): Promise<ChangeDetectionDto[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiFetch<ChangeDetectionDto[]>(`/projects/${projectId}/change-detections${qs}`);
+}
+
+export function confirmChangeDetection(
+  id: string,
+  input: ConfirmDetectionInput = {},
+): Promise<ChangeDetectionDto> {
+  return apiFetch<ChangeDetectionDto>(`/change-detections/${id}/confirm`, json(input));
+}
+
+export function dismissChangeDetection(
+  id: string,
+  input: DismissDetectionInput,
+): Promise<ChangeDetectionDto> {
+  return apiFetch<ChangeDetectionDto>(`/change-detections/${id}/dismiss`, json(input));
+}
+
+export function classifyChangeDetectionAi(id: string): Promise<ChangeDetectionDto> {
+  return apiFetch<ChangeDetectionDto>(`/change-detections/${id}/ai-classify`, {
+    method: "POST",
+  });
 }
 
 export function extractDecisions(

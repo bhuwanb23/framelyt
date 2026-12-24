@@ -937,6 +937,59 @@ export class TestAiProvider implements AiProvider {
         strongestObjection:
           "Security responsibility for a custom authentication system is assumed without any recorded security evidence.",
       };
+    } else if (source.includes("DECISION_CLASSIFY_JSON_REQUEST")) {
+      // Stage 3.11.13: deterministic fake semantic classification —
+      // agrees with the recorded deterministic verdict and notes why.
+      const verdictMatch = /Deterministic verdict: ([A-Z]+)(?: \/ ([A-Z_]+))?/.exec(source);
+      const verdict = verdictMatch?.[1] ?? "MINOR";
+      const verdictCategory = verdictMatch?.[2] ?? null;
+      payload = {
+        materiality: ["COSMETIC", "MINOR", "MATERIAL", "CRITICAL"].includes(verdict)
+          ? verdict
+          : "MINOR",
+        category:
+          verdictCategory &&
+          [
+            "SCOPE",
+            "REQUIREMENT",
+            "PRIORITY",
+            "SCHEDULE",
+            "RESOURCE",
+            "TECHNICAL_DECISION",
+            "PRODUCT_STRATEGY",
+            "EVIDENCE",
+            "DEPENDENCY",
+          ].includes(verdictCategory)
+            ? verdictCategory
+            : null,
+        note: "Fake AI classification (test): agrees with the deterministic verdict from the recorded diff.",
+      };
+    } else if (source.includes("DECISION_IMPACT_JSON_REQUEST")) {
+      // Stage 3.11.14: deterministic fake POTENTIAL pass — flag the
+      // first candidate whose title shares a word with the change
+      // description, else flag nothing.
+      const candidateIds = [...source.matchAll(/Candidate: ([\w]+) —/g)].map((m) => m[1]!);
+      const titleMatch = /Change request: (.+)/.exec(source);
+      const changeTitle = (titleMatch?.[1] ?? "").toLowerCase();
+      const flagged: string[] = [];
+      for (const line of source.split("\n")) {
+        if (!line.startsWith("Candidate:")) continue;
+        const idMatch = /Candidate: ([\w]+) —/.exec(line);
+        const words = line
+          .toLowerCase()
+          .split(/[^a-z0-9]+/)
+          .filter((w) => w.length > 3);
+        if (idMatch && words.some((w) => changeTitle.includes(w))) {
+          flagged.push(idMatch[1]!);
+          break;
+        }
+      }
+      void candidateIds;
+      payload = {
+        potentialEntityIds: flagged,
+        rationale:
+          "Fake AI POTENTIAL pass (test): flagged a candidate sharing vocabulary with the change.",
+      };
     } else if (source.includes("REQUIREMENT_REVISE_JSON_REQUEST")) {
       // Stage 3.8.7/3.8.8: deterministic fake revise, action extracted like COMPARE ids.
       const actionMatch = /Action:\s*([A-Z_]+)/.exec(source);

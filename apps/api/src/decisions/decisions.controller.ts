@@ -15,6 +15,9 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   compareAlternativesInputSchema,
   challengeInputSchema,
+  analyzeImpactInputSchema,
+  confirmDetectionInputSchema,
+  dismissDetectionInputSchema,
   changeRequestListQuerySchema,
   changeRequestTransitionInputSchema,
   createChangeRequestInputSchema,
@@ -43,7 +46,12 @@ import {
   type CompareAlternativesInput,
   type CompareAlternativesOutput,
   type CreateDecisionEvidenceInput,
+  type ChangeDetectionDto,
+  type ConfirmDetectionInput,
   type DecisionEvidenceDto,
+  type AnalyzeImpactInput,
+  type DismissDetectionInput,
+  type ImpactAnalysisReport,
   type DecisionProvenance,
   type ChallengeDecisionInput,
   type ChangeRequestDto,
@@ -73,6 +81,8 @@ import { DecisionsChallengeService } from "./decisions-challenge.service.js";
 import { ChangeRequestsService } from "./decisions-changes.service.js";
 import { DecisionsLifecycleService } from "./decisions-lifecycle.service.js";
 import { DecisionsLinksService } from "./decisions-links.service.js";
+import { DecisionsDetectionService } from "./decisions-detection.service.js";
+import { DecisionsImpactService } from "./decisions-impact.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
@@ -93,6 +103,8 @@ export class DecisionsController {
     @Inject(DecisionsLinksService) private readonly links: DecisionsLinksService,
     @Inject(DecisionsLifecycleService) private readonly lifecycle: DecisionsLifecycleService,
     @Inject(ChangeRequestsService) private readonly changes: ChangeRequestsService,
+    @Inject(DecisionsDetectionService) private readonly detections: DecisionsDetectionService,
+    @Inject(DecisionsImpactService) private readonly impact: DecisionsImpactService,
   ) {}
 
   @Post("projects/:id/decisions")
@@ -381,5 +393,82 @@ export class DecisionsController {
     @Param("id") decisionId: string,
   ): Promise<DecisionRevisionDto[]> {
     return this.decisions.getDecisionHistory(req.user?.id ?? "", decisionId);
+  }
+
+  @Post("projects/:id/change-detections/scan")
+  @ApiOperation({
+    summary: "Scan recorded decision revisions; persist non-cosmetic detections (idempotent)",
+  })
+  scanDetections(@Req() req: AuthedRequest, @Param("id") projectId: string) {
+    return this.detections.scan(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:id/change-detections")
+  @ApiOperation({ summary: "List change detections (review queue; optional status filter)" })
+  listDetections(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Query("status") status?: string,
+  ): Promise<ChangeDetectionDto[]> {
+    return this.detections.list(req.user?.id ?? "", projectId, status);
+  }
+
+  @Get("change-detections/:id")
+  @ApiOperation({ summary: "Get one change detection" })
+  getDetection(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ChangeDetectionDto> {
+    return this.detections.get(req.user?.id ?? "", id);
+  }
+
+  @Post("change-detections/:id/confirm")
+  @ApiOperation({
+    summary: "Confirm a detection (optional reviewer materiality/category override)",
+  })
+  confirmDetection(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(confirmDetectionInputSchema)) body: ConfirmDetectionInput,
+  ): Promise<ChangeDetectionDto> {
+    return this.detections.confirm(req.user?.id ?? "", id, body);
+  }
+
+  @Post("change-detections/:id/dismiss")
+  @ApiOperation({ summary: "Dismiss a detection with a recorded reason" })
+  dismissDetection(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(dismissDetectionInputSchema)) body: DismissDetectionInput,
+  ): Promise<ChangeDetectionDto> {
+    return this.detections.dismiss(req.user?.id ?? "", id, body);
+  }
+
+  @Post("change-requests/:id/analyze")
+  @ApiOperation({
+    summary:
+      "Cross-studio impact analysis (traversal + AI POTENTIAL pass; persists frozen assessment)",
+  })
+  analyzeChangeImpact(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(analyzeImpactInputSchema)) body: AnalyzeImpactInput,
+  ): Promise<ImpactAnalysisReport> {
+    return this.impact.analyze(req.user?.id ?? "", id, body);
+  }
+
+  @Get("change-requests/:id/impact-report")
+  @ApiOperation({ summary: "Last persisted impact report for a change request" })
+  getChangeImpactReport(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ImpactAnalysisReport> {
+    return this.impact.getReport(req.user?.id ?? "", id);
+  }
+
+  @Post("change-detections/:id/ai-classify")
+  @ApiOperation({ summary: "AI semantic classification (stored suggestion; verdict unchanged)" })
+  classifyDetectionAi(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ChangeDetectionDto> {
+    return this.detections.classifyAi(req.user?.id ?? "", id);
   }
 }

@@ -201,6 +201,7 @@ model Project {
   decisionReviews DecisionReview[]
   decisionEvidence DecisionEvidence[]
   changeRequests ChangeRequest[]
+  changeDetections ChangeDetection[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1931,6 +1932,35 @@ model DecisionRevision {
   @@map("decision_revisions")
 }
 
+model ChangeDetection {
+  id                    String    @id @default(cuid())
+  projectId             String
+  entityType            String?
+  entityId              String?
+  fromVersion           Int?
+  toVersion             Int?
+  // ENUM COSMETIC | MINOR | MATERIAL | CRITICAL
+  materiality           String
+  category              String?
+  fieldChangesJson      String    @default("[]")
+  relationshipDeltaJson String    @default("{}")
+  reasonsJson           String    @default("[]")
+  aiClassificationJson  String?
+  // ENUM OPEN | CONFIRMED | DISMISSED
+  status                String    @default("OPEN")
+  createdBy             String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, fromVersion, toVersion])
+  @@index([projectId])
+  @@index([entityId])
+  @@index([status])
+  @@map("change_detections")
+}
+
 model DecisionReview {
   id         String   @id @default(cuid())
   decisionId String
@@ -1990,6 +2020,7 @@ model ChangeRequest {
   targetEntityIdsJson   String    @default("[]")
   operationsJson        String    @default("[]")
   impactAssessmentJson  String?
+  impactReportJson      String?
   expectedVersionsJson  String    @default("{}")
   version               Int       @default(1)
   createdAt             DateTime  @default(now())
