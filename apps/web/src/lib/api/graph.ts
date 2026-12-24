@@ -6,6 +6,11 @@ import type {
   GraphSuggestionDecisionResult,
   GraphSuggestions,
   GraphProjection,
+  GraphScenarioOp,
+  GraphScenarioResult,
+  GraphCompareRequest,
+  GraphCompareResult,
+  GraphStateRef,
   GraphTraceResult,
   ProductEntityType,
   RelationshipType,
@@ -79,6 +84,30 @@ export function simulateGraphImpact(
     body: JSON.stringify({ changeType, maxDepth }),
   });
 }
+
+/** 3.12.13: apply hypothetical ops to a cloned projection (read-only server-side). */
+export function simulateGraphScenario(
+  projectId: string,
+  operations: GraphScenarioOp[],
+): Promise<GraphScenarioResult> {
+  return apiFetch<GraphScenarioResult>(`/projects/${projectId}/graph/scenarios/simulate`, {
+    method: "POST",
+    body: JSON.stringify({ operations }),
+  });
+}
+
+/** 3.12.14: diff two graph states (current/scenario/history refs). */
+export function compareGraphStates(
+  projectId: string,
+  body: GraphCompareRequest,
+): Promise<GraphCompareResult> {
+  return apiFetch<GraphCompareResult>(`/projects/${projectId}/graph/compare`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export type { GraphStateRef };
 
 /** Stage 3.12.11: deterministic graph assistant Q&A (read-only). */
 export function askEntityGraph(entityId: string, question: string): Promise<GraphAnswer> {

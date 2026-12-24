@@ -73,6 +73,8 @@ export const graphNodeDtoSchema = z.object({
   stale: z.boolean(),
   /** Number of attached SourceReferences (evidence) in the Product Brain. */
   evidenceCount: z.number().int().min(0),
+  /** Present only in scenario projections (3.12.13): node added or modified hypothetically. */
+  hypothetical: z.boolean().optional(),
 });
 export type GraphNodeDto = z.infer<typeof graphNodeDtoSchema>;
 
@@ -83,6 +85,8 @@ export const graphEdgeDtoSchema = z.object({
   type: relationshipTypeSchema,
   provenance: graphEdgeProvenanceSchema,
   verificationStatus: verificationStatusSchema,
+  /** Present only in scenario projections (3.12.13): edge added hypothetically. */
+  hypothetical: z.boolean().optional(),
 });
 export type GraphEdgeDto = z.infer<typeof graphEdgeDtoSchema>;
 
@@ -251,6 +255,59 @@ export const graphSimulateImpactSchema = z
     maxDepth: z.coerce.number().int().min(1).max(MAX_GRAPH_DEPTH).optional(),
   })
   .strict();
+
+/** Hypothetical scenario operations (3.12.13). Applied to a cloned projection only; canonical state is never modified. */
+export const graphScenarioOpSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("REMOVE_ENTITY"), entityId: z.string().min(1) }).strict(),
+  z.object({ type: z.literal("ADD_ENTITY"), node: graphNodeDtoSchema }).strict(),
+  z
+    .object({
+      type: z.literal("ADD_RELATIONSHIP"),
+      sourceId: z.string().min(1),
+      targetId: z.string().min(1),
+      relationshipType: relationshipTypeSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("REMOVE_RELATIONSHIP"), edgeId: z.string().min(1) }).strict(),
+  z
+    .object({
+      type: z.literal("DELAY_MILESTONE"),
+      entityId: z.string().min(1),
+      deltaDays: z.number().int().min(1).max(3650),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("REPLACE_APPROACH"),
+      entityId: z.string().min(1),
+      title: z.string().min(1).max(300),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("MODIFY_SCOPE"),
+      entityId: z.string().min(1),
+      title: z.string().min(1).max(300).optional(),
+      status: entityStatusSchema.optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal("REVERSE_DECISION"), entityId: z.string().min(1) }).strict(),
+]);
+export type GraphScenarioOp = z.infer<typeof graphScenarioOpSchema>;
+
+export const graphScenarioRequestSchema = z
+  .object({ operations: z.array(graphScenarioOpSchema).min(1).max(50) })
+  .strict();
+export type GraphScenarioRequest = z.infer<typeof graphScenarioRequestSchema>;
+
+export const graphScenarioAppliedOpSchema = z.object({
+  index: z.number().int().min(0),
+  type: z.string(),
+  summary: z.string(),
+  entityId: z.string().optional(),
+});
+export type GraphScenarioAppliedOp = z.infer<typeof graphScenarioAppliedOpSchema>;
+
 export type GraphSimulateImpactInput = z.infer<typeof graphSimulateImpactSchema>;
 
 export const graphImpactAffectedNodeSchema = z.object({
@@ -280,6 +337,83 @@ export const graphImpactReportSchema = z.object({
     total: z.number().int().min(0),
   }),
 });
+
+export const graphScenarioResultSchema = z.object({
+  projection: graphProjectionSchema,
+  appliedOps: z.array(graphScenarioAppliedOpSchema),
+  impacts: z.array(graphImpactReportSchema),
+});
+
+/** State reference for graph comparison (3.12.14). HISTORY resolves from 3.12.17. */
+export const graphStateRefSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("CURRENT") }).strict(),
+  z
+    .object({
+      kind: z.literal("SCENARIO"),
+      operations: z.array(graphScenarioOpSchema).min(1).max(50),
+    })
+    .strict(),
+  z.object({ kind: z.literal("HISTORY"), at: z.string().datetime() }).strict(),
+]);
+export type GraphStateRef = z.infer<typeof graphStateRefSchema>;
+
+export const graphCompareRequestSchema = z
+  .object({ a: graphStateRefSchema, b: graphStateRefSchema })
+  .strict();
+export type GraphCompareRequest = z.infer<typeof graphCompareRequestSchema>;
+
+export const graphModifiedNodeSchema = z.object({
+  id: z.string(),
+  kind: graphNodeKindSchema,
+  title: z.string(),
+  before: graphNodeDtoSchema,
+  after: graphNodeDtoSchema,
+  changedFields: z.array(z.string()),
+});
+export type GraphModifiedNode = z.infer<typeof graphModifiedNodeSchema>;
+
+export const graphModifiedEdgeSchema = z.object({
+  id: z.string(),
+  before: graphEdgeDtoSchema,
+  after: graphEdgeDtoSchema,
+  changedFields: z.array(z.string()),
+});
+export type GraphModifiedEdge = z.infer<typeof graphModifiedEdgeSchema>;
+
+export const graphStatusChangeSchema = z.object({
+  entityId: z.string(),
+  from: entityStatusSchema,
+  to: entityStatusSchema,
+});
+export type GraphStatusChange = z.infer<typeof graphStatusChangeSchema>;
+
+export const graphStateDiffSchema = z.object({
+  addedNodes: z.array(graphNodeDtoSchema),
+  removedNodes: z.array(graphNodeDtoSchema),
+  modifiedNodes: z.array(graphModifiedNodeSchema),
+  addedEdges: z.array(graphEdgeDtoSchema),
+  removedEdges: z.array(graphEdgeDtoSchema),
+  modifiedEdges: z.array(graphModifiedEdgeSchema),
+  statusChanges: z.array(graphStatusChangeSchema),
+  summary: z.object({
+    addedNodes: z.number().int().min(0),
+    removedNodes: z.number().int().min(0),
+    modifiedNodes: z.number().int().min(0),
+    addedEdges: z.number().int().min(0),
+    removedEdges: z.number().int().min(0),
+    modifiedEdges: z.number().int().min(0),
+    statusChanges: z.number().int().min(0),
+  }),
+});
+export type GraphStateDiff = z.infer<typeof graphStateDiffSchema>;
+
+export const graphCompareResultSchema = z.object({
+  aLabel: z.string(),
+  bLabel: z.string(),
+  diff: graphStateDiffSchema,
+});
+export type GraphCompareResult = z.infer<typeof graphCompareResultSchema>;
+export type GraphScenarioResult = z.infer<typeof graphScenarioResultSchema>;
 export type GraphImpactReport = z.infer<typeof graphImpactReportSchema>;
 
 // --- Graph assistant Q&A (3.12.11) ------------------------------------------

@@ -1,16 +1,17 @@
 {
   "mcpServers": {
     "serena": {
-      "command": "serena",
+      "type": "stdio",
+      "command": "C:\\Users\\bhuwan.bhawarlal\\.local\\bin\\serena.exe",
       "args": [
         "start-mcp-server",
         "--context",
-        "claude-code",
+        "ide",
         "--project",
-        "D:/projects/software/framelyt",
+        "C:/Users/bhuwan.bhawarlal/Desktop/projects/silicon",
         "--enable-web-dashboard",
         "false",
-        "--enable-gui-log-window",
+        "--open-web-dashboard",
         "false"
       ]
     }

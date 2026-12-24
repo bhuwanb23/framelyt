@@ -16610,4 +16610,138 @@ describe("API integration", () => {
       .send({ key: "bogus-key" })
       .expect(404);
   });
+
+  it("Subphase 3.12.13: scenario ops clone+apply without touching canonical graph; outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `sc-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "SC Owner");
+    const outsider = await register(`sc-outsider-${stamp}@example.com`, "SC Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `SC WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "SC Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+    async function seed(type: string, title: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration");
+    const decision = await seed("DECISION", "Use messaging API");
+    const goal = await seed("GOAL", "Grow activation");
+    await prisma.relationship.create({
+      data: {
+        sourceId: requirement.id,
+        targetId: decision.id,
+        type: "SUPPORTED_BY",
+        verificationStatus: "SUPPORTED",
+        createdBy: ownerUser!.id,
+      },
+    });
+    await prisma.relationship.create({
+      data: {
+        sourceId: decision.id,
+        targetId: goal.id,
+        type: "DERIVED_FROM",
+        verificationStatus: "SUPPORTED",
+        createdBy: ownerUser!.id,
+      },
+    });
+
+    const before = await api()
+      .get(`/api/v1/projects/${projectId}/graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    const beforeIds = (before.body.nodes as Array<{ id: string }>).map((n) => n.id).sort();
+    expect(beforeIds).toContain(requirement.id);
+
+    const run = await api()
+      .post(`/api/v1/projects/${projectId}/graph/scenarios/simulate`)
+      .set("Cookie", owner)
+      .send({ operations: [{ type: "REMOVE_ENTITY", entityId: requirement.id }] })
+      .expect(200);
+    expect((run.body.projection.nodes as Array<{ id: string }>).map((n) => n.id)).not.toContain(
+      requirement.id,
+    );
+    expect(run.body.appliedOps).toHaveLength(1);
+    expect(run.body.appliedOps[0].type).toBe("REMOVE_ENTITY");
+    expect(run.body.impacts[0]).toMatchObject({
+      entityId: requirement.id,
+      summary: { direct: 1, total: 2 },
+    });
+
+    // Canonical graph is byte-identical after the hypothetical removal.
+    const after = await api()
+      .get(`/api/v1/projects/${projectId}/graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect((after.body.nodes as Array<{ id: string }>).map((n) => n.id).sort()).toEqual(beforeIds);
+
+    const added = await api()
+      .post(`/api/v1/projects/${projectId}/graph/scenarios/simulate`)
+      .set("Cookie", owner)
+      .send({
+        operations: [
+          {
+            type: "ADD_ENTITY",
+            node: {
+              id: "scenario:new-x",
+              kind: "REQUIREMENT",
+              title: "SMS fallback",
+              status: "DRAFT",
+              depth: 0,
+              stale: false,
+              evidenceCount: 0,
+            },
+          },
+        ],
+      })
+      .expect(200);
+    expect(
+      (added.body.projection.nodes as Array<Record<string, unknown>>).find(
+        (n) => n.id === "scenario:new-x",
+      )?.hypothetical,
+    ).toBe(true);
+
+    await api()
+      .post(`/api/v1/projects/${projectId}/graph/scenarios/simulate`)
+      .set("Cookie", outsider)
+      .send({ operations: [{ type: "REMOVE_ENTITY", entityId: requirement.id }] })
+      .expect(404);
+    await api()
+      .post(`/api/v1/projects/${projectId}/graph/scenarios/simulate`)
+      .set("Cookie", owner)
+      .send({ operations: [] })
+      .expect(400);
+  });
 });

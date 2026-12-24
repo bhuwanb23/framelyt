@@ -1,6 +1,7 @@
 import {
   Inject,
   Injectable,
+  BadRequestException,
   InternalServerErrorException,
   NotFoundException,
 } from "@nestjs/common";
@@ -22,10 +23,17 @@ import type {
   GraphProjection,
   GraphTraceResult,
   ProjectGraphQuery,
+  GraphScenarioRequest,
+  GraphScenarioResult,
+  GraphCompareRequest,
+  GraphCompareResult,
+  GraphStateRef,
 } from "@onesource/shared";
 import { GraphProjectionService } from "./graph-projection.service.js";
 import { analyzeGraph } from "./graph-analysis.js";
 import { computeImpact } from "./graph-impact.js";
+import { applyScenarioOps } from "./graph-scenarios.js";
+import { diffProjections } from "./graph-diff.js";
 import { computeSuggestions } from "./graph-suggestions.js";
 
 /**
@@ -105,6 +113,46 @@ export class GraphQueryService {
       depth: input.maxDepth ?? 3,
     });
     return computeImpact(full, entityId, input.changeType);
+  }
+
+  /** 3.12.13: apply hypothetical ops to a cloned full-project projection. Read-only; outsider 404 via projection service. */
+  async simulateScenario(
+    userId: string,
+    projectId: string,
+    input: GraphScenarioRequest,
+  ): Promise<GraphScenarioResult> {
+    const base = await this.projection.projectProjectGraph(userId, projectId);
+    return applyScenarioOps(base, input.operations);
+  }
+
+  /** 3.12.14: diff two graph states (current/scenario; history refs resolve from 3.12.17). Read-only. */
+  async compareGraphs(
+    userId: string,
+    projectId: string,
+    input: GraphCompareRequest,
+  ): Promise<GraphCompareResult> {
+    const base = await this.projection.projectProjectGraph(userId, projectId);
+    const label = (ref: GraphStateRef): string =>
+      ref.kind === "CURRENT"
+        ? "Current"
+        : ref.kind === "SCENARIO"
+          ? "Scenario"
+          : `History @ ${ref.at}`;
+    const resolve = (ref: GraphStateRef): GraphProjection => {
+      switch (ref.kind) {
+        case "CURRENT":
+          return base;
+        case "SCENARIO":
+          return applyScenarioOps(base, ref.operations).projection;
+        case "HISTORY":
+          throw new BadRequestException("HISTORY state refs are available from 3.12.17");
+      }
+    };
+    return {
+      aLabel: label(input.a),
+      bLabel: label(input.b),
+      diff: diffProjections(resolve(input.a), resolve(input.b)),
+    };
   }
 
   /**

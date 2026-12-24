@@ -18,6 +18,10 @@ import type {
   GraphImpactChangeType,
   GraphImpactReport,
   GraphProjection,
+  GraphScenarioOp,
+  GraphScenarioResult,
+  GraphCompareResult,
+  GraphStateRef,
   GraphTraceResult,
   ProductEntityType,
 } from "@onesource/shared";
@@ -27,6 +31,8 @@ import {
   getGraphAnalysis,
   getProjectGraph,
   getTracePath,
+  simulateGraphScenario,
+  compareGraphStates,
   askEntityGraph,
   askProjectGraph,
   acceptGraphSuggestion,
@@ -41,12 +47,14 @@ import { layoutFlowNodes } from "./graph-layout";
 import { GRAPH_NODE_TYPES } from "./graph-node-types";
 import { GRAPH_FOCUS_EVENT } from "./open-in-graph";
 
-type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE";
+type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE" | "SCENARIO" | "COMPARE";
 
 const MODES: Array<{ id: GraphMode; label: string }> = [
   { id: "EXPLORE", label: "Explore" },
   { id: "TRACE", label: "Trace" },
   { id: "ANALYZE", label: "Analyze" },
+  { id: "SCENARIO", label: "Scenario" },
+  { id: "COMPARE", label: "Compare" },
 ];
 const GRAPH_FILTER_KINDS = [
   "REQUIREMENT",
@@ -269,6 +277,160 @@ export function GraphExplorer(): JSX.Element {
     if (f.entityIds[0]) setSelectedId(f.entityIds[0]);
     setAnalyzeEdgeIds(f.edgeIds);
   }, []);
+
+  // 3.12.13 scenario simulation state (hypothetical ops on a cloned projection)
+  const [scenarioOps, setScenarioOps] = useState<GraphScenarioOp[]>([]);
+  const [scenarioResult, setScenarioResult] = useState<GraphScenarioResult | null>(null);
+  const [scenarioBase, setScenarioBase] = useState<GraphProjection | null>(null);
+  const [scenarioBusy, setScenarioBusy] = useState(false);
+  const [scenarioError, setScenarioError] = useState<string | null>(null);
+  const [scenOpType, setScenOpType] = useState("REMOVE_ENTITY");
+  const [scenTitle, setScenTitle] = useState("");
+  const [scenDays, setScenDays] = useState("14");
+
+  const describeScenarioOp = (op: GraphScenarioOp): string => {
+    switch (op.type) {
+      case "ADD_ENTITY":
+        return `Add ${op.node.kind} "${op.node.title}"`;
+      case "ADD_RELATIONSHIP":
+        return `Add ${op.relationshipType} ${op.sourceId} -> ${op.targetId}`;
+      case "REMOVE_RELATIONSHIP":
+        return `Remove relationship ${op.edgeId}`;
+      case "DELAY_MILESTONE":
+        return `Delay ${op.entityId} by ${op.deltaDays}d`;
+      case "REPLACE_APPROACH":
+        return `Replace approach for ${op.entityId}: "${op.title}"`;
+      case "MODIFY_SCOPE":
+        return `Modify scope of ${op.entityId}`;
+      case "REVERSE_DECISION":
+        return `Reverse decision ${op.entityId}`;
+      default:
+        return `Remove ${op.entityId}`;
+    }
+  };
+
+  const addScenarioOp = useCallback(() => {
+    const entityId = selectedIdRef.current;
+    const title = scenTitle.trim();
+    let op: GraphScenarioOp | null = null;
+    switch (scenOpType) {
+      case "REVERSE_DECISION":
+        op = entityId ? { type: "REVERSE_DECISION", entityId } : null;
+        break;
+      case "DELAY_MILESTONE":
+        op = entityId
+          ? { type: "DELAY_MILESTONE", entityId, deltaDays: Math.max(1, Number(scenDays) || 1) }
+          : null;
+        break;
+      case "REPLACE_APPROACH":
+        op = entityId
+          ? { type: "REPLACE_APPROACH", entityId, title: title || "Replacement approach" }
+          : null;
+        break;
+      case "MODIFY_SCOPE":
+        op = entityId ? { type: "MODIFY_SCOPE", entityId, ...(title ? { title } : {}) } : null;
+        break;
+      case "ADD_ENTITY":
+        op = {
+          type: "ADD_ENTITY",
+          node: {
+            id: `scenario:new-${Date.now()}`,
+            kind: "REQUIREMENT",
+            title: title || "Hypothetical requirement",
+            status: "DRAFT",
+            depth: 0,
+            stale: false,
+            evidenceCount: 0,
+            hypothetical: true,
+          },
+        };
+        break;
+      case "REMOVE_RELATIONSHIP": {
+        const edge = projection?.edges.find((e) => e.sourceId === entityId);
+        op = edge ? { type: "REMOVE_RELATIONSHIP", edgeId: edge.id } : null;
+        break;
+      }
+      default:
+        op = entityId ? { type: "REMOVE_ENTITY", entityId } : null;
+    }
+    if (op) setScenarioOps((cur) => [...cur, op]);
+  }, [scenOpType, scenTitle, scenDays, projection]);
+
+  const runScenario = useCallback(async () => {
+    if (!projectId || scenarioOps.length === 0) return;
+    setScenarioBusy(true);
+    setScenarioError(null);
+    try {
+      const result = await simulateGraphScenario(projectId, scenarioOps);
+      setScenarioBase((cur) => cur ?? projection);
+      setScenarioResult(result);
+      setProjection(result.projection);
+    } catch {
+      setScenarioError("Could not run scenario simulation.");
+    } finally {
+      setScenarioBusy(false);
+    }
+  }, [projectId, scenarioOps, projection]);
+
+  const discardScenario = useCallback(() => {
+    if (scenarioBase) setProjection(scenarioBase);
+    setScenarioBase(null);
+    setScenarioResult(null);
+    setScenarioOps([]);
+  }, [scenarioBase]);
+
+  // 3.12.14 state comparison state
+  const [cmpA, setCmpA] = useState<"CURRENT" | "SCENARIO">("CURRENT");
+  const [cmpB, setCmpB] = useState<"CURRENT" | "SCENARIO">("SCENARIO");
+  const [cmpResult, setCmpResult] = useState<GraphCompareResult | null>(null);
+  const [cmpBusy, setCmpBusy] = useState(false);
+  const [cmpError, setCmpError] = useState<string | null>(null);
+  const [cmpOverlay, setCmpOverlay] = useState(false);
+
+  const runCompare = useCallback(async () => {
+    if (!projectId) return;
+    if ((cmpA === "SCENARIO" || cmpB === "SCENARIO") && scenarioOps.length === 0) {
+      setCmpError("Add scenario operations in Scenario mode first.");
+      return;
+    }
+    const toRef = (kind: "CURRENT" | "SCENARIO"): GraphStateRef =>
+      kind === "CURRENT" ? { kind: "CURRENT" } : { kind: "SCENARIO", operations: scenarioOps };
+    setCmpBusy(true);
+    setCmpError(null);
+    try {
+      const res = await compareGraphStates(projectId, { a: toRef(cmpA), b: toRef(cmpB) });
+      setCmpResult(res);
+    } catch {
+      setCmpError("Could not compare graph states.");
+      setCmpResult(null);
+    } finally {
+      setCmpBusy(false);
+    }
+  }, [projectId, cmpA, cmpB, scenarioOps]);
+
+  const applyCompareOverlay = useCallback(
+    (on: boolean) => {
+      setCmpOverlay(on);
+      if (!cmpResult) return;
+      if (on) {
+        const d = cmpResult.diff;
+        setSimNodeIds([
+          ...d.addedNodes.map((n) => n.id),
+          ...d.modifiedNodes.map((n) => n.id),
+          ...d.removedNodes.map((n) => n.id),
+        ]);
+        setSimEdgeIds([
+          ...d.addedEdges.map((e) => e.id),
+          ...d.modifiedEdges.map((e) => e.id),
+          ...d.removedEdges.map((e) => e.id),
+        ]);
+      } else {
+        setSimNodeIds([]);
+        setSimEdgeIds([]);
+      }
+    },
+    [cmpResult],
+  );
 
   const runSimulation = useCallback(async () => {
     if (!selectedIdRef.current) return;
@@ -841,6 +1003,244 @@ export function GraphExplorer(): JSX.Element {
                 </li>
               ))}
             </ol>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "COMPARE" ? (
+        <div data-testid="graph-compare-panel" className="flex flex-col gap-2 text-sm">
+          <p style={{ color: "var(--muted)" }}>
+            Compare two graph states (current vs scenario; historical refs arrive with time travel).
+          </p>
+          <label className="flex flex-col gap-1">
+            State A
+            <select
+              data-testid="graph-compare-a"
+              value={cmpA}
+              onChange={(e) => setCmpA(e.target.value as "CURRENT" | "SCENARIO")}
+              className="rounded border px-2 py-1"
+            >
+              <option value="CURRENT">Current</option>
+              <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            State B
+            <select
+              data-testid="graph-compare-b"
+              value={cmpB}
+              onChange={(e) => setCmpB(e.target.value as "CURRENT" | "SCENARIO")}
+              className="rounded border px-2 py-1"
+            >
+              <option value="CURRENT">Current</option>
+              <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            data-testid="graph-compare-run"
+            onClick={() => void runCompare()}
+            disabled={cmpBusy}
+            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            Compare states
+          </button>
+          {cmpError ? (
+            <p data-testid="graph-compare-error" className="text-red-600 dark:text-red-400">
+              {cmpError}
+            </p>
+          ) : null}
+          {cmpResult ? (
+            <div className="flex flex-col gap-2">
+              <p data-testid="graph-compare-summary">
+                {cmpResult.aLabel} → {cmpResult.bLabel}: +{cmpResult.diff.summary.addedNodes} −
+                {cmpResult.diff.summary.removedNodes} ~{cmpResult.diff.summary.modifiedNodes} nodes;
+                +{cmpResult.diff.summary.addedEdges} −{cmpResult.diff.summary.removedEdges} ~
+                {cmpResult.diff.summary.modifiedEdges} relationships;{" "}
+                {cmpResult.diff.summary.statusChanges} status change(s)
+              </p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  data-testid="graph-compare-overlay"
+                  checked={cmpOverlay}
+                  onChange={(e) => applyCompareOverlay(e.target.checked)}
+                />
+                Overlay highlight on canvas
+              </label>
+              <ul className="flex flex-col gap-1">
+                {cmpResult.diff.addedNodes.map((n) => (
+                  <li
+                    key={n.id}
+                    data-testid="graph-compare-added-node"
+                    className="rounded border p-2"
+                  >
+                    + {n.kind} {n.title}
+                  </li>
+                ))}
+                {cmpResult.diff.removedNodes.map((n) => (
+                  <li
+                    key={n.id}
+                    data-testid="graph-compare-removed-node"
+                    className="rounded border p-2"
+                  >
+                    − {n.kind} {n.title}
+                  </li>
+                ))}
+                {cmpResult.diff.modifiedNodes.map((m) => (
+                  <li
+                    key={m.id}
+                    data-testid="graph-compare-modified-node"
+                    className="rounded border p-2"
+                  >
+                    ~ {m.title} ({m.changedFields.join(", ")})
+                  </li>
+                ))}
+                {cmpResult.diff.statusChanges.map((s) => (
+                  <li
+                    key={s.entityId}
+                    data-testid="graph-compare-status-change"
+                    className="rounded border p-2"
+                  >
+                    {s.entityId}: {s.from} → {s.to}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                data-testid="graph-compare-clear"
+                onClick={() => {
+                  setCmpResult(null);
+                  applyCompareOverlay(false);
+                }}
+                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Clear comparison
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "SCENARIO" ? (
+        <div data-testid="graph-scenario-panel" className="flex flex-col gap-2 text-sm">
+          <p style={{ color: "var(--muted)" }}>
+            Hypothetical operations on a cloned graph. Canonical product data is never modified;
+            discard to return.
+          </p>
+          <label className="flex flex-col gap-1">
+            Operation
+            <select
+              data-testid="graph-scenario-op-type"
+              value={scenOpType}
+              onChange={(e) => setScenOpType(e.target.value)}
+              className="rounded border px-2 py-1"
+            >
+              <option value="REMOVE_ENTITY">Remove selected entity</option>
+              <option value="REVERSE_DECISION">Reverse selected decision</option>
+              <option value="DELAY_MILESTONE">Delay selected milestone</option>
+              <option value="REPLACE_APPROACH">Replace approach (title below)</option>
+              <option value="MODIFY_SCOPE">Modify scope (title below)</option>
+              <option value="ADD_ENTITY">Add hypothetical requirement (title below)</option>
+              <option value="REMOVE_RELATIONSHIP">
+                Remove first outgoing relationship of selected
+              </option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            Title / scope text
+            <input
+              data-testid="graph-scenario-title"
+              value={scenTitle}
+              onChange={(e) => setScenTitle(e.target.value)}
+              className="rounded border px-2 py-1"
+              placeholder="For replace / modify / add"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            Delay (days)
+            <input
+              data-testid="graph-scenario-days"
+              value={scenDays}
+              onChange={(e) => setScenDays(e.target.value)}
+              inputMode="numeric"
+              className="rounded border px-2 py-1"
+            />
+          </label>
+          <button
+            type="button"
+            data-testid="graph-scenario-add-op"
+            onClick={addScenarioOp}
+            disabled={!selectedId}
+            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            Add operation for selected node
+          </button>
+          <ul className="flex flex-col gap-1">
+            {scenarioOps.map((op, i) => (
+              <li
+                key={i}
+                data-testid="graph-scenario-op"
+                className="flex items-center justify-between rounded border p-2"
+              >
+                <span>{describeScenarioOp(op)}</span>
+                <button
+                  type="button"
+                  data-testid="graph-scenario-remove-op"
+                  onClick={() => setScenarioOps((cur) => cur.filter((_, j) => j !== i))}
+                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            data-testid="graph-scenario-run"
+            onClick={() => void runScenario()}
+            disabled={scenarioBusy || scenarioOps.length === 0}
+            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            Run scenario
+          </button>
+          {scenarioError ? (
+            <p data-testid="graph-scenario-error" className="text-red-600 dark:text-red-400">
+              {scenarioError}
+            </p>
+          ) : null}
+          {scenarioResult ? (
+            <div data-testid="graph-scenario-result" className="flex flex-col gap-1">
+              <p>Applied {scenarioResult.appliedOps.length} operation(s)</p>
+              <ul className="flex flex-col gap-1">
+                {scenarioResult.appliedOps.map((a) => (
+                  <li
+                    key={a.index}
+                    data-testid="graph-scenario-applied"
+                    className="rounded border p-2"
+                  >
+                    {a.summary}
+                  </li>
+                ))}
+              </ul>
+              <ul className="flex flex-col gap-1">
+                {scenarioResult.impacts.map((r) => (
+                  <li
+                    key={r.entityId}
+                    data-testid="graph-scenario-impact"
+                    className="rounded border p-2"
+                  >
+                    {r.entityId}: {r.summary.total} affected ({r.summary.direct} direct)
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                data-testid="graph-scenario-discard"
+                onClick={discardScenario}
+                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Discard scenario
+              </button>
+            </div>
           ) : null}
         </div>
       ) : null}

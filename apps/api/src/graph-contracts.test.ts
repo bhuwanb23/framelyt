@@ -25,6 +25,8 @@ import {
   graphImpactReportSchema,
   graphAnswerSchema,
   graphAskSchema,
+  graphScenarioRequestSchema,
+  graphScenarioResultSchema,
 } from "@onesource/shared";
 import { TestAiProvider } from "@onesource/ai-core";
 import { GraphProjectionService } from "./graph/graph-projection.service.js";
@@ -32,6 +34,7 @@ import { GraphQueryService } from "./graph/graph-query.service.js";
 import { analyzeGraph } from "./graph/graph-analysis.js";
 import { computeImpact } from "./graph/graph-impact.js";
 import { computeSuggestions } from "./graph/graph-suggestions.js";
+import { applyScenarioOps } from "./graph/graph-scenarios.js";
 import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
 import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
 import {
@@ -1191,5 +1194,131 @@ describe("graph relationship suggestions (3.12.12)", () => {
     const dismissed = await svc.rejectSuggestion("u", "p", { key: taskASuggestion!.key });
     expect(dismissed.status).toBe("DISMISSED");
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("graph scenario simulation (3.12.13)", () => {
+  const node = (id: string, kind: string, title: string) => ({
+    id,
+    kind,
+    title,
+    status: "ACTIVE",
+    depth: 0,
+    stale: false,
+    evidenceCount: 0,
+  });
+  const edge = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    type: string,
+    verificationStatus = "SUPPORTED",
+  ) => ({ id, sourceId, targetId, type, provenance: "CONFIRMED", verificationStatus });
+  const base = {
+    centerId: null,
+    nodes: [
+      node("req", "REQUIREMENT", "WhatsApp integration"),
+      node("dec", "DECISION", "Use messaging API"),
+      node("goal", "GOAL", "Grow activation"),
+      node("ms", "MILESTONE", "Beta launch"),
+    ],
+    edges: [edge("e1", "req", "dec", "SUPPORTED_BY"), edge("e2", "dec", "goal", "DERIVED_FROM")],
+    truncated: false,
+  };
+
+  it("REMOVE_ENTITY drops node + incident edges and reports direct impact", () => {
+    const out = applyScenarioOps(
+      base as never,
+      [{ type: "REMOVE_ENTITY", entityId: "req" }] as never,
+    );
+    expect(out.projection.nodes.map((n) => n.id)).not.toContain("req");
+    expect(out.projection.edges.every((e) => e.sourceId !== "req" && e.targetId !== "req")).toBe(
+      true,
+    );
+    expect(out.appliedOps).toHaveLength(1);
+    expect(out.impacts).toHaveLength(1);
+    expect(out.impacts[0]).toMatchObject({
+      entityId: "req",
+      summary: { direct: 1, total: 2 },
+    });
+  });
+
+  it("REVERSE_DECISION removes decision and incident edges", () => {
+    const out = applyScenarioOps(
+      base as never,
+      [{ type: "REVERSE_DECISION", entityId: "dec" }] as never,
+    );
+    expect(out.projection.nodes.map((n) => n.id)).not.toContain("dec");
+    expect(out.projection.edges).toHaveLength(0);
+  });
+
+  it("ADD_ENTITY + ADD_RELATIONSHIP mark hypothetical and dedupe edges", () => {
+    const out = applyScenarioOps(
+      base as never,
+      [
+        { type: "ADD_ENTITY", node: node("req2", "REQUIREMENT", "SMS fallback") },
+        {
+          type: "ADD_RELATIONSHIP",
+          sourceId: "req2",
+          targetId: "dec",
+          relationshipType: "SUPPORTED_BY",
+        },
+        {
+          type: "ADD_RELATIONSHIP",
+          sourceId: "req2",
+          targetId: "dec",
+          relationshipType: "SUPPORTED_BY",
+        },
+      ] as never,
+    );
+    const added = out.projection.nodes.find((n) => n.id === "req2");
+    expect(added?.hypothetical).toBe(true);
+    const addedEdges = out.projection.edges.filter((e) => e.sourceId === "req2");
+    expect(addedEdges).toHaveLength(1);
+    expect(addedEdges[0]?.hypothetical).toBe(true);
+  });
+
+  it("REMOVE_RELATIONSHIP, DELAY_MILESTONE, REPLACE_APPROACH, MODIFY_SCOPE patch the clone", () => {
+    const out = applyScenarioOps(
+      base as never,
+      [
+        { type: "REMOVE_RELATIONSHIP", edgeId: "e2" },
+        { type: "DELAY_MILESTONE", entityId: "ms", deltaDays: 30 },
+        { type: "REPLACE_APPROACH", entityId: "dec", title: "Use in-app chat instead" },
+        { type: "MODIFY_SCOPE", entityId: "req", status: "DRAFT" },
+      ] as never,
+    );
+    expect(out.projection.edges.map((e) => e.id)).toEqual(["e1"]);
+    const byId = new Map(out.projection.nodes.map((n) => [n.id, n]));
+    expect(byId.get("ms")?.hypothetical).toBe(true);
+    expect(byId.get("dec")?.title).toBe("Use in-app chat instead");
+    expect(byId.get("req")?.status).toBe("DRAFT");
+    expect(out.appliedOps).toHaveLength(4);
+  });
+
+  it("canonical base projection is never mutated", () => {
+    const before = JSON.stringify(base);
+    applyScenarioOps(
+      base as never,
+      [
+        { type: "REMOVE_ENTITY", entityId: "req" },
+        { type: "ADD_ENTITY", node: node("x", "TASK", "Temp") },
+      ] as never,
+    );
+    expect(JSON.stringify(base)).toBe(before);
+  });
+
+  it("request/result schemas validate", () => {
+    expect(
+      graphScenarioRequestSchema.parse({
+        operations: [{ type: "REMOVE_ENTITY", entityId: "req" }],
+      }),
+    ).toBeTruthy();
+    expect(() => graphScenarioRequestSchema.parse({ operations: [] })).toThrow();
+    const out = applyScenarioOps(
+      base as never,
+      [{ type: "REMOVE_ENTITY", entityId: "goal" }] as never,
+    );
+    expect(graphScenarioResultSchema.parse(out)).toBeTruthy();
   });
 });

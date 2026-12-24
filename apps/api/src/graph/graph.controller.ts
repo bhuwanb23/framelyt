@@ -24,6 +24,10 @@ import {
   type GraphAskInput,
   type GraphSuggestionDecisionInput,
   type GraphSimulateImpactInput,
+  graphScenarioRequestSchema,
+  type GraphScenarioRequest,
+  graphCompareRequestSchema,
+  type GraphCompareRequest,
   graphOffsetQuerySchema,
   graphSearchQuerySchema,
   graphTypesQuerySchema,
@@ -121,6 +125,30 @@ export class GraphController {
     @Body(new ZodValidationPipe(graphSimulateImpactSchema)) body: GraphSimulateImpactInput,
   ) {
     return this.graphQuery.simulateImpact(req.user?.id ?? "", id, body);
+  }
+
+  @Post("projects/:id/graph/scenarios/simulate")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Apply hypothetical scenario operations to a cloned projection (read-only, 3.12.13)",
+  })
+  simulateScenario(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(graphScenarioRequestSchema)) body: GraphScenarioRequest,
+  ) {
+    return this.graphQuery.simulateScenario(req.user?.id ?? "", id, body);
+  }
+
+  @Post("projects/:id/graph/compare")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Diff two graph states: current/scenario (history from 3.12.17)" })
+  compareGraphs(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(graphCompareRequestSchema)) body: GraphCompareRequest,
+  ) {
+    return this.graphQuery.compareGraphs(req.user?.id ?? "", id, body);
   }
 
   @Post("entities/:id/graph/ask")

@@ -232,4 +232,18 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await page.getByTestId("graph-suggestion-accept").first().click();
   await expect(page.getByTestId("graph-suggestion")).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByTestId("graph-edge")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.13: scenario simulation applies a hypothetical removal to a
+  // cloned graph (canvas loses the node), discarding restores canonical state.
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  await page.getByTestId("graph-mode-scenario").click();
+  await expect(page.getByTestId("graph-scenario-panel")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-scenario-add-op").click();
+  await expect(page.getByTestId("graph-scenario-op")).toHaveCount(1, { timeout: 10_000 });
+  await page.getByTestId("graph-scenario-run").click();
+  await expect(page.getByTestId("graph-scenario-result")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-scenario-applied")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByTestId("graph-node")).toHaveCount(3, { timeout: 20_000 });
+  await page.getByTestId("graph-scenario-discard").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
 });
