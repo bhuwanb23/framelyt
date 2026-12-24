@@ -7,7 +7,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "vitest run --coverage",
-    "dev": "ts-node src/main.ts",
+    "dev": "tsx src/main.ts",
     "start": "node dist/main.js",
     "test:legacy": "node -e \"console.log('no tests yet')\""
   },
