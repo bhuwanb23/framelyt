@@ -202,6 +202,12 @@ export interface ProjectGraphQuery {
   types?: RelationshipType[];
   limit?: number;
   offset?: number;
+  /** Case-insensitive substring match on node titles. */
+  q?: string;
+  /** When set, only nodes with matching staleness are returned. */
+  stale?: boolean;
+  /** When set, only nodes with/without evidence (source references) are returned. */
+  hasEvidence?: boolean;
 }
 
 export interface GraphExpandQuery {
@@ -209,7 +215,14 @@ export interface GraphExpandQuery {
   direction?: GraphDirection;
   types?: RelationshipType[];
   kinds?: ProductEntityType[];
+  q?: string;
+  stale?: boolean;
+  hasEvidence?: boolean;
 }
+
+export const graphSearchQuerySchema = z.string().trim().min(1).max(200);
+/** Raw "true"/"false" query param; controllers map it to boolean. */
+export const graphBoolQuerySchema = z.enum(["true", "false"]).optional();
 
 /**
  * Service contract from spec 3.12.1.3. Implementations must authorize via

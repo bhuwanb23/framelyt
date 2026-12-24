@@ -18,9 +18,17 @@ import {
   graphKindsQuerySchema,
   graphLimitQuerySchema,
   graphTypesQuerySchema,
+  graphBoolQuerySchema,
+  graphSearchQuerySchema,
 } from "@onesource/shared";
 import { GraphProjectionService } from "./graph/graph-projection.service.js";
 import { GraphQueryService } from "./graph/graph-query.service.js";
+import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
+import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
+import {
+  clearGraphLayoutCache,
+  layoutFlowNodes,
+} from "../../web/src/components/ide/graph/graph-layout";
 
 // Stage 3.12.1: Impact Graph architecture contract invariants.
 
@@ -378,5 +386,185 @@ describe("GraphQueryService filter/pagination semantics (3.12.3)", () => {
     expect(out.nodes).toHaveLength(4);
     expect(out.edges).toHaveLength(3);
     expect(out.truncated).toBe(false);
+  });
+});
+
+describe("graph flow mapping + layout (3.12.5)", () => {
+  const projection = {
+    centerId: null,
+    nodes: [
+      {
+        id: "a",
+        kind: "REQUIREMENT",
+        title: "Req A",
+        status: "ACTIVE",
+        depth: 0,
+        stale: false,
+        evidenceCount: 2,
+      },
+      {
+        id: "b",
+        kind: "DECISION",
+        title: "Dec B",
+        status: "ACTIVE",
+        depth: 1,
+        stale: true,
+        evidenceCount: 0,
+      },
+      {
+        id: "c",
+        kind: "GOAL",
+        title: "Goal C",
+        status: "DRAFT",
+        depth: 1,
+        stale: true,
+        evidenceCount: 0,
+      },
+    ],
+    edges: [
+      {
+        id: "e1",
+        sourceId: "a",
+        targetId: "b",
+        type: "SUPPORTED_BY",
+        provenance: "CONFIRMED",
+        verificationStatus: "SUPPORTED",
+      },
+      {
+        id: "e2",
+        sourceId: "b",
+        targetId: "c",
+        type: "DERIVED_FROM",
+        provenance: "INFERRED",
+        verificationStatus: "STALE",
+      },
+    ],
+    truncated: false,
+  } as never;
+
+  it("projectionToFlow maps kinds/data and distinguishes confirmed vs inferred + stale edges", () => {
+    const { nodes, edges } = projectionToFlow(projection);
+    expect(nodes).toHaveLength(3);
+    expect(nodes[0]).toMatchObject({
+      id: "a",
+      type: "product",
+      data: { kind: "REQUIREMENT", evidenceCount: 2 },
+    });
+    expect(nodes[1]?.data.stale).toBe(true);
+    const e1 = edges.find((e) => e.id === "e1");
+    const e2 = edges.find((e) => e.id === "e2");
+    expect(e1?.className).toContain("graph-edge-confirmed");
+    expect(e1?.style?.strokeDasharray).toBeUndefined();
+    expect(e2?.className).toContain("graph-edge-inferred");
+    expect(e2?.className).toContain("graph-edge-stale");
+    expect(e2?.style?.strokeDasharray).toBe("6 4");
+    expect(e2?.label).toBe("DERIVED_FROM");
+  });
+
+  it("specialized kinds are requirement/decision/task/milestone/metric; registry exposes product node", () => {
+    for (const kind of ["REQUIREMENT", "DECISION", "TASK", "MILESTONE", "METRIC"] as const) {
+      expect(isSpecializedKind(kind)).toBe(true);
+    }
+    expect(isSpecializedKind("GOAL")).toBe(false);
+    expect(isSpecializedKind("INSIGHT")).toBe(false);
+    expect(Object.keys(GRAPH_NODE_TYPES)).toEqual(["product"]);
+  });
+
+  it("layoutFlowNodes assigns numeric positions (ELK or grid fallback)", async () => {
+    clearGraphLayoutCache();
+    const { nodes, edges } = projectionToFlow(projection);
+    const positioned = await layoutFlowNodes(nodes, edges);
+    expect(positioned).toHaveLength(3);
+    for (const n of positioned) {
+      expect(typeof n.position.x).toBe("number");
+      expect(typeof n.position.y).toBe("number");
+    }
+    const keys = new Set(positioned.map((n) => `${n.position.x},${n.position.y}`));
+    expect(keys.size).toBe(3);
+  });
+});
+
+describe("graph search/stale/evidence filters (3.12.7)", () => {
+  const node = (
+    id: string,
+    kind: string,
+    title: string,
+    stale: boolean,
+    evidenceCount: number,
+  ) => ({
+    id,
+    kind,
+    title,
+    status: "ACTIVE",
+    depth: 0,
+    stale,
+    evidenceCount,
+  });
+  const fixture = {
+    centerId: null,
+    nodes: [
+      node("a", "REQUIREMENT", "WhatsApp integration", false, 2),
+      node("b", "DECISION", "Use messaging API", true, 0),
+      node("c", "TASK", "Draft wiring", true, 0),
+    ],
+    edges: [
+      {
+        id: "e1",
+        sourceId: "a",
+        targetId: "b",
+        type: "SUPPORTED_BY",
+        provenance: "CONFIRMED",
+        verificationStatus: "SUPPORTED",
+      },
+      {
+        id: "e2",
+        sourceId: "b",
+        targetId: "c",
+        type: "BLOCKS",
+        provenance: "CONFIRMED",
+        verificationStatus: "STALE",
+      },
+    ],
+    truncated: false,
+  };
+  const svc = new GraphQueryService({
+    projectProjectGraph: async () => fixture,
+    projectNeighborhood: async () => ({ ...fixture, centerId: "a" }),
+  } as never);
+
+  it("bool/search query schemas validate strictly", () => {
+    expect(graphBoolQuerySchema.parse("true")).toBe("true");
+    expect(graphBoolQuerySchema.parse(undefined)).toBeUndefined();
+    expect(() => graphBoolQuerySchema.parse("yes")).toThrow();
+    expect(graphSearchQuerySchema.parse("  whatsapp ")).toBe("whatsapp");
+    expect(() => graphSearchQuerySchema.parse("   ")).toThrow();
+  });
+
+  it("q filters titles case-insensitively and restricts edges", async () => {
+    const out = await svc.getProjectGraph("u", "p", { q: "whats" });
+    expect(out.nodes.map((n) => n.id)).toEqual(["a"]);
+    expect(out.edges).toEqual([]);
+    const none = await svc.getProjectGraph("u", "p", { q: "nomatch" });
+    expect(none.nodes).toEqual([]);
+    expect(none.edges).toEqual([]);
+  });
+
+  it("stale and hasEvidence filters select node subsets", async () => {
+    const stale = await svc.getProjectGraph("u", "p", { stale: true });
+    expect(stale.nodes.map((n) => n.id)).toEqual(["b", "c"]);
+    expect(stale.edges.map((e) => e.id)).toEqual(["e2"]);
+    const fresh = await svc.getProjectGraph("u", "p", { stale: false });
+    expect(fresh.nodes.map((n) => n.id)).toEqual(["a"]);
+    const evidenced = await svc.getProjectGraph("u", "p", { hasEvidence: true });
+    expect(evidenced.nodes.map((n) => n.id)).toEqual(["a"]);
+    const unevidenced = await svc.getProjectGraph("u", "p", { hasEvidence: false });
+    expect(unevidenced.nodes.map((n) => n.id)).toEqual(["b", "c"]);
+  });
+
+  it("expand filters keep the center even when it does not match q", async () => {
+    const out = await svc.expandNeighborhood("u", "a", { depth: 1, q: "draft" });
+    expect(out.nodes.map((n) => n.id)).toEqual(["a", "c"]);
+    expect(out.edges).toEqual([]);
+    expect(out.truncated).toBe(true);
   });
 });

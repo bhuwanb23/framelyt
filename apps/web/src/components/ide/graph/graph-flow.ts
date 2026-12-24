@@ -1,0 +1,88 @@
+import type { Edge, Node } from "@xyflow/react";
+import type { GraphEdgeDto, GraphProjection, ProductEntityType } from "@onesource/shared";
+
+/**
+ * Stage 3.12.5: pure GraphProjection -> React Flow mapping.
+ * Type-only xyflow imports keep this module unit-testable without a DOM.
+ */
+
+export type GraphFlowNodeData = {
+  title: string;
+  kind: ProductEntityType;
+  status: string;
+  depth: number;
+  stale: boolean;
+  evidenceCount: number;
+};
+
+export type GraphFlowNode = Node<GraphFlowNodeData, "product">;
+
+export type GraphFlowEdgeData = Pick<GraphEdgeDto, "type" | "provenance" | "verificationStatus">;
+
+export type GraphFlowEdge = Edge<GraphFlowEdgeData>;
+
+export const GRAPH_NODE_WIDTH = 220;
+export const GRAPH_NODE_HEIGHT = 64;
+
+/** Accent color per Product Brain kind (visual identity in node chrome). */
+export const GRAPH_KIND_ACCENTS: Partial<Record<ProductEntityType, string>> = {
+  REQUIREMENT: "#2563eb",
+  DECISION: "#7c3aed",
+  TASK: "#059669",
+  MILESTONE: "#d97706",
+  METRIC: "#db2777",
+  GOAL: "#0891b2",
+  FEATURE: "#4f46e5",
+  RISK: "#dc2626",
+};
+
+export function projectionToFlow(projection: GraphProjection): {
+  nodes: GraphFlowNode[];
+  edges: GraphFlowEdge[];
+} {
+  const nodes: GraphFlowNode[] = projection.nodes.map((node) => ({
+    id: node.id,
+    type: "product",
+    position: { x: 0, y: 0 },
+    data: {
+      title: node.title,
+      kind: node.kind,
+      status: node.status,
+      depth: node.depth,
+      stale: node.stale,
+      evidenceCount: node.evidenceCount,
+    },
+  }));
+
+  const edges: GraphFlowEdge[] = projection.edges.map((edge) => ({
+    id: edge.id,
+    source: edge.sourceId,
+    target: edge.targetId,
+    label: edge.type,
+    className: `graph-edge-${edge.provenance.toLowerCase()}${edge.verificationStatus === "STALE" ? " graph-edge-stale" : ""}`,
+    style: {
+      ...(edge.provenance === "INFERRED" ? { strokeDasharray: "6 4" } : {}),
+      ...(edge.verificationStatus === "STALE" ? { stroke: "#dc2626" } : {}),
+    },
+    data: {
+      type: edge.type,
+      provenance: edge.provenance,
+      verificationStatus: edge.verificationStatus,
+    },
+  }));
+
+  return { nodes, edges };
+}
+
+/** Node-kind -> component registry keys (specialized kinds get branded chrome). */
+export const GRAPH_SPECIALIZED_KINDS: ProductEntityType[] = [
+  "REQUIREMENT",
+  "DECISION",
+  "TASK",
+  "MILESTONE",
+  "METRIC",
+];
+
+export function isSpecializedKind(kind: ProductEntityType): boolean {
+  return GRAPH_SPECIALIZED_KINDS.includes(kind);
+}

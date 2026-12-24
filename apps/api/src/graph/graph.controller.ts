@@ -1,11 +1,13 @@
 import { Controller, Get, Inject, Param, Query, Req, UseGuards } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
+  graphBoolQuerySchema,
   graphDepthQuerySchema,
   graphDirectionSchema,
   graphKindsQuerySchema,
   graphLimitQuerySchema,
   graphOffsetQuerySchema,
+  graphSearchQuerySchema,
   graphTypesQuerySchema,
   type GraphDirection,
   type ProductEntityType,
@@ -31,12 +33,19 @@ export class GraphController {
     @Query("types", new ZodValidationPipe(graphTypesQuerySchema)) types?: RelationshipType[],
     @Query("limit", new ZodValidationPipe(graphLimitQuerySchema.optional())) limit?: number,
     @Query("offset", new ZodValidationPipe(graphOffsetQuerySchema.optional())) offset?: number,
+    @Query("q", new ZodValidationPipe(graphSearchQuerySchema.optional())) q?: string,
+    @Query("stale", new ZodValidationPipe(graphBoolQuerySchema)) stale?: "true" | "false",
+    @Query("hasEvidence", new ZodValidationPipe(graphBoolQuerySchema))
+    hasEvidence?: "true" | "false",
   ) {
     return this.graphQuery.getProjectGraph(req.user?.id ?? "", projectId, {
       kinds,
       types,
       limit,
       offset,
+      q,
+      stale: stale === undefined ? undefined : stale === "true",
+      hasEvidence: hasEvidence === undefined ? undefined : hasEvidence === "true",
     });
   }
 
@@ -50,12 +59,19 @@ export class GraphController {
     direction?: GraphDirection,
     @Query("types", new ZodValidationPipe(graphTypesQuerySchema)) types?: RelationshipType[],
     @Query("kinds", new ZodValidationPipe(graphKindsQuerySchema)) kinds?: ProductEntityType[],
+    @Query("q", new ZodValidationPipe(graphSearchQuerySchema.optional())) q?: string,
+    @Query("stale", new ZodValidationPipe(graphBoolQuerySchema)) stale?: "true" | "false",
+    @Query("hasEvidence", new ZodValidationPipe(graphBoolQuerySchema))
+    hasEvidence?: "true" | "false",
   ) {
     return this.graphQuery.expandNeighborhood(req.user?.id ?? "", id, {
       depth,
       direction,
       types,
       kinds,
+      q,
+      stale: stale === undefined ? undefined : stale === "true",
+      hasEvidence: hasEvidence === undefined ? undefined : hasEvidence === "true",
     });
   }
 }

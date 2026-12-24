@@ -1,9 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
-import type { GraphNodeDto, GraphProjection } from "@onesource/shared";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import type { GraphNodeDto, GraphProjection, ProductEntityType } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import { expandGraphNeighborhood, getProjectGraph } from "@/lib/api/graph";
+import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { projectionToFlow, type GraphFlowEdge, type GraphFlowNode } from "./graph-flow";
+import { layoutFlowNodes } from "./graph-layout";
+import { GRAPH_NODE_TYPES } from "./graph-node-types";
 import { GRAPH_FOCUS_EVENT } from "./open-in-graph";
 
 type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE";
@@ -13,6 +26,23 @@ const MODES: Array<{ id: GraphMode; label: string }> = [
   { id: "TRACE", label: "Trace" },
   { id: "ANALYZE", label: "Analyze" },
 ];
+const GRAPH_FILTER_KINDS = [
+  "REQUIREMENT",
+  "DECISION",
+  "TASK",
+  "MILESTONE",
+  "METRIC",
+  "GOAL",
+  "FEATURE",
+  "INSIGHT",
+  "OPPORTUNITY",
+  "RISK",
+  "ASSUMPTION",
+  "ROADMAP",
+  "ROADMAP_ITEM",
+  "PRODUCT",
+  "SOURCE",
+] as const;
 
 /**
  * Stage 3.12.4: Graph Explorer.
@@ -22,6 +52,44 @@ const MODES: Array<{ id: GraphMode; label: string }> = [
  * stubbed here. Deep-links from editors arrive via GRAPH_FOCUS_EVENT and
  * center the neighborhood on the target entity.
  */
+
+function GraphCanvas({
+  nodes,
+  edges,
+  centerId,
+  onSelect,
+  onFocus,
+}: {
+  nodes: GraphFlowNode[];
+  edges: GraphFlowEdge[];
+  centerId: string | null;
+  onSelect: (id: string) => void;
+  onFocus: (id: string) => void;
+}): JSX.Element {
+  const rf = useReactFlow();
+  const signature = `${centerId ?? "project"}:${nodes.map((n) => n.id).join(",")}`;
+  const lastSignature = useRef("");
+  useEffect(() => {
+    if (signature === lastSignature.current || nodes.length === 0) return;
+    lastSignature.current = signature;
+    const t = setTimeout(() => rf.fitView({ padding: 0.2 }), 60);
+    return () => clearTimeout(t);
+  }, [signature, nodes.length, rf]);
+  return (
+    <ReactFlow
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={GRAPH_NODE_TYPES}
+      onNodeClick={(_, node) => onSelect(node.id)}
+      onNodeDoubleClick={(_, node) => onFocus(node.id)}
+      minZoom={0.2}
+    >
+      <Controls position="bottom-left" />
+      <MiniMap position="bottom-right" pannable zoomable />
+    </ReactFlow>
+  );
+}
+
 export function GraphExplorer(): JSX.Element {
   const ide = useIde();
   const projectId = ide.projectId;
@@ -30,25 +98,83 @@ export function GraphExplorer(): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<GraphMode>("EXPLORE");
+  const [filterQ, setFilterQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [filterKind, setFilterKind] = useState("");
+  const [filterStale, setFilterStale] = useState(false);
+  const [filterEvidence, setFilterEvidence] = useState(false);
+  const [focusedMode, setFocusedMode] = useState(false);
+  const focusedModeRef = useRef(false);
+  const selectedIdRef = useRef<string | null>(null);
+  focusedModeRef.current = focusedMode;
+  selectedIdRef.current = selectedId;
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(filterQ.trim()), 300);
+    return () => clearTimeout(t);
+  }, [filterQ]);
+  const [focusStack, setFocusStack] = useState<Array<{ centerId: string | null; label: string }>>(
+    [],
+  );
+  const projectionRef = useRef<GraphProjection | null>(null);
+  projectionRef.current = projection;
+  const [flowNodes, setFlowNodes] = useState<GraphFlowNode[]>([]);
+  const [flowEdges, setFlowEdges] = useState<GraphFlowEdge[]>([]);
+
+  useEffect(() => {
+    if (!projection) {
+      setFlowNodes([]);
+      setFlowEdges([]);
+      return;
+    }
+    const { nodes, edges } = projectionToFlow(projection);
+    setFlowEdges(edges);
+    let cancelled = false;
+    void layoutFlowNodes(nodes, edges).then((positioned) => {
+      if (!cancelled) setFlowNodes(positioned);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projection]);
 
   const load = useCallback(async () => {
     if (!projectId) return;
     setLoading(true);
     setError(null);
     try {
-      setProjection(await getProjectGraph(projectId));
+      const params = {
+        q: debouncedQ || undefined,
+        kinds: filterKind ? [filterKind as ProductEntityType] : undefined,
+        stale: filterStale || undefined,
+        hasEvidence: filterEvidence || undefined,
+      };
+      if (focusedModeRef.current && selectedIdRef.current) {
+        setProjection(
+          await expandGraphNeighborhood(selectedIdRef.current, { depth: 2, ...params }),
+        );
+      } else {
+        setProjection(await getProjectGraph(projectId, params));
+      }
     } catch {
       setError("Could not load the impact graph for this project.");
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, debouncedQ, filterKind, filterStale, filterEvidence]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const focusEntity = useCallback(
+  const focusedPrevRef = useRef(false);
+  useEffect(() => {
+    const wasFocused = focusedPrevRef.current;
+    focusedPrevRef.current = focusedMode;
+    if (focusedMode || wasFocused) void load();
+  }, [selectedId, focusedMode, load]);
+
+  const applyExpansion = useCallback(
     async (entityId: string) => {
       setMode("EXPLORE");
       setLoading(true);
@@ -73,6 +199,72 @@ export function GraphExplorer(): JSX.Element {
     [projectId],
   );
 
+  const focusEntity = useCallback(
+    async (entityId: string) => {
+      const current = projectionRef.current;
+      if (current?.centerId !== entityId) {
+        setFocusStack((stack) => [
+          ...stack,
+          {
+            centerId: current?.centerId ?? null,
+            label: current?.centerId
+              ? (current.nodes.find((n) => n.id === current.centerId)?.title ?? "Centered")
+              : "Whole project",
+          },
+        ]);
+      }
+      await applyExpansion(entityId);
+    },
+    [applyExpansion],
+  );
+
+  const navigateTo = useCallback(
+    async (index: number) => {
+      const current = projectionRef.current;
+      const crumbs = [
+        ...focusStack,
+        {
+          centerId: current?.centerId ?? null,
+          label: current?.centerId
+            ? (current.nodes.find((n) => n.id === current.centerId)?.title ?? "Centered")
+            : "Whole project",
+        },
+      ];
+      const target = crumbs[index];
+      if (!target) return;
+      setFocusStack(crumbs.slice(0, index));
+      if (target.centerId === null) {
+        await load();
+      } else {
+        await applyExpansion(target.centerId);
+      }
+    },
+    [applyExpansion, focusStack, load],
+  );
+
+  const resetToProject = useCallback(() => {
+    setFocusStack([]);
+    void load();
+  }, [load]);
+
+  const onCanvasKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!projection || projection.nodes.length === 0) return;
+    const ids = projection.nodes.map((n) => n.id);
+    const idx = selectedId ? ids.indexOf(selectedId) : -1;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const next = ids[(idx + 1) % ids.length];
+      if (next) setSelectedId(next);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      const prev = ids[(idx - 1 + ids.length) % ids.length];
+      if (prev) setSelectedId(prev);
+    } else if (event.key === "Enter" && selectedId) {
+      event.preventDefault();
+      void focusEntity(selectedId);
+    }
+  };
+
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ entityId?: string }>).detail;
@@ -87,6 +279,14 @@ export function GraphExplorer(): JSX.Element {
     for (const node of projection?.nodes ?? []) map.set(node.id, node);
     return map;
   }, [projection]);
+
+  useEffect(() => {
+    if (!debouncedQ || !projection) return;
+    const needle = debouncedQ.toLowerCase();
+    const matches = projection.nodes.filter((n) => n.title.toLowerCase().includes(needle));
+    const [only] = matches;
+    if (matches.length === 1 && only) setSelectedId(only.id);
+  }, [debouncedQ, projection]);
 
   const selected = selectedId ? (nodesById.get(selectedId) ?? null) : null;
   const outgoing = useMemo(
@@ -149,11 +349,44 @@ export function GraphExplorer(): JSX.Element {
         >
           Refresh
         </button>
+        {focusStack.length > 0 ? (
+          <nav
+            data-testid="graph-breadcrumb"
+            aria-label="Graph focus path"
+            className="flex items-center gap-1 text-sm"
+          >
+            {[
+              ...focusStack,
+              {
+                centerId: projection?.centerId ?? null,
+                label: projection?.centerId
+                  ? (nodesById.get(projection.centerId)?.title ?? "Centered")
+                  : "Whole project",
+              },
+            ].map((crumb, i, arr) => (
+              <span key={i} className="flex items-center gap-1">
+                {i > 0 ? <span style={{ color: "var(--muted)" }}>/</span> : null}
+                {i < arr.length - 1 ? (
+                  <button
+                    type="button"
+                    data-testid="graph-breadcrumb-chip"
+                    onClick={() => void navigateTo(i)}
+                    className="rounded border px-1.5 py-0.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  >
+                    {crumb.label}
+                  </button>
+                ) : (
+                  <span className="font-medium">{crumb.label}</span>
+                )}
+              </span>
+            ))}
+          </nav>
+        ) : null}
         {projection?.centerId ? (
           <button
             type="button"
             data-testid="graph-reset-view"
-            onClick={() => void load()}
+            onClick={() => resetToProject()}
             disabled={loading}
             className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
           >
@@ -162,6 +395,77 @@ export function GraphExplorer(): JSX.Element {
         ) : null}
       </div>
 
+      {mode === "EXPLORE" ? (
+        <div
+          data-testid="graph-filter-toolbar"
+          className="flex flex-wrap items-center gap-2 text-sm"
+        >
+          <input
+            data-testid="graph-filter-search"
+            type="search"
+            value={filterQ}
+            onChange={(e) => setFilterQ(e.target.value)}
+            placeholder="Search nodes by title..."
+            aria-label="Search graph nodes"
+            className="rounded border px-2 py-1"
+          />
+          <select
+            data-testid="graph-filter-kind"
+            value={filterKind}
+            onChange={(e) => setFilterKind(e.target.value)}
+            aria-label="Filter by kind"
+            className="rounded border px-2 py-1"
+          >
+            <option value="">All kinds</option>
+            {GRAPH_FILTER_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1">
+            <input
+              data-testid="graph-filter-stale"
+              type="checkbox"
+              checked={filterStale}
+              onChange={(e) => setFilterStale(e.target.checked)}
+            />
+            Stale only
+          </label>
+          <label className="flex items-center gap-1">
+            <input
+              data-testid="graph-filter-evidence"
+              type="checkbox"
+              checked={filterEvidence}
+              onChange={(e) => setFilterEvidence(e.target.checked)}
+            />
+            Has evidence
+          </label>
+          <label className="flex items-center gap-1">
+            <input
+              data-testid="graph-filter-focused"
+              type="checkbox"
+              checked={focusedMode}
+              onChange={(e) => setFocusedMode(e.target.checked)}
+            />
+            Focused subgraph
+          </label>
+          <button
+            type="button"
+            data-testid="graph-filter-clear"
+            onClick={() => {
+              setFilterQ("");
+              setFilterKind("");
+              setFilterStale(false);
+              setFilterEvidence(false);
+              setFocusedMode(false);
+            }}
+            className="rounded border px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          >
+            Clear filters
+          </button>
+        </div>
+      ) : null}
       {mode === "TRACE" ? (
         <p
           data-testid="graph-trace-placeholder"
@@ -199,30 +503,24 @@ export function GraphExplorer(): JSX.Element {
         </p>
       ) : projection ? (
         <div className="flex min-h-0 flex-1 gap-4">
-          <div data-testid="graph-canvas-placeholder" className="min-w-0 flex-1 rounded border p-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div
+              data-testid="graph-canvas-placeholder"
+              tabIndex={0}
+              onKeyDown={onCanvasKeyDown}
+              className="h-[440px] w-full shrink-0 rounded border"
+            >
+              <ReactFlowProvider>
+                <GraphCanvas
+                  nodes={flowNodes}
+                  edges={flowEdges}
+                  centerId={projection.centerId}
+                  onSelect={setSelectedId}
+                  onFocus={(id) => void focusEntity(id)}
+                />
+              </ReactFlowProvider>
+            </div>
             <ul className="flex flex-col gap-1">
-              {projection.nodes.map((node) => (
-                <li key={node.id}>
-                  <button
-                    type="button"
-                    data-testid="graph-node"
-                    data-kind={node.kind}
-                    data-node-id={node.id}
-                    onClick={() => setSelectedId(node.id)}
-                    className={`w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
-                      selectedId === node.id ? "bg-neutral-200 dark:bg-neutral-800" : ""
-                    }`}
-                  >
-                    <span className="font-medium">{node.title}</span>{" "}
-                    <span style={{ color: "var(--muted)" }}>
-                      · {node.kind} · depth {node.depth}
-                      {node.stale ? " · stale" : ""} · evidence {node.evidenceCount}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <ul className="mt-3 flex flex-col gap-1 border-t pt-2">
               {projection.edges.map((edge) => (
                 <li
                   key={edge.id}
@@ -252,6 +550,16 @@ export function GraphExplorer(): JSX.Element {
                   Depth {selected.depth} · Evidence {selected.evidenceCount}
                   {selected.stale ? " · Stale" : ""}
                 </p>
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    data-testid="graph-inspector-expand"
+                    onClick={() => void focusEntity(selected.id)}
+                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  >
+                    Expand around
+                  </button>
+                </div>
                 <p className="mt-2 font-medium">Depends on / leads to ({outgoing.length})</p>
                 <ul className="mt-1 flex flex-col gap-1">
                   {outgoing.map((e) => (

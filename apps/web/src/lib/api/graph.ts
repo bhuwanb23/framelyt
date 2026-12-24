@@ -8,6 +8,9 @@ export interface ProjectGraphParams {
   types?: RelationshipType[];
   limit?: number;
   offset?: number;
+  q?: string;
+  stale?: boolean;
+  hasEvidence?: boolean;
 }
 
 export interface ExpandGraphParams {
@@ -15,9 +18,12 @@ export interface ExpandGraphParams {
   direction?: "UPSTREAM" | "DOWNSTREAM" | "BOTH";
   types?: RelationshipType[];
   kinds?: ProductEntityType[];
+  q?: string;
+  stale?: boolean;
+  hasEvidence?: boolean;
 }
 
-function toQuery(params: Record<string, string | number | string[] | undefined>): string {
+function toQuery(params: Record<string, string | number | boolean | string[] | undefined>): string {
   const qs = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;

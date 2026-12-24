@@ -15751,4 +15751,120 @@ describe("API integration", () => {
       .set("Cookie", owner)
       .expect(404);
   });
+
+  it("Subphase 3.12.7: graph search/stale/evidence filters on project + expand endpoints; bogus bool 400", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `gf-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "GF Owner");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `GF WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GF Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    async function seed(type: string, title: string, status: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status,
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration", "ACTIVE");
+    const decision = await seed("DECISION", "Use messaging API", "ACTIVE");
+    const metric = await seed("METRIC", "Activation rate", "ACTIVE");
+    const draftTask = await seed("TASK", "Draft wiring task", "DRAFT");
+    await prisma.sourceReference.create({
+      data: {
+        entityId: requirement.id,
+        sourceLocation: "prd/whatsapp.md",
+        createdBy: ownerUser!.id,
+      },
+    });
+    async function link(
+      sourceId: string,
+      targetId: string,
+      type: string,
+      verificationStatus?: string,
+    ) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, verificationStatus, createdBy: ownerUser!.id },
+      });
+    }
+    await link(requirement.id, decision.id, "SUPPORTED_BY", "SUPPORTED");
+    await link(decision.id, metric.id, "MEASURES", "STALE");
+    await link(requirement.id, draftTask.id, "DEPENDS_ON");
+
+    // Title search.
+    const search = await api()
+      .get(`/api/v1/projects/${projectId}/graph?q=whatsapp`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(search.body.nodes.map((n: { id: string }) => n.id)).toEqual([requirement.id]);
+    expect(search.body.edges).toEqual([]);
+
+    // Staleness filter: decision+metric (STALE edge) and the DRAFT task.
+    const stale = await api()
+      .get(`/api/v1/projects/${projectId}/graph?stale=true`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(stale.body.nodes.map((n: { id: string }) => n.id).sort()).toEqual(
+      [decision.id, metric.id, draftTask.id].sort(),
+    );
+
+    // Evidence filters.
+    const evidenced = await api()
+      .get(`/api/v1/projects/${projectId}/graph?hasEvidence=true`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(evidenced.body.nodes.map((n: { id: string }) => n.id)).toEqual([requirement.id]);
+    const unevidenced = await api()
+      .get(`/api/v1/projects/${projectId}/graph?hasEvidence=false`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(unevidenced.body.nodes).toHaveLength(3);
+
+    // Bogus bool rejected.
+    await api()
+      .get(`/api/v1/projects/${projectId}/graph?stale=yes`)
+      .set("Cookie", owner)
+      .expect(400);
+
+    // Expand keeps the center under q that does not match it.
+    const expanded = await api()
+      .get(`/api/v1/entities/${decision.id}/graph/expand?depth=1&q=activation`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(expanded.body.centerId).toBe(decision.id);
+    expect(expanded.body.nodes.map((n: { id: string }) => n.id).sort()).toEqual(
+      [decision.id, metric.id].sort(),
+    );
+  });
 });

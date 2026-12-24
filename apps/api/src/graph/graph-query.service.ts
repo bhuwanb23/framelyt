@@ -26,6 +26,7 @@ export class GraphQueryService {
       const kinds = new Set(query.kinds);
       nodes = nodes.filter((n) => kinds.has(n.kind));
     }
+    nodes = this.applyNodeFilters(nodes, query, null);
     let edges = full.edges;
     if (query.types?.length) {
       const types = new Set(query.types);
@@ -49,6 +50,34 @@ export class GraphQueryService {
     entityId: string,
     query: GraphExpandQuery,
   ): Promise<GraphProjection> {
-    return this.projection.projectNeighborhood(userId, entityId, query);
+    const full = await this.projection.projectNeighborhood(userId, entityId, query);
+    const nodes = this.applyNodeFilters(full.nodes, query, entityId);
+    const included = new Set(nodes.map((n) => n.id));
+    return {
+      centerId: full.centerId,
+      nodes,
+      edges: full.edges.filter((e) => included.has(e.sourceId) && included.has(e.targetId)),
+      truncated: full.truncated || nodes.length !== full.nodes.length,
+    };
+  }
+
+  /** Title-search / staleness / evidence filters; the expansion center is always kept. */
+  private applyNodeFilters(
+    nodes: GraphProjection["nodes"],
+    query: { q?: string; stale?: boolean; hasEvidence?: boolean },
+    keepId: string | null,
+  ): GraphProjection["nodes"] {
+    let out = nodes;
+    if (query.q) {
+      const needle = query.q.toLowerCase();
+      out = out.filter((n) => n.id === keepId || n.title.toLowerCase().includes(needle));
+    }
+    if (query.stale !== undefined) {
+      out = out.filter((n) => n.id === keepId || n.stale === query.stale);
+    }
+    if (query.hasEvidence !== undefined) {
+      out = out.filter((n) => n.id === keepId || n.evidenceCount > 0 === query.hasEvidence);
+    }
+    return out;
   }
 }

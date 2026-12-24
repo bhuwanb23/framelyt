@@ -129,4 +129,37 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await expect(page.getByTestId("graph-analyze-placeholder")).toBeVisible({ timeout: 10_000 });
   await page.getByTestId("graph-mode-explore").click();
   await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.5: React Flow canvas renders product-aware nodes + styled edges.
+  await expect(page.locator(".react-flow__node")).toHaveCount(4, { timeout: 20_000 });
+  await expect(page.locator('[data-testid="graph-node"][data-kind="REQUIREMENT"]')).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.locator(".graph-edge-confirmed")).toHaveCount(3, { timeout: 20_000 });
+
+  // Stage 3.12.6: controls/minimap present; keyboard selection + Enter-to-focus;
+  // breadcrumb back to whole project; inspector expand action.
+  await expect(page.locator(".react-flow__controls")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(".react-flow__minimap")).toBeVisible({ timeout: 10_000 });
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  const beforeTitle = (await page.getByTestId("graph-inspector-title").textContent()) ?? "";
+  await page.getByTestId("graph-canvas-placeholder").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("graph-inspector-title")).not.toHaveText(beforeTitle, {
+    timeout: 10_000,
+  });
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("graph-breadcrumb")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-counts")).toContainText("centered view", {
+    timeout: 15_000,
+  });
+  await page.getByTestId("graph-breadcrumb-chip").first().click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.decisionId}"]`).click();
+  await page.getByTestId("graph-inspector-expand").click();
+  await expect(page.getByTestId("graph-counts")).toContainText("centered view", {
+    timeout: 15_000,
+  });
+  await page.getByTestId("graph-reset-view").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
 });
