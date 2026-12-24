@@ -1,8 +1,31 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { DecisionDto, DecisionRevisionDto } from "@onesource/shared";
-import { getDecisionHistory, updateDecision } from "../../../lib/api/decisions";
+import {
+  DECISION_LIFECYCLE_TRANSITIONS,
+  type DecisionDto,
+  type DecisionLifecycleStatus,
+  type DecisionRevisionDto,
+  type DecisionReviewDto,
+} from "@onesource/shared";
+import {
+  createDecisionReview,
+  decideDecisionReview,
+  getDecisionHistory,
+  listDecisionReviews,
+  transitionDecisionLifecycle,
+  updateDecision,
+} from "../../../lib/api/decisions";
+
+const TRANSITION_LABELS: Record<DecisionLifecycleStatus, string> = {
+  DRAFT: "Back to draft",
+  PROPOSED: "Submit for review",
+  IN_REVIEW: "Start review",
+  APPROVED: "Approve",
+  REJECTED: "Reject",
+  SUPERSEDED: "Supersede",
+  ARCHIVED: "Archive",
+};
 
 /**
  * Stage 3.11.3: Decision Workbench — detail view + version-checked
@@ -50,6 +73,8 @@ export function DecisionsDetailPanel({
   const [choice, setChoice] = useState("");
   const [rationale, setRationale] = useState("");
   const [history, setHistory] = useState<DecisionRevisionDto[]>([]);
+  const [reviews, setReviews] = useState<DecisionReviewDto[]>([]);
+  const [reviewerInput, setReviewerInput] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,6 +99,11 @@ export function DecisionsDetailPanel({
         setHistory(await getDecisionHistory(decision.id));
       } catch {
         setHistory([]);
+      }
+      try {
+        setReviews(await listDecisionReviews(decision.id));
+      } catch {
+        setReviews([]);
       }
     })();
   }, [decision]);
@@ -105,6 +135,53 @@ export function DecisionsDetailPanel({
       setMessage(null);
     }
   };
+
+  const runTransition = async (action: DecisionLifecycleStatus) => {
+    try {
+      const updated = await transitionDecisionLifecycle(decision.id, {
+        action,
+        expectedVersion: decision.version,
+      });
+      setMessage(`Lifecycle: now ${updated.status} (version ${updated.version})`);
+      setError(null);
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Lifecycle transition failed");
+      setMessage(null);
+    }
+  };
+
+  const assignReviewer = async () => {
+    const reviewerId = reviewerInput.trim();
+    if (!reviewerId) return;
+    try {
+      await createDecisionReview(decision.id, { reviewerId });
+      setReviewerInput("");
+      setMessage("Reviewer assigned");
+      setError(null);
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to assign reviewer");
+      setMessage(null);
+    }
+  };
+
+  const decide = async (
+    reviewId: string,
+    status: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED",
+  ) => {
+    try {
+      await decideDecisionReview(decision.id, reviewId, { status });
+      setMessage(`Review decided: ${status}`);
+      setError(null);
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to record review decision");
+      setMessage(null);
+    }
+  };
+
+  const allowedTransitions = DECISION_LIFECYCLE_TRANSITIONS[decision.status] ?? [];
 
   return (
     <section aria-label="Decision workbench" style={sectionStyle}>
@@ -194,6 +271,81 @@ export function DecisionsDetailPanel({
       <button type="button" style={btnStyle} onClick={() => void save()}>
         Save decision
       </button>
+
+      <div aria-label="Decision lifecycle" className="flex flex-col gap-2">
+        <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: 0 }}>
+          Lifecycle ({decision.status})
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {allowedTransitions.map((action) => (
+            <button
+              key={action}
+              type="button"
+              style={btnStyle}
+              onClick={() => void runTransition(action)}
+            >
+              {TRANSITION_LABELS[action]}
+            </button>
+          ))}
+        </div>
+        {decision.status === "APPROVED" ? (
+          <p className="text-sm" style={{ ...labelStyle, margin: 0 }}>
+            Approved decisions are immutable for material changes — supersede to replace.
+          </p>
+        ) : null}
+        <div className="flex flex-col gap-1">
+          <input
+            aria-label="Reviewer user ID"
+            style={inputStyle}
+            placeholder="Reviewer user ID"
+            value={reviewerInput}
+            onChange={(e) => setReviewerInput(e.target.value)}
+          />
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={!reviewerInput.trim()}
+            onClick={() => void assignReviewer()}
+          >
+            Assign reviewer
+          </button>
+        </div>
+        {reviews.length > 0 ? (
+          <ul className="text-sm" style={{ margin: 0, paddingLeft: 18 }}>
+            {reviews.map((r) => (
+              <li key={r.id}>
+                {r.status} · reviewer {r.reviewerId}
+                {r.status === "PENDING" ? (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      style={btnStyle}
+                      onClick={() => void decide(r.id, "APPROVED")}
+                    >
+                      Approve
+                    </button>{" "}
+                    <button
+                      type="button"
+                      style={btnStyle}
+                      onClick={() => void decide(r.id, "CHANGES_REQUESTED")}
+                    >
+                      Request changes
+                    </button>{" "}
+                    <button
+                      type="button"
+                      style={btnStyle}
+                      onClick={() => void decide(r.id, "REJECTED")}
+                    >
+                      Reject
+                    </button>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
 
       <h5 className="text-sm font-semibold" style={{ margin: "4px 0 0" }}>
         History

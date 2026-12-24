@@ -1,7 +1,16 @@
 import type {
   CompareAlternativesInput,
+  ChangeRequestDto,
+  ChangeRequestListQuery,
+  ChangeRequestTransitionInput,
+  CreateChangeRequestInput,
+  UpdateChangeRequestInput,
   ChallengeDecisionInput,
   CreateDecisionLinkInput,
+  CreateDecisionReviewInput,
+  DecideDecisionReviewInput,
+  DecisionLifecycleTransitionInput,
+  DecisionReviewDto,
   DecisionLinksView,
   MissingLinks,
   RelatedDecision,
@@ -146,6 +155,71 @@ export function getRelatedDecisions(decisionId: string): Promise<RelatedDecision
 
 export function getMissingLinks(projectId: string): Promise<MissingLinks> {
   return apiFetch<MissingLinks>(`/projects/${projectId}/decisions/missing-links`);
+}
+
+export function transitionDecisionLifecycle(
+  decisionId: string,
+  input: DecisionLifecycleTransitionInput,
+): Promise<DecisionDto> {
+  return apiFetch<DecisionDto>(`/decisions/${decisionId}/lifecycle`, json(input));
+}
+
+export function createDecisionReview(
+  decisionId: string,
+  input: CreateDecisionReviewInput,
+): Promise<DecisionReviewDto> {
+  return apiFetch<DecisionReviewDto>(`/decisions/${decisionId}/reviews`, json(input));
+}
+
+export function listDecisionReviews(decisionId: string): Promise<DecisionReviewDto[]> {
+  return apiFetch<DecisionReviewDto[]>(`/decisions/${decisionId}/reviews`);
+}
+
+export function decideDecisionReview(
+  decisionId: string,
+  reviewId: string,
+  input: DecideDecisionReviewInput,
+): Promise<DecisionReviewDto> {
+  return apiFetch<DecisionReviewDto>(
+    `/decisions/${decisionId}/reviews/${reviewId}/decide`,
+    json(input),
+  );
+}
+
+export function createChangeRequest(
+  projectId: string,
+  input: CreateChangeRequestInput,
+): Promise<ChangeRequestDto> {
+  return apiFetch<ChangeRequestDto>(`/projects/${projectId}/change-requests`, json(input));
+}
+
+export function listChangeRequests(
+  projectId: string,
+  query: ChangeRequestListQuery = {},
+): Promise<ChangeRequestDto[]> {
+  const qs = query.status ? `?status=${query.status}` : "";
+  return apiFetch<ChangeRequestDto[]>(`/projects/${projectId}/change-requests${qs}`);
+}
+
+export function getChangeRequest(id: string): Promise<ChangeRequestDto> {
+  return apiFetch<ChangeRequestDto>(`/change-requests/${id}`);
+}
+
+export function updateChangeRequest(
+  id: string,
+  input: UpdateChangeRequestInput,
+): Promise<ChangeRequestDto> {
+  return apiFetch<ChangeRequestDto>(`/change-requests/${id}`, {
+    ...json(input),
+    method: "PATCH",
+  });
+}
+
+export function transitionChangeRequest(
+  id: string,
+  input: ChangeRequestTransitionInput,
+): Promise<ChangeRequestDto> {
+  return apiFetch<ChangeRequestDto>(`/change-requests/${id}/transition`, json(input));
 }
 
 export function getDecisionHistory(decisionId: string): Promise<DecisionRevisionDto[]> {

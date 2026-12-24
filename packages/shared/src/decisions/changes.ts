@@ -117,6 +117,13 @@ export const updateChangeRequestInputSchema = z
   .strict();
 export type UpdateChangeRequestInput = z.infer<typeof updateChangeRequestInputSchema>;
 
+export const changeRequestListQuerySchema = z
+  .object({
+    status: changeRequestStatusSchema.optional(),
+  })
+  .strict();
+export type ChangeRequestListQuery = z.infer<typeof changeRequestListQuerySchema>;
+
 export const changeRequestTransitionInputSchema = z
   .object({
     action: changeRequestStatusSchema,

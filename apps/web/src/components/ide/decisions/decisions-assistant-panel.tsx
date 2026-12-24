@@ -11,6 +11,7 @@ import type {
 import {
   challengeDecision,
   compareAlternatives,
+  createChangeRequest,
   explainDecision,
 } from "../../../lib/api/decisions";
 
@@ -49,11 +50,18 @@ function ListBlock({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | null }) {
+export function DecisionsAssistantPanel({
+  decision,
+  projectId,
+}: {
+  decision: DecisionDto | null;
+  projectId: string;
+}) {
   const [analysis, setAnalysis] = useState<ExplainDecisionResult | null>(null);
   const [comparison, setComparison] = useState<CompareAlternativesOutput | null>(null);
   const [critique, setCritique] = useState<ChallengeDecisionResult | null>(null);
   const [challengeMode, setChallengeMode] = useState<DecisionChallengeMode>("CONSTRUCTIVE");
+  const [changeDraft, setChangeDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const prevIdRef = useRef<string | null>(null);
@@ -65,6 +73,7 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
       setAnalysis(null);
       setComparison(null);
       setCritique(null);
+      setChangeDraft(null);
       setError(null);
       setBusy(false);
     }
@@ -91,6 +100,26 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
       setComparison(await compareAlternatives(decision.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to compare alternatives");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const generateChange = async () => {
+    if (!decision || !projectId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await createChangeRequest(projectId, {
+        title: `Change from ${decision.decisionKey ?? decision.title}`,
+        reason: `Draft generated from decision ${decision.decisionKey ?? decision.id} — refine scope and operations before submitting.`,
+        initiatingDecisionId: decision.id,
+      });
+      setChangeDraft(
+        `Draft ${created.changeKey ?? created.id} created: ${created.title} (see Change requests panel).`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to generate change proposal");
     } finally {
       setBusy(false);
     }
@@ -166,11 +195,19 @@ export function DecisionsAssistantPanel({ decision }: { decision: DecisionDto | 
       >
         Challenge assumptions
       </button>
-      {["Generate change proposal"].map((label) => (
-        <button key={label} type="button" disabled style={{ ...btnStyle, opacity: 0.55 }}>
-          {label}
-        </button>
-      ))}
+      <button
+        type="button"
+        disabled={!decision || !projectId || busy}
+        onClick={() => void generateChange()}
+        style={{ ...btnStyle, opacity: decision && projectId && !busy ? 1 : 0.55 }}
+      >
+        Generate change proposal
+      </button>
+      {changeDraft ? (
+        <p role="status" className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+          {changeDraft}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
           {error}

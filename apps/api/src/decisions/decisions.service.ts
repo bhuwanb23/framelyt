@@ -238,6 +238,28 @@ export class DecisionsService {
     if (project.status === "ARCHIVED") {
       throw new ConflictException("This project is archived. Restore it before editing decisions.");
     }
+    // Stage 3.11.11: an APPROVED decision cannot be silently rewritten.
+    // Material fields (title/question/choice/category/description/
+    // selectedAlternativeId) are frozen once approved; changes must go
+    // through supersession or a new decision. Non-material edits
+    // (rationale, assumptions, review dates, owner/reviewer) stay allowed.
+    if (toDecisionDto(row).status === "APPROVED") {
+      const current = parsePayload(row.payloadJson);
+      const material = [
+        input.title !== undefined && input.title !== row.title,
+        Boolean(input.question) && input.question !== current.question,
+        Boolean(input.choice) && input.choice !== current.choice,
+        input.category !== undefined && input.category !== current.category,
+        input.description !== undefined && input.description !== current.description,
+        input.selectedAlternativeId !== undefined &&
+          input.selectedAlternativeId !== current.selectedAlternativeId,
+      ];
+      if (material.some(Boolean)) {
+        throw new ConflictException(
+          "This decision is APPROVED and cannot be materially rewritten. Create a superseding decision instead.",
+        );
+      }
+    }
     const next: Record<string, unknown> = { ...parsePayload(row.payloadJson) };
     // question/choice are required by the payload schema: null means keep.
     if (input.question) next.question = input.question;

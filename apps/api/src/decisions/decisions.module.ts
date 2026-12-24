@@ -7,6 +7,8 @@ import { DecisionsController } from "./decisions.controller.js";
 import { DecisionsChallengeService } from "./decisions-challenge.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
 import { RelationshipsModule } from "../relationships/relationships.module.js";
+import { ChangeRequestsService } from "./decisions-changes.service.js";
+import { DecisionsLifecycleService } from "./decisions-lifecycle.service.js";
 import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
@@ -23,6 +25,8 @@ import { DecisionsService } from "./decisions.service.js";
     DecisionsEvidenceService,
     DecisionsChallengeService,
     DecisionsLinksService,
+    DecisionsLifecycleService,
+    ChangeRequestsService,
   ],
   exports: [DecisionsService],
 })

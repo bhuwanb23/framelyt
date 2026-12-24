@@ -15,7 +15,15 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   compareAlternativesInputSchema,
   challengeInputSchema,
+  changeRequestListQuerySchema,
+  changeRequestTransitionInputSchema,
+  createChangeRequestInputSchema,
+  updateChangeRequestInputSchema,
   type CreateDecisionLinkInput,
+  type CreateDecisionReviewInput,
+  type DecideDecisionReviewInput,
+  type DecisionLifecycleTransitionInput,
+  type DecisionReviewDto,
   type DecisionLinksView,
   type MissingLinks,
   type RelatedDecision,
@@ -23,6 +31,9 @@ import {
   confirmDecisionCaptureInputSchema,
   createDecisionEvidenceInputSchema,
   createDecisionLinkInputSchema,
+  createDecisionReviewInputSchema,
+  decideDecisionReviewInputSchema,
+  decisionLifecycleTransitionInputSchema,
   createDecisionRecordInputSchema,
   decisionListQuerySchema,
   explainDecisionInputSchema,
@@ -35,6 +46,11 @@ import {
   type DecisionEvidenceDto,
   type DecisionProvenance,
   type ChallengeDecisionInput,
+  type ChangeRequestDto,
+  type ChangeRequestListQuery,
+  type ChangeRequestTransitionInput,
+  type CreateChangeRequestInput,
+  type UpdateChangeRequestInput,
   type ChallengeDecisionResult,
   type ConfirmDecisionCaptureInput,
   type ConfirmDecisionCaptureResult,
@@ -54,6 +70,8 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { DecisionsAnalysisService } from "./decisions-analysis.service.js";
 import { DecisionsCaptureService } from "./decisions-capture.service.js";
 import { DecisionsChallengeService } from "./decisions-challenge.service.js";
+import { ChangeRequestsService } from "./decisions-changes.service.js";
+import { DecisionsLifecycleService } from "./decisions-lifecycle.service.js";
 import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
@@ -73,6 +91,8 @@ export class DecisionsController {
     @Inject(DecisionsEvidenceService) private readonly evidence: DecisionsEvidenceService,
     @Inject(DecisionsChallengeService) private readonly challenge: DecisionsChallengeService,
     @Inject(DecisionsLinksService) private readonly links: DecisionsLinksService,
+    @Inject(DecisionsLifecycleService) private readonly lifecycle: DecisionsLifecycleService,
+    @Inject(ChangeRequestsService) private readonly changes: ChangeRequestsService,
   ) {}
 
   @Post("projects/:id/decisions")
@@ -264,6 +284,94 @@ export class DecisionsController {
   @ApiOperation({ summary: "Approved decisions with zero links / no selected alternative" })
   missingLinks(@Req() req: AuthedRequest, @Param("id") projectId: string): Promise<MissingLinks> {
     return this.links.missingLinks(req.user?.id ?? "", projectId);
+  }
+
+  @Post("decisions/:id/lifecycle")
+  @ApiOperation({ summary: "Guarded lifecycle transition (member+, version-checked)" })
+  transitionLifecycle(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(decisionLifecycleTransitionInputSchema))
+    body: DecisionLifecycleTransitionInput,
+  ): Promise<DecisionDto> {
+    return this.lifecycle.transition(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Post("decisions/:id/reviews")
+  @ApiOperation({ summary: "Assign a reviewer (creates PENDING review, sets reviewerId)" })
+  createReview(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(createDecisionReviewInputSchema)) body: CreateDecisionReviewInput,
+  ): Promise<DecisionReviewDto> {
+    return this.lifecycle.createReview(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Get("decisions/:id/reviews")
+  @ApiOperation({ summary: "List decision reviews (member)" })
+  listReviews(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<DecisionReviewDto[]> {
+    return this.lifecycle.listReviews(req.user?.id ?? "", decisionId);
+  }
+
+  @Post("decisions/:id/reviews/:reviewId/decide")
+  @ApiOperation({ summary: "Reviewer decision: APPROVED / CHANGES_REQUESTED / REJECTED" })
+  decideReview(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Param("reviewId") reviewId: string,
+    @Body(new ZodValidationPipe(decideDecisionReviewInputSchema)) body: DecideDecisionReviewInput,
+  ): Promise<DecisionReviewDto> {
+    return this.lifecycle.decideReview(req.user?.id ?? "", decisionId, reviewId, body);
+  }
+
+  @Post("projects/:id/change-requests")
+  @ApiOperation({ summary: "Create a change request draft (member+)" })
+  createChangeRequest(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createChangeRequestInputSchema)) body: CreateChangeRequestInput,
+  ): Promise<ChangeRequestDto> {
+    return this.changes.createChangeRequest(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/change-requests")
+  @ApiOperation({ summary: "List change requests for a project (member)" })
+  listChangeRequests(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Query(new ZodValidationPipe(changeRequestListQuerySchema)) query: ChangeRequestListQuery,
+  ): Promise<ChangeRequestDto[]> {
+    return this.changes.listChangeRequests(req.user?.id ?? "", projectId, query);
+  }
+
+  @Get("change-requests/:id")
+  @ApiOperation({ summary: "Get one change request (member)" })
+  getChangeRequest(@Req() req: AuthedRequest, @Param("id") id: string): Promise<ChangeRequestDto> {
+    return this.changes.getChangeRequest(req.user?.id ?? "", id);
+  }
+
+  @Patch("change-requests/:id")
+  @ApiOperation({ summary: "Revise a change request in a working state (version-checked)" })
+  updateChangeRequest(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(updateChangeRequestInputSchema)) body: UpdateChangeRequestInput,
+  ): Promise<ChangeRequestDto> {
+    return this.changes.updateChangeRequest(req.user?.id ?? "", id, body);
+  }
+
+  @Post("change-requests/:id/transition")
+  @ApiOperation({ summary: "Guarded change-request lifecycle transition (tracking only)" })
+  transitionChangeRequest(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(changeRequestTransitionInputSchema))
+    body: ChangeRequestTransitionInput,
+  ): Promise<ChangeRequestDto> {
+    return this.changes.transitionChangeRequest(req.user?.id ?? "", id, body);
   }
 
   @Get("decisions/:id/history")

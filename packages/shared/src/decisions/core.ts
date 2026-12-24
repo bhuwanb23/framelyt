@@ -309,6 +309,15 @@ export const createDecisionReviewInputSchema = z
   .strict();
 export type CreateDecisionReviewInput = z.infer<typeof createDecisionReviewInputSchema>;
 
+/** Stage 3.11.11: reviewer decision on a pending review. */
+export const decideDecisionReviewInputSchema = z
+  .object({
+    status: z.enum(["APPROVED", "CHANGES_REQUESTED", "REJECTED"]),
+    note: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type DecideDecisionReviewInput = z.infer<typeof decideDecisionReviewInputSchema>;
+
 export const decisionEvidenceKindSchema = z.enum([
   "RESEARCH",
   "CUSTOMER_FEEDBACK",
