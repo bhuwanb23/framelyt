@@ -45,6 +45,7 @@ import { applyScenarioOps } from "./graph/graph-scenarios.js";
 import { reconstructGraphAsOf } from "./graph/graph-history.service.js";
 import { diffProjections } from "./graph/graph-diff.js";
 import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
+import { graphFocusDetail } from "../../web/src/components/ide/graph/open-in-graph";
 import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
 import {
   clearGraphLayoutCache,
@@ -899,6 +900,108 @@ describe("graph dependency analysis (3.12.9)", () => {
     expect(out.findings).toEqual([]);
     expect(out.nodeCount).toBe(2);
   });
+
+  it("extended mode fires each 3.12.19 quality finding exactly", () => {
+    const inferred = {
+      ...edge("inf1", "req", "goal", "REFERENCES", "UNVERIFIED"),
+      provenance: "INFERRED",
+    };
+    const reviewed = {
+      ...edge("inf2", "dec-ok", "goal", "DERIVED_FROM", "SUPPORTED"),
+      provenance: "INFERRED",
+    };
+    const proj = projection(
+      [
+        node("req", "REQUIREMENT", "WhatsApp integration", 1),
+        node("dec-ok", "DECISION", "Use messaging API"),
+        node("dec-bad", "DECISION", "Pick SMS"),
+        node("task-linked", "TASK", "Linked task"),
+        node("task-alone", "TASK", "Lonely task"),
+        node("core", "METRIC", "Core metric"),
+        node("t1", "TASK", "T1"),
+        node("t2", "TASK", "T2"),
+        node("t3", "TASK", "T3"),
+        node("t4", "TASK", "T4"),
+        node("t5", "TASK", "T5"),
+        node("item-alone", "ROADMAP_ITEM", "Orphan roadmap item"),
+        node("item-linked", "ROADMAP_ITEM", "Goal-backed item"),
+        node("goal", "GOAL", "Grow activation"),
+      ],
+      [
+        edge("e1", "req", "dec-ok", "SUPPORTED_BY", "SUPPORTED"),
+        edge("e2", "req", "task-linked", "SUPPORTED_BY"),
+        edge("e3", "task-alone", "dec-ok", "REFERENCES"),
+        edge("e4", "item-alone", "dec-ok", "REFERENCES"),
+        edge("e5", "item-linked", "goal", "DERIVED_FROM"),
+        edge("b1", "t1", "core", "DEPENDS_ON"),
+        edge("b2", "t2", "core", "DEPENDS_ON"),
+        edge("b3", "t3", "core", "DEPENDS_ON"),
+        edge("b4", "t4", "core", "DEPENDS_ON"),
+        edge("b5", "t5", "core", "DEPENDS_ON"),
+        inferred,
+        reviewed,
+      ],
+    );
+    const out = analyzeGraph(proj as never, {
+      extended: true,
+      payloads: new Map([
+        ["dec-ok", { rationale: "Compliance and reliability" }],
+        ["dec-bad", {}],
+      ]),
+      brokenReferences: [
+        {
+          edgeId: "bx",
+          sourceId: "dec-bad",
+          targetId: "goal",
+          type: "DERIVED_FROM",
+          missingEndpoint: "target",
+        },
+      ],
+    });
+    expect(
+      byKind(out, "TASK_WITHOUT_REQUIREMENT")
+        .map((f) => f.entityIds[0])
+        .sort(),
+    ).toEqual(["t1", "t2", "t3", "t4", "t5", "task-alone"].sort());
+    expect(byKind(out, "DECISION_WITHOUT_RATIONALE").map((f) => f.entityIds)).toEqual([
+      ["dec-bad"],
+    ]);
+    expect(byKind(out, "ROADMAP_ITEM_WITHOUT_GOAL").map((f) => f.entityIds)).toEqual([
+      ["item-alone"],
+    ]);
+    const bottlenecks = byKind(out, "BOTTLENECK");
+    expect(bottlenecks.map((f) => f.entityIds)).toEqual([["core"]]);
+    expect(bottlenecks[0]?.metrics?.dependents).toBe(5);
+    expect(bottlenecks[0]?.severity).toBe("MEDIUM");
+    expect(byKind(out, "UNREVIEWED_INFERRED").map((f) => f.edgeIds)).toEqual([["inf1"]]);
+    const broken = byKind(out, "BROKEN_REFERENCE");
+    expect(broken.map((f) => f.edgeIds)).toEqual([["bx"]]);
+    expect(broken[0]?.severity).toBe("HIGH");
+    expect(broken[0]?.message).toContain("target endpoint");
+  });
+
+  it("default (non-extended) mode never emits 3.12.19 kinds", () => {
+    const out = analyzeGraph(
+      projection(
+        [
+          node("dec", "DECISION", "Use messaging API"),
+          node("task", "TASK", "Solo task"),
+          node("item", "ROADMAP_ITEM", "Solo item"),
+        ],
+        [edge("e1", "task", "dec", "REFERENCES")],
+      ) as never,
+    );
+    const extendedKinds = [
+      "TASK_WITHOUT_REQUIREMENT",
+      "DECISION_WITHOUT_RATIONALE",
+      "ROADMAP_ITEM_WITHOUT_GOAL",
+      "BROKEN_REFERENCE",
+      "BOTTLENECK",
+      "UNREVIEWED_INFERRED",
+    ];
+    expect(out.findings.filter((f) => extendedKinds.includes(f.kind))).toEqual([]);
+    expect(graphAnalysisSchema.parse(out)).toBeTruthy();
+  });
 });
 
 describe("graph simulated impact (3.12.10)", () => {
@@ -1629,5 +1732,22 @@ describe("graph history reconstruction (3.12.17)", () => {
   it("history result schema validates the reconstruction output", () => {
     const out = reconstructGraphAsOf({ ...fixture, at: new Date("2026-01-15T00:00:00.000Z") });
     expect(graphHistoryResultSchema.parse(out)).toBeTruthy();
+  });
+});
+
+// Stage 3.12.20: cross-studio deep-link detail (return-context label).
+describe("graphFocusDetail (3.12.20)", () => {
+  it("carries entityId and the trimmed origin label", () => {
+    expect(graphFocusDetail("ent-1", "Research")).toEqual({ entityId: "ent-1", from: "Research" });
+    expect(graphFocusDetail("ent-2", "  AI Canvas  ")).toEqual({
+      entityId: "ent-2",
+      from: "AI Canvas",
+    });
+  });
+
+  it("omits a blank origin so legacy deep-links keep working", () => {
+    expect(graphFocusDetail("ent-3")).toEqual({ entityId: "ent-3" });
+    expect(graphFocusDetail("ent-4", "   ")).toEqual({ entityId: "ent-4" });
+    expect("from" in graphFocusDetail("ent-5", "")).toBe(false);
   });
 });

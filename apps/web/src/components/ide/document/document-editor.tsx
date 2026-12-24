@@ -84,6 +84,7 @@ import { CanvasEmbedRenderer } from "../canvas/canvas-embed-renderer";
 import { SelectionToolbar } from "./selection-toolbar";
 import { DocumentOutline, outlineFromDoc, type OutlineEntry } from "./document-outline";
 import { SaveStatus, type SaveStatusKind } from "./save-status";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 /**
  * 3.4.9–3.4.11: paint resolution states onto chip DOM nodes (missing
@@ -2044,6 +2045,16 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                       {row.baselineVersion !== null ? ` v${row.baselineVersion}` : ""}
                       {row.currentVersion !== null ? ` → v${row.currentVersion}` : ""})
                     </span>
+                    {row.kind === "reference" ? (
+                      <OpenInGraphButton
+                        entityId={row.refId}
+                        from="Documents"
+                        label="Show referenced product entities"
+                        testId="document-open-in-graph"
+                        ide={ide}
+                        className="ml-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                      />
+                    ) : null}
                   </li>
                 ))}
               </ul>

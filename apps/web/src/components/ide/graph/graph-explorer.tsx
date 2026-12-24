@@ -27,6 +27,7 @@ import type {
   GraphHistoryResult,
   GraphEntityTimeline,
   GraphFreshness,
+  GraphHealth,
   GraphTraceResult,
   ProductEntityType,
 } from "@onesource/shared";
@@ -48,6 +49,7 @@ import {
   getGraphHistory,
   getGraphEntityTimeline,
   getGraphFreshness,
+  getGraphHealth,
   askEntityGraph,
   askProjectGraph,
   acceptGraphSuggestion,
@@ -166,6 +168,7 @@ export function GraphExplorer(): JSX.Element {
   const [traceBusy, setTraceBusy] = useState(false);
   const [traceError, setTraceError] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<GraphAnalysis | null>(null);
+  const [health, setHealth] = useState<GraphHealth | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [analyzeEdgeIds, setAnalyzeEdgeIds] = useState<string[]>([]);
   const [simChangeType, setSimChangeType] = useState<GraphImpactChangeType>("REMOVE");
@@ -185,6 +188,8 @@ export function GraphExplorer(): JSX.Element {
   const [focusStack, setFocusStack] = useState<Array<{ centerId: string | null; label: string }>>(
     [],
   );
+  // 3.12.20: originating-studio label for cross-studio deep-links ("From Research").
+  const [focusFrom, setFocusFrom] = useState<string | null>(null);
   const projectionRef = useRef<GraphProjection | null>(null);
   projectionRef.current = projection;
   const [flowNodes, setFlowNodes] = useState<GraphFlowNode[]>([]);
@@ -302,6 +307,11 @@ export function GraphExplorer(): JSX.Element {
       setAnalysis(await getGraphAnalysis(projectId));
     } catch {
       setAnalyzeError("Could not load dependency analysis for this project.");
+    }
+    try {
+      setHealth(await getGraphHealth(projectId));
+    } catch {
+      setHealth(null);
     }
   }, [projectId]);
 
@@ -826,6 +836,7 @@ export function GraphExplorer(): JSX.Element {
       ];
       const target = crumbs[index];
       if (!target) return;
+      setFocusFrom(null);
       setFocusStack(crumbs.slice(0, index));
       if (target.centerId === null) {
         await load();
@@ -837,6 +848,7 @@ export function GraphExplorer(): JSX.Element {
   );
 
   const resetToProject = useCallback(() => {
+    setFocusFrom(null);
     setFocusStack([]);
     void load();
   }, [load]);
@@ -861,8 +873,11 @@ export function GraphExplorer(): JSX.Element {
 
   useEffect(() => {
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ entityId?: string }>).detail;
-      if (detail?.entityId) void focusEntity(detail.entityId);
+      const detail = (event as CustomEvent<{ entityId?: string; from?: string }>).detail;
+      if (detail?.entityId) {
+        setFocusFrom(detail.from?.trim() ? detail.from : null);
+        void focusEntity(detail.entityId);
+      }
     };
     window.addEventListener(GRAPH_FOCUS_EVENT, handler);
     return () => window.removeEventListener(GRAPH_FOCUS_EVENT, handler);
@@ -992,6 +1007,23 @@ export function GraphExplorer(): JSX.Element {
               </span>
             ))}
           </nav>
+        ) : null}
+        {focusFrom ? (
+          <span
+            data-testid="graph-focus-from"
+            className="flex items-center gap-1 rounded border px-2 py-0.5 text-xs"
+            style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+          >
+            From {focusFrom}
+            <button
+              type="button"
+              aria-label="Dismiss origin"
+              onClick={() => setFocusFrom(null)}
+              className="rounded px-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              ×
+            </button>
+          </span>
         ) : null}
         {projection?.centerId ? (
           <button
@@ -1798,6 +1830,78 @@ export function GraphExplorer(): JSX.Element {
               </li>
             ))}
           </ul>
+          {health ? (
+            <div
+              data-testid="graph-health-dashboard"
+              className="mt-2 flex flex-col gap-2 border-t pt-2"
+            >
+              <p className="font-medium">Graph health</p>
+              <p data-testid="graph-health-coverage" className="text-xs">
+                Evidence coverage {Math.round(health.coverage.evidenceCoverageRatio * 100)}% ·
+                linked {Math.round(health.coverage.linkedRatio * 100)}% · traceability{" "}
+                {Math.round(health.coverage.traceabilityRatio * 100)}% ·{" "}
+                {health.coverage.totalNodes} node(s), {health.coverage.totalEdges} relationship(s),{" "}
+                {health.coverage.orphanCount} orphan(s)
+              </p>
+              <p
+                data-testid="graph-health-statistics"
+                className="text-xs"
+                style={{ color: "var(--muted)" }}
+              >
+                {health.statistics.staleLinks} stale link(s) · {health.statistics.brokenReferences}{" "}
+                broken reference(s) · {health.statistics.inferredUnverified} unreviewed inferred ·{" "}
+                {health.statistics.hubCount} hub(s)
+              </p>
+              <ul className="flex flex-col gap-1">
+                {health.findings
+                  .filter((f) =>
+                    [
+                      "TASK_WITHOUT_REQUIREMENT",
+                      "DECISION_WITHOUT_RATIONALE",
+                      "ROADMAP_ITEM_WITHOUT_GOAL",
+                      "BROKEN_REFERENCE",
+                      "BOTTLENECK",
+                      "UNREVIEWED_INFERRED",
+                    ].includes(f.kind),
+                  )
+                  .map((f, i) => (
+                    <li
+                      key={`health-${f.kind}-${f.entityIds.join(",")}-${i}`}
+                      data-testid="graph-health-finding"
+                      data-finding-kind={f.kind}
+                      className="rounded border p-2"
+                    >
+                      <button
+                        type="button"
+                        className="text-left hover:underline"
+                        onClick={() => focusFinding(f)}
+                      >
+                        <span className="font-medium">{f.kind.replaceAll("_", " ")}</span>{" "}
+                        <span style={{ color: "var(--muted)" }}>({f.severity})</span> — {f.message}
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+              <button
+                type="button"
+                data-testid="graph-health-suggestions-link"
+                onClick={() => {
+                  void loadSuggestions();
+                  document
+                    .querySelector('[data-testid="graph-suggestions"]')
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }}
+                className="self-start rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Review relationship suggestions
+              </button>
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                Completeness is not product quality: a highly connected graph can still contain
+                incorrect or irrelevant relationships. Coverage describes structure, not
+                correctness.
+              </p>
+            </div>
+          ) : null}
           <div data-testid="graph-suggestions" className="mt-2 border-t pt-2">
             <div className="flex items-center gap-2">
               <p className="font-medium">Relationship suggestions</p>

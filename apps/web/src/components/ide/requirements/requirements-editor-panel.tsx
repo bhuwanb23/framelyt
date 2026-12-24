@@ -246,7 +246,7 @@ export function RequirementsEditorPanel({
         <button
           type="button"
           data-testid="requirement-open-in-graph"
-          onClick={() => openEntityInGraph(ide, requirement.id)}
+          onClick={() => openEntityInGraph(ide, requirement.id, "Requirements")}
           className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
         >
           Open in Impact Graph

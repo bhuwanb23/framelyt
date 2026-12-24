@@ -128,7 +128,29 @@ function cycleNodes(adj: Adjacency, edges: GraphEdgeDto[], types: Set<string>): 
   return [...members].sort();
 }
 
-export function analyzeGraph(projection: GraphProjection): GraphAnalysis {
+/** A relationship whose endpoint is archived/missing in canonical data (3.12.19). */
+export interface BrokenReferenceInput {
+  edgeId: string;
+  sourceId: string;
+  targetId: string;
+  type: string;
+  missingEndpoint: "source" | "target" | "both";
+}
+
+export interface AnalyzeGraphOptions {
+  /** 3.12.19 quality findings on top of the 3.12.9 seven kinds. Default off. */
+  extended?: boolean;
+  payloads?: Map<string, Record<string, unknown>>;
+  brokenReferences?: BrokenReferenceInput[];
+  bottleneckMinDependents?: number;
+}
+
+export const GRAPH_BOTTLENECK_MIN_DEPENDENTS = 5;
+
+export function analyzeGraph(
+  projection: GraphProjection,
+  options: AnalyzeGraphOptions = {},
+): GraphAnalysis {
   const titles = new Map(projection.nodes.map((n) => [n.id, n.title]));
   const title = (id: string) => titles.get(id) ?? id;
   const edgesByEndpoint = new Map(projection.edges.map((e) => [e.id, e]));
@@ -241,6 +263,95 @@ export function analyzeGraph(projection: GraphProjection): GraphAnalysis {
     });
   }
 
+  // 3.12.19 extended quality findings (health path only). The default
+  // 3.12.9 analysis output above is unchanged when `extended` is off.
+  if (options.extended) {
+    const kindById = new Map(projection.nodes.map((n) => [n.id, n.kind]));
+    const connectedToKind = (nodeId: string, kind: string) =>
+      projection.edges.some(
+        (e) =>
+          (e.sourceId === nodeId && kindById.get(e.targetId) === kind) ||
+          (e.targetId === nodeId && kindById.get(e.sourceId) === kind),
+      );
+    for (const node of projection.nodes) {
+      if (node.kind === "TASK" && !connectedToKind(node.id, "REQUIREMENT")) {
+        findings.push({
+          kind: "TASK_WITHOUT_REQUIREMENT",
+          severity: "MEDIUM",
+          entityIds: [node.id],
+          edgeIds: [],
+          message: `"${node.title}" (TASK) is not linked to any REQUIREMENT.`,
+        });
+      }
+      if (node.kind === "ROADMAP_ITEM" && !connectedToKind(node.id, "GOAL")) {
+        findings.push({
+          kind: "ROADMAP_ITEM_WITHOUT_GOAL",
+          severity: "MEDIUM",
+          entityIds: [node.id],
+          edgeIds: [],
+          message: `"${node.title}" (ROADMAP_ITEM) is not linked to any GOAL.`,
+        });
+      }
+      if (node.kind === "DECISION" && options.payloads) {
+        const rationale = options.payloads.get(node.id)?.rationale;
+        if (typeof rationale !== "string" || rationale.trim().length === 0) {
+          findings.push({
+            kind: "DECISION_WITHOUT_RATIONALE",
+            severity: "MEDIUM",
+            entityIds: [node.id],
+            edgeIds: [],
+            message: `"${node.title}" (DECISION) has no recorded rationale.`,
+          });
+        }
+      }
+    }
+    const threshold = options.bottleneckMinDependents ?? GRAPH_BOTTLENECK_MIN_DEPENDENTS;
+    const depAdj = buildAdjacency(projection.edges, CYCLE_EDGE_TYPES);
+    const bottlenecks = projection.nodes
+      .map((node) => ({ node, dependents: dependentsOfReverse(depAdj, node.id).size }))
+      .filter((x) => x.dependents >= threshold)
+      .sort((a, b) => b.dependents - a.dependents || a.node.id.localeCompare(b.node.id))
+      .slice(0, MAX_FINDINGS_PER_KIND);
+    for (const { node, dependents } of bottlenecks) {
+      findings.push({
+        kind: "BOTTLENECK",
+        severity: dependents >= threshold * 2 ? "HIGH" : "MEDIUM",
+        entityIds: [node.id],
+        edgeIds: projection.edges
+          .filter(
+            (e) =>
+              (e.sourceId === node.id || e.targetId === node.id) && CYCLE_EDGE_TYPES.has(e.type),
+          )
+          .map((e) => e.id),
+        message: `"${node.title}" (${node.kind}) has ${dependents} transitive dependents — change impact concentrates here.`,
+        metrics: { dependents },
+      });
+    }
+    let inferredCount = 0;
+    for (const e of projection.edges) {
+      if (inferredCount >= MAX_FINDINGS_PER_KIND) break;
+      if (e.provenance === "INFERRED" && e.verificationStatus === "UNVERIFIED") {
+        inferredCount++;
+        findings.push({
+          kind: "UNREVIEWED_INFERRED",
+          severity: "LOW",
+          entityIds: [e.sourceId, e.targetId],
+          edgeIds: [e.id],
+          message: `Inferred ${e.type} link is still unverified: "${title(e.sourceId)}" → "${title(e.targetId)}".`,
+        });
+      }
+    }
+    for (const b of (options.brokenReferences ?? []).slice(0, MAX_FINDINGS_PER_KIND)) {
+      findings.push({
+        kind: "BROKEN_REFERENCE",
+        severity: "HIGH",
+        entityIds: [b.sourceId, b.targetId],
+        edgeIds: [b.edgeId],
+        message: `Broken ${b.type} reference: ${b.missingEndpoint} endpoint is archived or missing ("${title(b.sourceId)}" → "${title(b.targetId)}").`,
+      });
+    }
+  }
+
   const kindOrder = [
     "BLOCKER_CHAIN",
     "CRITICAL_PATH_CANDIDATE",
@@ -249,6 +360,12 @@ export function analyzeGraph(projection: GraphProjection): GraphAnalysis {
     "ORPHAN",
     "STALE_LINK",
     "COVERAGE_GAP",
+    "TASK_WITHOUT_REQUIREMENT",
+    "DECISION_WITHOUT_RATIONALE",
+    "ROADMAP_ITEM_WITHOUT_GOAL",
+    "BROKEN_REFERENCE",
+    "BOTTLENECK",
+    "UNREVIEWED_INFERRED",
   ];
   findings.sort(
     (a, b) =>

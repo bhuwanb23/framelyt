@@ -2794,7 +2794,10 @@ function TaskEditorPanel({
               <button
                 type="button"
                 data-testid="task-open-in-graph"
-                onClick={() => trace.requirement && openEntityInGraph(ide, trace.requirement.id)}
+                onClick={() =>
+                  trace.requirement &&
+                  openEntityInGraph(ide, trace.requirement.id, "Task Management")
+                }
                 className="mt-1 rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
               >
                 Open in Impact Graph

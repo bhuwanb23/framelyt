@@ -21,9 +21,18 @@ async function openIde(page: Page, stamp: number): Promise<void> {
   await page.getByLabel(/new workspace name/i).fill(`Graph Workspace ${stamp}`);
   await page.getByRole("button", { name: /create workspace/i }).click();
   await page.getByRole("link", { name: new RegExp(`graph workspace ${stamp}`, "i") }).click();
-  await page.getByLabel(/new project name/i).fill("Graph Project");
-  await page.getByRole("button", { name: /create project/i }).click();
-  await page.getByRole("link", { name: /open ide/i }).click();
+  // Hydration race guard: a fill that lands before React attaches handlers is
+  // silently dropped by the controlled input, so retry fill+click until the
+  // seeded project (and its Open IDE link) actually appears.
+  const openIdeLink = page.getByRole("link", { name: /open ide/i });
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if ((await openIdeLink.count()) > 0) break;
+    await page.getByLabel(/new project name/i).fill("Graph Project");
+    await page.getByRole("button", { name: /create project/i }).click();
+    await page.waitForTimeout(1500);
+  }
+  await expect(openIdeLink).toBeVisible({ timeout: 30_000 });
+  await openIdeLink.click();
   await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 20_000 });
 }
 
@@ -306,8 +315,11 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await page.getByTestId("graph-mode-explore").click();
   await expect(page.getByTestId("graph-freshness-info")).toBeVisible({ timeout: 15_000 });
   const mutated = await page.evaluate(async (entityId) => {
-    const ent = await (await fetch(`/api/v1/entities/${entityId}`)).json();
-    const res = await fetch(`/api/v1/entities/${entityId}`, {
+    const ent = await (
+      await fetch(`http://localhost:4000/api/v1/entities/${entityId}`, { credentials: "include" })
+    ).json();
+    const res = await fetch(`http://localhost:4000/api/v1/entities/${entityId}`, {
+      credentials: "include",
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -326,4 +338,18 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await expect(
     page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`),
   ).toContainText("freshness probe", { timeout: 15_000 });
+
+  // Stage 3.12.19: health dashboard in Analyze — coverage indicators + quality note.
+  await page.getByTestId("graph-mode-analyze").click();
+  await expect(page.getByTestId("graph-health-dashboard")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-health-coverage")).toContainText("Evidence coverage", {
+    timeout: 10_000,
+  });
+  await expect(page.getByTestId("graph-health-statistics")).toContainText("broken reference", {
+    timeout: 10_000,
+  });
+  await page.getByTestId("graph-health-suggestions-link").click();
+  await expect(page.getByTestId("graph-suggestions")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-mode-explore").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
 });

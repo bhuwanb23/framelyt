@@ -257,6 +257,14 @@ export const graphFindingKindSchema = z.enum([
   "ORPHAN",
   "STALE_LINK",
   "COVERAGE_GAP",
+  // 3.12.19 extended quality findings (health path only; the 3.12.9 analysis
+  // endpoint keeps its original seven-kind output byte-identical).
+  "TASK_WITHOUT_REQUIREMENT",
+  "DECISION_WITHOUT_RATIONALE",
+  "ROADMAP_ITEM_WITHOUT_GOAL",
+  "BROKEN_REFERENCE",
+  "BOTTLENECK",
+  "UNREVIEWED_INFERRED",
 ]);
 export type GraphFindingKind = z.infer<typeof graphFindingKindSchema>;
 
@@ -286,6 +294,37 @@ export const graphAnalysisSchema = z.object({
   edgeCount: z.number().int().min(0),
 });
 export type GraphAnalysis = z.infer<typeof graphAnalysisSchema>;
+
+// --- Graph health (3.12.19): extended findings + coverage/statistics -------
+// Completeness is not product quality (spec 3.12.19): a highly connected
+// graph can still contain incorrect or irrelevant relationships. Ratios are
+// 0..1; an empty denominator reports 1 (nothing missing from nothing).
+export const graphCoverageSchema = z.object({
+  totalNodes: z.number().int().min(0),
+  totalEdges: z.number().int().min(0),
+  nodesByKind: z.record(z.string(), z.number().int().min(0)),
+  orphanCount: z.number().int().min(0),
+  evidenceCoverageRatio: z.number().min(0).max(1),
+  linkedRatio: z.number().min(0).max(1),
+  traceabilityRatio: z.number().min(0).max(1),
+});
+export type GraphCoverage = z.infer<typeof graphCoverageSchema>;
+
+export const graphStatisticsSchema = z.object({
+  staleLinks: z.number().int().min(0),
+  brokenReferences: z.number().int().min(0),
+  inferredUnverified: z.number().int().min(0),
+  hubCount: z.number().int().min(0),
+});
+export type GraphStatistics = z.infer<typeof graphStatisticsSchema>;
+
+export const graphHealthSchema = z.object({
+  findings: z.array(graphFindingSchema),
+  coverage: graphCoverageSchema,
+  statistics: graphStatisticsSchema,
+  generatedAt: z.string(),
+});
+export type GraphHealth = z.infer<typeof graphHealthSchema>;
 
 /** Degree at/above which a node is reported as a hub/bottleneck candidate. */
 export const GRAPH_HUB_MIN_DEGREE = 5;

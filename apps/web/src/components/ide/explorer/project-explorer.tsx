@@ -18,6 +18,7 @@ import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorites";
 import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
 import { cn } from "@/lib/utils";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 const ARTIFACT_GROUPS: Record<string, string[]> = {
   Canvas: ["CANVAS", "DIAGRAM"],
@@ -406,6 +407,16 @@ export function ProjectExplorer(): JSX.Element {
               ) : null}
             </button>
           )}
+          {item.kind === "entity" && item.type === "DECISION" ? (
+            <OpenInGraphButton
+              entityId={item.id}
+              from="Decisions"
+              label="Show decision consequences"
+              testId="decision-open-in-graph"
+              ide={ide}
+              className="shrink-0 rounded px-1 py-1 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            />
+          ) : null}
           <button
             type="button"
             aria-label={

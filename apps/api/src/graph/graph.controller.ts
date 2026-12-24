@@ -124,6 +124,14 @@ export class GraphController {
     return this.graphQuery.getAnalysis(req.user?.id ?? "", projectId);
   }
 
+  @Get("projects/:projectId/graph/health")
+  @ApiOperation({
+    summary: "Graph health: extended quality findings + coverage/statistics (3.12.19)",
+  })
+  projectHealth(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.graphQuery.getGraphHealth(req.user?.id ?? "", projectId);
+  }
+
   @Post("entities/:id/graph/impact")
   @HttpCode(200)
   @ApiOperation({

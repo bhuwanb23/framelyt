@@ -17,6 +17,7 @@ import type {
   GraphHistoryResult,
   GraphEntityTimeline,
   GraphFreshness,
+  GraphHealth,
   GraphTraceResult,
   ProductEntityType,
   RelationshipType,
@@ -182,6 +183,11 @@ export function getGraphHistory(projectId: string, at: string): Promise<GraphHis
   return apiFetch<GraphHistoryResult>(
     `/projects/${projectId}/graph/history?at=${encodeURIComponent(at)}`,
   );
+}
+
+/** 3.12.19: graph health (extended findings + coverage/statistics). */
+export function getGraphHealth(projectId: string): Promise<GraphHealth> {
+  return apiFetch<GraphHealth>(`/projects/${projectId}/graph/health`);
 }
 
 /** 3.12.18: projection freshness version (ChangeRecord count + latest change). */

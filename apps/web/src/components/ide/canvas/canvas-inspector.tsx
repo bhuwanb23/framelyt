@@ -9,6 +9,7 @@ import type {
   DiagramNodeKind,
 } from "@onesource/shared";
 import { CanvasLinkPicker } from "./canvas-link-picker";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 const NODE_KINDS: DiagramNodeKind[] = [
   "START",
@@ -198,6 +199,13 @@ export function CanvasInspector({
               </label>
             </div>
           ) : null}
+          <OpenInGraphButton
+            entityId={selectedOne.productEntityId}
+            from="AI Canvas"
+            label="Show linked canonical knowledge"
+            testId="canvas-open-in-graph"
+            className="mt-2 rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          />
           {(() => {
             const ed = editableText(selectedOne);
             if (!ed) return null;

@@ -36,6 +36,8 @@ import { applyScenarioOps } from "./graph-scenarios.js";
 import { diffProjections } from "./graph-diff.js";
 import { computeSuggestions } from "./graph-suggestions.js";
 import { GraphHistoryService } from "./graph-history.service.js";
+import { prisma } from "@onesource/database";
+import type { GraphHealth } from "@onesource/shared";
 
 /**
  * Stage 3.12.3: Graph Query & Retrieval Engine facade.
@@ -103,6 +105,117 @@ export class GraphQueryService {
   async getAnalysis(userId: string, projectId: string): Promise<GraphAnalysis> {
     const full = await this.projection.projectProjectGraph(userId, projectId);
     return analyzeGraph(full);
+  }
+
+  /**
+   * 3.12.19: graph health — extended quality findings (tasks without
+   * requirements, decisions without rationale, roadmap items without goals,
+   * broken references to archived endpoints, dependency bottlenecks,
+   * unreviewed inferred links) + coverage/statistics. Completeness is not
+   * product quality: ratios describe structure, not correctness.
+   */
+  async getGraphHealth(userId: string, projectId: string): Promise<GraphHealth> {
+    const full = await this.projection.projectProjectGraph(userId, projectId);
+    const nodeIds = full.nodes.map((n) => n.id);
+    const [payloadRows, rels] = await Promise.all([
+      nodeIds.length > 0
+        ? prisma.productEntity.findMany({
+            where: { id: { in: nodeIds } },
+            select: { id: true, payloadJson: true },
+          })
+        : Promise.resolve([]),
+      prisma.relationship.findMany({
+        where: { source: { projectId } },
+        select: {
+          id: true,
+          sourceId: true,
+          targetId: true,
+          type: true,
+          source: { select: { status: true } },
+          target: { select: { status: true } },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+    const payloads = new Map<string, Record<string, unknown>>();
+    for (const row of payloadRows) {
+      try {
+        const parsed = JSON.parse(row.payloadJson) as unknown;
+        if (typeof parsed === "object" && parsed !== null) {
+          payloads.set(row.id, parsed as Record<string, unknown>);
+        }
+      } catch {
+        // Malformed payload JSON: treated as no payload (rationale check fails safe).
+      }
+    }
+    const brokenReferences = rels
+      .filter((r) => r.source?.status === "ARCHIVED" || r.target?.status === "ARCHIVED")
+      .map((r) => ({
+        edgeId: r.id,
+        sourceId: r.sourceId,
+        targetId: r.targetId,
+        type: r.type,
+        missingEndpoint:
+          r.source?.status === "ARCHIVED" && r.target?.status === "ARCHIVED"
+            ? ("both" as const)
+            : r.source?.status === "ARCHIVED"
+              ? ("source" as const)
+              : ("target" as const),
+      }));
+    const analysis = analyzeGraph(full, { extended: true, payloads, brokenReferences });
+
+    const kindById = new Map(full.nodes.map((n) => [n.id, n.kind]));
+    const nodesByKind: Record<string, number> = {};
+    const degree = new Map<string, number>();
+    for (const n of full.nodes) {
+      nodesByKind[n.kind] = (nodesByKind[n.kind] ?? 0) + 1;
+      degree.set(n.id, 0);
+    }
+    for (const e of full.edges) {
+      degree.set(e.sourceId, (degree.get(e.sourceId) ?? 0) + 1);
+      if (e.targetId !== e.sourceId) degree.set(e.targetId, (degree.get(e.targetId) ?? 0) + 1);
+    }
+    const round4 = (x: number) => Math.round(x * 10000) / 10000;
+    const reqDec = full.nodes.filter((n) => n.kind === "REQUIREMENT" || n.kind === "DECISION");
+    const evidenceCoverageRatio =
+      reqDec.length === 0
+        ? 1
+        : round4(reqDec.filter((n) => n.evidenceCount > 0).length / reqDec.length);
+    const linkedRatio =
+      full.nodes.length === 0
+        ? 1
+        : round4(full.nodes.filter((n) => (degree.get(n.id) ?? 0) > 0).length / full.nodes.length);
+    const tracedTo = (kind: string) => kind === "DECISION" || kind === "TASK";
+    const reqs = full.nodes.filter((n) => n.kind === "REQUIREMENT");
+    const traceable = reqs.filter((n) =>
+      full.edges.some(
+        (e) =>
+          (e.sourceId === n.id && tracedTo(kindById.get(e.targetId) ?? "")) ||
+          (e.targetId === n.id && tracedTo(kindById.get(e.sourceId) ?? "")),
+      ),
+    );
+    const traceabilityRatio = reqs.length === 0 ? 1 : round4(traceable.length / reqs.length);
+    const countKind = (kind: string) => analysis.findings.filter((f) => f.kind === kind).length;
+
+    return {
+      findings: analysis.findings,
+      coverage: {
+        totalNodes: full.nodes.length,
+        totalEdges: full.edges.length,
+        nodesByKind,
+        orphanCount: countKind("ORPHAN"),
+        evidenceCoverageRatio,
+        linkedRatio,
+        traceabilityRatio,
+      },
+      statistics: {
+        staleLinks: countKind("STALE_LINK"),
+        brokenReferences: brokenReferences.length,
+        inferredUnverified: countKind("UNREVIEWED_INFERRED"),
+        hubCount: countKind("HIGHLY_CONNECTED"),
+      },
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   /** Stage 3.12.10: simulated impact report (read-only; depth parity with ImpactService.analyse default 3). */

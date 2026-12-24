@@ -17574,4 +17574,197 @@ describe("API integration", () => {
         expect([403, 404]).toContain(res.status);
       });
   });
+
+  it("Subphase 3.12.19: health findings + exact coverage metrics; empty clean; outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `health-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "HEALTH Owner");
+    const outsider = await register(`health-outsider-${stamp}@example.com`, "HEALTH Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `HEALTH WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "HEALTH Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const emptyRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "HEALTH Empty", status: "ACTIVE" })
+      .expect(201);
+    const emptyProjectId = emptyRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    const empty = await api()
+      .get(`/api/v1/projects/${emptyProjectId}/graph/health`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(empty.body.findings).toEqual([]);
+    expect(empty.body.coverage).toMatchObject({
+      totalNodes: 0,
+      totalEdges: 0,
+      orphanCount: 0,
+      evidenceCoverageRatio: 1,
+      linkedRatio: 1,
+      traceabilityRatio: 1,
+    });
+
+    async function seed(type: string, title: string, extra: Record<string, unknown> = {}) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+          ...extra,
+        } as never,
+      });
+    }
+    const req = await seed("REQUIREMENT", "WhatsApp integration");
+    const decOk = await seed("DECISION", "Use messaging API", {
+      payloadJson: JSON.stringify({ rationale: "Compliance and reliability" }),
+    });
+    const decBad = await seed("DECISION", "Pick SMS");
+    const goal = await seed("GOAL", "Grow activation");
+    const archivedGoal = await seed("GOAL", "Old goal", {
+      status: "ARCHIVED",
+      archivedAt: new Date(),
+    });
+    const taskLinked = await seed("TASK", "Linked task");
+    const taskAlone = await seed("TASK", "Lonely task");
+    const core = await seed("METRIC", "Core metric");
+    const bottleneckTasks: string[] = [];
+    for (let i = 1; i <= 5; i++) {
+      bottleneckTasks.push((await seed("TASK", `T${i}`)).id);
+    }
+    const itemAlone = await seed("ROADMAP_ITEM", "Orphan item");
+    const itemLinked = await seed("ROADMAP_ITEM", "Goal item");
+    await prisma.sourceReference.create({
+      data: { entityId: req.id, sourceLocation: "prd/whatsapp.md", createdBy: ownerUser!.id },
+    });
+    async function link(
+      sourceId: string,
+      targetId: string,
+      type: string,
+      verificationStatus = "UNVERIFIED",
+    ) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, verificationStatus, createdBy: ownerUser!.id },
+      });
+    }
+    await link(req.id, decOk.id, "SUPPORTED_BY", "SUPPORTED");
+    await link(req.id, taskLinked.id, "SUPPORTED_BY");
+    await link(taskAlone.id, decOk.id, "REFERENCES");
+    await link(decBad.id, goal.id, "DERIVED_FROM");
+    await link(itemLinked.id, goal.id, "DERIVED_FROM");
+    await link(itemAlone.id, decOk.id, "REFERENCES");
+    for (const tid of bottleneckTasks) await link(tid, core.id, "DEPENDS_ON");
+    const broken = await link(decOk.id, archivedGoal.id, "DERIVED_FROM");
+
+    const res = await api()
+      .get(`/api/v1/projects/${projectId}/graph/health`)
+      .set("Cookie", owner)
+      .expect(200);
+    const byKind = (kind: string) =>
+      (
+        res.body.findings as Array<{
+          kind: string;
+          entityIds: string[];
+          edgeIds: string[];
+          severity: string;
+          metrics?: { dependents?: number };
+        }>
+      ).filter((f) => f.kind === kind);
+    expect(res.body.coverage.totalNodes).toBe(14);
+    expect(res.body.coverage.totalEdges).toBe(11);
+    expect(res.body.coverage.nodesByKind).toEqual({
+      REQUIREMENT: 1,
+      DECISION: 2,
+      GOAL: 1,
+      TASK: 7,
+      METRIC: 1,
+      ROADMAP_ITEM: 2,
+    });
+    expect(res.body.coverage.orphanCount).toBe(0);
+    expect(res.body.coverage.evidenceCoverageRatio).toBe(0.3333);
+    expect(res.body.coverage.linkedRatio).toBe(1);
+    expect(res.body.coverage.traceabilityRatio).toBe(1);
+    expect(res.body.statistics).toEqual({
+      staleLinks: 0,
+      brokenReferences: 1,
+      inferredUnverified: 0,
+      hubCount: 1,
+    });
+    expect(byKind("DECISION_WITHOUT_RATIONALE").map((f) => f.entityIds)).toEqual([[decBad.id]]);
+    expect(
+      byKind("TASK_WITHOUT_REQUIREMENT")
+        .map((f) => f.entityIds[0])
+        .sort(),
+    ).toEqual([taskAlone.id, ...bottleneckTasks].sort());
+    expect(byKind("ROADMAP_ITEM_WITHOUT_GOAL").map((f) => f.entityIds)).toEqual([[itemAlone.id]]);
+    const bottlenecks = byKind("BOTTLENECK");
+    expect(bottlenecks.map((f) => f.entityIds)).toEqual([[core.id]]);
+    expect(bottlenecks[0]?.metrics?.dependents).toBe(5);
+    const brokenFindings = byKind("BROKEN_REFERENCE");
+    expect(brokenFindings).toHaveLength(1);
+    expect(brokenFindings[0]?.edgeIds).toEqual([broken.id]);
+    expect(brokenFindings[0]?.entityIds).toEqual([decOk.id, archivedGoal.id]);
+    expect(brokenFindings[0]?.severity).toBe("HIGH");
+    expect(byKind("UNREVIEWED_INFERRED")).toHaveLength(0);
+    expect(
+      byKind("COVERAGE_GAP")
+        .map((f) => f.entityIds)
+        .sort(),
+    ).toEqual([[decBad.id], [decOk.id]].sort());
+    expect(byKind("HIGHLY_CONNECTED").map((f) => f.entityIds)).toEqual([[core.id]]);
+    expect(res.body.findings).toHaveLength(13);
+    expect(res.body.findings[0].kind).toBe("HIGHLY_CONNECTED");
+    expect(typeof res.body.generatedAt).toBe("string");
+
+    // The 3.12.9 analysis endpoint is unchanged by the extended health path.
+    const analysis = await api()
+      .get(`/api/v1/projects/${projectId}/graph/analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    const analysisKinds = (analysis.body.findings as Array<{ kind: string }>).map((f) => f.kind);
+    expect(
+      analysisKinds.filter((k) =>
+        [
+          "TASK_WITHOUT_REQUIREMENT",
+          "DECISION_WITHOUT_RATIONALE",
+          "ROADMAP_ITEM_WITHOUT_GOAL",
+          "BROKEN_REFERENCE",
+          "BOTTLENECK",
+          "UNREVIEWED_INFERRED",
+        ].includes(k),
+      ),
+    ).toEqual([]);
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/graph/health`)
+      .set("Cookie", outsider)
+      .expect(404);
+  });
 });
