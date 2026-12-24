@@ -32,6 +32,7 @@ import {
   roadmapTaskRefSchema,
 } from "./roadmaps/core.js";
 import { roadmapPrioritizationSchema } from "./roadmaps/prioritization.js";
+import { presentationPayloadSchema, slidePayloadSchema } from "./presentations/deck.js";
 
 // Phase 2.2: Product Brain contracts.
 // One common identity for every knowledge type. Strict per-type payloads in code.
@@ -57,6 +58,8 @@ export const productEntityTypeSchema = z.enum([
   "RISK",
   "ROADMAP",
   "ROADMAP_ITEM",
+  "PRESENTATION",
+  "SLIDE",
 ]);
 export type ProductEntityType = z.infer<typeof productEntityTypeSchema>;
 
@@ -236,6 +239,8 @@ export const entityPayloadSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("RISK"), payload: riskPayloadSchema }),
   z.object({ type: z.literal("ROADMAP"), payload: roadmapPayloadSchema }),
   z.object({ type: z.literal("ROADMAP_ITEM"), payload: roadmapItemPayloadSchema }),
+  z.object({ type: z.literal("PRESENTATION"), payload: presentationPayloadSchema }),
+  z.object({ type: z.literal("SLIDE"), payload: slidePayloadSchema }),
 ]);
 export type EntityPayloadInput = z.infer<typeof entityPayloadSchema>;
 

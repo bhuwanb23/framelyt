@@ -1,0 +1,144 @@
+import type {
+  CreatePresentationInput,
+  CreateSlideInput,
+  DeleteSlideElementInput,
+  DeleteSlideInput,
+  PresentationDto,
+  PresentationListQuery,
+  PresentationRevisionDto,
+  PresentationTransitionInput,
+  ReorderSlidesInput,
+  SlideElement,
+  SlideReference,
+  SlideSummaryDto,
+  UpdatePresentationInput,
+  UpdateSlideInput,
+  UpsertSlideElementInput,
+} from "@onesource/shared";
+import { apiFetch } from "../api-client";
+
+/** Stage 3.13 Presentation Studio client. */
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+const patch = (body: unknown): RequestInit => ({
+  ...json(body),
+  method: "PATCH",
+});
+
+/** Full slide content (mirrors the API PresentationSlideDto). */
+export interface PresentationSlide {
+  id: string;
+  presentationId: string;
+  order: number;
+  layoutId: string | null;
+  elements: SlideElement[];
+  speakerNotes: string | null;
+  references: SlideReference[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function createPresentation(
+  projectId: string,
+  input: CreatePresentationInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/projects/${projectId}/presentations`, json(input));
+}
+
+export function listPresentations(
+  projectId: string,
+  query: PresentationListQuery = {},
+): Promise<PresentationDto[]> {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.q) params.set("q", query.q);
+  if (query.limit) params.set("limit", String(query.limit));
+  const qs = params.toString();
+  return apiFetch<PresentationDto[]>(`/projects/${projectId}/presentations${qs ? `?${qs}` : ""}`);
+}
+
+export function getPresentation(deckId: string): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}`);
+}
+
+export function updatePresentation(
+  deckId: string,
+  input: UpdatePresentationInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}`, patch(input));
+}
+
+export function transitionPresentation(
+  deckId: string,
+  input: PresentationTransitionInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}/transition`, json(input));
+}
+
+export function getPresentationHistory(deckId: string): Promise<PresentationRevisionDto[]> {
+  return apiFetch<PresentationRevisionDto[]>(`/presentations/${deckId}/history`);
+}
+
+export function listSlides(deckId: string): Promise<SlideSummaryDto[]> {
+  return apiFetch<SlideSummaryDto[]>(`/presentations/${deckId}/slides`);
+}
+
+export function addSlide(deckId: string, input: CreateSlideInput): Promise<PresentationSlide> {
+  return apiFetch<PresentationSlide>(`/presentations/${deckId}/slides`, json(input));
+}
+
+export function reorderSlides(deckId: string, input: ReorderSlidesInput): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}/slides/reorder`, json(input));
+}
+
+export function getSlide(slideId: string): Promise<PresentationSlide> {
+  return apiFetch<PresentationSlide>(`/slides/${slideId}`);
+}
+
+export function updateSlide(slideId: string, input: UpdateSlideInput): Promise<PresentationSlide> {
+  return apiFetch<PresentationSlide>(`/slides/${slideId}`, patch(input));
+}
+
+export function deleteSlide(
+  slideId: string,
+  input: DeleteSlideInput,
+): Promise<{ deleted: boolean }> {
+  return apiFetch<{ deleted: boolean }>(`/slides/${slideId}`, {
+    ...json(input),
+    method: "DELETE",
+  });
+}
+
+export function addSlideElement(
+  slideId: string,
+  input: UpsertSlideElementInput,
+): Promise<PresentationSlide> {
+  return apiFetch<PresentationSlide>(`/slides/${slideId}/elements`, json(input));
+}
+
+export function updateSlideElement(
+  slideId: string,
+  elementId: string,
+  input: UpsertSlideElementInput,
+): Promise<PresentationSlide> {
+  return apiFetch<PresentationSlide>(`/slides/${slideId}/elements/${elementId}`, {
+    ...json(input),
+    method: "PUT",
+  });
+}
+
+export function deleteSlideElement(
+  slideId: string,
+  elementId: string,
+  input: DeleteSlideElementInput,
+): Promise<PresentationSlide> {
+  return apiFetch<PresentationSlide>(`/slides/${slideId}/elements/${elementId}`, {
+    ...json(input),
+    method: "DELETE",
+  });
+}

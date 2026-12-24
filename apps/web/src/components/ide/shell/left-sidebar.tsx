@@ -16,6 +16,7 @@ const SECTIONS = [
   "Roadmaps",
   "Tasks",
   "Decisions",
+  "Presentations",
   "Analytics",
   "Graph",
 ] as const;

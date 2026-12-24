@@ -16,6 +16,7 @@ import { ExecutionStudio } from "../tasks/execution-studio";
 import { RequirementsWorkspace } from "../requirements/requirements-workspace";
 import { DecisionsWorkspace } from "../decisions/decisions-workspace";
 import { GraphExplorer } from "../graph/graph-explorer";
+import { PresentationsWorkspace } from "../presentations/presentations-workspace";
 import { RoadmapsWorkspace } from "../roadmaps/roadmaps-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
@@ -124,6 +125,8 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           <DecisionsWorkspace />
         ) : tab.title === "Graph" ? (
           <GraphExplorer />
+        ) : tab.title === "Presentations" ? (
+          <PresentationsWorkspace />
         ) : (
           <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
             This section arrives with its own feature phase. The shell proves layout, tabs, and

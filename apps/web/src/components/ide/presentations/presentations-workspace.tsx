@@ -1,0 +1,649 @@
+"use client";
+
+import { useCallback, useEffect, useState, type JSX } from "react";
+import {
+  PRESENTATION_STATUS_TRANSITIONS,
+  PRESENTATION_TRANSITION_TARGETS,
+  type PresentationDto,
+  type PresentationRevisionDto,
+  type PresentationStatus,
+  type PresentationTransitionAction,
+  type SlideElement,
+  type SlideSummaryDto,
+} from "@onesource/shared";
+import { useIde } from "@/features/ide/state/ide-context";
+import {
+  addSlide,
+  addSlideElement,
+  createPresentation,
+  deleteSlide,
+  deleteSlideElement,
+  getPresentation,
+  getPresentationHistory,
+  getSlide,
+  listPresentations,
+  listSlides,
+  reorderSlides,
+  transitionPresentation,
+  updateSlide,
+  updateSlideElement,
+  type PresentationSlide,
+} from "@/lib/api/presentations";
+import { SlideRenderer } from "./slide-renderer";
+import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
+
+const btnStyle: React.CSSProperties = {
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  padding: "4px 10px",
+  fontSize: 12,
+  cursor: "pointer",
+  background: "transparent",
+  color: "inherit",
+};
+
+const inputStyle: React.CSSProperties = {
+  border: "1px solid var(--border)",
+  borderRadius: 6,
+  padding: "4px 8px",
+  fontSize: 12,
+  width: "100%",
+  background: "transparent",
+  color: "inherit",
+};
+
+const ACTION_LABELS: Record<PresentationTransitionAction, string> = {
+  submit: "Submit for review",
+  approve: "Approve",
+  publish: "Publish",
+  archive: "Archive",
+  reopen: "Reopen as draft",
+};
+
+function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Stage 3.13.3/3.13.4: presentation studio. Left slide navigator,
+ * center slide editor (drag/select/text-edit), right inspector
+ * (deck facts, element editor, speaker notes), bottom presenter
+ * panel. Layouts/themes/templates arrive in 3.13.5–3.13.7.
+ */
+export function PresentationsWorkspace(): JSX.Element {
+  const ide = useIde();
+  const projectId = ide.projectId;
+
+  const [decks, setDecks] = useState<PresentationDto[]>([]);
+  const [deckId, setDeckId] = useState<string>("");
+  const [deck, setDeck] = useState<PresentationDto | null>(null);
+  const [summaries, setSummaries] = useState<SlideSummaryDto[]>([]);
+  const [fullSlides, setFullSlides] = useState<Record<string, PresentationSlide>>({});
+  const [selectedSlideId, setSelectedSlideId] = useState<string>("");
+  const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
+  const [draftElements, setDraftElements] = useState<SlideElement[]>([]);
+  const [titleInput, setTitleInput] = useState("");
+  const [notesDraft, setNotesDraft] = useState("");
+  const [history, setHistory] = useState<PresentationRevisionDto[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadDeckList = useCallback(async () => {
+    if (!projectId) return;
+    const rows = await listPresentations(projectId, { limit: 100 });
+    setDecks(rows);
+    setDeckId((current) => current || rows[0]?.id || "");
+  }, [projectId]);
+
+  const loadDeck = useCallback(async (id: string) => {
+    const [fresh, sums] = await Promise.all([getPresentation(id), listSlides(id)]);
+    setDeck(fresh);
+    setSummaries(sums);
+    const fulls = await Promise.all(
+      sums.map(async (s) => {
+        try {
+          return await getSlide(s.id);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const byId: Record<string, PresentationSlide> = {};
+    for (const full of fulls) if (full) byId[full.id] = full;
+    setFullSlides(byId);
+    setSelectedSlideId((current) =>
+      current && sums.some((s) => s.id === current) ? current : (sums[0]?.id ?? ""),
+    );
+  }, []);
+
+  useEffect(() => {
+    loadDeckList().catch((err: unknown) => setError(errText(err)));
+  }, [loadDeckList]);
+
+  useEffect(() => {
+    if (!deckId) {
+      setDeck(null);
+      setSummaries([]);
+      setFullSlides({});
+      setSelectedSlideId("");
+      return;
+    }
+    loadDeck(deckId).catch((err: unknown) => setError(errText(err)));
+  }, [deckId, loadDeck]);
+
+  const selectedSlide = selectedSlideId ? (fullSlides[selectedSlideId] ?? null) : null;
+
+  useEffect(() => {
+    setNotesDraft(selectedSlide?.speakerNotes ?? "");
+  }, [selectedSlideId, selectedSlide?.speakerNotes]);
+
+  // Draft elements mirror the selected slide; drag edits stay local
+  // until pointer-up persists them.
+  useEffect(() => {
+    const full = selectedSlideId ? fullSlides[selectedSlideId] : undefined;
+    if (!full) {
+      setDraftElements([]);
+      setSelectedElementId(null);
+      return;
+    }
+    setDraftElements(full.elements.map((el) => ({ ...el })));
+    setSelectedElementId((current) =>
+      current && full.elements.some((el) => el.id === current)
+        ? current
+        : (full.elements[0]?.id ?? null),
+    );
+  }, [selectedSlideId, fullSlides]);
+
+  const guard = async (op: string, fn: () => Promise<void>) => {
+    setBusy(op);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      const msg = errText(err);
+      if (msg.includes("modified by someone else") && deckId) {
+        setNotice("This changed elsewhere — reloaded the latest version.");
+        void loadDeck(deckId).catch(() => undefined);
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reloadAll = async (id: string) => {
+    await loadDeck(id);
+    await loadDeckList();
+  };
+
+  const onCreateDeck = () =>
+    guard("create", async () => {
+      const title = titleInput.trim();
+      if (!title || !projectId) return;
+      const created = await createPresentation(projectId, { title });
+      setTitleInput("");
+      setDecks((rows) => [created, ...rows]);
+      setDeckId(created.id);
+      setNotice(`Created “${created.title}”`);
+    });
+
+  const onTransition = (action: PresentationTransitionAction) => {
+    if (!deck) return;
+    guard("transition", async () => {
+      await transitionPresentation(deck.id, { action, expectedVersion: deck.version });
+      await reloadAll(deck.id);
+      setNotice(`Status: ${ACTION_LABELS[action]}`);
+    });
+  };
+
+  const onAddSlide = () => {
+    if (!deck) return;
+    guard("add-slide", async () => {
+      const slide = await addSlide(deck.id, { expectedVersion: deck.version });
+      setSelectedSlideId(slide.id);
+      await reloadAll(deck.id);
+      setNotice("Slide added");
+    });
+  };
+
+  const onDuplicateSlide = (summary: SlideSummaryDto) => {
+    if (!deck) return;
+    guard("duplicate-slide", async () => {
+      const source = fullSlides[summary.id] ?? (await getSlide(summary.id));
+      const copy = await addSlide(deck.id, {
+        layoutId: source.layoutId,
+        speakerNotes: source.speakerNotes,
+        elements: source.elements,
+        expectedVersion: deck.version,
+      });
+      const fresh = await getPresentation(deck.id);
+      const ids = [...fresh.slideIds];
+      const at = ids.indexOf(summary.id);
+      const without = ids.filter((id) => id !== copy.id);
+      without.splice(at + 1, 0, copy.id);
+      await reorderSlides(deck.id, { slideIds: without, expectedVersion: fresh.version });
+      setSelectedSlideId(copy.id);
+      await reloadAll(deck.id);
+      setNotice("Slide duplicated");
+    });
+  };
+
+  const onDeleteSlide = (summary: SlideSummaryDto) => {
+    if (!deck) return;
+    guard("delete-slide", async () => {
+      await deleteSlide(summary.id, { expectedVersion: deck.version });
+      if (selectedSlideId === summary.id) setSelectedSlideId("");
+      await reloadAll(deck.id);
+      setNotice("Slide deleted");
+    });
+  };
+
+  const onMoveSlide = (summary: SlideSummaryDto, dir: -1 | 1) => {
+    if (!deck) return;
+    guard("move-slide", async () => {
+      const ids = [...deck.slideIds];
+      const at = ids.indexOf(summary.id);
+      const to = at + dir;
+      if (at < 0 || to < 0 || to >= ids.length) return;
+      [ids[at], ids[to]] = [ids[to] as string, ids[at] as string];
+      await reorderSlides(deck.id, { slideIds: ids, expectedVersion: deck.version });
+      await reloadAll(deck.id);
+    });
+  };
+
+  const onSaveNotes = () => {
+    if (!selectedSlide) return;
+    guard("save-notes", async () => {
+      await updateSlide(selectedSlide.id, {
+        speakerNotes: notesDraft.trim() ? notesDraft : null,
+        expectedVersion: selectedSlide.version,
+      });
+      await loadDeck(deck?.id ?? "");
+      setNotice("Speaker notes saved");
+    });
+  };
+
+  const onToggleHistory = () => {
+    if (!deck) return;
+    if (history) {
+      setHistory(null);
+      return;
+    }
+    guard("history", async () => {
+      setHistory(await getPresentationHistory(deck.id));
+    });
+  };
+
+  // ── Element editing (3.13.4) ──────────────────────────────────────
+
+  const persistElement = (element: SlideElement) => {
+    if (!selectedSlide || !deck) return;
+    guard("save-element", async () => {
+      await updateSlideElement(selectedSlide.id, element.id, {
+        element,
+        expectedVersion: selectedSlide.version,
+      });
+      await loadDeck(deck.id);
+      setNotice("Element saved");
+    });
+  };
+
+  const onMoveElement = (elementId: string, x: number, y: number) => {
+    setDraftElements((prev) => prev.map((el) => (el.id === elementId ? { ...el, x, y } : el)));
+  };
+
+  const onMoveEnd = (elementId: string) => {
+    const draft = draftElements.find((el) => el.id === elementId);
+    const saved = selectedSlide?.elements.find((el) => el.id === elementId);
+    if (!draft || !saved) return;
+    if (draft.x === saved.x && draft.y === saved.y) return;
+    persistElement(draft);
+  };
+
+  const onAddElement = (kind: "TEXT" | "SHAPE") => {
+    if (!selectedSlide || !deck) return;
+    const element: SlideElement =
+      kind === "TEXT"
+        ? {
+            id: newSlideElementId(),
+            kind,
+            x: 80,
+            y: 80,
+            width: 600,
+            height: 90,
+            text: "New text",
+          }
+        : {
+            id: newSlideElementId(),
+            kind,
+            x: 80,
+            y: 80,
+            width: 300,
+            height: 160,
+            shape: "RECT",
+            fill: "#2563eb",
+          };
+    guard("add-element", async () => {
+      await addSlideElement(selectedSlide.id, {
+        element,
+        expectedVersion: selectedSlide.version,
+      });
+      setSelectedElementId(element.id);
+      await loadDeck(deck.id);
+      setNotice("Element added");
+    });
+  };
+
+  const onDuplicateElement = (source: SlideElement) => {
+    if (!selectedSlide || !deck) return;
+    const copy: SlideElement = {
+      ...source,
+      id: newSlideElementId(),
+      x: source.x + 24,
+      y: source.y + 24,
+    };
+    guard("duplicate-element", async () => {
+      await addSlideElement(selectedSlide.id, {
+        element: copy,
+        expectedVersion: selectedSlide.version,
+      });
+      setSelectedElementId(copy.id);
+      await loadDeck(deck.id);
+      setNotice("Element duplicated");
+    });
+  };
+
+  const onDeleteElement = (elementId: string) => {
+    if (!selectedSlide || !deck) return;
+    guard("delete-element", async () => {
+      await deleteSlideElement(selectedSlide.id, elementId, {
+        expectedVersion: selectedSlide.version,
+      });
+      setSelectedElementId(null);
+      await loadDeck(deck.id);
+      setNotice("Element deleted");
+    });
+  };
+
+  const availableActions = (
+    Object.entries(PRESENTATION_TRANSITION_TARGETS) as Array<
+      [PresentationTransitionAction, PresentationStatus]
+    >
+  ).filter(([, target]) => deck && PRESENTATION_STATUS_TRANSITIONS[deck.status].includes(target));
+
+  return (
+    <section aria-label="Presentation studio" className="flex h-full min-h-0 flex-col">
+      <div className="grid min-h-0 flex-1 grid-cols-[230px_1fr_300px]">
+        <div
+          aria-label="Slide navigator"
+          className="flex min-h-0 flex-col gap-2 overflow-y-auto border-r p-3"
+        >
+          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+            Deck
+            <select
+              aria-label="Presentation deck"
+              style={inputStyle}
+              value={deckId}
+              onChange={(e) => setDeckId(e.target.value)}
+            >
+              {decks.length === 0 ? <option value="">No presentations</option> : null}
+              {decks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+            New deck title
+            <input
+              aria-label="New presentation title"
+              style={inputStyle}
+              value={titleInput}
+              onChange={(e) => setTitleInput(e.target.value)}
+              placeholder="Quarterly review"
+            />
+          </label>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null || !titleInput.trim()}
+            onClick={() => void onCreateDeck()}
+          >
+            Create presentation
+          </button>
+
+          <div className="mt-2 flex flex-col gap-2">
+            {summaries.map((summary) => {
+              const full = fullSlides[summary.id];
+              const active = summary.id === selectedSlideId;
+              return (
+                <div
+                  key={summary.id}
+                  className="rounded border p-1"
+                  style={{
+                    borderColor: active ? "#2563eb" : "var(--border)",
+                    borderWidth: active ? 2 : 1,
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-label={`Slide ${summary.order + 1}`}
+                    className="block w-full cursor-pointer"
+                    onClick={() => setSelectedSlideId(summary.id)}
+                  >
+                    <SlideRenderer elements={full?.elements ?? []} />
+                    <span className="text-[11px]">
+                      {summary.order + 1}. {summary.elementCount} elements
+                    </span>
+                  </button>
+                  <div className="flex gap-1 pt-1">
+                    <button
+                      type="button"
+                      aria-label="Move slide up"
+                      style={btnStyle}
+                      disabled={busy !== null || summary.order === 0}
+                      onClick={() => void onMoveSlide(summary, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Move slide down"
+                      style={btnStyle}
+                      disabled={busy !== null || summary.order === summaries.length - 1}
+                      onClick={() => void onMoveSlide(summary, 1)}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Duplicate slide"
+                      style={btnStyle}
+                      disabled={busy !== null}
+                      onClick={() => void onDuplicateSlide(summary)}
+                    >
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete slide"
+                      style={btnStyle}
+                      disabled={busy !== null}
+                      onClick={() => void onDeleteSlide(summary)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {deck ? (
+              <button
+                type="button"
+                style={btnStyle}
+                disabled={busy !== null}
+                onClick={() => void onAddSlide()}
+              >
+                Add slide
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div aria-label="Slide editor" className="flex min-h-0 flex-col gap-2 overflow-y-auto p-4">
+          {deck ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold">{deck.title}</h2>
+                <span
+                  className="rounded px-2 py-0.5 text-[11px]"
+                  style={{ background: "var(--panel)" }}
+                >
+                  {deck.status} · v{deck.version}
+                </span>
+                {availableActions.map(([action]) => (
+                  <button
+                    key={action}
+                    type="button"
+                    style={btnStyle}
+                    disabled={busy !== null}
+                    onClick={() => void onTransition(action)}
+                  >
+                    {ACTION_LABELS[action]}
+                  </button>
+                ))}
+              </div>
+              {selectedSlide ? (
+                <SlideEditorStage
+                  slide={selectedSlide}
+                  draftElements={draftElements}
+                  selectedElementId={selectedElementId}
+                  busy={busy !== null}
+                  onSelectElement={setSelectedElementId}
+                  onMoveElement={onMoveElement}
+                  onMoveEnd={onMoveEnd}
+                  onAddElement={onAddElement}
+                />
+              ) : (
+                <p className="text-sm" style={{ color: "var(--muted)" }}>
+                  No slide selected. Add a slide to begin.
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm" style={{ color: "var(--muted)" }}>
+              Create a presentation to open the studio.
+            </p>
+          )}
+        </div>
+
+        <div
+          aria-label="Presentation inspector"
+          className="flex min-h-0 flex-col gap-3 overflow-y-auto border-l p-3"
+        >
+          <div>
+            <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              DECK
+            </h3>
+            {deck ? (
+              <dl className="mt-1 flex flex-col gap-1 text-xs">
+                <div>Status: {deck.status}</div>
+                <div>Version: {deck.version}</div>
+                <div>Slides: {deck.slideIds.length}</div>
+                <div>Theme: {deck.themeId ?? "Default (3.13.6)"}</div>
+                <div>Description: {deck.description ?? "—"}</div>
+              </dl>
+            ) : (
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                No deck selected.
+              </p>
+            )}
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              SLIDE ELEMENTS
+            </h3>
+            {selectedSlide ? (
+              <ElementInspector
+                slideId={selectedSlide.id}
+                elements={draftElements}
+                selectedElementId={selectedElementId}
+                busy={busy !== null}
+                onSelectElement={setSelectedElementId}
+                onSaveElement={persistElement}
+                onDeleteElement={onDeleteElement}
+                onDuplicateElement={onDuplicateElement}
+              />
+            ) : (
+              <p className="text-xs" style={{ color: "var(--muted)" }}>
+                No slide selected.
+              </p>
+            )}
+          </div>
+          <label
+            className="flex flex-col gap-1 text-xs font-semibold"
+            style={{ color: "var(--muted)" }}
+          >
+            Speaker notes
+            <textarea
+              aria-label="Speaker notes"
+              style={{ ...inputStyle, minHeight: 90 }}
+              value={notesDraft}
+              disabled={!selectedSlide}
+              onChange={(e) => setNotesDraft(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null || !selectedSlide}
+            onClick={() => void onSaveNotes()}
+          >
+            Save notes
+          </button>
+        </div>
+      </div>
+
+      <div aria-label="Presenter panel" className="border-t p-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            PRESENTER
+          </span>
+          <span className="text-xs">
+            {selectedSlide?.speakerNotes?.trim()
+              ? selectedSlide.speakerNotes
+              : "No speaker notes for this slide yet."}
+          </span>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null || !deck}
+            onClick={() => void onToggleHistory()}
+          >
+            {history ? "Hide history" : "Show history"}
+          </button>
+          {busy ? <span className="text-xs">{busy}…</span> : null}
+          {notice ? <span className="text-xs">{notice}</span> : null}
+        </div>
+        {error ? (
+          <p role="alert" className="mt-1 text-xs" style={{ color: "#dc2626" }}>
+            {error}
+          </p>
+        ) : null}
+        {history ? (
+          <ul className="mt-1 flex flex-col gap-0.5 text-xs">
+            {history.map((rev) => (
+              <li key={rev.id}>
+                v{rev.version} — {rev.summary ?? "updated"} · {rev.createdAt}
+              </li>
+            ))}
+            {history.length === 0 ? <li>No revisions yet.</li> : null}
+          </ul>
+        ) : null}
+      </div>
+    </section>
+  );
+}

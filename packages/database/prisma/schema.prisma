@@ -199,6 +199,7 @@ model Project {
   roadmapShares RoadmapShare[]
   roadmapComments RoadmapComment[]
   decisionRevisions DecisionRevision[]
+  presentationRevisions PresentationRevision[]
   decisionReviews DecisionReview[]
   decisionEvidence DecisionEvidence[]
   changeRequests ChangeRequest[]
@@ -254,6 +255,7 @@ model ProductEntity {
   roadmapShares RoadmapShare[] @relation("RoadmapShares")
   roadmapComments RoadmapComment[] @relation("RoadmapComments")
   decisionRevisions DecisionRevision[] @relation("DecisionRevisions")
+  presentationRevisions PresentationRevision[] @relation("PresentationRevisions")
   decisionComments DecisionComment[] @relation("DecisionComments")
   decisionReviews DecisionReview[] @relation("DecisionReviews")
   decisionEvidence DecisionEvidence[] @relation("DecisionEvidence")
@@ -1959,6 +1961,24 @@ model DecisionRevision {
   @@unique([decisionId, version])
   @@index([projectId])
   @@map("decision_revisions")
+}
+
+model PresentationRevision {
+  id             String    @id @default(cuid())
+  presentationId String
+  projectId      String
+  version        Int
+  snapshotJson   String
+  changeReason   String?
+  actorId        String
+  createdAt      DateTime  @default(now())
+
+  presentation ProductEntity @relation("PresentationRevisions", fields: [presentationId], references: [id], onDelete: Cascade)
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([presentationId, version])
+  @@index([projectId])
+  @@map("presentation_revisions")
 }
 
 model ChangeDetection {

@@ -1,0 +1,209 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
+import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
+import {
+  createPresentationInputSchema,
+  createSlideInputSchema,
+  deleteSlideElementInputSchema,
+  deleteSlideInputSchema,
+  presentationListQuerySchema,
+  presentationTransitionInputSchema,
+  reorderSlidesInputSchema,
+  updatePresentationInputSchema,
+  updateSlideInputSchema,
+  upsertSlideElementInputSchema,
+  type CreatePresentationInput,
+  type CreateSlideInput,
+  type DeleteSlideElementInput,
+  type DeleteSlideInput,
+  type PresentationDto,
+  type PresentationListQuery,
+  type PresentationRevisionDto,
+  type PresentationTransitionInput,
+  type ReorderSlidesInput,
+  type SlideSummaryDto,
+  type UpdatePresentationInput,
+  type UpdateSlideInput,
+  type UpsertSlideElementInput,
+} from "@onesource/shared";
+import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
+import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { PresentationsService } from "./presentations.service.js";
+import type { PresentationSlideDto } from "./presentations.mappers.js";
+
+@ApiTags("presentations")
+@ApiBearerAuth()
+@UseGuards(AuthGuard)
+@Controller()
+export class PresentationsController {
+  constructor(
+    @Inject(PresentationsService)
+    private readonly presentations: PresentationsService,
+  ) {}
+
+  @Post("projects/:id/presentations")
+  @ApiOperation({ summary: "Create a presentation deck (3.13.2)" })
+  createPresentation(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createPresentationInputSchema))
+    body: CreatePresentationInput,
+  ): Promise<PresentationDto> {
+    return this.presentations.createPresentation(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/presentations")
+  @ApiOperation({ summary: "List presentations (status/search filters)" })
+  listPresentations(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Query(new ZodValidationPipe(presentationListQuerySchema))
+    query: PresentationListQuery,
+  ): Promise<PresentationDto[]> {
+    return this.presentations.listPresentations(req.user?.id ?? "", projectId, query);
+  }
+
+  @Get("presentations/:id")
+  @ApiOperation({ summary: "Get one presentation deck" })
+  getPresentation(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationDto> {
+    return this.presentations.getPresentation(req.user?.id ?? "", deckId);
+  }
+
+  @Patch("presentations/:id")
+  @ApiOperation({ summary: "Update a deck (optimistic version check, revision written)" })
+  updatePresentation(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(updatePresentationInputSchema))
+    body: UpdatePresentationInput,
+  ): Promise<PresentationDto> {
+    return this.presentations.updatePresentation(req.user?.id ?? "", deckId, body);
+  }
+
+  @Post("presentations/:id/transition")
+  @ApiOperation({
+    summary: "Presentation status transition (submit/approve/publish/archive/reopen)",
+  })
+  transitionPresentation(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(presentationTransitionInputSchema))
+    body: PresentationTransitionInput,
+  ): Promise<PresentationDto> {
+    return this.presentations.transitionPresentation(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/history")
+  @ApiOperation({ summary: "Presentation revision history" })
+  getHistory(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationRevisionDto[]> {
+    return this.presentations.getHistory(req.user?.id ?? "", deckId);
+  }
+
+  @Get("presentations/:id/slides")
+  @ApiOperation({ summary: "List slide summaries in deck order" })
+  listSlides(@Req() req: AuthedRequest, @Param("id") deckId: string): Promise<SlideSummaryDto[]> {
+    return this.presentations.listSlides(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/slides")
+  @ApiOperation({ summary: "Add a slide (expectedVersion = deck version)" })
+  addSlide(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(createSlideInputSchema)) body: CreateSlideInput,
+  ): Promise<PresentationSlideDto> {
+    return this.presentations.addSlide(req.user?.id ?? "", deckId, body);
+  }
+
+  @Post("presentations/:id/slides/reorder")
+  @ApiOperation({ summary: "Reorder slides (full permutation, deck version checked)" })
+  reorderSlides(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(reorderSlidesInputSchema)) body: ReorderSlidesInput,
+  ): Promise<PresentationDto> {
+    return this.presentations.reorderSlides(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("slides/:slideId")
+  @ApiOperation({ summary: "Get one slide with full element content" })
+  getSlide(
+    @Req() req: AuthedRequest,
+    @Param("slideId") slideId: string,
+  ): Promise<PresentationSlideDto> {
+    return this.presentations.getSlide(req.user?.id ?? "", slideId);
+  }
+
+  @Patch("slides/:slideId")
+  @ApiOperation({ summary: "Update slide content (expectedVersion = slide version)" })
+  updateSlide(
+    @Req() req: AuthedRequest,
+    @Param("slideId") slideId: string,
+    @Body(new ZodValidationPipe(updateSlideInputSchema)) body: UpdateSlideInput,
+  ): Promise<PresentationSlideDto> {
+    return this.presentations.updateSlide(req.user?.id ?? "", slideId, body);
+  }
+
+  @Delete("slides/:slideId")
+  @ApiOperation({ summary: "Delete a slide (expectedVersion = deck version)" })
+  deleteSlide(
+    @Req() req: AuthedRequest,
+    @Param("slideId") slideId: string,
+    @Body(new ZodValidationPipe(deleteSlideInputSchema)) body: DeleteSlideInput,
+  ): Promise<{ deleted: boolean }> {
+    return this.presentations.deleteSlide(req.user?.id ?? "", slideId, body);
+  }
+
+  @Post("slides/:slideId/elements")
+  @ApiOperation({ summary: "Add a slide element (expectedVersion = slide version)" })
+  addElement(
+    @Req() req: AuthedRequest,
+    @Param("slideId") slideId: string,
+    @Body(new ZodValidationPipe(upsertSlideElementInputSchema))
+    body: UpsertSlideElementInput,
+  ): Promise<PresentationSlideDto> {
+    return this.presentations.addElement(req.user?.id ?? "", slideId, body);
+  }
+
+  @Put("slides/:slideId/elements/:elementId")
+  @ApiOperation({ summary: "Replace a slide element (full replacement)" })
+  updateElement(
+    @Req() req: AuthedRequest,
+    @Param("slideId") slideId: string,
+    @Param("elementId") elementId: string,
+    @Body(new ZodValidationPipe(upsertSlideElementInputSchema))
+    body: UpsertSlideElementInput,
+  ): Promise<PresentationSlideDto> {
+    return this.presentations.updateElement(req.user?.id ?? "", slideId, elementId, body);
+  }
+
+  @Delete("slides/:slideId/elements/:elementId")
+  @ApiOperation({ summary: "Delete a slide element (expectedVersion = slide version)" })
+  deleteElement(
+    @Req() req: AuthedRequest,
+    @Param("slideId") slideId: string,
+    @Param("elementId") elementId: string,
+    @Body(new ZodValidationPipe(deleteSlideElementInputSchema))
+    body: DeleteSlideElementInput,
+  ): Promise<PresentationSlideDto> {
+    return this.presentations.deleteElement(req.user?.id ?? "", slideId, elementId, body);
+  }
+}
