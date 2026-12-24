@@ -11,6 +11,7 @@ import {
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { delimitUntrusted, UNTRUSTED_DATA_GUIDANCE } from "./decisions-prompt.js";
 
 /**
  * Stage 3.11.13 change detection: deterministic scan over recorded
@@ -28,9 +29,7 @@ const CLASSIFY_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no 
 Rules: judge only the recorded field changes provided. COSMETIC = formatting/wording without meaning change. MATERIAL = approved scope, behavior, dependencies, or commitments affected. CRITICAL = major commitments, security, compliance, or release feasibility. This is a suggestion for human review.`;
 
 interface StructuredSchema<T> {
-  safeParse(
-    data: unknown,
-  ):
+  safeParse(data: unknown):
     | { success: true; data: T }
     | {
         success: false;
@@ -296,13 +295,15 @@ export class DecisionsDetectionService {
         (c) => `- ${String(c.field)} (${String(c.kind)}): ${brief(c.before)} -> ${brief(c.after)}`,
       )
       .join("\n");
-    const userPrompt = [
-      CLASSIFY_SHAPE,
-      "",
-      "Recorded diff to classify (suggestion only):",
+    const diffBlock = [
       `Entity: ${row.entityType ?? "unknown"} ${row.entityId ?? ""}`,
       `Deterministic verdict: ${row.materiality}${row.category ? ` / ${row.category}` : ""}`,
       diffLines || "- (no field changes)",
+    ].join("\n");
+    const userPrompt = [
+      CLASSIFY_SHAPE,
+      UNTRUSTED_DATA_GUIDANCE,
+      delimitUntrusted("RECORDED_DIFF", diffBlock),
       "",
       "DECISION_CLASSIFY_JSON_REQUEST",
     ].join("\n");

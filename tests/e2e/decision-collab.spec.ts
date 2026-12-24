@@ -227,12 +227,18 @@ test("collab: comments, mentions, notification hooks + prefs, UI", async ({ page
     .getByRole("navigation")
     .getByRole("button", { name: "Decisions", exact: true })
     .click({ timeout: 20_000 });
-  await page
-    .getByRole("button", { name: /Ship WhatsApp MVP/ })
-    .first()
-    .click({ timeout: 20_000 });
+  const row = page.getByRole("button", { name: /· Ship WhatsApp MVP ·/ }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
   const panel = page.getByLabel("Decision comments");
-  await expect(panel).toBeVisible({ timeout: 20_000 });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await row.click({ timeout: 20_000 });
+    try {
+      await expect(panel).toBeVisible({ timeout: 5_000 });
+      break;
+    } catch {
+      // Detail fetch may need another selection pass.
+    }
+  }
   await fillSettled(panel.getByLabel("Comment body"), "UI comment hello");
   await panel.getByRole("button", { name: "Comment", exact: true }).click({ timeout: 20_000 });
   await expect(panel.getByText("UI comment hello")).toBeVisible({ timeout: 20_000 });

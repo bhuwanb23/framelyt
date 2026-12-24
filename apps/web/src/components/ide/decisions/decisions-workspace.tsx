@@ -15,6 +15,7 @@ import { DecisionsTimeTravelPanel } from "./decisions-timetravel-panel";
 import { DecisionsDriftPanel } from "./decisions-drift-panel";
 import { DecisionsAgentPanel } from "./decisions-agent-panel";
 import { DecisionsCommentsPanel } from "./decisions-comments-panel";
+import { DecisionsReportsPanel } from "./decisions-reports-panel";
 import { DecisionsDetailPanel } from "./decisions-detail-panel";
 
 /**
@@ -281,6 +282,7 @@ export function DecisionsWorkspace() {
       <DecisionsTimeTravelPanel projectId={projectId} />
       <DecisionsDriftPanel projectId={projectId} />
       <DecisionsAgentPanel projectId={projectId} />
+      <DecisionsReportsPanel projectId={projectId} />
 
       <DecisionsCapturePanel projectId={projectId} onChanged={load} />
     </div>

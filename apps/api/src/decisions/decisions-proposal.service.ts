@@ -11,6 +11,7 @@ import {
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { delimitUntrusted, UNTRUSTED_DATA_GUIDANCE } from "./decisions-prompt.js";
 
 /**
  * Stage 3.11.16 AI proposal generation: the model drafts
@@ -111,21 +112,23 @@ export class DecisionsProposalService {
       .slice(0, 80)
       .map((e) => `Candidate: ${e.id} — ${e.type} "${e.title.slice(0, 120)}" v${e.version}`)
       .join("\n");
-    const context = [
-      PROPOSE_SHAPE,
-      "",
+    const facts = [
       `Change request: ${cr.title}`,
       `Reason: ${cr.reason}`,
       input.goal ? `Goal: ${input.goal}` : "",
-      impactLine,
-      "",
       "Candidate entities:",
       candidateLines || "(none)",
-      "",
-      "DECISION_PROPOSE_JSON_REQUEST",
     ]
       .filter(Boolean)
       .join("\n");
+    const context = [
+      PROPOSE_SHAPE,
+      UNTRUSTED_DATA_GUIDANCE,
+      delimitUntrusted("CHANGE_FACTS", facts),
+      impactLine,
+      "",
+      "DECISION_PROPOSE_JSON_REQUEST",
+    ].join("\n");
 
     const proposal = await this.runPropose(context);
 

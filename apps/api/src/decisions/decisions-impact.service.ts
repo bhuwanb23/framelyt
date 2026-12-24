@@ -8,6 +8,7 @@ import {
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { delimitUntrusted, UNTRUSTED_DATA_GUIDANCE } from "./decisions-prompt.js";
 import { TasksService } from "../tasks/tasks.service.js";
 import { notifyDecisionUsers } from "./decisions-notify.js";
 
@@ -99,12 +100,17 @@ export class DecisionsImpactService {
       .join("\n");
     const userPrompt = [
       IMPACT_SHAPE,
-      "",
-      "Change description:",
-      context.slice(0, 3000),
-      "",
-      "Candidate entities not reached by recorded relationships:",
-      candidateLines || "(none)",
+      UNTRUSTED_DATA_GUIDANCE,
+      delimitUntrusted(
+        "CHANGE_FACTS",
+        [
+          "Change description:",
+          context.slice(0, 3000),
+          "",
+          "Candidate entities not reached by recorded relationships:",
+          candidateLines || "(none)",
+        ].join("\n"),
+      ),
       "",
       "DECISION_IMPACT_JSON_REQUEST",
     ].join("\n");

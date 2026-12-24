@@ -20,6 +20,7 @@ import { RoadmapsCreationPanel } from "./roadmaps-creation-panel";
 import { RoadmapsCapacityPanel } from "./roadmaps-capacity-panel";
 import { RoadmapsDependenciesPanel } from "./roadmaps-dependencies-panel";
 import { RoadmapsItemLinksPanel } from "./roadmaps-item-links-panel";
+import { DecisionsLinkedPanel } from "../decisions/decisions-linked-panel";
 import { RoadmapsMilestonePanel } from "./roadmaps-milestone-panel";
 import { RoadmapsPrioritizationPanel } from "./roadmaps-prioritization-panel";
 import { RoadmapsAgentPanel } from "./roadmaps-agent-panel";
@@ -420,6 +421,8 @@ export function RoadmapsWorkspace() {
             </p>
           )}
         </section>
+
+        <DecisionsLinkedPanel entityId={selectedItem?.id ?? null} entityLabel="this roadmap item" />
 
         <RoadmapsItemLinksPanel
           projectId={projectId}

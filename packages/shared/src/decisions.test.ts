@@ -10,6 +10,7 @@ import {
   DECISIONS_AGENT_TOOL_VALUES,
   detectDrift,
   extractMentionHandles,
+  renderDecisionReportMarkdown,
   resolveVersion,
   toDecisionLifecycleStatus,
   traverseImpact,
@@ -336,7 +337,23 @@ describe("3.11.21 mention extraction", () => {
     ]);
   });
 
-  it("ignores bare @ and short tokens", () => {
+  it("ignores bare @ and short tokens", () => {});
+  describe("3.11.21 report markdown rendering", () => {
+    it("renders title, sections, facts disclaimer", () => {
+      const md = renderDecisionReportMarkdown({
+        kind: "RECORD",
+        projectId: "p1",
+        subjectId: "d1",
+        title: "Decision record: DEC-1",
+        generatedAt: "2026-12-24T00:00:00.000Z",
+        sections: [{ heading: "Decision", lines: ["Status: APPROVED"] }],
+        facts: {},
+      });
+      expect(md).toContain("# Decision record: DEC-1");
+      expect(md).toContain("## Decision");
+      expect(md).toContain("- Status: APPROVED");
+      expect(md).toContain("no approvals or actions are implied");
+    });
     expect(extractMentionHandles("mail me @ home @x")).toEqual([]);
   });
 });

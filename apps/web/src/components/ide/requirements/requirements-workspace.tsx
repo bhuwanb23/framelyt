@@ -28,6 +28,7 @@ import { RequirementsQualityPanel } from "./requirements-quality-panel";
 import { RequirementsReviewPanel } from "./requirements-review-panel";
 import { RequirementsScopeWarningsPanel } from "./requirements-scope-warnings-panel";
 import { RequirementsTraceabilityPanel } from "./requirements-traceability-panel";
+import { DecisionsLinkedPanel } from "../decisions/decisions-linked-panel";
 
 const REQ_TYPES: RequirementType[] = [
   "BUSINESS",
@@ -320,6 +321,7 @@ export function RequirementsWorkspace() {
           <RequirementsReviewPanel requirement={selected} onChanged={handleChanged} />
           <RequirementsHistoryPanel requirement={selected} onChanged={handleChanged} />
           <RequirementsImpactPanel requirement={selected} />
+          <DecisionsLinkedPanel entityId={selected?.id ?? null} entityLabel="this requirement" />
           <RequirementsCommentsPanel requirement={selected} />
           <RequirementsBulkPanel
             projectId={projectId}

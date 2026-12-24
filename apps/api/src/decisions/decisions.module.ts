@@ -18,6 +18,9 @@ import { DecisionsDriftService } from "./decisions-drift.service.js";
 import { DecisionsAgentService } from "./decisions-agent.service.js";
 import { DecisionsAgentController } from "./decisions-agent.controller.js";
 import { DecisionsCommentsService } from "./decisions-comments.service.js";
+import { DecisionsReportsService } from "./decisions-reports.service.js";
+import { DecisionsReportsController } from "./decisions-reports.controller.js";
+import { DecisionsAliasController } from "./decisions-alias.controller.js";
 import { TasksModule } from "../tasks/tasks.module.js";
 import { RoadmapsModule } from "../roadmaps/roadmaps.module.js";
 import { RequirementsModule } from "../requirements/requirements.module.js";
@@ -38,7 +41,12 @@ import { DecisionsService } from "./decisions.service.js";
     ProductBrainModule,
     TasksModule,
   ],
-  controllers: [DecisionsController, DecisionsAgentController],
+  controllers: [
+    DecisionsController,
+    DecisionsAgentController,
+    DecisionsReportsController,
+    DecisionsAliasController,
+  ],
   providers: [
     DecisionsService,
     DecisionsCaptureService,
@@ -58,6 +66,7 @@ import { DecisionsService } from "./decisions.service.js";
     DecisionsDriftService,
     DecisionsAgentService,
     DecisionsCommentsService,
+    DecisionsReportsService,
   ],
   exports: [DecisionsService],
 })

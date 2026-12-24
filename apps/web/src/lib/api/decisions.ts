@@ -28,6 +28,9 @@ import type {
   CreateDecisionCommentInput,
   DecisionComment,
   DecisionReconstruction,
+  DecisionReport,
+  PendingReviewItem,
+  RelationshipDto,
   DecisionTimelineEntry,
   DecisionsAgentCallDto,
   DecisionsAgentInvokeRequest,
@@ -437,4 +440,73 @@ export async function createDecisionComment(
   input: CreateDecisionCommentInput,
 ): Promise<DecisionComment> {
   return apiFetch<DecisionComment>(`/decisions/${decisionId}/comments`, json(input));
+}
+export async function getDecisionRecordReport(decisionId: string): Promise<DecisionReport> {
+  return apiFetch<DecisionReport>(`/decisions/${decisionId}/report/record`);
+}
+
+export async function getDecisionComparisonReport(decisionId: string): Promise<DecisionReport> {
+  return apiFetch<DecisionReport>(`/decisions/${decisionId}/report/comparison`);
+}
+
+export async function getDecisionHistoryReport(decisionId: string): Promise<DecisionReport> {
+  return apiFetch<DecisionReport>(`/decisions/${decisionId}/report/history`);
+}
+
+export async function getScopeChangeReport(projectId: string): Promise<DecisionReport> {
+  return apiFetch<DecisionReport>(`/projects/${projectId}/reports/scope-change`);
+}
+
+export async function getRoadmapImpactReport(projectId: string): Promise<DecisionReport> {
+  return apiFetch<DecisionReport>(`/projects/${projectId}/reports/roadmap-impact`);
+}
+
+export async function getDecisionDigest(projectId: string, days = 7): Promise<DecisionReport> {
+  return apiFetch<DecisionReport>(`/projects/${projectId}/reports/digest?days=${days}`);
+}
+
+export async function getPendingReviews(projectId: string): Promise<PendingReviewItem[]> {
+  return apiFetch<PendingReviewItem[]>(`/projects/${projectId}/decisions/pending-review`);
+}
+export interface LinkedDecisionRef {
+  decisionId: string;
+  direction: "outgoing" | "incoming";
+  type: string;
+  decisionKey: string | null;
+  title: string;
+  status: string;
+}
+
+/** Cross-studio (3.11.22): decisions linked to any entity, both directions. */
+export async function getLinkedDecisions(entityId: string): Promise<LinkedDecisionRef[]> {
+  const [outgoing, incoming] = await Promise.all([
+    apiFetch<RelationshipDto[]>(`/entities/${entityId}/relationships/outgoing`),
+    apiFetch<RelationshipDto[]>(`/entities/${entityId}/relationships/incoming`),
+  ]);
+  const refs: LinkedDecisionRef[] = [];
+  const seen = new Set<string>();
+  const consider = async (decisionId: string, direction: "outgoing" | "incoming", type: string) => {
+    if (seen.has(decisionId)) return;
+    seen.add(decisionId);
+    try {
+      const dto = await getDecision(decisionId);
+      refs.push({
+        decisionId,
+        direction,
+        type,
+        decisionKey: dto.decisionKey ?? null,
+        title: dto.title,
+        status: dto.status,
+      });
+    } catch {
+      // Neighbor may not be a decision-readable row; skip silently.
+    }
+  };
+  for (const r of outgoing) {
+    if (r.targetType === "DECISION") await consider(r.targetId, "outgoing", r.type);
+  }
+  for (const r of incoming) {
+    if (r.sourceType === "DECISION") await consider(r.sourceId, "incoming", r.type);
+  }
+  return refs;
 }
