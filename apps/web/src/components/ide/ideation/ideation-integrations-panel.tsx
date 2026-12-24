@@ -17,6 +17,7 @@ import {
   removeEvidence,
   visualizeConcept,
 } from "@/lib/api/ideation";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
 const inputStyle = { borderColor: "var(--border)" };
@@ -221,6 +222,14 @@ export function IdeationIntegrationsPanel({
                         <span className="text-xs" style={{ color: "var(--muted)" }}>
                           {item.status} — {item.detail}
                         </span>
+                      ) : null}
+                      {ref.kind === "ENTITY" ? (
+                        <OpenInGraphButton
+                          entityId={ref.refId}
+                          from="Ideation"
+                          label="Show concept relationships"
+                          testId="ideation-open-in-graph"
+                        />
                       ) : null}
                       <button
                         type="button"

@@ -2,7 +2,6 @@
 alwaysApply: true
 ---
 # Tool Usage Policy: Serena + Headroom (MANDATORY)
-
 You have two token-reduction tools configured for this project: **Serena** (semantic
 code navigation/editing via LSP) and **Headroom** (context/token budget management).
 You are NOT permitted to skip them or silently fall back to raw file reads / full-file

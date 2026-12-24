@@ -15,6 +15,7 @@ import {
   listRoadmapLinks,
   updateRoadmapItem,
 } from "@/lib/api/roadmaps";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 const inputStyle: React.CSSProperties = {
   border: "1px solid var(--border, #d4d4d8)",
@@ -156,6 +157,12 @@ export function RoadmapsItemLinksPanel({
                 <span className="text-sm">
                   {link.linkType} · {link.targetTitle}
                 </span>
+                <OpenInGraphButton
+                  entityId={link.targetId}
+                  from="Roadmap"
+                  label="Show affected features and milestones"
+                  testId={`roadmap-open-in-graph-${link.id}`}
+                />
                 <button
                   type="button"
                   className="text-sm font-semibold"

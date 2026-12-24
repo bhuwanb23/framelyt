@@ -98,6 +98,7 @@ import { MonitorsPanel } from "@/components/ide/research/monitors-panel";
 import { ArtifactsPanel } from "@/components/ide/research/artifacts-panel";
 import { BranchesPanel } from "@/components/ide/research/branches-panel";
 import { ExecutionActivityPanel } from "@/components/ide/research/execution-activity-panel";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 /**
  * 3.5.2 + 3.5.3: Research Workspace inside the IDE.
@@ -2959,9 +2960,17 @@ export function ResearchWorkspace({
                         ) : null}
                         <div className="mt-1 flex items-center gap-2">
                           {finding.brainEntityId ? (
-                            <span className="text-[11px]" style={{ color: "var(--muted)" }}>
-                              Saved to Product Brain (DRAFT)
-                            </span>
+                            <>
+                              <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                                Saved to Product Brain (DRAFT)
+                              </span>
+                              <OpenInGraphButton
+                                entityId={finding.brainEntityId}
+                                from="Research"
+                                label="Show influenced decisions"
+                                testId="research-open-in-graph"
+                              />
+                            </>
                           ) : (
                             <button
                               type="button"

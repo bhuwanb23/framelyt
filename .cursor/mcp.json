@@ -8,7 +8,7 @@
         "--context",
         "ide",
         "--project",
-        "D:/projects/software/framelyt",
+        "C:/Users/bhuwan.bhawarlal/Desktop/projects/silicon",
         "--enable-web-dashboard",
         "false",
         "--open-web-dashboard",

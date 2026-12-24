@@ -12,6 +12,7 @@ import {
   saveMessageAsRequirement,
 } from "@/lib/api/workspace-actions";
 import { cn } from "@/lib/utils";
+import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 /**
  * 3.2.3: one chat bubble. User text stays plain. Assistant text renders
@@ -192,16 +193,25 @@ export function MessageBubble({
             const tab = sourceTab(source);
             const label = `${source.title} · v${source.version}`;
             return tab ? (
-              <button
-                key={index}
-                type="button"
-                className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                style={{ borderColor: "var(--border)" }}
-                aria-label={`Open source ${label}`}
-                onClick={() => onOpenSource(tab.kind, tab.id, source.title)}
-              >
-                {label}
-              </button>
+              <span key={index} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  style={{ borderColor: "var(--border)" }}
+                  aria-label={`Open source ${label}`}
+                  onClick={() => onOpenSource(tab.kind, tab.id, source.title)}
+                >
+                  {label}
+                </button>
+                {tab.kind === "entity" ? (
+                  <OpenInGraphButton
+                    entityId={tab.id}
+                    from="AI Chat"
+                    label="Open graph from AI response"
+                    testId="assistant-open-in-graph"
+                  />
+                ) : null}
+              </span>
             ) : (
               <span
                 key={index}
