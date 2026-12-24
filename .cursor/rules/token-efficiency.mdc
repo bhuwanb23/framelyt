@@ -30,3 +30,40 @@ Behave token-efficiently anyway with native tools: outline a file first (`rg -n`
 ## Note on Headroom (evaluated 2026-12-22, not enabled)
 
 Headroom 0.25.0 was installed and wired as an MCP server, but its `headroom_compress` tool hangs indefinitely on this machine: the call blocks in the Rust extension `headroom._core.detect_content_type` (magika detection chain in `content_router.py:_detect_content`) for **every** input type — verified via isolated subprocess tests (log lines, JSON, plaintext, code all >15s timeout) and a py-spy stack dump. Token savings here therefore come from Serena + the output-bounding discipline above. Revisit Headroom only after an upstream fix; to re-enable, re-add a `headroom` server (`headroom mcp serve`) to `.cursor/mcp.json` and re-run a compress smoke test first. Re-evaluated 2026-12-22 (Wave 0 of stage 3.9.12–13): direct `headroom.compress()` no longer hangs (<1s, subprocess-timeout-tested) but applies zero compression to a 22k-char log payload (in == out, no transforms) — still NO-GO per the compressed-output criterion; do not register. Re-tested 2026-12-23 with CompressConfig(compress_user_messages=True): user/tool messages are protected by default (transform `router:protected:user_message`, saved=0), and unprotecting them hangs >25s in subprocess timeout tests — definitive NO-GO; per-todo fallback is bounded slices/logs. Final regression evidence (2026-12-23, Stage 3.9.14–3.9.22 close-out): Serena namespace never appeared in-agent across all waves (checked repeatedly via tool discovery; fallback outline-first reads used throughout), Headroom compress not re-attempted per wave (proven NO-GO above; bounded detached-log slices are the recorded substitute), all suites green — units 74/16/249, typecheck 21/21, E2E 19/19 roadmap+requirements specs. Stage 3.11 close-out (2026-12-23/24, Waves 0/A–L + final regression): Serena namespace still never appeared in-agent (discovery-checked live every wave, incl. namespace-direct lookup returning "not found"; available namespaces list lacks serena/headroom) — fallback outline-first reads + bounded slices used throughout, recorded per wave in plans 155–166. Headroom: proxy started by user (127.0.0.1:8787) does not expose MCP tools; `headroom mcp serve` entry added to `.cursor/mcp.json` (effective only after Cursor MCP reload). Fresh timed compress smoke (Wave F, subprocess, tool-role message over real typecheck log): hung >32s with zero output — killed; hang reproduced on every content shape. NO-GO stands; bounded detached logs (`brag-output\work\req311-*` → `req311-final-*`) are the recorded substitute. Final suites: units shared/ai-core chain-gated pass + API 317/317, typecheck 21/21, E2E 30/30 (18 roadmap + requirements-workspace + 11 decision-* specs, `--workers=1` env-pinned fake provider). No metered A/B exists for either tool; savings claim remains the mechanism (no whole-file/whole-log ingestion), never a percentage. Stage 3.11.13–3.11.24 close-out (2026-12-24, Waves 0/A1–L + final regression, plans 167–184): Serena LIVE for the first time under exact namespace `project-0-framelyt-serena` — `initial_instructions` + onboarding (5 memories) in Wave 0, then `get_symbols_overview`/`find_symbol`/`find_referencing_symbols` before reads, targeted symbol-body reads only, Serena edit operations for targeted changes, and `get_diagnostics_for_file` clean on touched files per wave (incl. the Wave L brace repair in web `lib/api/decisions.ts`, caught by typecheck). Headroom LIVE under `project-0-framelyt-headroom` but still 0-saving on every content class tested (logs/JSON snapshots/impact reports/finding sets/reports → `router:protected:*` or `router:noop`); final `headroom_stats`: 63 in / 63 out / 0 saved, 0% — NO-GO stands; bounded detached logs (`brag-output\work\req3112-*` → `req3112-final-*`) remain the recorded substitute. Final suites: units shared 104/104, ai-core 16/16, API 317/317; typecheck 21/21; web build pass; E2E 52 tests green across 44 specs (24 decision-* incl. golden §28/§29 metrics, 18 roadmap-*, requirements-workspace, smoke; `--workers=1` env-pinned fake provider). Two same-file parallel-edit races were found and repaired by gates this stage (web `decisions.ts` braces in Wave L; `decision-collab.spec.ts` splice in final regression) — never parallel-edit one file. No metered A/B exists for either tool; savings claim remains the mechanism (no whole-file/whole-log ingestion), never a percentage.
+
+## RTK default-on + Headroom offline verdict (2026-12-24)
+
+**Activation gate (every session, before main work):** Serena namespace
+ready and `initial_instructions` read; `rtk gain` runs successfully (if
+missing: `winget install --id rtk-ai.rtk -e`, then
+`rtk init -g --agent cursor`); Headroom namespace ready and
+`headroom_stats` callable. If activation fails, fix install/config and
+retry once; only then report the exact error — never silently fall back
+(see `tools.mdc`).
+
+**RTK is the default for terminal output.** Prefix supported commands
+directly: `rtk git ...`, `rtk vitest run`, `rtk tsc --noEmit`,
+`rtk eslint ...`, `rtk rg ...`, `rtk playwright test ...`. RTK collapses
+passing output to summaries and keeps failures with assertions; run
+`rtk bypass <cmd>` when raw output is truly needed, and check savings
+with `rtk gain`. Verified 2026-12-24 (rtk 1.4.0, Cursor `preToolUse`
+hook registered via `rtk init -g --agent cursor`): `rtk vitest run` in
+`packages/shared` collapsed the 104-test output to `PASS (104) FAIL (0)`
+— `rtk gain` 7.8K saved / 99.9% on that command. Windows/PowerShell
+caveats: `rtk pnpm --filter ... run <script>` passes through unfiltered
+(invoke the tool directly, e.g. `rtk vitest run` with
+`node_modules/.bin` on PATH), and `rtk ls` fails (no `ls` binary on
+PATH — PowerShell alias only); use `rg -l` / bounded `Get-ChildItem`
+counts for listings instead. The hook rewrites future agent shell
+commands automatically once Cursor reloads `hooks.json`.
+
+**Headroom offline re-test (2026-12-24): still NO-GO.** With
+`HEADROOM_OFFLINE=1`, in-process `compress(messages, model="gpt-4o")`
+(`brag-output/work/headroom-offline-smoke.py`, per-case subprocess/job
+hard timeouts) hung on every class: tool-role log >120s, assistant log
+>40s, tool-role JSON >40s, user log with
+`CompressConfig(compress_user_messages=True)` >40s. Offline mode does
+not fix the detection-chain hang on this machine, so do not gate work
+on Headroom compress — bounded detached-log slices remain the
+substitute for bulk outputs, and MCP `headroom_stats` remains the
+activation/usage record (63 in / 63 out / 0 saved at last check).

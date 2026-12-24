@@ -12,9 +12,13 @@ signal to debug and fix the setup first.
 ## Startup check (do this before any other work, every session)
 1. List the MCP servers/tools currently available to you.
 2. Confirm Serena's tools are present (e.g. symbol search, find-references,
-   targeted read/edit) and Headroom's tools are present (context trimming /
-   budget reporting).
-3. If either is missing or erroring:
+ targeted read/edit) and Headroom's tools are present (context trimming /
+ budget reporting).
+3. Confirm RTK is activated: `rtk gain` must run. If missing, install with
+ `winget install --id rtk-ai.rtk -e` and register the Cursor hook with
+ `rtk init -g --agent cursor`, then retry once. RTK is the default for
+ terminal output (see `token-efficiency.mdc` for supported forms/caveats).
+4. If any of them is missing or erroring:
    - Check the MCP server is actually running (process/logs), not just configured.
    - Check `.cursor/mcp.json` (or equivalent config) for correct command/path/port.
    - Check the project was indexed/activated for Serena (it usually requires an
@@ -22,10 +26,12 @@ signal to debug and fix the setup first.
    - Retry the tool call once with corrected parameters before concluding it's broken.
    - Only after these checks fail should you report the specific error you got
      (not "it's not working") and propose a fix.
-4. Do not proceed to the main task until you've either confirmed both tools work,
+5. Do not proceed to the main task until you've either confirmed all tools work,
    or explicitly told the user which one is broken and why, with the exact error.
 
 ## While working
+- Route terminal output through RTK by default (`rtk git ...`, `rtk vitest run`,
+  `rtk tsc ...`, etc.); use `rtk bypass <cmd>` only when raw output is needed.
 - Never read an entire file when Serena can give you the specific symbol, function,
   or reference you need. Full-file reads are a last resort, not a default.
 - Use Serena's symbolic edit/insert operations instead of regenerating and pasting
@@ -39,6 +45,7 @@ signal to debug and fix the setup first.
   Headroom exposes that, so the user can see it's actually engaged.
 
 ## Reporting
-At the end of a task, briefly state: which tools you used, whether Serena/Headroom
-were active the whole time, and roughly how much context/token usage they saved
-(if visible). If at any point they stopped working, say exactly when and why.
+At the end of a task, briefly state: which tools you used, whether
+Serena/Headroom/RTK were active the whole time, and roughly how much
+context/token usage they saved (if visible, e.g. `rtk gain` totals).
+If at any point they stopped working, say exactly when and why.
