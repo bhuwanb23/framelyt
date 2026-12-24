@@ -246,4 +246,84 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await expect(page.getByTestId("graph-node")).toHaveCount(3, { timeout: 20_000 });
   await page.getByTestId("graph-scenario-discard").click();
   await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.14: compare current vs scenario diffs the hypothetical removal.
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  await page.getByTestId("graph-mode-scenario").click();
+  await page.getByTestId("graph-scenario-add-op").click();
+  await expect(page.getByTestId("graph-scenario-op")).toHaveCount(1, { timeout: 10_000 });
+  await page.getByTestId("graph-mode-compare").click();
+  await expect(page.getByTestId("graph-compare-panel")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-compare-run").click();
+  await expect(page.getByTestId("graph-compare-summary")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-compare-removed-node")).toHaveCount(1, { timeout: 10_000 });
+  await page.getByTestId("graph-mode-scenario").click();
+  await page.getByTestId("graph-scenario-run").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(3, { timeout: 20_000 });
+  await page.getByTestId("graph-scenario-discard").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.15: prepare a change proposal from the inspector; canonical untouched.
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  await expect(page.getByTestId("graph-prepare-panel")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-prepare-title").fill("WhatsApp integration v2");
+  await page.getByTestId("graph-prepare-run").click();
+  await expect(page.getByTestId("graph-proposal-card")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-proposal-card")).toContainText("DRAFT");
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.16: proposals panel — preview the diff, submit, self-approval is blocked.
+  await page.getByTestId("graph-mode-proposals").click();
+  await expect(page.getByTestId("graph-proposals-panel")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-proposal-item-0").click();
+  await expect(page.getByTestId("graph-proposal-detail")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-proposal-preview").click();
+  await expect(page.getByTestId("graph-proposal-preview-summary")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("graph-proposal-submit").click();
+  await expect(page.getByTestId("graph-proposal-detail")).toContainText("PENDING", {
+    timeout: 15_000,
+  });
+  await page.getByTestId("graph-proposal-approve").click();
+  await expect(page.getByTestId("graph-proposals-error")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("graph-mode-explore").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.17: time travel — load an as-of graph, inspect badges + node timeline, exit.
+  await page.getByTestId("graph-mode-history").click();
+  await expect(page.getByTestId("graph-history-panel")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-history-at").fill("2027-06-01T12:00");
+  await page.getByTestId("graph-history-load").click();
+  await expect(page.getByTestId("graph-history-summary")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-history-completeness")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  await expect(page.getByTestId("graph-timeline-panel")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-timeline-entry").first()).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-history-exit").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.18: freshness diagnostics visible; external mutation raises the stale banner.
+  await page.getByTestId("graph-mode-explore").click();
+  await expect(page.getByTestId("graph-freshness-info")).toBeVisible({ timeout: 15_000 });
+  const mutated = await page.evaluate(async (entityId) => {
+    const ent = await (await fetch(`/api/v1/entities/${entityId}`)).json();
+    const res = await fetch(`/api/v1/entities/${entityId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "WhatsApp integration (freshness probe)",
+        expectedVersion: ent.version,
+      }),
+    });
+    if (!res.ok) return false;
+    window.dispatchEvent(new Event("focus"));
+    return true;
+  }, seeded.requirementId);
+  expect(mutated).toBe(true);
+  await expect(page.getByTestId("graph-stale-banner")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("graph-stale-refresh").click();
+  await expect(page.getByTestId("graph-stale-banner")).toHaveCount(0, { timeout: 15_000 });
+  await expect(
+    page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`),
+  ).toContainText("freshness probe", { timeout: 15_000 });
 });

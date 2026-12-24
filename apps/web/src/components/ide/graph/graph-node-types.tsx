@@ -50,6 +50,22 @@ function NodeChrome({
             STALE
           </span>
         ) : null}
+        {data.historical ? (
+          <span
+            data-testid="graph-node-historical-badge"
+            className="rounded bg-sky-100 px-1 font-medium text-sky-700 dark:bg-sky-900 dark:text-sky-200"
+          >
+            as-of
+          </span>
+        ) : null}
+        {data.superseded ? (
+          <span
+            data-testid="graph-node-superseded-badge"
+            className="rounded bg-neutral-200 px-1 font-medium text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200"
+          >
+            superseded
+          </span>
+        ) : null}
         {data.flagged ? (
           <span
             data-testid="graph-node-finding-badge"

@@ -22,6 +22,11 @@ import type {
   GraphScenarioResult,
   GraphCompareResult,
   GraphStateRef,
+  GraphChangeProposal,
+  GraphChangeProposalCreate,
+  GraphHistoryResult,
+  GraphEntityTimeline,
+  GraphFreshness,
   GraphTraceResult,
   ProductEntityType,
 } from "@onesource/shared";
@@ -33,6 +38,16 @@ import {
   getTracePath,
   simulateGraphScenario,
   compareGraphStates,
+  createGraphChangeProposal,
+  listGraphChangeProposals,
+  submitGraphChangeProposal,
+  approveGraphChangeProposal,
+  rejectGraphChangeProposal,
+  cancelGraphChangeProposal,
+  applyGraphChangeProposal,
+  getGraphHistory,
+  getGraphEntityTimeline,
+  getGraphFreshness,
   askEntityGraph,
   askProjectGraph,
   acceptGraphSuggestion,
@@ -47,7 +62,7 @@ import { layoutFlowNodes } from "./graph-layout";
 import { GRAPH_NODE_TYPES } from "./graph-node-types";
 import { GRAPH_FOCUS_EVENT } from "./open-in-graph";
 
-type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE" | "SCENARIO" | "COMPARE";
+type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE" | "SCENARIO" | "COMPARE" | "PROPOSALS" | "HISTORY";
 
 const MODES: Array<{ id: GraphMode; label: string }> = [
   { id: "EXPLORE", label: "Explore" },
@@ -55,6 +70,8 @@ const MODES: Array<{ id: GraphMode; label: string }> = [
   { id: "ANALYZE", label: "Analyze" },
   { id: "SCENARIO", label: "Scenario" },
   { id: "COMPARE", label: "Compare" },
+  { id: "PROPOSALS", label: "Proposals" },
+  { id: "HISTORY", label: "History" },
 ];
 const GRAPH_FILTER_KINDS = [
   "REQUIREMENT",
@@ -172,6 +189,10 @@ export function GraphExplorer(): JSX.Element {
   projectionRef.current = projection;
   const [flowNodes, setFlowNodes] = useState<GraphFlowNode[]>([]);
   const [flowEdges, setFlowEdges] = useState<GraphFlowEdge[]>([]);
+  // 3.12.18 freshness: version the canvas was loaded at vs the server version.
+  const [freshnessInfo, setFreshnessInfo] = useState<GraphFreshness | null>(null);
+  const [staleVisible, setStaleVisible] = useState(false);
+  const loadedVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!projection) {
@@ -220,6 +241,13 @@ export function GraphExplorer(): JSX.Element {
       } else {
         setProjection(await getProjectGraph(projectId, params));
       }
+      void getGraphFreshness(projectId)
+        .then((f) => {
+          loadedVersionRef.current = f.version;
+          setFreshnessInfo(f);
+          setStaleVisible(false);
+        })
+        .catch(() => undefined);
     } catch {
       setError("Could not load the impact graph for this project.");
     } finally {
@@ -230,6 +258,28 @@ export function GraphExplorer(): JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 3.12.18: poll freshness (30s + on window focus) and raise the stale banner
+  // instead of silently presenting an outdated canvas as current.
+  useEffect(() => {
+    if (!projectId) return;
+    const check = () => {
+      void getGraphFreshness(projectId)
+        .then((f) => {
+          setFreshnessInfo(f);
+          if (loadedVersionRef.current !== null && f.version !== loadedVersionRef.current) {
+            setStaleVisible(true);
+          }
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(check, 30_000);
+    window.addEventListener("focus", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [projectId]);
 
   const runTrace = useCallback(async () => {
     if (!traceFromId || !traceToId) return;
@@ -380,12 +430,69 @@ export function GraphExplorer(): JSX.Element {
   }, [scenarioBase]);
 
   // 3.12.14 state comparison state
-  const [cmpA, setCmpA] = useState<"CURRENT" | "SCENARIO">("CURRENT");
-  const [cmpB, setCmpB] = useState<"CURRENT" | "SCENARIO">("SCENARIO");
+  const [cmpA, setCmpA] = useState<"CURRENT" | "SCENARIO" | "HISTORY">("CURRENT");
+  const [cmpB, setCmpB] = useState<"CURRENT" | "SCENARIO" | "HISTORY">("SCENARIO");
   const [cmpResult, setCmpResult] = useState<GraphCompareResult | null>(null);
   const [cmpBusy, setCmpBusy] = useState(false);
   const [cmpError, setCmpError] = useState<string | null>(null);
   const [cmpOverlay, setCmpOverlay] = useState(false);
+
+  // 3.12.17 history (time-travel) state; histAtRef also feeds Compare HISTORY refs.
+  const [histAtInput, setHistAtInput] = useState("");
+  const histAtRef = useRef("");
+  const [histResult, setHistResult] = useState<GraphHistoryResult | null>(null);
+  const [histBase, setHistBase] = useState<GraphProjection | null>(null);
+  const [histBusy, setHistBusy] = useState(false);
+  const [histError, setHistError] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<GraphEntityTimeline | null>(null);
+
+  const loadHistory = useCallback(async () => {
+    if (!projectId) return;
+    const raw = histAtInput.trim();
+    const when = raw ? new Date(raw) : null;
+    if (!when || Number.isNaN(when.getTime())) {
+      setHistError("Pick a valid date/time first.");
+      return;
+    }
+    const iso = when.toISOString();
+    histAtRef.current = iso;
+    setHistBusy(true);
+    setHistError(null);
+    try {
+      const result = await getGraphHistory(projectId, iso);
+      setHistBase((cur) => cur ?? projection);
+      setHistResult(result);
+      setProjection(result.projection);
+    } catch {
+      setHistError("Could not load the historical graph.");
+    } finally {
+      setHistBusy(false);
+    }
+  }, [projectId, histAtInput, projection]);
+
+  const exitHistory = useCallback(() => {
+    if (histBase) setProjection(histBase);
+    setHistBase(null);
+    setHistResult(null);
+  }, [histBase]);
+
+  useEffect(() => {
+    if (mode !== "HISTORY" || !projectId || !selectedId) {
+      setTimeline(null);
+      return;
+    }
+    let cancelled = false;
+    void getGraphEntityTimeline(projectId, selectedId)
+      .then((t) => {
+        if (!cancelled) setTimeline(t);
+      })
+      .catch(() => {
+        if (!cancelled) setTimeline(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, projectId, selectedId]);
 
   const runCompare = useCallback(async () => {
     if (!projectId) return;
@@ -393,8 +500,16 @@ export function GraphExplorer(): JSX.Element {
       setCmpError("Add scenario operations in Scenario mode first.");
       return;
     }
-    const toRef = (kind: "CURRENT" | "SCENARIO"): GraphStateRef =>
-      kind === "CURRENT" ? { kind: "CURRENT" } : { kind: "SCENARIO", operations: scenarioOps };
+    if ((cmpA === "HISTORY" || cmpB === "HISTORY") && !histAtRef.current) {
+      setCmpError("Load a time in History mode first.");
+      return;
+    }
+    const toRef = (kind: "CURRENT" | "SCENARIO" | "HISTORY"): GraphStateRef =>
+      kind === "CURRENT"
+        ? { kind: "CURRENT" }
+        : kind === "HISTORY"
+          ? { kind: "HISTORY", at: histAtRef.current }
+          : { kind: "SCENARIO", operations: scenarioOps };
     setCmpBusy(true);
     setCmpError(null);
     try {
@@ -430,6 +545,143 @@ export function GraphExplorer(): JSX.Element {
       }
     },
     [cmpResult],
+  );
+
+  // 3.12.15 proposal preparation state
+  const [prepTitle, setPrepTitle] = useState("");
+  const [prepStatus, setPrepStatus] = useState("");
+  const [prepArchive, setPrepArchive] = useState(false);
+  const [prepProposal, setPrepProposal] = useState<GraphChangeProposal | null>(null);
+  const [prepBusy, setPrepBusy] = useState(false);
+  const [prepError, setPrepError] = useState<string | null>(null);
+
+  const prepareProposal = useCallback(async () => {
+    const entityId = selectedIdRef.current;
+    if (!projectId || !entityId) return;
+    if (!prepTitle.trim() && !prepStatus && !prepArchive) {
+      setPrepError("Choose a title, status, or archive to propose.");
+      return;
+    }
+    setPrepBusy(true);
+    setPrepError(null);
+    try {
+      const body: GraphChangeProposalCreate = {
+        entityId,
+        ...(prepTitle.trim() ? { title: prepTitle.trim() } : {}),
+        ...(prepStatus ? { status: prepStatus as "DRAFT" | "ACTIVE" } : {}),
+        ...(prepArchive ? { archive: true } : {}),
+      };
+      setPrepProposal(await createGraphChangeProposal(projectId, body));
+    } catch {
+      setPrepError("Could not create graph change proposal.");
+    } finally {
+      setPrepBusy(false);
+    }
+  }, [projectId, prepTitle, prepStatus, prepArchive]);
+
+  // 3.12.16 proposal review/approval state
+  const [propList, setPropList] = useState<GraphChangeProposal[]>([]);
+  const [propSelectedId, setPropSelectedId] = useState<string | null>(null);
+  const [propApprovedOps, setPropApprovedOps] = useState<number[]>([]);
+  const [propBusy, setPropBusy] = useState(false);
+  const [propError, setPropError] = useState<string | null>(null);
+  const [propPreview, setPropPreview] = useState<GraphCompareResult | null>(null);
+
+  const propSelected = propList.find((p) => p.id === propSelectedId) ?? null;
+
+  const refreshProposals = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const list = await listGraphChangeProposals(projectId);
+      setPropList(list);
+      setPropSelectedId((prev) => prev ?? list[0]?.id ?? null);
+    } catch {
+      setPropError("Could not load graph change proposals.");
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    if (mode === "PROPOSALS") void refreshProposals();
+  }, [mode, refreshProposals]);
+
+  useEffect(() => {
+    const sel = propList.find((p) => p.id === propSelectedId);
+    setPropApprovedOps(sel ? sel.ops.map((_, i) => i) : []);
+    setPropPreview(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [propSelectedId]);
+
+  const previewProposal = useCallback(async () => {
+    if (!projectId || !propSelected) return;
+    setPropBusy(true);
+    setPropError(null);
+    try {
+      const operations: GraphScenarioOp[] = propSelected.ops.map((op) => {
+        switch (op.type) {
+          case "UPDATE_ENTITY":
+            return {
+              type: "MODIFY_SCOPE" as const,
+              entityId: op.entityId,
+              ...(op.title ? { title: op.title } : {}),
+              ...(op.status ? { status: op.status } : {}),
+            };
+          case "ARCHIVE_ENTITY":
+            return { type: "REMOVE_ENTITY" as const, entityId: op.entityId };
+          case "ADD_RELATIONSHIP":
+            return {
+              type: "ADD_RELATIONSHIP" as const,
+              sourceId: op.sourceId,
+              targetId: op.targetId,
+              relationshipType: op.relationshipType,
+            };
+          case "REMOVE_RELATIONSHIP":
+            return { type: "REMOVE_RELATIONSHIP" as const, edgeId: op.edgeId };
+        }
+      });
+      setPropPreview(
+        await compareGraphStates(projectId, {
+          a: { kind: "CURRENT" },
+          b: { kind: "SCENARIO", operations },
+        }),
+      );
+    } catch {
+      setPropError("Could not preview the proposal diff.");
+    } finally {
+      setPropBusy(false);
+    }
+  }, [projectId, propSelected]);
+
+  const runProposalAction = useCallback(
+    async (action: "submit" | "approve" | "reject" | "cancel" | "apply") => {
+      if (!projectId || !propSelected) return;
+      setPropBusy(true);
+      setPropError(null);
+      try {
+        let updated: GraphChangeProposal;
+        if (action === "submit") {
+          updated = await submitGraphChangeProposal(projectId, propSelected.id);
+        } else if (action === "approve") {
+          updated = await approveGraphChangeProposal(projectId, propSelected.id, {
+            opIndexes: propApprovedOps,
+          });
+        } else if (action === "reject") {
+          updated = await rejectGraphChangeProposal(projectId, propSelected.id);
+        } else if (action === "cancel") {
+          updated = await cancelGraphChangeProposal(projectId, propSelected.id);
+        } else {
+          updated = await applyGraphChangeProposal(projectId, propSelected.id);
+        }
+        setPropList((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        setPrepProposal((prev) => (prev?.id === updated.id ? updated : prev));
+        if (action === "apply") await load();
+      } catch {
+        setPropError(`Could not ${action} this proposal.`);
+        await refreshProposals();
+      } finally {
+        setPropBusy(false);
+      }
+    },
+    [projectId, propSelected, propApprovedOps, load, refreshProposals],
   );
 
   const runSimulation = useCallback(async () => {
@@ -1016,11 +1268,12 @@ export function GraphExplorer(): JSX.Element {
             <select
               data-testid="graph-compare-a"
               value={cmpA}
-              onChange={(e) => setCmpA(e.target.value as "CURRENT" | "SCENARIO")}
+              onChange={(e) => setCmpA(e.target.value as "CURRENT" | "SCENARIO" | "HISTORY")}
               className="rounded border px-2 py-1"
             >
               <option value="CURRENT">Current</option>
               <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
+              <option value="HISTORY">History (as-of, from History mode)</option>
             </select>
           </label>
           <label className="flex flex-col gap-1">
@@ -1028,11 +1281,12 @@ export function GraphExplorer(): JSX.Element {
             <select
               data-testid="graph-compare-b"
               value={cmpB}
-              onChange={(e) => setCmpB(e.target.value as "CURRENT" | "SCENARIO")}
+              onChange={(e) => setCmpB(e.target.value as "CURRENT" | "SCENARIO" | "HISTORY")}
               className="rounded border px-2 py-1"
             >
               <option value="CURRENT">Current</option>
               <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
+              <option value="HISTORY">History (as-of, from History mode)</option>
             </select>
           </label>
           <button
@@ -1117,6 +1371,274 @@ export function GraphExplorer(): JSX.Element {
                 Clear comparison
               </button>
             </div>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "PROPOSALS" ? (
+        <div data-testid="graph-proposals-panel" className="flex flex-col gap-2 text-sm">
+          <p style={{ color: "var(--muted)" }}>
+            Graph change proposals: a member prepares updates, an owner/admin approves (the proposer
+            cannot approve their own), and applying executes each approved operation through the
+            owning product-brain/relationship services. Nothing changes in the canonical graph until
+            approval + apply.
+          </p>
+          {propError ? (
+            <p data-testid="graph-proposals-error" className="text-red-600 dark:text-red-400">
+              {propError}
+            </p>
+          ) : null}
+          {propList.length === 0 ? (
+            <p data-testid="graph-proposals-empty" style={{ color: "var(--muted)" }}>
+              No proposals yet. Select a node and use “Prepare updates for related artifacts”.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {propList.map((p, i) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    data-testid={`graph-proposal-item-${i}`}
+                    onClick={() => setPropSelectedId(p.id)}
+                    className={`w-full rounded border px-2 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
+                      p.id === propSelectedId ? "border-blue-400" : ""
+                    }`}
+                  >
+                    {p.title} · {p.status} · {p.ops.length} op(s) · {p.affected.length} affected
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {propSelected ? (
+            <div data-testid="graph-proposal-detail" className="flex flex-col gap-2">
+              <p className="text-xs">
+                <strong>{propSelected.title}</strong> · status {propSelected.status} · proposed by{" "}
+                {propSelected.proposedBy.slice(0, 8)}
+                {propSelected.decidedBy
+                  ? ` · decided by ${propSelected.decidedBy.slice(0, 8)}`
+                  : ""}
+              </p>
+              <ul className="flex flex-col gap-1">
+                {propSelected.ops.map((op, i) => {
+                  const label =
+                    op.type === "UPDATE_ENTITY"
+                      ? `Update ${op.entityId.slice(0, 8)}${op.title ? `: title "${op.title}"` : ""}${op.status ? `: status ${op.status}` : ""}`
+                      : op.type === "ARCHIVE_ENTITY"
+                        ? `Archive ${op.entityId.slice(0, 8)}`
+                        : op.type === "ADD_RELATIONSHIP"
+                          ? `Link ${op.sourceId.slice(0, 8)} → ${op.targetId.slice(0, 8)} (${op.relationshipType})`
+                          : `Unlink relationship ${op.edgeId.slice(0, 8)}`;
+                  return (
+                    <li key={i} className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        data-testid={`graph-proposal-op-${i}`}
+                        checked={propApprovedOps.includes(i)}
+                        disabled={propSelected.status !== "PENDING" || propBusy}
+                        onChange={(e) =>
+                          setPropApprovedOps((prev) =>
+                            e.target.checked
+                              ? [...prev, i].sort((a, b) => a - b)
+                              : prev.filter((x) => x !== i),
+                          )
+                        }
+                      />
+                      <span>{label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  data-testid="graph-proposal-preview"
+                  onClick={() => void previewProposal()}
+                  disabled={propBusy}
+                  className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                >
+                  Preview diff
+                </button>
+                {propSelected.status === "DRAFT" ? (
+                  <button
+                    type="button"
+                    data-testid="graph-proposal-submit"
+                    onClick={() => void runProposalAction("submit")}
+                    disabled={propBusy}
+                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  >
+                    Submit for review
+                  </button>
+                ) : null}
+                {propSelected.status === "PENDING" ? (
+                  <>
+                    <button
+                      type="button"
+                      data-testid="graph-proposal-approve"
+                      onClick={() => void runProposalAction("approve")}
+                      disabled={propBusy}
+                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                    >
+                      Approve selected
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="graph-proposal-reject"
+                      onClick={() => void runProposalAction("reject")}
+                      disabled={propBusy}
+                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                    >
+                      Reject
+                    </button>
+                  </>
+                ) : null}
+                {propSelected.status === "DRAFT" || propSelected.status === "PENDING" ? (
+                  <button
+                    type="button"
+                    data-testid="graph-proposal-cancel"
+                    onClick={() => void runProposalAction("cancel")}
+                    disabled={propBusy}
+                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  >
+                    Cancel
+                  </button>
+                ) : null}
+                {propSelected.status === "APPROVED" ||
+                propSelected.status === "PARTIALLY_APPLIED" ? (
+                  <button
+                    type="button"
+                    data-testid="graph-proposal-apply"
+                    onClick={() => void runProposalAction("apply")}
+                    disabled={propBusy}
+                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  >
+                    {propSelected.status === "PARTIALLY_APPLIED"
+                      ? "Retry failed operations"
+                      : "Apply approved operations"}
+                  </button>
+                ) : null}
+              </div>
+              {propPreview ? (
+                <p data-testid="graph-proposal-preview-summary" className="text-xs">
+                  Preview vs current: +{propPreview.diff.summary.addedNodes} −
+                  {propPreview.diff.summary.removedNodes} ~{propPreview.diff.summary.modifiedNodes}{" "}
+                  nodes · +{propPreview.diff.summary.addedEdges} −
+                  {propPreview.diff.summary.removedEdges} ~{propPreview.diff.summary.modifiedEdges}{" "}
+                  relationships · {propPreview.diff.summary.statusChanges} status change(s)
+                </p>
+              ) : null}
+              {propSelected.applyReport && propSelected.applyReport.results.length > 0 ? (
+                <ul data-testid="graph-proposal-results" className="flex flex-col gap-1 text-xs">
+                  {propSelected.applyReport.results.map((r) => (
+                    <li key={r.index} className={r.ok ? "" : "text-red-600 dark:text-red-400"}>
+                      #{r.index} {r.type}:{" "}
+                      {r.ok
+                        ? r.skipped
+                          ? "skipped (already in desired state)"
+                          : "applied"
+                        : "failed"}
+                      {r.error ? ` — ${r.error}` : ""}
+                      {r.skipped && !r.ok ? " (not approved)" : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "HISTORY" ? (
+        <div data-testid="graph-history-panel" className="flex flex-col gap-2 text-sm">
+          <p style={{ color: "var(--muted)" }}>
+            Time travel: reconstructs the graph as it was at the chosen moment by replaying the
+            change audit backwards. Nodes carry an “as-of” badge; nodes changed later are marked
+            “superseded”. Canonical data is never modified — exit to return.
+          </p>
+          <label className="flex flex-col gap-1">
+            As of
+            <input
+              type="datetime-local"
+              data-testid="graph-history-at"
+              value={histAtInput}
+              onChange={(e) => setHistAtInput(e.target.value)}
+              className="rounded border px-2 py-1 text-xs dark:bg-neutral-900"
+            />
+          </label>
+          <div className="flex flex-wrap gap-1">
+            <button
+              type="button"
+              data-testid="graph-history-load"
+              onClick={() => void loadHistory()}
+              disabled={histBusy}
+              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            >
+              Load as-of graph
+            </button>
+            {histResult ? (
+              <button
+                type="button"
+                data-testid="graph-history-exit"
+                onClick={exitHistory}
+                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Back to current graph
+              </button>
+            ) : null}
+          </div>
+          {histError ? (
+            <p data-testid="graph-history-error" className="text-red-600 dark:text-red-400">
+              {histError}
+            </p>
+          ) : null}
+          {histResult ? (
+            <>
+              <p data-testid="graph-history-summary" className="text-xs">
+                As of {histResult.at}: {histResult.projection.nodes.length} node(s),{" "}
+                {histResult.projection.edges.length} relationship(s),{" "}
+                {histResult.supersededEntityIds.length} superseded entit{" "}
+                {histResult.supersededEntityIds.length === 1 ? "y" : "ies"}.
+              </p>
+              <div data-testid="graph-history-completeness" className="text-xs">
+                <p>
+                  Reconstruction: entities{" "}
+                  {histResult.completeness.entitiesExact ? "exact" : "best-effort"}
+                  {" · "}relationships{" "}
+                  {histResult.completeness.relationshipsExact ? "exact" : "best-effort"}
+                </p>
+                <ul className="list-disc pl-4" style={{ color: "var(--muted)" }}>
+                  {histResult.completeness.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              </div>
+            </>
+          ) : null}
+          {timeline ? (
+            <div data-testid="graph-timeline-panel" className="flex flex-col gap-1">
+              <p className="text-xs font-medium">Timeline — selected node</p>
+              <ul className="flex flex-col gap-1">
+                {timeline.entries.map((e, i) => (
+                  <li key={i} data-testid="graph-timeline-entry" className="text-xs">
+                    <span style={{ color: "var(--muted)" }}>{e.at}</span> {e.kind}
+                    {e.versionFrom !== null && e.versionTo !== null
+                      ? ` (v${e.versionFrom} → v${e.versionTo})`
+                      : ""}
+                    {e.fields.length > 0
+                      ? `: ${e.fields
+                          .map(
+                            (f) =>
+                              `${f.path} ${JSON.stringify(f.before)} → ${JSON.stringify(f.after)}`,
+                          )
+                          .join("; ")}`
+                      : ""}
+                    {e.reason ? ` — ${e.reason}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : histResult ? (
+            <p className="text-xs" style={{ color: "var(--muted)" }}>
+              Select a node to see its change timeline.
+            </p>
           ) : null}
         </div>
       ) : null}
@@ -1371,6 +1893,34 @@ export function GraphExplorer(): JSX.Element {
       ) : projection ? (
         <div className="flex min-h-0 flex-1 gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
+            {staleVisible ? (
+              <div
+                data-testid="graph-stale-banner"
+                className="flex items-center gap-2 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+              >
+                <span>The graph changed since you loaded it — this view may be out of date.</span>
+                <button
+                  type="button"
+                  data-testid="graph-stale-refresh"
+                  onClick={() => void load()}
+                  className="rounded border px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-amber-900"
+                >
+                  Refresh graph
+                </button>
+              </div>
+            ) : null}
+            {freshnessInfo ? (
+              <details data-testid="graph-freshness-info" className="text-xs">
+                <summary style={{ color: "var(--muted)", cursor: "pointer" }}>
+                  Sync diagnostics (v{freshnessInfo.version})
+                </summary>
+                <p style={{ color: "var(--muted)" }}>
+                  Loaded at v{loadedVersionRef.current ?? "—"} · server v{freshnessInfo.version} ·
+                  latest change {freshnessInfo.latestChangeAt ?? "none"} · checked{" "}
+                  {freshnessInfo.checkedAt}
+                </p>
+              </details>
+            ) : null}
             <div
               data-testid="graph-canvas-placeholder"
               tabIndex={0}
@@ -1468,6 +2018,59 @@ export function GraphExplorer(): JSX.Element {
                       {simError}
                     </p>
                   ) : null}
+                  <div data-testid="graph-prepare-panel" className="mt-2 flex flex-col gap-1">
+                    <p style={{ color: "var(--muted)" }}>Prepare updates for related artifacts</p>
+                    <input
+                      data-testid="graph-prepare-title"
+                      value={prepTitle}
+                      onChange={(e) => setPrepTitle(e.target.value)}
+                      placeholder="New title (optional)"
+                      className="rounded border px-2 py-1 text-xs"
+                    />
+                    <select
+                      data-testid="graph-prepare-status"
+                      value={prepStatus}
+                      onChange={(e) => setPrepStatus(e.target.value)}
+                      className="rounded border px-2 py-1 text-xs"
+                    >
+                      <option value="">No status change</option>
+                      <option value="DRAFT">DRAFT</option>
+                      <option value="ACTIVE">ACTIVE</option>
+                    </select>
+                    <label className="flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        data-testid="graph-prepare-archive"
+                        checked={prepArchive}
+                        onChange={(e) => setPrepArchive(e.target.checked)}
+                      />
+                      Archive entity
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="graph-prepare-run"
+                      onClick={() => void prepareProposal()}
+                      disabled={prepBusy}
+                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                    >
+                      Prepare change proposal
+                    </button>
+                    {prepError ? (
+                      <p
+                        data-testid="graph-prepare-error"
+                        className="text-red-600 dark:text-red-400"
+                      >
+                        {prepError}
+                      </p>
+                    ) : null}
+                    {prepProposal ? (
+                      <p data-testid="graph-proposal-card" className="rounded border p-2">
+                        Proposal {prepProposal.id.slice(0, 8)} · {prepProposal.status} ·{" "}
+                        {prepProposal.ops.length} op(s) · {prepProposal.affected.length} affected —
+                        review and approval happen in the proposal panel; nothing is applied yet.
+                      </p>
+                    ) : null}
+                  </div>
                   {simReport && simReport.entityId === selected.id ? (
                     <div data-testid="graph-impact-panel" className="mt-2">
                       <p style={{ color: "var(--muted)" }}>

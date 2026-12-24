@@ -75,6 +75,10 @@ export const graphNodeDtoSchema = z.object({
   evidenceCount: z.number().int().min(0),
   /** Present only in scenario projections (3.12.13): node added or modified hypothetically. */
   hypothetical: z.boolean().optional(),
+  /** Present only in history projections (3.12.17): node reconstructed as-of a past time. */
+  historical: z.boolean().optional(),
+  /** Present only in history projections (3.12.17): node changed after the as-of time. */
+  superseded: z.boolean().optional(),
 });
 export type GraphNodeDto = z.infer<typeof graphNodeDtoSchema>;
 
@@ -87,6 +91,10 @@ export const graphEdgeDtoSchema = z.object({
   verificationStatus: verificationStatusSchema,
   /** Present only in scenario projections (3.12.13): edge added hypothetically. */
   hypothetical: z.boolean().optional(),
+  /** Present only in history projections (3.12.17): edge reconstructed as-of a past time. */
+  historical: z.boolean().optional(),
+  /** Present only in history projections (3.12.17): edge deleted/changed after the as-of time. */
+  superseded: z.boolean().optional(),
 });
 export type GraphEdgeDto = z.infer<typeof graphEdgeDtoSchema>;
 
@@ -98,6 +106,61 @@ export const graphProjectionSchema = z.object({
   truncated: z.boolean(),
 });
 export type GraphProjection = z.infer<typeof graphProjectionSchema>;
+
+// --- Graph history (3.12.17): hybrid as-of reconstruction -------------------
+// No outbox events are emitted for entity/relationship mutations (only the
+// artifacts store emits), so reconstruction replays ChangeRecord field diffs
+// backwards from current rows over a createdAt/archivedAt baseline.
+export const graphHistoryCompletenessSchema = z.object({
+  entitiesExact: z.boolean(),
+  relationshipsExact: z.boolean(),
+  notes: z.array(z.string()),
+});
+export type GraphHistoryCompleteness = z.infer<typeof graphHistoryCompletenessSchema>;
+
+export const graphHistoryResultSchema = z.object({
+  at: z.string(),
+  projection: graphProjectionSchema,
+  completeness: graphHistoryCompletenessSchema,
+  supersededEntityIds: z.array(z.string()),
+});
+export type GraphHistoryResult = z.infer<typeof graphHistoryResultSchema>;
+
+export const graphTimelineFieldSchema = z.object({
+  path: z.string(),
+  before: z.unknown(),
+  after: z.unknown(),
+});
+export type GraphTimelineField = z.infer<typeof graphTimelineFieldSchema>;
+
+export const graphEntityTimelineEntrySchema = z.object({
+  at: z.string(),
+  kind: z.enum(["CREATED", "UPDATED"]),
+  actorId: z.string().nullable(),
+  versionFrom: z.number().int().nullable(),
+  versionTo: z.number().int().nullable(),
+  fields: z.array(graphTimelineFieldSchema),
+  reason: z.string().nullable(),
+});
+export type GraphEntityTimelineEntry = z.infer<typeof graphEntityTimelineEntrySchema>;
+
+export const graphEntityTimelineSchema = z.object({
+  entityId: z.string(),
+  entries: z.array(graphEntityTimelineEntrySchema),
+});
+export type GraphEntityTimeline = z.infer<typeof graphEntityTimelineSchema>;
+
+// --- Graph freshness (3.12.18): projection version from the change audit ---
+// No outbox events exist for entity/relationship mutations (see 3.12.17), so
+// the version is the project-scoped ChangeRecord count (ENTITY+RELATIONSHIP)
+// plus the latest change timestamp — the same audit trail history replays.
+export const graphFreshnessSchema = z.object({
+  projectId: z.string(),
+  version: z.number().int().min(0),
+  latestChangeAt: z.string().nullable(),
+  checkedAt: z.string(),
+});
+export type GraphFreshness = z.infer<typeof graphFreshnessSchema>;
 
 /** A GraphProjection is the persisted-shape view DTO consumed by the UI. */
 export const graphViewDtoSchema = graphProjectionSchema;
@@ -412,6 +475,103 @@ export const graphCompareResultSchema = z.object({
   bLabel: z.string(),
   diff: graphStateDiffSchema,
 });
+
+/** Graph change proposal operations (3.12.15). Applied later (3.12.16) through owning domain services only. */
+export const graphProposalOpSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("UPDATE_ENTITY"),
+      entityId: z.string().min(1),
+      title: z.string().min(1).max(300).optional(),
+      status: z.enum(["DRAFT", "ACTIVE"]).optional(),
+    })
+    .strict(), // title-or-status requirement enforced by GraphProposalsService.applyOp (3.12.16)
+  z.object({ type: z.literal("ARCHIVE_ENTITY"), entityId: z.string().min(1) }).strict(),
+  z
+    .object({
+      type: z.literal("ADD_RELATIONSHIP"),
+      sourceId: z.string().min(1),
+      targetId: z.string().min(1),
+      relationshipType: relationshipTypeSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("REMOVE_RELATIONSHIP"), edgeId: z.string().min(1) }).strict(),
+]);
+export type GraphProposalOp = z.infer<typeof graphProposalOpSchema>;
+
+export const graphChangeProposalCreateSchema = z
+  .object({
+    entityId: z.string().min(1),
+    title: z.string().min(1).max(300).optional(),
+    status: z.enum(["DRAFT", "ACTIVE"]).optional(),
+    archive: z.boolean().optional(),
+    unlink: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (o) =>
+      o.title !== undefined || o.status !== undefined || o.archive === true || o.unlink === true,
+    {
+      message: "Nothing to propose: pass title, status, archive, or unlink",
+    },
+  );
+export type GraphChangeProposalCreate = z.infer<typeof graphChangeProposalCreateSchema>;
+
+export const graphProposalAffectedSchema = z.object({
+  entityId: z.string(),
+  kind: graphNodeKindSchema,
+  title: z.string(),
+  depth: z.number().int().min(0),
+  direct: z.boolean(),
+});
+export type GraphProposalAffected = z.infer<typeof graphProposalAffectedSchema>;
+
+export const graphProposalStatusSchema = z.enum([
+  "DRAFT",
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "APPLYING",
+  "APPLIED",
+  "PARTIALLY_APPLIED",
+  "CANCELLED",
+]);
+export type GraphProposalStatus = z.infer<typeof graphProposalStatusSchema>;
+
+export const graphProposalOpResultSchema = z.object({
+  index: z.number().int().min(0),
+  type: z.string(),
+  ok: z.boolean(),
+  skipped: z.boolean().optional(),
+  error: z.string().optional(),
+});
+export type GraphProposalOpResult = z.infer<typeof graphProposalOpResultSchema>;
+
+export const graphProposalApplyReportSchema = z.object({
+  approvedIndexes: z.array(z.number().int().min(0)).nullable(),
+  results: z.array(graphProposalOpResultSchema),
+});
+export type GraphProposalApplyReport = z.infer<typeof graphProposalApplyReportSchema>;
+
+export const graphProposalDecisionSchema = z
+  .object({ opIndexes: z.array(z.number().int().min(0)).optional() })
+  .strict();
+export type GraphProposalDecision = z.infer<typeof graphProposalDecisionSchema>;
+
+export const graphChangeProposalSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  title: z.string(),
+  status: graphProposalStatusSchema,
+  ops: z.array(graphProposalOpSchema),
+  affected: z.array(graphProposalAffectedSchema),
+  baseVersions: z.record(z.string(), z.number().int()),
+  proposedBy: z.string(),
+  decidedBy: z.string().nullable(),
+  applyReport: graphProposalApplyReportSchema.nullable(),
+  createdAt: z.string(),
+});
+export type GraphChangeProposal = z.infer<typeof graphChangeProposalSchema>;
 export type GraphCompareResult = z.infer<typeof graphCompareResultSchema>;
 export type GraphScenarioResult = z.infer<typeof graphScenarioResultSchema>;
 export type GraphImpactReport = z.infer<typeof graphImpactReportSchema>;

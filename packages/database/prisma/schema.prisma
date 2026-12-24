@@ -584,6 +584,28 @@ model Relationship {
   @@map("relationships")
 }
 
+// Stage 3.12.15: graph-originated change proposals (approval workflow mirroring
+// ApprovalsService semantics; application executes through owning domain services).
+model GraphChangeProposal {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  projectId        String
+  title            String
+  status           String    @default("DRAFT") // DRAFT | PENDING | APPROVED | REJECTED | APPLYING | APPLIED | PARTIALLY_APPLIED | CANCELLED
+  opsJson          String    @default("[]")
+  affectedJson     String    @default("[]")
+  baseVersionsJson String    @default("{}")
+  proposedBy       String
+  decidedBy        String?
+  decidedAt        DateTime?
+  applyReportJson  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([projectId, status])
+  @@map("graph_change_proposals")
+}
+
 // Phase 2.8: transactional outbox. Domain write + event in one transaction.
 model OutboxEvent {
   id                   String    @id @default(cuid())

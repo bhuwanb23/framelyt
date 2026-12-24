@@ -15,6 +15,10 @@ export type GraphFlowNodeData = {
   evidenceCount: number;
   /** True when dependency analysis flags this node (3.12.9 badge). */
   flagged?: boolean;
+  /** True in history projections (3.12.17): reconstructed as-of a past time. */
+  historical?: boolean;
+  /** True in history projections (3.12.17): changed after the as-of time. */
+  superseded?: boolean;
 };
 
 export type GraphFlowNode = Node<GraphFlowNodeData, "product">;
@@ -62,6 +66,8 @@ export function projectionToFlow(
       stale: node.stale,
       evidenceCount: node.evidenceCount,
       flagged: highlight?.flaggedNodeIds?.has(node.id) ?? false,
+      historical: node.historical ?? false,
+      superseded: node.superseded ?? false,
     },
   }));
 

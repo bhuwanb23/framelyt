@@ -27,6 +27,13 @@ import {
   graphAskSchema,
   graphScenarioRequestSchema,
   graphScenarioResultSchema,
+  graphCompareResultSchema,
+  graphChangeProposalCreateSchema,
+  graphChangeProposalSchema,
+  graphProposalDecisionSchema,
+  graphProposalApplyReportSchema,
+  graphHistoryResultSchema,
+  graphFreshnessSchema,
 } from "@onesource/shared";
 import { TestAiProvider } from "@onesource/ai-core";
 import { GraphProjectionService } from "./graph/graph-projection.service.js";
@@ -35,6 +42,8 @@ import { analyzeGraph } from "./graph/graph-analysis.js";
 import { computeImpact } from "./graph/graph-impact.js";
 import { computeSuggestions } from "./graph/graph-suggestions.js";
 import { applyScenarioOps } from "./graph/graph-scenarios.js";
+import { reconstructGraphAsOf } from "./graph/graph-history.service.js";
+import { diffProjections } from "./graph/graph-diff.js";
 import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
 import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
 import {
@@ -1320,5 +1329,305 @@ describe("graph scenario simulation (3.12.13)", () => {
       [{ type: "REMOVE_ENTITY", entityId: "goal" }] as never,
     );
     expect(graphScenarioResultSchema.parse(out)).toBeTruthy();
+  });
+});
+
+describe("graph state comparison (3.12.14)", () => {
+  const node = (id: string, kind: string, title: string, status = "ACTIVE") => ({
+    id,
+    kind,
+    title,
+    status,
+    depth: 0,
+    stale: false,
+    evidenceCount: 0,
+  });
+  const edge = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    type: string,
+    verificationStatus = "SUPPORTED",
+  ) => ({ id, sourceId, targetId, type, provenance: "CONFIRMED", verificationStatus });
+  const a = {
+    centerId: null,
+    nodes: [
+      node("req", "REQUIREMENT", "WhatsApp integration"),
+      node("dec", "DECISION", "Use messaging API"),
+      node("goal", "GOAL", "Grow activation"),
+    ],
+    edges: [edge("e1", "req", "dec", "SUPPORTED_BY"), edge("e2", "dec", "goal", "DERIVED_FROM")],
+    truncated: false,
+  };
+  const b = {
+    centerId: null,
+    nodes: [
+      node("dec", "DECISION", "Use SMS API"),
+      node("goal", "GOAL", "Grow activation", "DRAFT"),
+      node("task", "TASK", "Implement SMS fallback"),
+    ],
+    edges: [
+      edge("e2", "dec", "goal", "DERIVED_FROM", "STALE"),
+      edge("e3", "task", "dec", "SUPPORTED_BY"),
+    ],
+    truncated: false,
+  };
+
+  it("each diff category fires exactly", () => {
+    const diff = diffProjections(a as never, b as never);
+    expect(diff.addedNodes.map((n) => n.id)).toEqual(["task"]);
+    expect(diff.removedNodes.map((n) => n.id)).toEqual(["req"]);
+    expect(diff.modifiedNodes.map((m) => m.id).sort()).toEqual(["dec", "goal"]);
+    expect(diff.modifiedNodes.find((m) => m.id === "dec")?.changedFields).toContain("title");
+    expect(diff.modifiedNodes.find((m) => m.id === "goal")?.changedFields).toContain("status");
+    expect(diff.addedEdges.map((e) => e.id)).toEqual(["e3"]);
+    expect(diff.removedEdges.map((e) => e.id)).toEqual(["e1"]);
+    expect(diff.modifiedEdges.map((m) => m.id)).toEqual(["e2"]);
+    expect(diff.modifiedEdges[0]?.changedFields).toContain("verificationStatus");
+    expect(diff.statusChanges).toEqual([{ entityId: "goal", from: "ACTIVE", to: "DRAFT" }]);
+    expect(diff.summary).toEqual({
+      addedNodes: 1,
+      removedNodes: 1,
+      modifiedNodes: 2,
+      addedEdges: 1,
+      removedEdges: 1,
+      modifiedEdges: 1,
+      statusChanges: 1,
+    });
+    expect(
+      graphCompareResultSchema.parse({ aLabel: "Current", bLabel: "Scenario", diff }),
+    ).toBeTruthy();
+  });
+
+  it("identical states produce an empty diff", () => {
+    const diff = diffProjections(a as never, a as never);
+    expect(diff.summary).toEqual({
+      addedNodes: 0,
+      removedNodes: 0,
+      modifiedNodes: 0,
+      addedEdges: 0,
+      removedEdges: 0,
+      modifiedEdges: 0,
+      statusChanges: 0,
+    });
+    expect(diff.addedNodes).toEqual([]);
+    expect(diff.modifiedEdges).toEqual([]);
+  });
+});
+
+describe("graph change proposals (3.12.15)", () => {
+  it("create schema requires at least one proposed change", () => {
+    expect(() => graphChangeProposalCreateSchema.parse({ entityId: "req" })).toThrow();
+    expect(graphChangeProposalCreateSchema.parse({ entityId: "req", title: "v2" })).toBeTruthy();
+    expect(graphChangeProposalCreateSchema.parse({ entityId: "req", unlink: true })).toBeTruthy();
+    expect(graphChangeProposalCreateSchema.parse({ entityId: "req", archive: true })).toBeTruthy();
+    expect(
+      graphChangeProposalCreateSchema.parse({ entityId: "req", status: "DRAFT" }),
+    ).toBeTruthy();
+  });
+
+  it("proposal DTO schema validates a DRAFT with ops/affected/baseVersions", () => {
+    const dto = graphChangeProposalSchema.parse({
+      id: "prop1",
+      projectId: "p1",
+      title: "WhatsApp integration v2",
+      status: "DRAFT",
+      ops: [
+        { type: "UPDATE_ENTITY", entityId: "req", title: "WhatsApp integration v2" },
+        { type: "REMOVE_RELATIONSHIP", edgeId: "e1" },
+      ],
+      affected: [
+        {
+          entityId: "req",
+          kind: "REQUIREMENT",
+          title: "WhatsApp integration",
+          depth: 0,
+          direct: true,
+        },
+        { entityId: "dec", kind: "DECISION", title: "Use messaging API", depth: 1, direct: true },
+      ],
+      baseVersions: { req: 1 },
+      proposedBy: "u1",
+      decidedBy: null,
+      applyReport: null,
+      createdAt: "2026-12-24T00:00:00.000Z",
+    });
+    expect(dto.status).toBe("DRAFT");
+    expect(dto.ops).toHaveLength(2);
+  });
+
+  it("decision schema accepts empty and opIndexes bodies only (3.12.16)", () => {
+    expect(graphProposalDecisionSchema.parse({})).toEqual({});
+    expect(graphProposalDecisionSchema.parse({ opIndexes: [0, 2] })).toEqual({ opIndexes: [0, 2] });
+    expect(() => graphProposalDecisionSchema.parse({ opIndexes: [-1] })).toThrow();
+    expect(() => graphProposalDecisionSchema.parse({ nope: true })).toThrow();
+  });
+
+  it("apply report schema carries per-op ok/skipped/error results (3.12.16)", () => {
+    const report = graphProposalApplyReportSchema.parse({
+      approvedIndexes: [0, 1],
+      results: [
+        { index: 0, type: "UPDATE_ENTITY", ok: false, error: "archived" },
+        { index: 1, type: "REMOVE_RELATIONSHIP", ok: true },
+        { index: 2, type: "ARCHIVE_ENTITY", ok: false, skipped: true },
+      ],
+    });
+    expect(report.results.filter((r) => r.ok)).toHaveLength(1);
+    expect(report.results[0]?.error).toBe("archived");
+    expect(
+      graphProposalApplyReportSchema.parse({ approvedIndexes: null, results: [] }),
+    ).toBeTruthy();
+  });
+});
+
+describe("graph history reconstruction (3.12.17)", () => {
+  const t1 = new Date("2026-01-01T00:00:00.000Z");
+  const t2 = new Date("2026-02-01T00:00:00.000Z");
+  const t3 = new Date("2026-03-01T00:00:00.000Z");
+  const ent = (
+    id: string,
+    type: string,
+    title: string,
+    extra: Partial<Parameters<typeof reconstructGraphAsOf>[0]["entities"][number]> = {},
+  ) => ({
+    id,
+    type,
+    title,
+    status: "ACTIVE",
+    payloadJson: "{}",
+    version: 1,
+    createdAt: t1,
+    archivedAt: null,
+    evidenceCount: 0,
+    ...extra,
+  });
+  const fixture = {
+    entities: [
+      ent("req", "REQUIREMENT", "WhatsApp integration v2", {
+        version: 2,
+        payloadJson: JSON.stringify({ statement: "v2" }),
+      }),
+      ent("dec", "DECISION", "Use messaging API"),
+      ent("goal", "GOAL", "Grow activation", {
+        status: "ARCHIVED",
+        archivedAt: t3,
+        version: 2,
+      }),
+    ],
+    relationships: [
+      {
+        id: "e1",
+        sourceId: "req",
+        targetId: "dec",
+        type: "SUPPORTED_BY",
+        verificationStatus: "SUPPORTED",
+        createdAt: t1,
+      },
+    ],
+    records: [
+      {
+        subject: "ENTITY",
+        subjectId: "req",
+        createdAt: t2,
+        fieldsJson: JSON.stringify([
+          { path: "title", before: "WhatsApp integration", after: "WhatsApp integration v2" },
+          { path: "payload.statement", before: "v1 statement", after: "v2" },
+        ]),
+      },
+      {
+        subject: "ENTITY",
+        subjectId: "goal",
+        createdAt: t3,
+        fieldsJson: JSON.stringify([{ path: "status", before: "ACTIVE", after: "ARCHIVED" }]),
+      },
+      {
+        subject: "RELATIONSHIP",
+        subjectId: "e2",
+        createdAt: t1,
+        fieldsJson: JSON.stringify([
+          { path: "sourceId", before: null, after: "dec" },
+          { path: "targetId", before: null, after: "goal" },
+          { path: "type", before: null, after: "DERIVED_FROM" },
+        ]),
+      },
+      {
+        subject: "RELATIONSHIP",
+        subjectId: "e2",
+        createdAt: t3,
+        fieldsJson: JSON.stringify([
+          { path: "sourceId", before: "dec", after: null },
+          { path: "targetId", before: "goal", after: null },
+          { path: "type", before: "DERIVED_FROM", after: null },
+        ]),
+      },
+    ],
+  };
+
+  it("as-of between create and modify restores original title/status and the deleted edge", () => {
+    const out = reconstructGraphAsOf({ ...fixture, at: new Date("2026-01-15T00:00:00.000Z") });
+    const byId = new Map(out.projection.nodes.map((n) => [n.id, n]));
+    expect(byId.get("req")?.title).toBe("WhatsApp integration");
+    expect(byId.get("req")?.superseded).toBe(true);
+    expect(byId.get("goal")?.status).toBe("ACTIVE");
+    expect(byId.get("goal")?.superseded).toBe(true);
+    expect(byId.get("dec")?.superseded).toBeUndefined();
+    expect(out.supersededEntityIds.sort()).toEqual(["goal", "req"]);
+    expect(out.projection.edges.map((e) => e.id).sort()).toEqual(["e1", "e2"]);
+    const e2 = out.projection.edges.find((e) => e.id === "e2");
+    expect(e2).toMatchObject({
+      sourceId: "dec",
+      targetId: "goal",
+      type: "DERIVED_FROM",
+      verificationStatus: "UNVERIFIED",
+      superseded: true,
+    });
+    expect(out.completeness.entitiesExact).toBe(false); // payload.* diff replayed
+    expect(out.completeness.relationshipsExact).toBe(false); // reconstructed deletion
+  });
+
+  it("as-of before creation is empty; as-of after all changes matches current rows", () => {
+    const before = reconstructGraphAsOf({ ...fixture, at: new Date("2025-01-01T00:00:00.000Z") });
+    expect(before.projection.nodes).toHaveLength(0);
+    expect(before.projection.edges).toHaveLength(0);
+
+    const after = reconstructGraphAsOf({ ...fixture, at: new Date("2026-03-02T00:00:00.000Z") });
+    const byId = new Map(after.projection.nodes.map((n) => [n.id, n]));
+    expect(byId.get("req")?.title).toBe("WhatsApp integration v2");
+    expect(byId.get("req")?.superseded).toBeUndefined();
+    expect(byId.get("goal")?.status).toBe("ARCHIVED");
+    expect(after.projection.edges.map((e) => e.id)).toEqual(["e1"]);
+    expect(after.completeness.relationshipsExact).toBe(true);
+  });
+
+  it("freshness schema validates version + nullable latestChangeAt (3.12.18)", () => {
+    expect(
+      graphFreshnessSchema.parse({
+        projectId: "p1",
+        version: 0,
+        latestChangeAt: null,
+        checkedAt: "2026-12-24T00:00:00.000Z",
+      }),
+    ).toBeTruthy();
+    expect(
+      graphFreshnessSchema.parse({
+        projectId: "p1",
+        version: 42,
+        latestChangeAt: "2026-12-24T00:00:00.000Z",
+        checkedAt: "2026-12-24T00:00:00.000Z",
+      }).version,
+    ).toBe(42);
+    expect(() =>
+      graphFreshnessSchema.parse({
+        projectId: "p1",
+        version: -1,
+        latestChangeAt: null,
+        checkedAt: "x",
+      }),
+    ).toThrow();
+  });
+
+  it("history result schema validates the reconstruction output", () => {
+    const out = reconstructGraphAsOf({ ...fixture, at: new Date("2026-01-15T00:00:00.000Z") });
+    expect(graphHistoryResultSchema.parse(out)).toBeTruthy();
   });
 });

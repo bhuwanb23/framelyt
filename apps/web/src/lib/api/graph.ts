@@ -11,6 +11,12 @@ import type {
   GraphCompareRequest,
   GraphCompareResult,
   GraphStateRef,
+  GraphChangeProposal,
+  GraphChangeProposalCreate,
+  GraphProposalDecision,
+  GraphHistoryResult,
+  GraphEntityTimeline,
+  GraphFreshness,
   GraphTraceResult,
   ProductEntityType,
   RelationshipType,
@@ -105,6 +111,90 @@ export function compareGraphStates(
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+/** 3.12.15: create a graph change proposal (DRAFT) from selection + impact. */
+export function createGraphChangeProposal(
+  projectId: string,
+  body: GraphChangeProposalCreate,
+): Promise<GraphChangeProposal> {
+  return apiFetch<GraphChangeProposal>(`/projects/${projectId}/graph/change-proposals`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function listGraphChangeProposals(projectId: string): Promise<GraphChangeProposal[]> {
+  return apiFetch<GraphChangeProposal[]>(`/projects/${projectId}/graph/change-proposals`);
+}
+
+export function getGraphChangeProposal(
+  projectId: string,
+  proposalId: string,
+): Promise<GraphChangeProposal> {
+  return apiFetch<GraphChangeProposal>(
+    `/projects/${projectId}/graph/change-proposals/${proposalId}`,
+  );
+}
+
+/** 3.12.16: proposal lifecycle — submit / approve / reject / cancel / apply. */
+function proposalAction(
+  projectId: string,
+  proposalId: string,
+  action: string,
+  body?: GraphProposalDecision,
+): Promise<GraphChangeProposal> {
+  return apiFetch<GraphChangeProposal>(
+    `/projects/${projectId}/graph/change-proposals/${proposalId}/${action}`,
+    {
+      method: "POST",
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    },
+  );
+}
+
+export function submitGraphChangeProposal(projectId: string, proposalId: string) {
+  return proposalAction(projectId, proposalId, "submit");
+}
+
+export function approveGraphChangeProposal(
+  projectId: string,
+  proposalId: string,
+  decision: GraphProposalDecision,
+) {
+  return proposalAction(projectId, proposalId, "approve", decision);
+}
+
+export function rejectGraphChangeProposal(projectId: string, proposalId: string) {
+  return proposalAction(projectId, proposalId, "reject");
+}
+
+export function cancelGraphChangeProposal(projectId: string, proposalId: string) {
+  return proposalAction(projectId, proposalId, "cancel");
+}
+
+export function applyGraphChangeProposal(projectId: string, proposalId: string) {
+  return proposalAction(projectId, proposalId, "apply");
+}
+
+/** 3.12.17: as-of graph reconstruction at an ISO timestamp. */
+export function getGraphHistory(projectId: string, at: string): Promise<GraphHistoryResult> {
+  return apiFetch<GraphHistoryResult>(
+    `/projects/${projectId}/graph/history?at=${encodeURIComponent(at)}`,
+  );
+}
+
+/** 3.12.18: projection freshness version (ChangeRecord count + latest change). */
+export function getGraphFreshness(projectId: string): Promise<GraphFreshness> {
+  return apiFetch<GraphFreshness>(`/projects/${projectId}/graph/freshness`);
+}
+
+/** 3.12.17: change timeline for one entity. */
+export function getGraphEntityTimeline(
+  projectId: string,
+  entityId: string,
+): Promise<GraphEntityTimeline> {
+  return apiFetch<GraphEntityTimeline>(`/projects/${projectId}/graph/history/entities/${entityId}`);
 }
 
 export type { GraphStateRef };

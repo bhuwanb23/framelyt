@@ -35,6 +35,7 @@ import { computeImpact } from "./graph-impact.js";
 import { applyScenarioOps } from "./graph-scenarios.js";
 import { diffProjections } from "./graph-diff.js";
 import { computeSuggestions } from "./graph-suggestions.js";
+import { GraphHistoryService } from "./graph-history.service.js";
 
 /**
  * Stage 3.12.3: Graph Query & Retrieval Engine facade.
@@ -49,6 +50,7 @@ export class GraphQueryService {
     @Inject(GraphProjectionService) private readonly projection: GraphProjectionService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
     @Inject(RelationshipsService) private readonly relationships: RelationshipsService,
+    @Inject(GraphHistoryService) private readonly history: GraphHistoryService,
   ) {}
 
   async getProjectGraph(
@@ -138,20 +140,23 @@ export class GraphQueryService {
         : ref.kind === "SCENARIO"
           ? "Scenario"
           : `History @ ${ref.at}`;
-    const resolve = (ref: GraphStateRef): GraphProjection => {
+    const resolve = async (ref: GraphStateRef): Promise<GraphProjection> => {
       switch (ref.kind) {
         case "CURRENT":
           return base;
         case "SCENARIO":
           return applyScenarioOps(base, ref.operations).projection;
-        case "HISTORY":
-          throw new BadRequestException("HISTORY state refs are available from 3.12.17");
+        case "HISTORY": {
+          const hist = await this.history.getHistoryAt(userId, projectId, ref.at);
+          return hist.projection;
+        }
       }
     };
+    const [a, b] = await Promise.all([resolve(input.a), resolve(input.b)]);
     return {
       aLabel: label(input.a),
       bLabel: label(input.b),
-      diff: diffProjections(resolve(input.a), resolve(input.b)),
+      diff: diffProjections(a, b),
     };
   }
 

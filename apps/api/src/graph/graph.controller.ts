@@ -28,6 +28,10 @@ import {
   type GraphScenarioRequest,
   graphCompareRequestSchema,
   type GraphCompareRequest,
+  graphChangeProposalCreateSchema,
+  type GraphChangeProposalCreate,
+  graphProposalDecisionSchema,
+  type GraphProposalDecision,
   graphOffsetQuerySchema,
   graphSearchQuerySchema,
   graphTypesQuerySchema,
@@ -38,13 +42,19 @@ import {
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { GraphQueryService } from "./graph-query.service.js";
+import { GraphProposalsService } from "./graph-proposals.service.js";
+import { GraphHistoryService } from "./graph-history.service.js";
 
 @ApiTags("graph")
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @Controller()
 export class GraphController {
-  constructor(@Inject(GraphQueryService) private readonly graphQuery: GraphQueryService) {}
+  constructor(
+    @Inject(GraphQueryService) private readonly graphQuery: GraphQueryService,
+    @Inject(GraphProposalsService) private readonly graphProposals: GraphProposalsService,
+    @Inject(GraphHistoryService) private readonly graphHistory: GraphHistoryService,
+  ) {}
 
   @Get("projects/:projectId/graph")
   @ApiOperation({ summary: "Project impact graph with kind/type filters and node pagination" })
@@ -149,6 +159,118 @@ export class GraphController {
     @Body(new ZodValidationPipe(graphCompareRequestSchema)) body: GraphCompareRequest,
   ) {
     return this.graphQuery.compareGraphs(req.user?.id ?? "", id, body);
+  }
+
+  @Post("projects/:id/graph/change-proposals")
+  @ApiOperation({
+    summary: "Create a graph change proposal (DRAFT) from selection + impact (3.12.15)",
+  })
+  createChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(graphChangeProposalCreateSchema)) body: GraphChangeProposalCreate,
+  ) {
+    return this.graphProposals.createProposal(req.user?.id ?? "", id, body);
+  }
+
+  @Get("projects/:id/graph/change-proposals")
+  @ApiOperation({ summary: "List graph change proposals for a project (3.12.15)" })
+  listChangeProposals(@Req() req: AuthedRequest, @Param("id") id: string) {
+    return this.graphProposals.listProposals(req.user?.id ?? "", id);
+  }
+
+  @Get("projects/:id/graph/change-proposals/:proposalId")
+  @ApiOperation({ summary: "Get one graph change proposal (3.12.15)" })
+  getChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("proposalId") proposalId: string,
+  ) {
+    return this.graphProposals.getProposal(req.user?.id ?? "", id, proposalId);
+  }
+
+  @Post("projects/:id/graph/change-proposals/:proposalId/submit")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Submit a DRAFT graph change proposal for review (3.12.16)" })
+  submitChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("proposalId") proposalId: string,
+  ) {
+    return this.graphProposals.submitProposal(req.user?.id ?? "", id, proposalId);
+  }
+
+  @Post("projects/:id/graph/change-proposals/:proposalId/approve")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Approve a graph change proposal (owner/admin, stale-base gated) (3.12.16)",
+  })
+  approveChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("proposalId") proposalId: string,
+    @Body(new ZodValidationPipe(graphProposalDecisionSchema)) body: GraphProposalDecision,
+  ) {
+    return this.graphProposals.approveProposal(req.user?.id ?? "", id, proposalId, body);
+  }
+
+  @Post("projects/:id/graph/change-proposals/:proposalId/reject")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Reject a graph change proposal (3.12.16)" })
+  rejectChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("proposalId") proposalId: string,
+  ) {
+    return this.graphProposals.rejectProposal(req.user?.id ?? "", id, proposalId);
+  }
+
+  @Post("projects/:id/graph/change-proposals/:proposalId/cancel")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Cancel a DRAFT/PENDING graph change proposal (proposer) (3.12.16)" })
+  cancelChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("proposalId") proposalId: string,
+  ) {
+    return this.graphProposals.cancelProposal(req.user?.id ?? "", id, proposalId);
+  }
+
+  @Post("projects/:id/graph/change-proposals/:proposalId/apply")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Apply an approved graph change proposal via domain services (3.12.16)",
+  })
+  applyChangeProposal(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("proposalId") proposalId: string,
+  ) {
+    return this.graphProposals.applyProposal(req.user?.id ?? "", id, proposalId);
+  }
+
+  @Get("projects/:id/graph/history")
+  @ApiOperation({
+    summary: "As-of graph reconstruction at a timestamp (hybrid ChangeRecord replay) (3.12.17)",
+  })
+  getGraphHistory(@Req() req: AuthedRequest, @Param("id") id: string, @Query("at") at: string) {
+    return this.graphHistory.getHistoryAt(req.user?.id ?? "", id, at ?? "");
+  }
+
+  @Get("projects/:id/graph/freshness")
+  @ApiOperation({ summary: "Graph projection freshness version for this project (3.12.18)" })
+  getGraphFreshness(@Req() req: AuthedRequest, @Param("id") id: string) {
+    return this.graphHistory.getFreshness(req.user?.id ?? "", id);
+  }
+
+  @Get("projects/:id/graph/history/entities/:entityId")
+  @ApiOperation({ summary: "Change timeline for one entity (3.12.17)" })
+  getGraphEntityTimeline(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Param("entityId") entityId: string,
+  ) {
+    return this.graphHistory.getEntityTimeline(req.user?.id ?? "", id, entityId);
   }
 
   @Post("entities/:id/graph/ask")
