@@ -17,7 +17,10 @@ import {
   challengeInputSchema,
   analyzeImpactInputSchema,
   confirmDetectionInputSchema,
+  applyChangeInputSchema,
+  approveChangeInputSchema,
   generateOperationsInputSchema,
+  restoreDecisionInputSchema,
   simulateChangeInputSchema,
   dismissDetectionInputSchema,
   changeRequestListQuerySchema,
@@ -34,6 +37,7 @@ import {
   type RelatedDecision,
   type SupersessionChain,
   confirmDecisionCaptureInputSchema,
+  createDecisionCommentInputSchema,
   createDecisionEvidenceInputSchema,
   createDecisionLinkInputSchema,
   createDecisionReviewInputSchema,
@@ -43,6 +47,7 @@ import {
   decisionListQuerySchema,
   explainDecisionInputSchema,
   extractDecisionsInputSchema,
+  updateDecisionCommentInputSchema,
   updateDecisionEvidenceInputSchema,
   updateDecisionRecordInputSchema,
   type CompareAlternativesInput,
@@ -55,7 +60,18 @@ import {
   type ChangeSimulationDto,
   type DismissDetectionInput,
   type SimulateChangeInput,
+  type ApplyChangeInput,
+  type ApproveChangeInput,
+  type ChangeApplicationDto,
+  type CreateDecisionCommentInput,
+  type UpdateDecisionCommentInput,
+  type DecisionComment,
+  type DecisionReconstruction,
+  type DecisionTimelineEntry,
+  type DriftFinding,
   type GenerateOperationsInput,
+  type RestoreDecisionInput,
+  type TimeTravelDiff,
   type ImpactAnalysisReport,
   type ProposalResult,
   type DecisionProvenance,
@@ -91,6 +107,10 @@ import { DecisionsDetectionService } from "./decisions-detection.service.js";
 import { DecisionsImpactService } from "./decisions-impact.service.js";
 import { DecisionsSimulationService } from "./decisions-simulation.service.js";
 import { DecisionsProposalService } from "./decisions-proposal.service.js";
+import { DecisionsApplicationService } from "./decisions-application.service.js";
+import { DecisionsTimeTravelService } from "./decisions-timetravel.service.js";
+import { DecisionsDriftService } from "./decisions-drift.service.js";
+import { DecisionsCommentsService } from "./decisions-comments.service.js";
 import { DecisionsEvidenceService } from "./decisions-evidence.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
 import { DecisionsService } from "./decisions.service.js";
@@ -115,6 +135,10 @@ export class DecisionsController {
     @Inject(DecisionsImpactService) private readonly impact: DecisionsImpactService,
     @Inject(DecisionsSimulationService) private readonly simulations: DecisionsSimulationService,
     @Inject(DecisionsProposalService) private readonly proposals: DecisionsProposalService,
+    @Inject(DecisionsApplicationService) private readonly applications: DecisionsApplicationService,
+    @Inject(DecisionsTimeTravelService) private readonly timeTravel: DecisionsTimeTravelService,
+    @Inject(DecisionsDriftService) private readonly drift: DecisionsDriftService,
+    @Inject(DecisionsCommentsService) private readonly comments: DecisionsCommentsService,
   ) {}
 
   @Post("projects/:id/decisions")
@@ -471,6 +495,190 @@ export class DecisionsController {
     @Param("id") id: string,
   ): Promise<ImpactAnalysisReport> {
     return this.impact.getReport(req.user?.id ?? "", id);
+  }
+
+  @Get("projects/:id/time-travel")
+  @ApiOperation({ summary: "Decision timeline: recorded revision index per decision" })
+  getTimeTravelTimeline(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<DecisionTimelineEntry[]> {
+    return this.timeTravel.timeline(req.user?.id ?? "", projectId);
+  }
+
+  @Get("decisions/:id/time-travel")
+  @ApiOperation({ summary: "Reconstruct a decision at a recorded version (gaps explicit)" })
+  getTimeTravelReconstruction(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Query("version") version?: string,
+  ): Promise<DecisionReconstruction> {
+    const parsed = version !== undefined ? Number.parseInt(version, 10) : null;
+    return this.timeTravel.reconstruct(
+      req.user?.id ?? "",
+      decisionId,
+      parsed !== null && Number.isFinite(parsed) ? parsed : null,
+    );
+  }
+
+  @Get("decisions/:id/time-travel/diff")
+  @ApiOperation({ summary: "Before/after diff between two recorded versions (Wave A engine)" })
+  getTimeTravelDiff(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ): Promise<TimeTravelDiff> {
+    const parse = (v?: string) => {
+      if (v === undefined) return null;
+      const n = Number.parseInt(v, 10);
+      return Number.isFinite(n) ? n : null;
+    };
+    return this.timeTravel.diff(req.user?.id ?? "", decisionId, parse(from), parse(to));
+  }
+
+  @Post("projects/:id/time-travel/restore")
+  @ApiOperation({ summary: "Draft a restore proposal (change request) from a recorded version" })
+  restoreTimeTravel(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(restoreDecisionInputSchema)) body: RestoreDecisionInput,
+  ): Promise<ChangeRequestDto> {
+    return this.timeTravel.restore(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("decisions/:id/comments")
+  @ApiOperation({ summary: "Comment on a decision (@mentions notify members)" })
+  createDecisionComment(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Body(new ZodValidationPipe(createDecisionCommentInputSchema)) body: CreateDecisionCommentInput,
+  ): Promise<DecisionComment> {
+    return this.comments.createComment(req.user?.id ?? "", decisionId, body);
+  }
+
+  @Get("decisions/:id/comments")
+  @ApiOperation({ summary: "List decision comments" })
+  listDecisionComments(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+  ): Promise<DecisionComment[]> {
+    return this.comments.listComments(req.user?.id ?? "", decisionId);
+  }
+
+  @Patch("decisions/:id/comments/:commentId")
+  @ApiOperation({ summary: "Edit own decision comment" })
+  updateDecisionComment(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Param("commentId") commentId: string,
+    @Body(new ZodValidationPipe(updateDecisionCommentInputSchema)) body: UpdateDecisionCommentInput,
+  ): Promise<DecisionComment> {
+    return this.comments.updateComment(req.user?.id ?? "", decisionId, commentId, body);
+  }
+
+  @Delete("decisions/:id/comments/:commentId")
+  @ApiOperation({ summary: "Delete own decision comment" })
+  deleteDecisionComment(
+    @Req() req: AuthedRequest,
+    @Param("id") decisionId: string,
+    @Param("commentId") commentId: string,
+  ): Promise<{ deleted: true }> {
+    return this.comments.deleteComment(req.user?.id ?? "", decisionId, commentId);
+  }
+
+  @Post("projects/:id/drift/scan")
+  @ApiOperation({ summary: "Run deterministic drift detectors and persist new findings" })
+  scanDrift(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<{ created: number; findings: DriftFinding[] }> {
+    return this.drift.scan(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:id/drift-findings")
+  @ApiOperation({ summary: "List drift findings for a project" })
+  listDriftFindings(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Query("status") status?: string,
+  ): Promise<DriftFinding[]> {
+    return this.drift.list(req.user?.id ?? "", projectId, status);
+  }
+
+  @Get("drift-findings/:id")
+  @ApiOperation({ summary: "Read one drift finding" })
+  getDriftFinding(
+    @Req() req: AuthedRequest,
+    @Param("id") findingId: string,
+  ): Promise<DriftFinding> {
+    return this.drift.get(req.user?.id ?? "", findingId);
+  }
+
+  @Post("drift-findings/:id/acknowledge")
+  @ApiOperation({ summary: "Acknowledge a drift finding (member+)" })
+  acknowledgeDriftFinding(
+    @Req() req: AuthedRequest,
+    @Param("id") findingId: string,
+  ): Promise<DriftFinding> {
+    return this.drift.acknowledge(req.user?.id ?? "", findingId);
+  }
+
+  @Post("drift-findings/:id/resolve")
+  @ApiOperation({ summary: "Resolve a drift finding (member+); never rewrites artifacts" })
+  resolveDriftFinding(
+    @Req() req: AuthedRequest,
+    @Param("id") findingId: string,
+  ): Promise<DriftFinding> {
+    return this.drift.resolve(req.user?.id ?? "", findingId);
+  }
+
+  @Post("change-requests/:id/approve")
+  @ApiOperation({ summary: "Approve a change request (reviewer-only + separation of duties)" })
+  approveChangeRequest(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(approveChangeInputSchema)) body: ApproveChangeInput,
+  ): Promise<ChangeRequestDto> {
+    return this.applications.approve(req.user?.id ?? "", id, body);
+  }
+
+  @Post("change-requests/:id/apply")
+  @ApiOperation({ summary: "Apply an approved change request (durable, idempotent, ordered)" })
+  applyChangeRequest(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(applyChangeInputSchema)) body: ApplyChangeInput,
+  ): Promise<ChangeApplicationDto> {
+    return this.applications.apply(req.user?.id ?? "", id, body);
+  }
+
+  @Post("change-applications/:id/retry")
+  @ApiOperation({ summary: "Resume a partially-applied application from its checkpoints" })
+  retryChangeApplication(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(applyChangeInputSchema)) body: ApplyChangeInput,
+  ): Promise<ChangeApplicationDto> {
+    return this.applications.retry(req.user?.id ?? "", id, body);
+  }
+
+  @Get("change-requests/:id/applications")
+  @ApiOperation({ summary: "List applications for a change request" })
+  listChangeApplications(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ChangeApplicationDto[]> {
+    return this.applications.list(req.user?.id ?? "", id);
+  }
+
+  @Get("change-applications/:id")
+  @ApiOperation({ summary: "Get one application with per-operation results" })
+  getChangeApplication(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+  ): Promise<ChangeApplicationDto> {
+    return this.applications.get(req.user?.id ?? "", id);
   }
 
   @Post("change-requests/:id/generate-operations")

@@ -11,6 +11,10 @@ import { DecisionsLinksPanel } from "./decisions-links-panel";
 import { DecisionsCapturePanel } from "./decisions-capture-panel";
 import { DecisionsDetectionPanel } from "./decisions-detection-panel";
 import { DecisionsSimulationPanel } from "./decisions-simulation-panel";
+import { DecisionsTimeTravelPanel } from "./decisions-timetravel-panel";
+import { DecisionsDriftPanel } from "./decisions-drift-panel";
+import { DecisionsAgentPanel } from "./decisions-agent-panel";
+import { DecisionsCommentsPanel } from "./decisions-comments-panel";
 import { DecisionsDetailPanel } from "./decisions-detail-panel";
 
 /**
@@ -265,6 +269,7 @@ export function DecisionsWorkspace() {
       </div>
 
       <DecisionsEvidencePanel decision={detail} onChanged={reloadDetail} />
+      {detail ? <DecisionsCommentsPanel decision={detail} onChanged={reloadDetail} /> : null}
 
       <DecisionsLinksPanel decision={detail} projectId={projectId} onChanged={reloadDetail} />
 
@@ -273,6 +278,9 @@ export function DecisionsWorkspace() {
       <DecisionsDetectionPanel projectId={projectId} />
 
       <DecisionsSimulationPanel projectId={projectId} />
+      <DecisionsTimeTravelPanel projectId={projectId} />
+      <DecisionsDriftPanel projectId={projectId} />
+      <DecisionsAgentPanel projectId={projectId} />
 
       <DecisionsCapturePanel projectId={projectId} onChanged={load} />
     </div>

@@ -35,6 +35,7 @@ model User {
   artifactRevisions ArtifactRevision[] @relation("RevisionCreator")
   qualityReports DocumentQualityReport[] @relation("QualityReportCreator")
   authoredComments DocumentComment[] @relation("CommentAuthor")
+  decisionComments DecisionComment[] @relation("DecisionCommentAuthor")
   resolvedComments DocumentComment[] @relation("CommentResolver")
   authoredCanvasComments CanvasComment[] @relation("CanvasCommentAuthor")
   resolvedCanvasComments CanvasComment[] @relation("CanvasCommentResolver")
@@ -203,6 +204,10 @@ model Project {
   changeRequests ChangeRequest[]
   changeDetections ChangeDetection[]
   changeSimulations ChangeSimulation[]
+  changeApplications ChangeApplication[]
+  driftFindings DriftFinding[]
+  decisionsAgentCalls DecisionsAgentCall[]
+  decisionComments DecisionComment[]
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -249,6 +254,7 @@ model ProductEntity {
   roadmapShares RoadmapShare[] @relation("RoadmapShares")
   roadmapComments RoadmapComment[] @relation("RoadmapComments")
   decisionRevisions DecisionRevision[] @relation("DecisionRevisions")
+  decisionComments DecisionComment[] @relation("DecisionComments")
   decisionReviews DecisionReview[] @relation("DecisionReviews")
   decisionEvidence DecisionEvidence[] @relation("DecisionEvidence")
 
@@ -2030,6 +2036,7 @@ model ChangeRequest {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   changeSimulations ChangeSimulation[]
+  changeApplications ChangeApplication[]
 
   @@index([projectId])
   @@index([status])
@@ -2055,6 +2062,50 @@ model ChangeSimulation {
   @@index([changeRequestId])
   @@index([projectId])
   @@map("change_simulations")
+}
+
+model ChangeApplication {
+  id               String    @id @default(cuid())
+  changeRequestId  String
+  projectId        String
+  // ENUM QUEUED | RUNNING | SUCCEEDED | PARTIALLY_APPLIED | FAILED | ABORTED_STALE
+  status           String    @default("QUEUED")
+  idempotencyKey   String    @unique
+  checkpointIndex  Int       @default(0)
+  totalOperations  Int       @default(0)
+  error            String?
+  createdBy        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  changeRequest ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  results       ChangeOperationResult[]
+
+  @@index([changeRequestId])
+  @@index([projectId])
+  @@map("change_applications")
+}
+
+model ChangeOperationResult {
+  id              String    @id @default(cuid())
+  applicationId   String
+  operationIndex  Int
+  kind            String
+  targetEntityId  String?
+  // ENUM PENDING | APPLIED | SKIPPED_FLAGGED | FAILED | STALE_ABORT
+  status          String    @default("PENDING")
+  expectedVersion Int?
+  appliedVersion  Int?
+  detail          String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  application ChangeApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, operationIndex])
+  @@index([applicationId])
+  @@map("change_operation_results")
 }
 
 model RequirementBaseline {
@@ -2200,4 +2251,65 @@ model RequirementSavedFilter {
 
   @@index([projectId, userId])
   @@map("requirement_saved_filters")
+}
+
+model DriftFinding {
+  id             String    @id @default(cuid())
+  projectId      String
+  // ENUM STALE_REFERENCE | EXCLUDED_ITEM_IN_ROADMAP | ACTIVE_TASK_ON_SUPERSEDED | CONTRADICTORY_APPROVALS
+  kind           String
+  // ENUM OPEN | ACKNOWLEDGED | RESOLVED
+  status         String    @default("OPEN")
+  signature      String
+  summary        String
+  entityIdsJson  String    @default("[]")
+  decisionIdsJson String   @default("[]")
+  detailJson     String    @default("{}")
+  detectedAt     DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, signature])
+  @@index([projectId])
+  @@index([status])
+  @@map("drift_findings")
+}
+model DecisionsAgentCall {
+  id          String   @id @default(cuid())
+  projectId   String
+  workspaceId String
+  actorId     String
+  mode        String // ASK | PLAN | AGENT
+  tool        String
+  inputJson   String   @default("{}")
+  outputJson  String   @default("{}")
+  status      String   @default("COMPLETED") // COMPLETED | REJECTED
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("decisions_agent_calls")
+}
+model DecisionComment {
+  id           String   @id @default(cuid())
+  decisionId   String
+  projectId    String
+  authorId     String
+  body         String
+  mentionsJson String   @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  decision ProductEntity @relation("DecisionComments", fields: [decisionId], references: [id], onDelete: Cascade)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author   User          @relation("DecisionCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([decisionId, createdAt])
+  @@index([projectId])
+  @@map("decision_comments")
 }

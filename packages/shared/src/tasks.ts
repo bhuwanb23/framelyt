@@ -2243,6 +2243,13 @@ export const NOTIFICATION_KIND_VALUES = [
   "impact.pending",
   "agent.completed",
   "report.weekly",
+  // Stage 3.11.21 decision kinds (append-only).
+  "decision.review_requested",
+  "decision.commented",
+  "decision.mentioned",
+  "decision.status_changed",
+  "decision.change_impact_ready",
+  "decision.change_applied",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KIND_VALUES)[number];
 

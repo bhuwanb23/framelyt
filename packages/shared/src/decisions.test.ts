@@ -6,6 +6,11 @@ import {
   detectChange,
   diffSnapshots,
   isQueueWorthy,
+  canDecisionsAgentToolRun,
+  DECISIONS_AGENT_TOOL_VALUES,
+  detectDrift,
+  extractMentionHandles,
+  resolveVersion,
   toDecisionLifecycleStatus,
   traverseImpact,
 } from "./decisions.js";
@@ -208,5 +213,130 @@ describe("3.11.14 impact traversal", () => {
     ]);
     expect(report.nodes.find((n) => n.entityId === "ghost-1")?.level).toBe("UNRESOLVED");
     expect(report.unknowns).toContain("entity ghost-1 details unavailable");
+  });
+});
+
+describe("3.11.18 time-travel version resolution", () => {
+  it("resolves exact recorded versions", () => {
+    expect(resolveVersion([1, 2, 3], 2)).toEqual({ resolvedVersion: 2, exact: true, gaps: [] });
+    expect(resolveVersion([1, 2, 3], null).resolvedVersion).toBe(3);
+  });
+
+  it("falls back to nearest earlier with explicit gaps", () => {
+    const r = resolveVersion([1, 2, 4, 7], 6);
+    expect(r.resolvedVersion).toBe(4);
+    expect(r.exact).toBe(false);
+    expect(r.gaps).toContain("version 3 was never recorded");
+    expect(r.gaps).toContain("version 5 was never recorded");
+    expect(r.gaps).toContain("version 6 was never recorded");
+  });
+
+  it("flags requests beyond the latest recorded version", () => {
+    const r = resolveVersion([1, 2], 5);
+    expect(r.resolvedVersion).toBe(2);
+    expect(r.gaps.some((g) => g.includes("beyond the latest"))).toBe(true);
+  });
+
+  it("handles empty histories honestly", () => {
+    expect(resolveVersion([], 1)).toEqual({
+      resolvedVersion: 0,
+      exact: false,
+      gaps: ["no recorded revisions"],
+    });
+  });
+});
+describe("3.11.19 drift detectors", () => {
+  const base = {
+    decisions: [
+      { id: "d1", title: "Use WhatsApp", lifecycleStatus: "APPROVED" },
+      { id: "d2", title: "No WhatsApp", lifecycleStatus: "APPROVED" },
+      { id: "d3", title: "Old SMS plan", lifecycleStatus: "SUPERSEDED" },
+    ],
+    requirements: [
+      { id: "r1", title: "WhatsApp opt-in", scope: "OUT_OF_SCOPE" },
+      { id: "r2", title: "Email receipts", scope: "IN_SCOPE" },
+    ],
+    roadmapItems: [{ id: "i1", title: "Phase 2 item" }],
+    tasks: [
+      { id: "t1", title: "SMS gateway task", status: "ACTIVE" },
+      { id: "t2", title: "Archived cleanup", status: "ARCHIVED" },
+    ],
+    edges: [
+      { sourceId: "d1", targetId: "d2", type: "EXCLUDES" },
+      { sourceId: "t1", targetId: "d3", type: "SUPPORTS" },
+      { sourceId: "t2", targetId: "d3", type: "SUPPORTS" },
+      { sourceId: "r1", targetId: "i1", type: "IMPLEMENTS" },
+      { sourceId: "r2", targetId: "d3", type: "REFERENCES" },
+      { sourceId: "r2", targetId: "d1", type: "REFERENCES" },
+    ],
+  };
+
+  it("detects all four drift kinds and skips archived tasks", () => {
+    const kinds = detectDrift(base)
+      .map((f) => f.kind)
+      .sort();
+    expect(kinds).toEqual([
+      "ACTIVE_TASK_ON_SUPERSEDED",
+      "CONTRADICTORY_APPROVALS",
+      "EXCLUDED_ITEM_IN_ROADMAP",
+      "STALE_REFERENCE",
+    ]);
+  });
+
+  it("does not flag healthy graphs", () => {
+    const healthy = detectDrift({
+      ...base,
+      decisions: base.decisions.map((d) => ({ ...d, lifecycleStatus: "APPROVED" })),
+      requirements: base.requirements.map((r) => ({ ...r, scope: "IN_SCOPE" })),
+      edges: base.edges.filter((e) => e.type !== "EXCLUDES"),
+    });
+    expect(healthy).toEqual([]);
+  });
+
+  it("dedupes repeated edges", () => {
+    const dup = detectDrift({ ...base, edges: [...base.edges, ...base.edges] });
+    expect(dup.length).toBe(detectDrift(base).length);
+  });
+});
+describe("3.11.20 decisions agent governance matrix", () => {
+  it("exposes exactly the 14 blueprint tools — no approve/apply tool exists", () => {
+    expect(DECISIONS_AGENT_TOOL_VALUES).toHaveLength(14);
+    const joined = DECISIONS_AGENT_TOOL_VALUES.join(" ");
+    expect(joined).not.toContain("approve");
+    expect(joined).not.toContain("apply");
+  });
+
+  it("ASK allows read-only tools and denies persisting tools", () => {
+    expect(canDecisionsAgentToolRun("ASK", "decision.search")).toBe(true);
+    expect(canDecisionsAgentToolRun("ASK", "decision.challenge")).toBe(true);
+    expect(canDecisionsAgentToolRun("ASK", "change.get_status")).toBe(true);
+    expect(canDecisionsAgentToolRun("ASK", "decision.create_draft")).toBe(false);
+    expect(canDecisionsAgentToolRun("ASK", "change.submit_review")).toBe(false);
+    expect(canDecisionsAgentToolRun("ASK", "change.analyze_impact")).toBe(false);
+  });
+
+  it("PLAN allows read/compute but nothing persists", () => {
+    expect(canDecisionsAgentToolRun("PLAN", "decision.compare_alternatives")).toBe(true);
+    expect(canDecisionsAgentToolRun("PLAN", "change.simulate")).toBe(false);
+    expect(canDecisionsAgentToolRun("PLAN", "change.generate_operations")).toBe(false);
+    expect(canDecisionsAgentToolRun("PLAN", "change.create_request")).toBe(false);
+  });
+
+  it("AGENT allows all 14 tools (drafts only — governance stays human)", () => {
+    for (const tool of DECISIONS_AGENT_TOOL_VALUES) {
+      expect(canDecisionsAgentToolRun("AGENT", tool)).toBe(true);
+    }
+  });
+});
+describe("3.11.21 mention extraction", () => {
+  it("extracts email and id handles, deduped", () => {
+    expect(extractMentionHandles("ping @ada@example.com and @ada@example.com plus @u123")).toEqual([
+      "ada@example.com",
+      "u123",
+    ]);
+  });
+
+  it("ignores bare @ and short tokens", () => {
+    expect(extractMentionHandles("mail me @ home @x")).toEqual([]);
   });
 });

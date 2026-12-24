@@ -5,12 +5,12 @@ import {
   proposalOperationKinds,
   type ChangeOperation,
   type ChangeRequestDto,
+  toDecisionLifecycleStatus,
   type GenerateOperationsInput,
   type ProposalResult,
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
-import { toDecisionDto } from "./decisions.mappers.js";
 
 /**
  * Stage 3.11.16 AI proposal generation: the model drafts
@@ -31,8 +31,6 @@ const PROPOSE_SHAPE = `Return ONLY one JSON object with EXACTLY this shape (no m
 Rules: targetEntityId MUST come from the candidate list (or null for CREATE_DECISION). Preserve unrelated fields. Never propose editing an APPROVED decision directly — propose CREATE_DECISION (superseding) instead.`;
 
 const GENERATABLE_STATUSES = new Set(["DRAFT", "ANALYZING", "REJECTED"]);
-
-type DecisionRowLike = Parameters<typeof toDecisionDto>[0];
 
 @Injectable()
 export class DecisionsProposalService {
@@ -100,7 +98,7 @@ export class DecisionsProposalService {
 
     const entities = await prisma.productEntity.findMany({
       where: { projectId: cr.projectId },
-      select: { id: true, type: true, title: true, version: true, payloadJson: true },
+      select: { id: true, type: true, title: true, version: true, payloadJson: true, status: true },
       orderBy: { createdAt: "asc" },
       take: 200,
     });
@@ -161,9 +159,13 @@ export class DecisionsProposalService {
         const entity = byId.get(targetId)!;
         expectedVersions[targetId] = entity.version;
         if (entity.type === "DECISION") {
+          // Lifecycle status lives in the payload (lifecycleStatus);
+          // derive directly — toDecisionDto needs full rows.
           let status: string | null = null;
           try {
-            status = toDecisionDto({ ...(entity as unknown as DecisionRowLike) }, 0).status;
+            const p = JSON.parse(entity.payloadJson) as Record<string, unknown>;
+            const raw = p.lifecycleStatus ?? p.decisionStatus;
+            status = typeof raw === "string" ? toDecisionLifecycleStatus(raw) : null;
           } catch {
             status = null;
           }

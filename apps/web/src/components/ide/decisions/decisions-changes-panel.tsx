@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CHANGE_REQUEST_TRANSITIONS,
   type ChangeRequestDto,
   type ChangeRequestStatus,
+  type ChangeApplicationDto,
   type ProposalResult,
   type DecisionDto,
   type ImpactAnalysisReport,
@@ -12,10 +13,13 @@ import {
 } from "@onesource/shared";
 import {
   analyzeChangeImpact,
+  applyChangeRequest,
   createChangeRequest,
   generateChangeOperations,
   getChangeImpactReport,
+  listChangeApplications,
   listChangeRequests,
+  retryChangeApplication,
   transitionChangeRequest,
 } from "../../../lib/api/decisions";
 
@@ -82,6 +86,13 @@ export function DecisionsChangesPanel({
   const [report, setReport] = useState<ImpactAnalysisReport | null>(null);
   const [reportForId, setReportForId] = useState<string | null>(null);
   const [proposal, setProposal] = useState<ProposalResult | null>(null);
+  const [application, setApplication] = useState<ChangeApplicationDto | null>(null);
+  const idemKeys = useRef<Record<string, string>>({});
+
+  const idemKeyFor = (crId: string) => {
+    if (!idemKeys.current[crId]) idemKeys.current[crId] = `apply-${crId}-${Date.now()}`;
+    return idemKeys.current[crId]!;
+  };
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -146,6 +157,39 @@ export function DecisionsChangesPanel({
     }
   };
 
+  const applyCr = async (req: ChangeRequestDto) => {
+    try {
+      setApplication(await applyChangeRequest(req.id, idemKeyFor(req.id)));
+      setError(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Apply failed");
+    }
+  };
+
+  const showApplication = async (req: ChangeRequestDto) => {
+    try {
+      const rows = await listChangeApplications(req.id);
+      setApplication(rows[0] ?? null);
+      setError(rows.length === 0 ? "No applications yet — approve then apply" : null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load application");
+    }
+  };
+
+  const retryApplication = async () => {
+    if (!application) return;
+    try {
+      setApplication(
+        await retryChangeApplication(application.id, idemKeyFor(application.changeRequestId)),
+      );
+      setError(null);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Retry failed");
+    }
+  };
+
   const transition = async (req: ChangeRequestDto, action: ChangeRequestStatus) => {
     try {
       await transitionChangeRequest(req.id, { action, expectedVersion: req.version });
@@ -200,6 +244,14 @@ export function DecisionsChangesPanel({
             </button>
             <button type="button" style={btnStyle} onClick={() => void generateOps(r)}>
               Generate operations
+            </button>
+            {r.status === "APPROVED" ? (
+              <button type="button" style={btnStyle} onClick={() => void applyCr(r)}>
+                Apply
+              </button>
+            ) : null}
+            <button type="button" style={btnStyle} onClick={() => void showApplication(r)}>
+              Application
             </button>
           </li>
         ))}
@@ -265,6 +317,27 @@ export function DecisionsChangesPanel({
             <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
               No affected artifacts found in the recorded graph.
             </p>
+          ) : null}
+        </div>
+      ) : null}
+      {application ? (
+        <div style={boxStyle}>
+          <p className="text-sm font-semibold" style={{ margin: 0 }}>
+            Application — {application.status} · checkpoint {application.checkpointIndex}/
+            {application.totalOperations}
+          </p>
+          <ul className="flex flex-col gap-1" style={{ margin: 0, padding: 0, listStyle: "none" }}>
+            {application.results.map((r) => (
+              <li key={r.id} className="text-sm">
+                {r.kind} · {r.status}
+                {r.detail ? ` — ${r.detail}` : ""}
+              </li>
+            ))}
+          </ul>
+          {application.status === "PARTIALLY_APPLIED" ? (
+            <button type="button" style={btnStyle} onClick={() => void retryApplication()}>
+              Retry failed operations
+            </button>
           ) : null}
         </div>
       ) : null}

@@ -20,10 +20,21 @@ import type {
   DecisionEvidenceDto,
   DismissDetectionInput,
   ImpactAnalysisReport,
+  ChangeApplicationDto,
   ChangeSimulationDto,
   ProposalResult,
   SimulateChangeInput,
   DecisionProvenance,
+  CreateDecisionCommentInput,
+  DecisionComment,
+  DecisionReconstruction,
+  DecisionTimelineEntry,
+  DecisionsAgentCallDto,
+  DecisionsAgentInvokeRequest,
+  DecisionsAgentInvokeResult,
+  DriftFinding,
+  RestoreDecisionInput,
+  TimeTravelDiff,
   UpdateDecisionEvidenceInput,
   CompareAlternativesOutput,
   ChangeDetectionDto,
@@ -240,6 +251,34 @@ export function getChangeImpactReport(id: string): Promise<ImpactAnalysisReport>
   return apiFetch<ImpactAnalysisReport>(`/change-requests/${id}/impact-report`);
 }
 
+export function approveChangeRequest(
+  id: string,
+  expectedVersion: number,
+): Promise<ChangeRequestDto> {
+  return apiFetch<ChangeRequestDto>(`/change-requests/${id}/approve`, json({ expectedVersion }));
+}
+
+export function applyChangeRequest(
+  id: string,
+  idempotencyKey: string,
+): Promise<ChangeApplicationDto> {
+  return apiFetch<ChangeApplicationDto>(`/change-requests/${id}/apply`, json({ idempotencyKey }));
+}
+
+export function retryChangeApplication(
+  applicationId: string,
+  idempotencyKey: string,
+): Promise<ChangeApplicationDto> {
+  return apiFetch<ChangeApplicationDto>(
+    `/change-applications/${applicationId}/retry`,
+    json({ idempotencyKey }),
+  );
+}
+
+export function listChangeApplications(changeRequestId: string): Promise<ChangeApplicationDto[]> {
+  return apiFetch<ChangeApplicationDto[]>(`/change-requests/${changeRequestId}/applications`);
+}
+
 export function generateChangeOperations(
   changeRequestId: string,
   input: { goal?: string } = {},
@@ -320,4 +359,82 @@ export function confirmDecisionCapture(
     `/projects/${projectId}/decisions/capture/confirm`,
     json(input),
   );
+}
+
+export async function getTimeTravelTimeline(projectId: string): Promise<DecisionTimelineEntry[]> {
+  return apiFetch<DecisionTimelineEntry[]>(`/projects/${projectId}/time-travel`);
+}
+
+export async function getDecisionReconstruction(
+  decisionId: string,
+  version?: number,
+): Promise<DecisionReconstruction> {
+  const q = version !== undefined ? `?version=${version}` : "";
+  return apiFetch<DecisionReconstruction>(`/decisions/${decisionId}/time-travel${q}`);
+}
+
+export async function getDecisionTimeTravelDiff(
+  decisionId: string,
+  from?: number,
+  to?: number,
+): Promise<TimeTravelDiff> {
+  const parts: string[] = [];
+  if (from !== undefined) parts.push(`from=${from}`);
+  if (to !== undefined) parts.push(`to=${to}`);
+  const q = parts.length ? `?${parts.join("&")}` : "";
+  return apiFetch<TimeTravelDiff>(`/decisions/${decisionId}/time-travel/diff${q}`);
+}
+
+export async function restoreDecisionVersion(
+  projectId: string,
+  input: RestoreDecisionInput,
+): Promise<ChangeRequestDto> {
+  return apiFetch<ChangeRequestDto>(`/projects/${projectId}/time-travel/restore`, json(input));
+}
+export async function scanDrift(
+  projectId: string,
+): Promise<{ created: number; findings: DriftFinding[] }> {
+  return apiFetch<{ created: number; findings: DriftFinding[] }>(
+    `/projects/${projectId}/drift/scan`,
+    { method: "POST" },
+  );
+}
+
+export async function listDriftFindings(
+  projectId: string,
+  status?: string,
+): Promise<DriftFinding[]> {
+  const q = status ? `?status=${status}` : "";
+  return apiFetch<DriftFinding[]>(`/projects/${projectId}/drift-findings${q}`);
+}
+
+export async function acknowledgeDriftFinding(findingId: string): Promise<DriftFinding> {
+  return apiFetch<DriftFinding>(`/drift-findings/${findingId}/acknowledge`, { method: "POST" });
+}
+
+export async function resolveDriftFinding(findingId: string): Promise<DriftFinding> {
+  return apiFetch<DriftFinding>(`/drift-findings/${findingId}/resolve`, { method: "POST" });
+}
+export async function invokeDecisionsAgent(
+  projectId: string,
+  body: DecisionsAgentInvokeRequest,
+): Promise<DecisionsAgentInvokeResult> {
+  return apiFetch<DecisionsAgentInvokeResult>(
+    `/projects/${projectId}/decisions-agent/invoke`,
+    json(body),
+  );
+}
+
+export async function listDecisionsAgentCalls(projectId: string): Promise<DecisionsAgentCallDto[]> {
+  return apiFetch<DecisionsAgentCallDto[]>(`/projects/${projectId}/decisions-agent/calls`);
+}
+export async function listDecisionComments(decisionId: string): Promise<DecisionComment[]> {
+  return apiFetch<DecisionComment[]>(`/decisions/${decisionId}/comments`);
+}
+
+export async function createDecisionComment(
+  decisionId: string,
+  input: CreateDecisionCommentInput,
+): Promise<DecisionComment> {
+  return apiFetch<DecisionComment>(`/decisions/${decisionId}/comments`, json(input));
 }

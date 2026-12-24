@@ -8,6 +8,8 @@ import {
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { TasksService } from "../tasks/tasks.service.js";
+import { notifyDecisionUsers } from "./decisions-notify.js";
 
 /**
  * Stage 3.11.14 cross-studio impact analysis: deterministic
@@ -59,6 +61,8 @@ type ChangeRow = {
   operationsJson: string;
   version: number;
   impactReportJson: string | null;
+  requesterId: string;
+  reviewerId: string | null;
 };
 
 function parseArray(raw: string): unknown[] {
@@ -75,6 +79,7 @@ export class DecisionsImpactService {
   constructor(
     @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   private async loadRow(crId: string, userId: string, write: boolean) {
@@ -263,6 +268,23 @@ export class DecisionsImpactService {
         version: { increment: 1 },
       },
     });
+    const proj = await prisma.project.findUnique({
+      where: { id: row.projectId },
+      select: { workspaceId: true },
+    });
+    if (proj) {
+      await notifyDecisionUsers(this.tasks, {
+        workspaceId: proj.workspaceId,
+        projectId: row.projectId,
+        recipients: [row.requesterId, row.reviewerId],
+        kind: "decision.change_impact_ready",
+        title: `Impact analysis ready: ${row.title}`,
+        body: summary.slice(0, 300),
+        entityKind: "change_request",
+        entityId: row.id,
+        actorId: userId,
+      });
+    }
     return fullReport;
   }
 

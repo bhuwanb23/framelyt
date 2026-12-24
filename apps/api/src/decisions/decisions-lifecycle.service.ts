@@ -19,6 +19,8 @@ import {
   type DecisionReviewDto,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { TasksService } from "../tasks/tasks.service.js";
+import { notifyDecisionUsers } from "./decisions-notify.js";
 import {
   parsePayload,
   snapshotOf,
@@ -93,7 +95,10 @@ function transitionAuditAction(target: DecisionLifecycleStatus): string {
 
 @Injectable()
 export class DecisionsLifecycleService {
-  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    @Inject(TasksService) private readonly tasks: TasksService,
+  ) {}
 
   private async loadRow(decisionId: string, userId: string) {
     const row = await prisma.productEntity.findUnique({ where: { id: decisionId } });
@@ -202,7 +207,7 @@ export class DecisionsLifecycleService {
         throw new ForbiddenException("Only the assigned reviewer can reject this decision.");
       }
     }
-    return this.applyTransition(
+    const dto = await this.applyTransition(
       userId,
       row,
       project.workspaceId,
@@ -211,6 +216,18 @@ export class DecisionsLifecycleService {
       input.note,
       current,
     );
+    await notifyDecisionUsers(this.tasks, {
+      workspaceId: project.workspaceId,
+      projectId: row.projectId,
+      recipients: [this.requesterOf(row), this.assignedReviewer(row)],
+      kind: "decision.status_changed",
+      title: `Decision ${dto.decisionKey ?? dto.id} is now ${input.action}`,
+      body: `Transitioned ${current} -> ${input.action}`,
+      entityKind: "decision",
+      entityId: row.id,
+      actorId: userId,
+    });
+    return dto;
   }
 
   async createReview(
@@ -265,6 +282,17 @@ export class DecisionsLifecycleService {
     await writeAudit(userId, DECISION_EVENTS[5], row.id, project.workspaceId, {
       reviewId: review.id,
       reviewerId: input.reviewerId,
+    });
+    await notifyDecisionUsers(this.tasks, {
+      workspaceId: project.workspaceId,
+      projectId: row.projectId,
+      recipients: [input.reviewerId],
+      kind: "decision.review_requested",
+      title: "Review requested on a decision",
+      body: input.note ?? null,
+      entityKind: "decision",
+      entityId: row.id,
+      actorId: userId,
     });
     return toReviewDto(review);
   }

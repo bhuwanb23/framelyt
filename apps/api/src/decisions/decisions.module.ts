@@ -12,7 +12,16 @@ import { DecisionsDetectionService } from "./decisions-detection.service.js";
 import { DecisionsImpactService } from "./decisions-impact.service.js";
 import { DecisionsSimulationService } from "./decisions-simulation.service.js";
 import { DecisionsProposalService } from "./decisions-proposal.service.js";
+import { DecisionsApplicationService } from "./decisions-application.service.js";
+import { DecisionsTimeTravelService } from "./decisions-timetravel.service.js";
+import { DecisionsDriftService } from "./decisions-drift.service.js";
+import { DecisionsAgentService } from "./decisions-agent.service.js";
+import { DecisionsAgentController } from "./decisions-agent.controller.js";
+import { DecisionsCommentsService } from "./decisions-comments.service.js";
+import { TasksModule } from "../tasks/tasks.module.js";
 import { RoadmapsModule } from "../roadmaps/roadmaps.module.js";
+import { RequirementsModule } from "../requirements/requirements.module.js";
+import { ProductBrainModule } from "../product-brain/product-brain.module.js";
 import { DecisionsLifecycleService } from "./decisions-lifecycle.service.js";
 import { DecisionsLinksService } from "./decisions-links.service.js";
 import { DecisionsTradeoffService } from "./decisions-tradeoff.service.js";
@@ -20,8 +29,16 @@ import { DecisionsService } from "./decisions.service.js";
 
 /** Stage 3.11.2/3.11.4: Decision Intelligence domain module. */
 @Module({
-  imports: [AuthModule, AiModule, RelationshipsModule, RoadmapsModule],
-  controllers: [DecisionsController],
+  imports: [
+    AuthModule,
+    AiModule,
+    RelationshipsModule,
+    RoadmapsModule,
+    RequirementsModule,
+    ProductBrainModule,
+    TasksModule,
+  ],
+  controllers: [DecisionsController, DecisionsAgentController],
   providers: [
     DecisionsService,
     DecisionsCaptureService,
@@ -36,6 +53,11 @@ import { DecisionsService } from "./decisions.service.js";
     DecisionsImpactService,
     DecisionsSimulationService,
     DecisionsProposalService,
+    DecisionsApplicationService,
+    DecisionsTimeTravelService,
+    DecisionsDriftService,
+    DecisionsAgentService,
+    DecisionsCommentsService,
   ],
   exports: [DecisionsService],
 })

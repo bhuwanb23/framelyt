@@ -10,3 +10,8 @@ export * from "./decisions/detection.js";
 export * from "./decisions/impact.js";
 export * from "./decisions/simulation.js";
 export * from "./decisions/proposal.js";
+export * from "./decisions/application.js";
+export * from "./decisions/timetravel.js";
+export * from "./decisions/drift.js";
+export * from "./decisions/agent.js";
+export * from "./decisions/collab.js";
