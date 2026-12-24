@@ -1,0 +1,44 @@
+---
+alwaysApply: true
+---
+# Tool Usage Policy: Serena + Headroom (MANDATORY)
+ 
+You have two token-reduction tools configured for this project: **Serena** (semantic
+code navigation/editing via LSP) and **Headroom** (context/token budget management).
+You are NOT permitted to skip them or silently fall back to raw file reads / full-file
+dumps. "They're not working" is not an acceptable reason to stop using them — it is a
+signal to debug and fix the setup first.
+ 
+## Startup check (do this before any other work, every session)
+1. List the MCP servers/tools currently available to you.
+2. Confirm Serena's tools are present (e.g. symbol search, find-references,
+   targeted read/edit) and Headroom's tools are present (context trimming /
+   budget reporting).
+3. If either is missing or erroring:
+   - Check the MCP server is actually running (process/logs), not just configured.
+   - Check `.cursor/mcp.json` (or equivalent config) for correct command/path/port.
+   - Check the project was indexed/activated for Serena (it usually requires an
+     explicit "activate project" / indexing step before it has anything to search).
+   - Retry the tool call once with corrected parameters before concluding it's broken.
+   - Only after these checks fail should you report the specific error you got
+     (not "it's not working") and propose a fix.
+4. Do not proceed to the main task until you've either confirmed both tools work,
+   or explicitly told the user which one is broken and why, with the exact error.
+ 
+## While working
+- Never read an entire file when Serena can give you the specific symbol, function,
+  or reference you need. Full-file reads are a last resort, not a default.
+- Use Serena's symbolic edit/insert operations instead of regenerating and pasting
+  whole files back.
+- Before large retrievals (big files, long search results, long tool outputs),
+  check Headroom's current budget/usage and trim context accordingly — summarize
+  or discard what's no longer needed rather than letting it accumulate.
+- If a Serena or Headroom call fails mid-task, don't just abandon it and go back
+  to brute-force reading — retry, re-check config, or ask the user, in that order.
+- Periodically (e.g. every few tool calls) report current context/token usage if
+  Headroom exposes that, so the user can see it's actually engaged.
+ 
+## Reporting
+At the end of a task, briefly state: which tools you used, whether Serena/Headroom
+were active the whole time, and roughly how much context/token usage they saved
+(if visible). If at any point they stopped working, say exactly when and why.

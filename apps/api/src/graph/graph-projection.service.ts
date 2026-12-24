@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
   DEFAULT_GRAPH_DEPTH,
@@ -9,6 +9,8 @@ import {
   type GraphNodeDto,
   type GraphProjection,
   type GraphExpandQuery,
+  type GraphPathHttpQuery,
+  type GraphTraceResult,
   type ProductEntityType,
   type RelationshipType,
   type VerificationStatus,
@@ -163,6 +165,183 @@ export class GraphProjectionService {
       truncated,
       kindFilter,
     );
+  }
+
+  /**
+   * Stage 3.12.8: shortest recorded path between two entities (BFS over the
+   * relationships store, both directions; each hop records the traversal
+   * direction). Cycle-safe via a visited set, depth capped at
+   * MAX_GRAPH_DEPTH, node budget MAX_GRAPH_NODES. Every hop carries its
+   * source-reference evidence (capped at 5) or a missing-evidence marker so
+   * traceability gaps are visible without a second query.
+   */
+  async findTracePath(
+    userId: string,
+    fromId: string,
+    toId: string,
+    options: GraphPathHttpQuery,
+  ): Promise<GraphTraceResult> {
+    const from = await this.loadEntityWithCount(userId, fromId);
+    const to = await this.loadEntityWithCount(userId, toId);
+    const scopes = await prisma.productEntity.findMany({
+      where: { id: { in: [fromId, toId] } },
+      select: { id: true, projectId: true },
+    });
+    const fromProject = scopes.find((s) => s.id === fromId)?.projectId;
+    const toProject = scopes.find((s) => s.id === toId)?.projectId;
+    if (fromProject !== toProject) {
+      throw new BadRequestException("From and to entities belong to different projects");
+    }
+
+    type HopSeed = {
+      entityId: string;
+      via: string | null;
+      edgeId: string | null;
+      direction: "OUT" | "IN" | null;
+    };
+    const buildResult = async (
+      found: boolean,
+      hops: HopSeed[],
+      rows: Map<string, EntityRow>,
+    ): Promise<GraphTraceResult> => {
+      const ids = hops.map((h) => h.entityId);
+      const refs =
+        ids.length > 0
+          ? await prisma.sourceReference.findMany({
+              where: { entityId: { in: ids } },
+              select: {
+                id: true,
+                entityId: true,
+                sourceLocation: true,
+                excerpt: true,
+                verificationStatus: true,
+              },
+              orderBy: { createdAt: "asc" },
+            })
+          : [];
+      const byEntity = new Map<string, GraphTraceResult["hops"][number]["evidence"]>();
+      for (const r of refs) {
+        const list = byEntity.get(r.entityId) ?? [];
+        if (list.length < 5) {
+          list.push({
+            id: r.id,
+            sourceLocation: r.sourceLocation,
+            excerpt: r.excerpt,
+            verificationStatus: r.verificationStatus as VerificationStatus,
+          });
+        }
+        byEntity.set(r.entityId, list);
+      }
+      return {
+        fromId,
+        toId,
+        found,
+        hops: hops.map((h) => {
+          const row = rows.get(h.entityId);
+          const evidence = byEntity.get(h.entityId) ?? [];
+          return {
+            entityId: h.entityId,
+            kind: (row?.type ?? "") as ProductEntityType,
+            title: row?.title ?? "",
+            via: h.via as RelationshipType | null,
+            edgeId: h.edgeId,
+            direction: h.direction,
+            evidence,
+            missingEvidence: evidence.length === 0,
+          };
+        }),
+      };
+    };
+
+    const originRows = new Map<string, EntityRow>([
+      [from.id, from],
+      [to.id, to],
+    ]);
+    if (fromId === toId) {
+      return buildResult(
+        true,
+        [{ entityId: fromId, via: null, edgeId: null, direction: null }],
+        originRows,
+      );
+    }
+
+    const maxDepth = Math.min(options.maxDepth ?? MAX_GRAPH_DEPTH, MAX_GRAPH_DEPTH);
+    const typeWhere = options.types?.length ? { type: { in: options.types } } : {};
+    const nodeRows = new Map<string, EntityRow>([[from.id, from]]);
+    const parent = new Map<string, { parentId: string; edge: EdgeRow; direction: "OUT" | "IN" }>();
+    const visited = new Set<string>([fromId]);
+    let frontier = [fromId];
+    let foundAt: string | null = null;
+
+    for (let depth = 1; depth <= maxDepth && frontier.length > 0 && !foundAt; depth += 1) {
+      const next: string[] = [];
+      const consider = (rel: EdgeRow, other: EntityRow, direction: "OUT" | "IN") => {
+        if (visited.has(other.id) || other.status === "ARCHIVED") return;
+        visited.add(other.id);
+        parent.set(other.id, {
+          parentId: rel.sourceId === other.id ? rel.targetId : rel.sourceId,
+          edge: rel,
+          direction,
+        });
+        nodeRows.set(other.id, other);
+        next.push(other.id);
+        if (other.id === toId) foundAt = other.id;
+      };
+      const outRels = await prisma.relationship.findMany({
+        where: { sourceId: { in: frontier }, ...typeWhere },
+        select: {
+          id: true,
+          sourceId: true,
+          targetId: true,
+          type: true,
+          verificationStatus: true,
+          target: { select: entitySelect },
+        },
+      });
+      for (const rel of outRels)
+        consider(rel as unknown as EdgeRow, rel.target as unknown as EntityRow, "OUT");
+      if (!foundAt) {
+        const inRels = await prisma.relationship.findMany({
+          where: { targetId: { in: frontier }, ...typeWhere },
+          select: {
+            id: true,
+            sourceId: true,
+            targetId: true,
+            type: true,
+            verificationStatus: true,
+            source: { select: entitySelect },
+          },
+        });
+        for (const rel of inRels)
+          consider(rel as unknown as EdgeRow, rel.source as unknown as EntityRow, "IN");
+      }
+      frontier = next;
+      if (visited.size > MAX_GRAPH_NODES) break;
+    }
+
+    if (!foundAt) return buildResult(false, [], originRows);
+
+    const chain: HopSeed[] = [];
+    let cursor: string | null = toId;
+    while (cursor !== null) {
+      if (cursor === fromId) {
+        chain.push({ entityId: cursor, via: null, edgeId: null, direction: null });
+        cursor = null;
+      } else {
+        const step = parent.get(cursor);
+        if (!step) break;
+        chain.push({
+          entityId: cursor,
+          via: step.edge.type,
+          edgeId: step.edge.id,
+          direction: step.direction,
+        });
+        cursor = step.parentId;
+      }
+    }
+    chain.reverse();
+    nodeRows.set(to.id, to);
+    return buildResult(true, chain, nodeRows);
   }
 
   assemble(

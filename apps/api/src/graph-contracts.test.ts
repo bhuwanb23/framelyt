@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GRAPH_DEPTH,
   GRAPH_EVENT_TYPES,
@@ -20,15 +20,70 @@ import {
   graphTypesQuerySchema,
   graphBoolQuerySchema,
   graphSearchQuerySchema,
+  graphTraceResultSchema,
+  graphAnalysisSchema,
+  graphImpactReportSchema,
+  graphAnswerSchema,
+  graphAskSchema,
 } from "@onesource/shared";
+import { TestAiProvider } from "@onesource/ai-core";
 import { GraphProjectionService } from "./graph/graph-projection.service.js";
 import { GraphQueryService } from "./graph/graph-query.service.js";
+import { analyzeGraph } from "./graph/graph-analysis.js";
+import { computeImpact } from "./graph/graph-impact.js";
 import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
 import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
 import {
   clearGraphLayoutCache,
   layoutFlowNodes,
 } from "../../web/src/components/ide/graph/graph-layout";
+
+// Stage 3.12.8: in-memory @onesource/database fake so findTracePath BFS runs
+// against a seeded fixture graph (other suites in this file never touch prisma).
+const fakeDb = vi.hoisted(() => ({
+  entities: [] as Array<Record<string, unknown>>,
+  relationships: [] as Array<Record<string, unknown>>,
+  sources: [] as Array<Record<string, unknown>>,
+}));
+vi.mock("@onesource/database", () => {
+  const byId = (id: string) => fakeDb.entities.find((e) => e.id === id);
+  return {
+    prisma: {
+      productEntity: {
+        findUnique: async ({ where }: { where: { id: string } }) => byId(where.id) ?? null,
+        findMany: async ({ where }: { where?: { id?: { in: string[] } } }) => {
+          const ids = where?.id?.in;
+          return fakeDb.entities.filter((e) => !ids || ids.includes(e.id as string));
+        },
+      },
+      relationship: {
+        findMany: async ({
+          where,
+        }: {
+          where: Record<string, { in: string[] } | { in: string[] } | undefined>;
+        }) => {
+          const typeIn = (where.type as { in: string[] } | undefined)?.in;
+          const matchType = (r: Record<string, unknown>) =>
+            !typeIn || typeIn.includes(r.type as string);
+          if (where.sourceId) {
+            const from = (where.sourceId as { in: string[] }).in;
+            return fakeDb.relationships
+              .filter((r) => from.includes(r.sourceId as string) && matchType(r))
+              .map((r) => ({ ...r, target: byId(r.targetId as string) }));
+          }
+          const to = (where.targetId as { in: string[] }).in;
+          return fakeDb.relationships
+            .filter((r) => to.includes(r.targetId as string) && matchType(r))
+            .map((r) => ({ ...r, source: byId(r.sourceId as string) }));
+        },
+      },
+      sourceReference: {
+        findMany: async ({ where }: { where: { entityId: { in: string[] } } }) =>
+          fakeDb.sources.filter((s) => where.entityId.in.includes(s.entityId as string)),
+      },
+    },
+  };
+});
 
 // Stage 3.12.1: Impact Graph architecture contract invariants.
 
@@ -566,5 +621,448 @@ describe("graph search/stale/evidence filters (3.12.7)", () => {
     expect(out.nodes.map((n) => n.id)).toEqual(["a", "c"]);
     expect(out.edges).toEqual([]);
     expect(out.truncated).toBe(true);
+  });
+});
+
+describe("graph traceability path-finding (3.12.8)", () => {
+  const svc = new GraphProjectionService({
+    assertEntityAccess: async () => undefined,
+  } as never);
+
+  function seedTraceFixture() {
+    const ent = (id: string, type: string, title: string, projectId = "p1") => ({
+      id,
+      workspaceId: "w1",
+      projectId,
+      type,
+      title,
+      status: "ACTIVE",
+      _count: { sourceReferences: 0 },
+    });
+    fakeDb.entities = [
+      ent("a", "TASK", "Implement wiring"),
+      ent("b", "REQUIREMENT", "WhatsApp integration"),
+      ent("c", "DECISION", "Use messaging API"),
+      ent("d", "GOAL", "Grow activation"),
+      ent("e", "INSIGHT", "Lonely insight"),
+      ent("x", "TASK", "Other project task", "p2"),
+    ];
+    const rel = (id: string, sourceId: string, targetId: string, type: string) => ({
+      id,
+      sourceId,
+      targetId,
+      type,
+      verificationStatus: "UNVERIFIED",
+    });
+    fakeDb.relationships = [
+      rel("r1", "a", "b", "IMPLEMENTS"),
+      rel("r2", "b", "c", "SUPPORTED_BY"),
+      rel("r3", "c", "d", "DERIVED_FROM"),
+      rel("r4", "c", "a", "BLOCKS"),
+      rel("r5", "a", "d", "RELATES_TO"),
+    ];
+    fakeDb.sources = [
+      {
+        id: "s1",
+        entityId: "b",
+        sourceLocation: "prd/whatsapp.md",
+        excerpt: "must integrate",
+        verificationStatus: "SUPPORTED",
+      },
+    ];
+  }
+
+  it("finds shortest path, prefers direct edge, carries hop evidence", async () => {
+    seedTraceFixture();
+    const direct = await svc.findTracePath("u", "a", "d", {});
+    expect(direct.found).toBe(true);
+    expect(direct.hops.map((h) => h.entityId)).toEqual(["a", "d"]);
+    expect(direct.hops[1]?.via).toBe("RELATES_TO");
+    expect(direct.hops[1]?.direction).toBe("OUT");
+    const chained = await svc.findTracePath("u", "d", "b", {});
+    expect(chained.hops.map((h) => h.entityId)).toEqual(["d", "a", "b"]);
+    expect(chained.hops.map((h) => h.direction)).toEqual([null, "IN", "OUT"]);
+    const bHop = chained.hops[2];
+    expect(bHop?.evidence.map((e) => e.sourceLocation)).toEqual(["prd/whatsapp.md"]);
+    expect(bHop?.missingEvidence).toBe(false);
+    expect(chained.hops[1]?.missingEvidence).toBe(true);
+    expect(graphTraceResultSchema.parse(chained).found).toBe(true);
+  });
+
+  it("is cycle-safe, terminates on no-path and self-path, honors filters", async () => {
+    seedTraceFixture();
+    const self = await svc.findTracePath("u", "a", "a", {});
+    expect(self.found).toBe(true);
+    expect(self.hops).toHaveLength(1);
+    expect(self.hops[0]?.via).toBeNull();
+    const none = await svc.findTracePath("u", "a", "e", {});
+    expect(none.found).toBe(false);
+    expect(none.hops).toEqual([]);
+    const filtered = await svc.findTracePath("u", "a", "b", { types: ["MEASURES"] });
+    expect(filtered.found).toBe(false);
+    const shallow = await svc.findTracePath("u", "c", "a", { maxDepth: 1 });
+    expect(shallow.found).toBe(true);
+    const tooShallow = await svc.findTracePath("u", "b", "d", { maxDepth: 1 });
+    expect(tooShallow.found).toBe(false);
+  });
+
+  it("rejects cross-project paths", async () => {
+    seedTraceFixture();
+    await expect(svc.findTracePath("u", "a", "x", {})).rejects.toThrow(/different projects/);
+  });
+
+  it("trace result schema validates hops strictly", () => {
+    expect(() =>
+      graphTraceResultSchema.parse({
+        fromId: "a",
+        toId: "b",
+        found: true,
+        hops: [{ entityId: "a" }],
+      }),
+    ).toThrow();
+  });
+
+  it("projectionToFlow marks highlighted trace edges and nodes", () => {
+    const projection = {
+      centerId: null,
+      nodes: [
+        {
+          id: "a",
+          kind: "TASK",
+          title: "A",
+          status: "ACTIVE",
+          depth: 0,
+          stale: false,
+          evidenceCount: 0,
+        },
+        {
+          id: "b",
+          kind: "REQUIREMENT",
+          title: "B",
+          status: "ACTIVE",
+          depth: 1,
+          stale: false,
+          evidenceCount: 1,
+        },
+      ],
+      edges: [
+        {
+          id: "r1",
+          sourceId: "a",
+          targetId: "b",
+          type: "IMPLEMENTS",
+          provenance: "CONFIRMED",
+          verificationStatus: "UNVERIFIED",
+        },
+      ],
+      truncated: false,
+    } as never;
+    const { nodes, edges } = projectionToFlow(projection, {
+      edgeIds: new Set(["r1"]),
+      nodeIds: new Set(["a", "b"]),
+    });
+    expect(edges[0]?.className).toContain("graph-edge-trace");
+    expect(edges[0]?.style?.stroke).toBe("#7c3aed");
+    expect(nodes.map((n) => n.className)).toEqual(["graph-node-trace", "graph-node-trace"]);
+    const plain = projectionToFlow(projection);
+    expect(plain.edges[0]?.className).not.toContain("graph-edge-trace");
+  });
+});
+
+describe("graph dependency analysis (3.12.9)", () => {
+  const node = (id: string, kind: string, title: string, evidenceCount = 0) => ({
+    id,
+    kind,
+    title,
+    status: "ACTIVE",
+    depth: 0,
+    stale: false,
+    evidenceCount,
+  });
+  const edge = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    type: string,
+    verificationStatus = "UNVERIFIED",
+  ) => ({ id, sourceId, targetId, type, provenance: "CONFIRMED", verificationStatus });
+  const projection = (nodes: ReturnType<typeof node>[], edges: ReturnType<typeof edge>[]) => ({
+    centerId: null,
+    nodes,
+    edges,
+    truncated: false,
+  });
+  const byKind = (out: ReturnType<typeof analyzeGraph>, kind: string) =>
+    out.findings.filter((f) => f.kind === kind);
+
+  it("reports seeded blocker chain and critical-path candidate (chain length only)", () => {
+    const out = analyzeGraph(
+      projection(
+        [
+          node("a", "TASK", "Task A"),
+          node("b", "TASK", "Task B"),
+          node("c", "TASK", "Task C"),
+          node("d", "TASK", "Task D"),
+        ],
+        [
+          edge("e1", "a", "b", "BLOCKS"),
+          edge("e2", "b", "c", "BLOCKS"),
+          edge("e3", "a", "d", "DEPENDS_ON"),
+          edge("e4", "d", "c", "DEPENDS_ON"),
+        ],
+      ) as never,
+    );
+    const chains = byKind(out, "BLOCKER_CHAIN");
+    expect(chains).toHaveLength(1);
+    expect(chains[0]?.entityIds).toEqual(["a", "b", "c"]);
+    expect(chains[0]?.metrics?.chainLength).toBe(2);
+    const critical = byKind(out, "CRITICAL_PATH_CANDIDATE");
+    expect(critical).toHaveLength(1);
+    expect(critical[0]?.entityIds).toEqual(["a", "d", "c"]);
+    expect(critical[0]?.message).toContain("no scheduling data");
+    expect(graphAnalysisSchema.parse(out).findings.length).toBe(out.findings.length);
+  });
+
+  it("detects dependency cycles without inventing a critical path through them", () => {
+    const out = analyzeGraph(
+      projection(
+        [node("x", "TASK", "Task X"), node("y", "TASK", "Task Y")],
+        [edge("e1", "x", "y", "DEPENDS_ON"), edge("e2", "y", "x", "DEPENDS_ON")],
+      ) as never,
+    );
+    const cycles = byKind(out, "DEPENDENCY_CYCLE");
+    expect(cycles).toHaveLength(1);
+    expect([...(cycles[0]?.entityIds ?? [])].sort()).toEqual(["x", "y"]);
+    expect(byKind(out, "CRITICAL_PATH_CANDIDATE")).toEqual([]);
+  });
+
+  it("flags orphans, hubs, stale links, and evidence coverage gaps", () => {
+    const out = analyzeGraph(
+      projection(
+        [
+          node("orphan", "INSIGHT", "Lonely insight"),
+          node("hub", "METRIC", "Hub metric"),
+          node("n1", "TASK", "N1"),
+          node("n2", "TASK", "N2"),
+          node("n3", "TASK", "N3"),
+          node("n4", "TASK", "N4"),
+          node("n5", "TASK", "N5"),
+          node("req", "REQUIREMENT", "WhatsApp integration", 0),
+          node("dec", "DECISION", "Use messaging API", 1),
+          node("goal", "GOAL", "Grow activation", 0),
+        ],
+        [
+          edge("h1", "hub", "n1", "REFERENCES"),
+          edge("h2", "hub", "n2", "REFERENCES"),
+          edge("h3", "hub", "n3", "REFERENCES"),
+          edge("h4", "hub", "n4", "REFERENCES"),
+          edge("h5", "hub", "n5", "REFERENCES"),
+          edge("s1", "dec", "goal", "DERIVED_FROM", "STALE"),
+          edge("s2", "req", "dec", "SUPPORTED_BY"),
+        ],
+      ) as never,
+    );
+    expect(byKind(out, "ORPHAN").map((f) => f.entityIds)).toEqual([["orphan"]]);
+    const hubs = byKind(out, "HIGHLY_CONNECTED");
+    expect(hubs.map((f) => f.entityIds)).toEqual([["hub"]]);
+    expect(hubs[0]?.metrics?.degree).toBe(5);
+    const stale = byKind(out, "STALE_LINK");
+    expect(stale).toHaveLength(1);
+    expect(stale[0]?.edgeIds).toEqual(["s1"]);
+    const gaps = byKind(out, "COVERAGE_GAP");
+    expect(gaps.map((f) => f.entityIds)).toEqual([["req"]]);
+  });
+
+  it("sub-threshold healthy graph yields no findings", () => {
+    const out = analyzeGraph(
+      projection(
+        [
+          node("req", "REQUIREMENT", "WhatsApp integration", 1),
+          node("dec", "DECISION", "Use messaging API", 2),
+        ],
+        [edge("e1", "req", "dec", "SUPPORTED_BY", "SUPPORTED")],
+      ) as never,
+    );
+    expect(out.findings).toEqual([]);
+    expect(out.nodeCount).toBe(2);
+  });
+});
+
+describe("graph simulated impact (3.12.10)", () => {
+  const node = (id: string, kind: string, title: string) => ({
+    id,
+    kind,
+    title,
+    status: "ACTIVE",
+    depth: 0,
+    stale: false,
+    evidenceCount: 0,
+  });
+  const edge = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    type: string,
+    verificationStatus = "UNVERIFIED",
+  ) => ({ id, sourceId, targetId, type, provenance: "CONFIRMED", verificationStatus });
+  const fixture = {
+    centerId: "req",
+    nodes: [
+      node("req", "REQUIREMENT", "WhatsApp integration"),
+      node("dec", "DECISION", "Use messaging API"),
+      node("goal", "GOAL", "Grow activation"),
+      node("task", "TASK", "Implement wiring"),
+      node("metric", "METRIC", "Activation rate"),
+      node("iso", "INSIGHT", "Lonely insight"),
+    ],
+    edges: [
+      edge("e1", "req", "dec", "SUPPORTED_BY", "SUPPORTED"),
+      edge("e2", "dec", "goal", "DERIVED_FROM"),
+      edge("e3", "task", "req", "IMPLEMENTS"),
+      edge("e4", "goal", "metric", "MEASURES", "STALE"),
+    ],
+    truncated: false,
+  };
+
+  it("computes transitive affected set with direct/confirmed vs inferred marking", () => {
+    const report = computeImpact(fixture as never, "req", "REMOVE");
+    expect(graphImpactReportSchema.parse(report).summary.total).toBe(4);
+    expect(report.summary).toEqual({ direct: 2, transitive: 2, total: 4 });
+    const byId = new Map(report.affectedNodes.map((n) => [n.entityId, n]));
+    expect(byId.get("dec")).toMatchObject({
+      depth: 1,
+      direct: true,
+      certainty: "CONFIRMED",
+      viaTypes: ["SUPPORTED_BY"],
+    });
+    expect(byId.get("task")).toMatchObject({
+      depth: 1,
+      direct: true,
+      certainty: "INFERRED",
+      viaTypes: ["IMPLEMENTS"],
+    });
+    expect(byId.get("goal")).toMatchObject({
+      depth: 2,
+      direct: false,
+      certainty: "INFERRED",
+      viaTypes: ["SUPPORTED_BY", "DERIVED_FROM"],
+    });
+    expect(byId.get("metric")).toMatchObject({
+      depth: 3,
+      direct: false,
+      certainty: "INFERRED",
+    });
+    expect(report.affectedNodes.filter((n) => n.certainty === "CONFIRMED")).toHaveLength(1);
+    expect(report.staleEdgeIds).toEqual(["e4"]);
+    expect(report.affectedEdgeIds).toEqual(["e1", "e2", "e3", "e4"]);
+    expect(report.affectedNodes.map((n) => n.entityId)).toEqual(["task", "dec", "goal", "metric"]);
+  });
+
+  it("isolated entity affects nothing; UPDATE echoes the same shape", () => {
+    const none = computeImpact(fixture as never, "iso", "UPDATE");
+    expect(none.summary).toEqual({ direct: 0, transitive: 0, total: 0 });
+    expect(none.affectedNodes).toEqual([]);
+    const upd = computeImpact(fixture as never, "req", "UPDATE");
+    expect(upd.changeType).toBe("UPDATE");
+    expect(upd.summary.total).toBe(4);
+  });
+});
+
+describe("graph assistant grounding (3.12.11)", () => {
+  const node = (id: string, kind: string, title: string, evidenceCount = 0) => ({
+    id,
+    kind,
+    title,
+    status: "ACTIVE",
+    depth: 0,
+    stale: false,
+    evidenceCount,
+  });
+  const edge = (id: string, sourceId: string, targetId: string, type: string) => ({
+    id,
+    sourceId,
+    targetId,
+    type,
+    provenance: "CONFIRMED",
+    verificationStatus: "UNVERIFIED",
+  });
+  const fixture = {
+    centerId: "req",
+    nodes: [
+      node("req", "REQUIREMENT", "WhatsApp integration", 1),
+      node("dec", "DECISION", "Use messaging API", 0),
+      node("goal", "GOAL", "Grow activation", 0),
+      node("task", "TASK", "Implement wiring", 0),
+    ],
+    edges: [
+      edge("e1", "req", "dec", "SUPPORTED_BY"),
+      edge("e2", "dec", "goal", "DERIVED_FROM"),
+      edge("e3", "task", "req", "IMPLEMENTS"),
+    ],
+    truncated: false,
+  };
+  const fakeProvider = new TestAiProvider();
+  const svc = new GraphQueryService(
+    {
+      projectNeighborhood: async () => fixture,
+      projectProjectGraph: async () => ({ ...fixture, centerId: null }),
+    } as never,
+    {
+      generateStructured: async (input: never) => fakeProvider.generateStructured(input),
+    } as never,
+  );
+
+  it("answers why-connected with the traced path and grounded citations", async () => {
+    const out = await svc.askGraph(
+      "u",
+      { entityId: "req" },
+      {
+        question: "How is WhatsApp integration connected to Grow activation?",
+      },
+    );
+    expect(out.answer).toContain("Path:");
+    expect(out.nodeIds).toEqual(["req", "dec", "goal"]);
+    expect(out.edgeIds).toEqual(["e1", "e2"]);
+  });
+
+  it("answers dependents and lacking-evidence intents from the subgraph only", async () => {
+    const deps = await svc.askGraph(
+      "u",
+      { entityId: "req" },
+      {
+        question: "What depends on WhatsApp integration?",
+      },
+    );
+    expect(deps.answer).toContain("Implement wiring");
+    expect(deps.nodeIds).toEqual(["req", "task"]);
+    const gaps = await svc.askGraph(
+      "u",
+      { projectId: "p" },
+      {
+        question: "Which entities are lacking evidence?",
+      },
+    );
+    expect(gaps.nodeIds).toEqual(["dec", "goal", "task"]);
+    expect(gaps.answer).toContain("Use messaging API");
+  });
+
+  it("filters hallucinated citation ids produced by the provider", async () => {
+    const rogue = new GraphQueryService(
+      { projectNeighborhood: async () => fixture } as never,
+      {
+        generateStructured: async () => ({
+          data: { answer: "x", nodeIds: ["req", "bogus"], edgeIds: ["nope", "e1"] },
+        }),
+      } as never,
+    );
+    const out = await rogue.askGraph("u", { entityId: "req" }, { question: "anything" });
+    expect(out.nodeIds).toEqual(["req"]);
+    expect(out.edgeIds).toEqual(["e1"]);
+  });
+
+  it("ask/answer schemas validate", () => {
+    expect(graphAskSchema.parse({ question: "  hi  " }).question).toBe("hi");
+    expect(() => graphAskSchema.parse({ question: "   " })).toThrow();
+    expect(() => graphAnswerSchema.parse({ answer: "a", nodeIds: [1], edgeIds: [] })).toThrow();
   });
 });

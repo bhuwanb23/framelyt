@@ -1,4 +1,13 @@
-import type { GraphProjection, ProductEntityType, RelationshipType } from "@onesource/shared";
+import type {
+  GraphAnalysis,
+  GraphAnswer,
+  GraphImpactChangeType,
+  GraphImpactReport,
+  GraphProjection,
+  GraphTraceResult,
+  ProductEntityType,
+  RelationshipType,
+} from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
 // Stage 3.12.3: Impact Graph client (query + expand endpoints).
@@ -45,4 +54,41 @@ export function expandGraphNeighborhood(
   params?: ExpandGraphParams,
 ): Promise<GraphProjection> {
   return apiFetch<GraphProjection>(`/entities/${entityId}/graph/expand${toQuery({ ...params })}`);
+}
+
+/** Stage 3.12.8: shortest evidence-carrying path between two entities. */
+export function getTracePath(fromId: string, toId: string): Promise<GraphTraceResult> {
+  return apiFetch<GraphTraceResult>(`/entities/${fromId}/graph/path${toQuery({ toId })}`);
+}
+
+/** Stage 3.12.9: dependency findings over the project graph. */
+export function getGraphAnalysis(projectId: string): Promise<GraphAnalysis> {
+  return apiFetch<GraphAnalysis>(`/projects/${projectId}/graph/analysis`);
+}
+
+/** Stage 3.12.10: read-only simulated impact report (no writes). */
+export function simulateGraphImpact(
+  entityId: string,
+  changeType: GraphImpactChangeType,
+  maxDepth?: number,
+): Promise<GraphImpactReport> {
+  return apiFetch<GraphImpactReport>(`/entities/${entityId}/graph/impact`, {
+    method: "POST",
+    body: JSON.stringify({ changeType, maxDepth }),
+  });
+}
+
+/** Stage 3.12.11: deterministic graph assistant Q&A (read-only). */
+export function askEntityGraph(entityId: string, question: string): Promise<GraphAnswer> {
+  return apiFetch<GraphAnswer>(`/entities/${entityId}/graph/ask`, {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  });
+}
+
+export function askProjectGraph(projectId: string, question: string): Promise<GraphAnswer> {
+  return apiFetch<GraphAnswer>(`/projects/${projectId}/graph/ask`, {
+    method: "POST",
+    body: JSON.stringify({ question }),
+  });
 }

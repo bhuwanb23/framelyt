@@ -1721,6 +1721,112 @@ export class TestAiProvider implements AiProvider {
         })),
       };
     }
+    // 3.12.11: deterministic graph-assistant answers derived from the
+    // subgraph JSON embedded in the prompt. Citations are subgraph ids by
+    // construction (computed here, then re-validated by the API layer).
+    if (source.includes("GRAPH_ASSISTANT_REQUEST")) {
+      const question = (source.match(/Question: ([^\n]+)/)?.[1] ?? "").trim();
+      type MiniNode = { id: string; title: string; kind: string; evidenceCount: number };
+      type MiniEdge = { id: string; sourceId: string; targetId: string; type: string };
+      let nodes: MiniNode[] = [];
+      let edges: MiniEdge[] = [];
+      let centerId: string | null = null;
+      const jsonStart = source.indexOf("Subgraph JSON: ");
+      if (jsonStart >= 0) {
+        const after = source.slice(jsonStart + "Subgraph JSON: ".length);
+        const jsonText = after.slice(0, after.indexOf("\nReturn JSON"));
+        try {
+          const parsed = JSON.parse(jsonText) as {
+            centerId?: string | null;
+            nodes?: MiniNode[];
+            edges?: MiniEdge[];
+          };
+          if (Array.isArray(parsed.nodes)) nodes = parsed.nodes;
+          if (Array.isArray(parsed.edges)) edges = parsed.edges;
+          centerId = parsed.centerId ?? null;
+        } catch {
+          // Malformed context falls through to the empty-subgraph answer.
+        }
+      }
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      const titleOf = (id: string) => byId.get(id)?.title ?? id;
+      const q = question.toLowerCase();
+      let answer = "";
+      let nodeIds: string[] = [];
+      let edgeIds: string[] = [];
+      const mentioned = nodes.filter((n) => q.includes(n.title.toLowerCase()) || q.includes(n.id));
+      if (/evidence/.test(q)) {
+        const missing = nodes.filter((n) => n.evidenceCount === 0);
+        nodeIds = missing.map((n) => n.id);
+        answer =
+          missing.length > 0
+            ? `These entities have no evidence attached: ${missing.map((n) => n.title).join(", ")}.`
+            : "Every entity in this subgraph has evidence attached.";
+      } else if (/depend/.test(q) && centerId && byId.has(centerId)) {
+        const depEdges = edges.filter((e) => e.targetId === centerId);
+        nodeIds = [centerId, ...depEdges.map((e) => e.sourceId)];
+        edgeIds = depEdges.map((e) => e.id);
+        answer =
+          depEdges.length > 0
+            ? `Depending on "${titleOf(centerId)}": ${depEdges.map((e) => `${titleOf(e.sourceId)} (${e.type})`).join(", ")}.`
+            : `"${titleOf(centerId)}" has no dependents in this subgraph.`;
+      } else if (/connect/.test(q) && mentioned.length >= 2) {
+        const from = mentioned[0]!.id;
+        const to = mentioned[1]!.id;
+        const parent = new Map<string, { via: string; from: string }>();
+        const seen = new Set<string>([from]);
+        const queue: string[] = [from];
+        while (queue.length > 0) {
+          const cur = queue.shift() as string;
+          if (cur === to) break;
+          for (const e of edges) {
+            const other = e.sourceId === cur ? e.targetId : e.targetId === cur ? e.sourceId : null;
+            if (other === null || seen.has(other)) continue;
+            seen.add(other);
+            parent.set(other, { via: e.id, from: cur });
+            queue.push(other);
+          }
+        }
+        if (seen.has(to)) {
+          const pathIds: string[] = [];
+          const pathEdges: string[] = [];
+          let cur: string | undefined = to;
+          while (cur && cur !== from) {
+            pathIds.unshift(cur);
+            const step = parent.get(cur);
+            if (!step) break;
+            pathEdges.unshift(step.via);
+            cur = step.from;
+          }
+          pathIds.unshift(from);
+          nodeIds = pathIds;
+          edgeIds = pathEdges;
+          answer = `Path: ${pathIds.map(titleOf).join(" → ")}.`;
+        } else {
+          nodeIds = [from, to];
+          answer = `"${titleOf(from)}" and "${titleOf(to)}" are not connected in this subgraph.`;
+        }
+      } else {
+        const focus =
+          (centerId && byId.has(centerId) ? byId.get(centerId) : mentioned[0]) ?? nodes[0];
+        if (focus) {
+          const incident = edges.filter((e) => e.sourceId === focus.id || e.targetId === focus.id);
+          const neighborIds = [
+            ...new Set(incident.map((e) => (e.sourceId === focus.id ? e.targetId : e.sourceId))),
+          ];
+          nodeIds = [focus.id, ...neighborIds];
+          edgeIds = incident.map((e) => e.id);
+          answer = `"${focus.title}" (${focus.kind}) connects to ${neighborIds.length} ${neighborIds.length === 1 ? "entity" : "entities"}: ${neighborIds.map(titleOf).join(", ") || "none"}. Subgraph: ${nodes.length} nodes, ${edges.length} relationships.`;
+        } else {
+          answer = "This subgraph is empty.";
+        }
+      }
+      payload = {
+        answer: answer.slice(0, 600),
+        nodeIds: nodeIds.slice(0, 50),
+        edgeIds: edgeIds.slice(0, 50),
+      };
+    }
     const rawText = JSON.stringify(payload);
     const tokens = countApprox(source + rawText);
     return {

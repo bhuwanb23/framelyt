@@ -1,6 +1,21 @@
-import { Inject, Injectable } from "@nestjs/common";
-import type { GraphExpandQuery, GraphProjection, ProjectGraphQuery } from "@onesource/shared";
+import { Inject, Injectable, InternalServerErrorException } from "@nestjs/common";
+import { graphAnswerSchema } from "@onesource/shared";
+import { AiGatewayService } from "../ai/ai.service.js";
+import type {
+  GraphAnalysis,
+  GraphAnswer,
+  GraphAskInput,
+  GraphExpandQuery,
+  GraphImpactReport,
+  GraphSimulateImpactInput,
+  GraphPathHttpQuery,
+  GraphProjection,
+  GraphTraceResult,
+  ProjectGraphQuery,
+} from "@onesource/shared";
 import { GraphProjectionService } from "./graph-projection.service.js";
+import { analyzeGraph } from "./graph-analysis.js";
+import { computeImpact } from "./graph-impact.js";
 
 /**
  * Stage 3.12.3: Graph Query & Retrieval Engine facade.
@@ -13,6 +28,7 @@ import { GraphProjectionService } from "./graph-projection.service.js";
 export class GraphQueryService {
   constructor(
     @Inject(GraphProjectionService) private readonly projection: GraphProjectionService,
+    @Inject(AiGatewayService) private readonly ai: AiGatewayService,
   ) {}
 
   async getProjectGraph(
@@ -59,6 +75,93 @@ export class GraphQueryService {
       edges: full.edges.filter((e) => included.has(e.sourceId) && included.has(e.targetId)),
       truncated: full.truncated || nodes.length !== full.nodes.length,
     };
+  }
+
+  /** Stage 3.12.9: dependency findings over the capped project projection. */
+  async getAnalysis(userId: string, projectId: string): Promise<GraphAnalysis> {
+    const full = await this.projection.projectProjectGraph(userId, projectId);
+    return analyzeGraph(full);
+  }
+
+  /** Stage 3.12.10: simulated impact report (read-only; depth parity with ImpactService.analyse default 3). */
+  async simulateImpact(
+    userId: string,
+    entityId: string,
+    input: GraphSimulateImpactInput,
+  ): Promise<GraphImpactReport> {
+    const full = await this.projection.projectNeighborhood(userId, entityId, {
+      depth: input.maxDepth ?? 3,
+    });
+    return computeImpact(full, entityId, input.changeType);
+  }
+
+  /**
+   * Stage 3.12.11: deterministic graph assistant. The subgraph context rides
+   * in a GRAPH_ASSISTANT_REQUEST prompt to the fake provider (ai-core),
+   * which derives the answer from that JSON; citations are re-validated
+   * against the subgraph id sets before returning. Read-only.
+   */
+  async askGraph(
+    userId: string,
+    scope: { entityId: string } | { projectId: string },
+    input: GraphAskInput,
+  ): Promise<GraphAnswer> {
+    const projection =
+      "entityId" in scope
+        ? await this.projection.projectNeighborhood(userId, scope.entityId, { depth: 5 })
+        : await this.projection.projectProjectGraph(userId, scope.projectId);
+    const context = {
+      centerId: projection.centerId,
+      nodes: projection.nodes.map((n) => ({
+        id: n.id,
+        title: n.title,
+        kind: n.kind,
+        evidenceCount: n.evidenceCount,
+      })),
+      edges: projection.edges.map((e) => ({
+        id: e.id,
+        sourceId: e.sourceId,
+        targetId: e.targetId,
+        type: e.type,
+      })),
+    };
+    const userPrompt = [
+      "GRAPH_ASSISTANT_REQUEST",
+      `Question: ${input.question}`,
+      `Subgraph JSON: ${JSON.stringify(context)}`,
+      "Return JSON only: {answer:string, nodeIds:string[], edgeIds:string[]}. Cite only ids present in the subgraph.",
+    ].join("\n");
+    const result = await this.ai.generateStructured({
+      maxTokens: 1200,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You answer questions about a product impact graph using ONLY the provided subgraph JSON.",
+        },
+        { role: "user", content: userPrompt },
+      ],
+    });
+    const parsed = graphAnswerSchema.safeParse(result.data);
+    if (!parsed.success) {
+      throw new InternalServerErrorException("Graph assistant returned an unusable answer.");
+    }
+    const nodeIdSet = new Set(projection.nodes.map((n) => n.id));
+    const edgeIdSet = new Set(projection.edges.map((e) => e.id));
+    return {
+      answer: parsed.data.answer,
+      nodeIds: parsed.data.nodeIds.filter((id) => nodeIdSet.has(id)),
+      edgeIds: parsed.data.edgeIds.filter((id) => edgeIdSet.has(id)),
+    };
+  }
+
+  /** Stage 3.12.8: shortest evidence-carrying path between two entities. */
+  async getTracePath(
+    userId: string,
+    fromId: string,
+    query: GraphPathHttpQuery,
+  ): Promise<GraphTraceResult> {
+    return this.projection.findTracePath(userId, fromId, query.toId, query);
   }
 
   /** Title-search / staleness / evidence filters; the expansion center is always kept. */

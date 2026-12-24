@@ -133,6 +133,95 @@ export const graphPathSchema = z.object({
 });
 export type GraphPath = z.infer<typeof graphPathSchema>;
 
+// --- Traceability (3.12.8): evidence-carrying path between two entities ----
+export const graphTraceEvidenceRefSchema = z.object({
+  id: z.string(),
+  sourceLocation: z.string(),
+  excerpt: z.string().nullable(),
+  verificationStatus: verificationStatusSchema,
+});
+export type GraphTraceEvidenceRef = z.infer<typeof graphTraceEvidenceRefSchema>;
+
+export const graphTraceHopSchema = z.object({
+  entityId: z.string(),
+  kind: graphNodeKindSchema,
+  title: z.string(),
+  /** Relationship type used to reach this hop; null for the origin. */
+  via: relationshipTypeSchema.nullable(),
+  /** Relationship row id used to reach this hop; null for the origin. */
+  edgeId: z.string().nullable(),
+  /** OUT follows source->target, IN walks target->source backwards; null origin. */
+  direction: z.enum(["OUT", "IN"]).nullable(),
+  /** Source references attached to this entity (capped per hop by the API). */
+  evidence: z.array(graphTraceEvidenceRefSchema),
+  /** True when the hop carries no evidence — a traceability gap marker. */
+  missingEvidence: z.boolean(),
+});
+export type GraphTraceHop = z.infer<typeof graphTraceHopSchema>;
+
+export const graphTraceResultSchema = z.object({
+  fromId: z.string(),
+  toId: z.string(),
+  /** False when no path exists within the depth budget (hops is then empty). */
+  found: z.boolean(),
+  hops: z.array(graphTraceHopSchema),
+});
+export type GraphTraceResult = z.infer<typeof graphTraceResultSchema>;
+
+/** HTTP query shape for GET entities/:id/graph/path (3.12.8). */
+export interface GraphPathHttpQuery {
+  toId: string;
+  types?: RelationshipType[];
+  maxDepth?: number;
+}
+
+export const graphPathTargetQuerySchema = z.string().trim().min(1).max(200);
+
+// --- Dependency analysis (3.12.9) -------------------------------------------
+// Structural findings over a projection. CRITICAL_PATH_CANDIDATE is a chain
+// length observation only: without duration/scheduling data the graph cannot
+// conclude delivery criticality (spec 3.12.9 acceptance gate).
+export const graphFindingKindSchema = z.enum([
+  "BLOCKER_CHAIN",
+  "CRITICAL_PATH_CANDIDATE",
+  "DEPENDENCY_CYCLE",
+  "HIGHLY_CONNECTED",
+  "ORPHAN",
+  "STALE_LINK",
+  "COVERAGE_GAP",
+]);
+export type GraphFindingKind = z.infer<typeof graphFindingKindSchema>;
+
+export const graphFindingSeveritySchema = z.enum(["HIGH", "MEDIUM", "LOW"]);
+export type GraphFindingSeverity = z.infer<typeof graphFindingSeveritySchema>;
+
+export const graphFindingMetricsSchema = z.object({
+  chainLength: z.number().int().min(0).optional(),
+  degree: z.number().int().min(0).optional(),
+  dependents: z.number().int().min(0).optional(),
+});
+export type GraphFindingMetrics = z.infer<typeof graphFindingMetricsSchema>;
+
+export const graphFindingSchema = z.object({
+  kind: graphFindingKindSchema,
+  severity: graphFindingSeveritySchema,
+  entityIds: z.array(z.string()),
+  edgeIds: z.array(z.string()),
+  message: z.string(),
+  metrics: graphFindingMetricsSchema.optional(),
+});
+export type GraphFinding = z.infer<typeof graphFindingSchema>;
+
+export const graphAnalysisSchema = z.object({
+  findings: z.array(graphFindingSchema),
+  nodeCount: z.number().int().min(0),
+  edgeCount: z.number().int().min(0),
+});
+export type GraphAnalysis = z.infer<typeof graphAnalysisSchema>;
+
+/** Degree at/above which a node is reported as a hub/bottleneck candidate. */
+export const GRAPH_HUB_MIN_DEGREE = 5;
+
 export const graphImpactChangeTypeSchema = z.enum(["REMOVE", "UPDATE", "ARCHIVE"]);
 export type GraphImpactChangeType = z.infer<typeof graphImpactChangeTypeSchema>;
 
@@ -151,6 +240,63 @@ export const graphImpactResultSchema = z.object({
   affectedEdgeIds: z.array(z.string()),
 });
 export type GraphImpactResult = z.infer<typeof graphImpactResultSchema>;
+
+// --- Simulated impact report (3.12.10) --------------------------------------
+// Read-only consequence payload mirroring RoadmapImpactPreview shapes
+// (affected items with reasons + stale links). Nothing is written.
+export const graphSimulateImpactSchema = z
+  .object({
+    changeType: graphImpactChangeTypeSchema,
+    maxDepth: z.coerce.number().int().min(1).max(MAX_GRAPH_DEPTH).optional(),
+  })
+  .strict();
+export type GraphSimulateImpactInput = z.infer<typeof graphSimulateImpactSchema>;
+
+export const graphImpactAffectedNodeSchema = z.object({
+  entityId: z.string(),
+  kind: graphNodeKindSchema,
+  title: z.string(),
+  /** Hop distance from the simulated entity (1 = direct neighbor). */
+  depth: z.number().int().min(1),
+  direct: z.boolean(),
+  /** Relationship types along the shortest causal path from the center. */
+  viaTypes: z.array(relationshipTypeSchema),
+  /** CONFIRMED only for direct neighbors reached over a SUPPORTED edge. */
+  certainty: z.enum(["CONFIRMED", "INFERRED"]),
+  reason: z.string(),
+});
+export type GraphImpactAffectedNode = z.infer<typeof graphImpactAffectedNodeSchema>;
+
+export const graphImpactReportSchema = z.object({
+  entityId: z.string(),
+  changeType: graphImpactChangeTypeSchema,
+  affectedNodes: z.array(graphImpactAffectedNodeSchema),
+  affectedEdgeIds: z.array(z.string()),
+  staleEdgeIds: z.array(z.string()),
+  summary: z.object({
+    direct: z.number().int().min(0),
+    transitive: z.number().int().min(0),
+    total: z.number().int().min(0),
+  }),
+});
+export type GraphImpactReport = z.infer<typeof graphImpactReportSchema>;
+
+// --- Graph assistant Q&A (3.12.11) ------------------------------------------
+// Deterministic fake-provider answers grounded in a projected subgraph:
+// citations are node/edge ids from that subgraph, validated server-side.
+export const graphAskSchema = z
+  .object({
+    question: z.string().trim().min(1).max(1000),
+  })
+  .strict();
+export type GraphAskInput = z.infer<typeof graphAskSchema>;
+
+export const graphAnswerSchema = z.object({
+  answer: z.string(),
+  nodeIds: z.array(z.string()),
+  edgeIds: z.array(z.string()),
+});
+export type GraphAnswer = z.infer<typeof graphAnswerSchema>;
 
 export const graphComparisonRequestSchema = z.object({
   actor: graphActorContextSchema,

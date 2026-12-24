@@ -1,4 +1,15 @@
-import { Controller, Get, Inject, Param, Query, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiBearerAuth } from "@nestjs/swagger";
 import {
   graphBoolQuerySchema,
@@ -6,6 +17,11 @@ import {
   graphDirectionSchema,
   graphKindsQuerySchema,
   graphLimitQuerySchema,
+  graphPathTargetQuerySchema,
+  graphAskSchema,
+  graphSimulateImpactSchema,
+  type GraphAskInput,
+  type GraphSimulateImpactInput,
   graphOffsetQuerySchema,
   graphSearchQuerySchema,
   graphTypesQuerySchema,
@@ -73,5 +89,57 @@ export class GraphController {
       stale: stale === undefined ? undefined : stale === "true",
       hasEvidence: hasEvidence === undefined ? undefined : hasEvidence === "true",
     });
+  }
+  @Get("entities/:id/graph/path")
+  @ApiOperation({ summary: "Shortest evidence-carrying trace path between two entities" })
+  tracePath(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Query("toId", new ZodValidationPipe(graphPathTargetQuerySchema)) toId: string,
+    @Query("types", new ZodValidationPipe(graphTypesQuerySchema)) types?: RelationshipType[],
+    @Query("maxDepth", new ZodValidationPipe(graphDepthQuerySchema.optional())) maxDepth?: number,
+  ) {
+    return this.graphQuery.getTracePath(req.user?.id ?? "", id, { toId, types, maxDepth });
+  }
+
+  @Get("projects/:projectId/graph/analysis")
+  @ApiOperation({ summary: "Dependency findings over the project impact graph (3.12.9)" })
+  projectAnalysis(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.graphQuery.getAnalysis(req.user?.id ?? "", projectId);
+  }
+
+  @Post("entities/:id/graph/impact")
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Simulate REMOVE/UPDATE/ARCHIVE impact for an entity (read-only, 3.12.10)",
+  })
+  simulateImpact(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(graphSimulateImpactSchema)) body: GraphSimulateImpactInput,
+  ) {
+    return this.graphQuery.simulateImpact(req.user?.id ?? "", id, body);
+  }
+
+  @Post("entities/:id/graph/ask")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Ask the graph assistant about an entity neighborhood (3.12.11)" })
+  askEntity(
+    @Req() req: AuthedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(graphAskSchema)) body: GraphAskInput,
+  ) {
+    return this.graphQuery.askGraph(req.user?.id ?? "", { entityId: id }, body);
+  }
+
+  @Post("projects/:projectId/graph/ask")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Ask the graph assistant about a whole project graph (3.12.11)" })
+  askProject(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(graphAskSchema)) body: GraphAskInput,
+  ) {
+    return this.graphQuery.askGraph(req.user?.id ?? "", { projectId }, body);
   }
 }

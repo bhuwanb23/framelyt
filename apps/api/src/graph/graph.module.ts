@@ -2,8 +2,10 @@ import { Module } from "@nestjs/common";
 import { GraphController } from "./graph.controller.js";
 import { GraphProjectionService } from "./graph-projection.service.js";
 import { GraphQueryService } from "./graph-query.service.js";
+import { AiModule } from "../ai/ai.module.js";
 
 @Module({
+  imports: [AiModule],
   controllers: [GraphController],
   providers: [GraphProjectionService, GraphQueryService],
   exports: [GraphProjectionService, GraphQueryService],

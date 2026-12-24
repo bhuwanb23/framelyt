@@ -122,11 +122,30 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
     timeout: 10_000,
   });
 
-  // Mode stubs.
+  // Stage 3.12.8: Trace mode finds the recorded path, highlights its edge,
+  // and flags hops without evidence (the seeded fixture attaches none).
   await page.getByTestId("graph-mode-trace").click();
-  await expect(page.getByTestId("graph-trace-placeholder")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("graph-trace-panel")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-trace-from").selectOption(seeded.requirementId);
+  await page.getByTestId("graph-trace-to").selectOption(seeded.decisionId);
+  await page.getByTestId("graph-trace-run").click();
+  await expect(page.getByTestId("graph-trace-hop")).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.locator(".graph-edge-trace")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByTestId("graph-trace-missing").first()).toBeVisible({ timeout: 10_000 });
   await page.getByTestId("graph-mode-analyze").click();
-  await expect(page.getByTestId("graph-analyze-placeholder")).toBeVisible({ timeout: 10_000 });
+  // Stage 3.12.9: Analyze lists coverage gaps for the evidence-less
+  // requirement + decision; node badges propagate; click focuses a node.
+  await expect(page.getByTestId("graph-analyze-panel")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("graph-analyze-finding")).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.getByTestId("graph-node-finding-badge")).toHaveCount(2, { timeout: 15_000 });
+  await page
+    .locator('[data-testid="graph-analyze-finding"][data-finding-kind="COVERAGE_GAP"]')
+    .first()
+    .click();
+  await expect(page.getByTestId("graph-inspector-title")).toContainText(
+    /WhatsApp integration|Use messaging API/,
+    { timeout: 10_000 },
+  );
   await page.getByTestId("graph-mode-explore").click();
   await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
 
@@ -162,4 +181,47 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   });
   await page.getByTestId("graph-reset-view").click();
   await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.7: search narrows to the matching node; stale-only empties the
+  // seeded fixture (no STALE edges); focused subgraph centers on selection.
+  await page.getByTestId("graph-filter-search").fill("integration");
+  await expect(page.getByTestId("graph-node")).toHaveCount(1, { timeout: 15_000 });
+  await page.getByTestId("graph-filter-clear").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+  await page.getByTestId("graph-filter-stale").check();
+  await expect(page.getByTestId("graph-empty")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("graph-filter-clear").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.decisionId}"]`).click();
+  await page.getByTestId("graph-filter-focused").check();
+  await expect(page.getByTestId("graph-counts")).toContainText("centered view", {
+    timeout: 15_000,
+  });
+  await page.getByTestId("graph-filter-focused").uncheck();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.10: simulate REMOVE on the requirement — overlay only,
+  // affected nodes listed, Clear restores the untouched project graph.
+  await page.locator(`[data-testid="graph-node"][data-node-id="${seeded.requirementId}"]`).click();
+  await page.getByTestId("graph-inspector-simulate-run").click();
+  await expect(page.getByTestId("graph-impact-panel")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-impact-node")).toHaveCount(3, { timeout: 15_000 });
+  await page.getByTestId("graph-impact-clear").click();
+  await expect(page.getByTestId("graph-impact-panel")).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 15_000 });
+
+  // Stage 3.12.11: assistant starter question answers with citations;
+  // clicking a citation focuses that node in the inspector.
+  await page.getByTestId("graph-assistant-toggle").click();
+  await expect(page.getByTestId("graph-assistant-panel")).toBeVisible({ timeout: 10_000 });
+  const titleBeforeAsk = (await page.getByTestId("graph-inspector-title").textContent()) ?? "";
+  await page.getByTestId("graph-assistant-starter-why").click();
+  await expect(page.getByTestId("graph-assistant-answer")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("graph-assistant-citation")).toHaveCount(3, { timeout: 15_000 });
+  await page
+    .locator(`[data-testid="graph-assistant-citation"][data-node-id="${seeded.decisionId}"]`)
+    .click();
+  await expect(page.getByTestId("graph-inspector-title")).not.toHaveText(titleBeforeAsk, {
+    timeout: 10_000,
+  });
 });

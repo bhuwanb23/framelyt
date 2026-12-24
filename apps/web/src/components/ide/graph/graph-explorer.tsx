@@ -9,9 +9,27 @@ import {
   type JSX,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import type { GraphNodeDto, GraphProjection, ProductEntityType } from "@onesource/shared";
+import type {
+  GraphNodeDto,
+  GraphAnalysis,
+  GraphAnswer,
+  GraphFinding,
+  GraphImpactChangeType,
+  GraphImpactReport,
+  GraphProjection,
+  GraphTraceResult,
+  ProductEntityType,
+} from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
-import { expandGraphNeighborhood, getProjectGraph } from "@/lib/api/graph";
+import {
+  expandGraphNeighborhood,
+  getGraphAnalysis,
+  getProjectGraph,
+  getTracePath,
+  askEntityGraph,
+  askProjectGraph,
+  simulateGraphImpact,
+} from "@/lib/api/graph";
 import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { projectionToFlow, type GraphFlowEdge, type GraphFlowNode } from "./graph-flow";
@@ -113,6 +131,25 @@ export function GraphExplorer(): JSX.Element {
     const t = setTimeout(() => setDebouncedQ(filterQ.trim()), 300);
     return () => clearTimeout(t);
   }, [filterQ]);
+  const [traceFromId, setTraceFromId] = useState("");
+  const [traceToId, setTraceToId] = useState("");
+  const [traceResult, setTraceResult] = useState<GraphTraceResult | null>(null);
+  const [traceBusy, setTraceBusy] = useState(false);
+  const [traceError, setTraceError] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<GraphAnalysis | null>(null);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [analyzeEdgeIds, setAnalyzeEdgeIds] = useState<string[]>([]);
+  const [simChangeType, setSimChangeType] = useState<GraphImpactChangeType>("REMOVE");
+  const [simReport, setSimReport] = useState<GraphImpactReport | null>(null);
+  const [simBusy, setSimBusy] = useState(false);
+  const [simError, setSimError] = useState<string | null>(null);
+  const [simEdgeIds, setSimEdgeIds] = useState<string[]>([]);
+  const [simNodeIds, setSimNodeIds] = useState<string[]>([]);
+  const [askOpen, setAskOpen] = useState(false);
+  const [askText, setAskText] = useState("");
+  const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const [askAnswer, setAskAnswer] = useState<GraphAnswer | null>(null);
   const [focusStack, setFocusStack] = useState<Array<{ centerId: string | null; label: string }>>(
     [],
   );
@@ -127,7 +164,19 @@ export function GraphExplorer(): JSX.Element {
       setFlowEdges([]);
       return;
     }
-    const { nodes, edges } = projectionToFlow(projection);
+    const traceEdgeIds = new Set(
+      (traceResult?.hops ?? []).map((h) => h.edgeId).filter((id): id is string => !!id),
+    );
+    const traceNodeIds = new Set((traceResult?.hops ?? []).map((h) => h.entityId));
+    for (const id of analyzeEdgeIds) traceEdgeIds.add(id);
+    for (const id of simEdgeIds) traceEdgeIds.add(id);
+    for (const id of simNodeIds) traceNodeIds.add(id);
+    const flaggedNodeIds = new Set((analysis?.findings ?? []).flatMap((f) => f.entityIds));
+    const { nodes, edges } = projectionToFlow(projection, {
+      edgeIds: traceEdgeIds,
+      nodeIds: traceNodeIds,
+      flaggedNodeIds,
+    });
     setFlowEdges(edges);
     let cancelled = false;
     void layoutFlowNodes(nodes, edges).then((positioned) => {
@@ -136,7 +185,7 @@ export function GraphExplorer(): JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [projection]);
+  }, [projection, traceResult, analysis, analyzeEdgeIds, simEdgeIds, simNodeIds]);
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -166,6 +215,88 @@ export function GraphExplorer(): JSX.Element {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const runTrace = useCallback(async () => {
+    if (!traceFromId || !traceToId) return;
+    setTraceBusy(true);
+    setTraceError(null);
+    try {
+      setTraceResult(await getTracePath(traceFromId, traceToId));
+    } catch {
+      setTraceError("Could not trace a path between the selected entities.");
+      setTraceResult(null);
+    } finally {
+      setTraceBusy(false);
+    }
+  }, [traceFromId, traceToId]);
+
+  const loadAnalysis = useCallback(async () => {
+    if (!projectId) return;
+    setAnalyzeError(null);
+    try {
+      setAnalysis(await getGraphAnalysis(projectId));
+    } catch {
+      setAnalyzeError("Could not load dependency analysis for this project.");
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    if (mode === "ANALYZE") void loadAnalysis();
+  }, [mode, loadAnalysis]);
+
+  const focusFinding = useCallback((f: GraphFinding) => {
+    if (f.entityIds[0]) setSelectedId(f.entityIds[0]);
+    setAnalyzeEdgeIds(f.edgeIds);
+  }, []);
+
+  const runSimulation = useCallback(async () => {
+    if (!selectedIdRef.current) return;
+    setSimBusy(true);
+    setSimError(null);
+    try {
+      const report = await simulateGraphImpact(selectedIdRef.current, simChangeType);
+      setSimReport(report);
+      setSimEdgeIds(report.affectedEdgeIds);
+      setSimNodeIds(report.affectedNodes.map((n) => n.entityId));
+    } catch {
+      setSimError("Could not simulate impact for this entity.");
+      setSimReport(null);
+    } finally {
+      setSimBusy(false);
+    }
+  }, [simChangeType]);
+
+  const clearSimulation = useCallback(() => {
+    setSimReport(null);
+    setSimEdgeIds([]);
+    setSimNodeIds([]);
+    setSimError(null);
+  }, []);
+
+  const askQuestion = useCallback(
+    async (question: string) => {
+      const trimmed = question.trim();
+      if (!trimmed) return;
+      setAskBusy(true);
+      setAskError(null);
+      try {
+        const scopeId = selectedIdRef.current;
+        setAskAnswer(
+          scopeId
+            ? await askEntityGraph(scopeId, trimmed)
+            : projectId
+              ? await askProjectGraph(projectId, trimmed)
+              : null,
+        );
+      } catch {
+        setAskError("Could not answer that question about the graph.");
+        setAskAnswer(null);
+      } finally {
+        setAskBusy(false);
+      }
+    },
+    [projectId],
+  );
 
   const focusedPrevRef = useRef(false);
   useEffect(() => {
@@ -323,7 +454,15 @@ export function GraphExplorer(): JSX.Element {
               role="tab"
               aria-selected={mode === m.id}
               data-testid={`graph-mode-${m.id.toLowerCase()}`}
-              onClick={() => setMode(m.id)}
+              onClick={() => {
+                setMode(m.id);
+                if (m.id === "TRACE") {
+                  if (selectedId) setTraceFromId(selectedId);
+                } else {
+                  setTraceResult(null);
+                  setAnalyzeEdgeIds([]);
+                }
+              }}
               className={`rounded border px-2 py-1 text-sm ${
                 mode === m.id
                   ? "bg-neutral-200 font-medium dark:bg-neutral-800"
@@ -348,6 +487,15 @@ export function GraphExplorer(): JSX.Element {
           className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
         >
           Refresh
+        </button>
+        <button
+          type="button"
+          data-testid="graph-assistant-toggle"
+          aria-expanded={askOpen}
+          onClick={() => setAskOpen((v) => !v)}
+          className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        >
+          Ask assistant
         </button>
         {focusStack.length > 0 ? (
           <nav
@@ -466,23 +614,222 @@ export function GraphExplorer(): JSX.Element {
           </button>
         </div>
       ) : null}
+      {askOpen ? (
+        <div
+          data-testid="graph-assistant-panel"
+          className="flex flex-col gap-2 rounded border p-3 text-sm"
+        >
+          <div className="flex flex-wrap items-center gap-1">
+            {selected ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="graph-assistant-starter-why"
+                  onClick={() =>
+                    void askQuestion(`Why is ${selected.title} connected in this graph?`)
+                  }
+                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                >
+                  Why is this connected?
+                </button>
+                <button
+                  type="button"
+                  data-testid="graph-assistant-starter-dependents"
+                  onClick={() => void askQuestion(`What depends on ${selected.title}?`)}
+                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                >
+                  What depends on this?
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              data-testid="graph-assistant-starter-evidence"
+              onClick={() => void askQuestion("Which entities are lacking evidence?")}
+              className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              Lacking evidence
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <input
+              data-testid="graph-assistant-input"
+              value={askText}
+              onChange={(e) => setAskText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void askQuestion(askText);
+              }}
+              placeholder="Ask about this graph…"
+              className="flex-1 rounded border px-2 py-1"
+            />
+            <button
+              type="button"
+              data-testid="graph-assistant-run"
+              disabled={askBusy || !askText.trim()}
+              onClick={() => void askQuestion(askText)}
+              className="rounded border px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            >
+              Ask
+            </button>
+          </div>
+          {askError ? (
+            <p data-testid="graph-assistant-error" className="text-red-600 dark:text-red-400">
+              {askError}
+            </p>
+          ) : null}
+          {askAnswer ? (
+            <div data-testid="graph-assistant-answer">
+              <p>{askAnswer.answer}</p>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {askAnswer.nodeIds.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid="graph-assistant-citation"
+                    data-node-id={id}
+                    onClick={() => setSelectedId(id)}
+                    className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  >
+                    {nodesById.get(id)?.title ?? id}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {mode === "TRACE" ? (
-        <p
-          data-testid="graph-trace-placeholder"
-          className="text-sm"
-          style={{ color: "var(--muted)" }}
-        >
-          Evidence and implementation-path tracing arrives in Stage 3.12.8.
-        </p>
-      ) : mode === "ANALYZE" ? (
-        <p
-          data-testid="graph-analyze-placeholder"
-          className="text-sm"
-          style={{ color: "var(--muted)" }}
-        >
-          Dependency analysis arrives in Stage 3.12.9.
-        </p>
-      ) : loading ? (
+        <div data-testid="graph-trace-panel" className="flex flex-col gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1">
+              From
+              <select
+                data-testid="graph-trace-from"
+                value={traceFromId}
+                onChange={(e) => setTraceFromId(e.target.value)}
+                className="rounded border px-1 py-0.5"
+              >
+                <option value="">Select source</option>
+                {(projection?.nodes ?? []).map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.title} ({n.kind})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-1">
+              To
+              <select
+                data-testid="graph-trace-to"
+                value={traceToId}
+                onChange={(e) => setTraceToId(e.target.value)}
+                className="rounded border px-1 py-0.5"
+              >
+                <option value="">Select target</option>
+                {(projection?.nodes ?? []).map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.title} ({n.kind})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              data-testid="graph-trace-run"
+              disabled={!traceFromId || !traceToId || traceBusy}
+              onClick={() => void runTrace()}
+              className="rounded border px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            >
+              Find path
+            </button>
+          </div>
+          {traceError ? (
+            <p data-testid="graph-trace-error" className="text-red-600 dark:text-red-400">
+              {traceError}
+            </p>
+          ) : null}
+          {traceResult && !traceResult.found ? (
+            <p data-testid="graph-trace-none" style={{ color: "var(--muted)" }}>
+              No recorded path connects the selected entities — traceability is incomplete here.
+            </p>
+          ) : null}
+          {traceResult?.found ? (
+            <ol className="flex flex-col gap-1">
+              {traceResult.hops.map((hop) => (
+                <li key={hop.entityId} data-testid="graph-trace-hop" className="rounded border p-2">
+                  <button
+                    type="button"
+                    className="font-medium hover:underline"
+                    onClick={() => setSelectedId(hop.entityId)}
+                  >
+                    {hop.title} <span style={{ color: "var(--muted)" }}>({hop.kind})</span>
+                  </button>
+                  {hop.via ? (
+                    <span style={{ color: "var(--muted)" }}>
+                      {" "}
+                      via {hop.via} ({hop.direction === "IN" ? "upstream" : "downstream"})
+                    </span>
+                  ) : null}
+                  {hop.missingEvidence ? (
+                    <span
+                      data-testid="graph-trace-missing"
+                      className="ml-2 text-amber-600 dark:text-amber-400"
+                    >
+                      no evidence attached
+                    </span>
+                  ) : (
+                    <ul className="ml-4 list-disc">
+                      {hop.evidence.map((ev) => (
+                        <li key={ev.id} data-testid="graph-trace-evidence">
+                          <span>{ev.sourceLocation}</span>
+                          {ev.excerpt ? (
+                            <span style={{ color: "var(--muted)" }}> — {ev.excerpt}</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </div>
+      ) : null}
+      {mode === "ANALYZE" ? (
+        <div data-testid="graph-analyze-panel" className="flex flex-col gap-2 text-sm">
+          {analyzeError ? (
+            <p data-testid="graph-analyze-error" className="text-red-600 dark:text-red-400">
+              {analyzeError}
+            </p>
+          ) : null}
+          {analysis && analysis.findings.length === 0 ? (
+            <p data-testid="graph-analyze-empty" style={{ color: "var(--muted)" }}>
+              No dependency findings — chains, cycles, hubs, orphans, stale links, and coverage gaps
+              are clear.
+            </p>
+          ) : null}
+          <ul className="flex flex-col gap-1">
+            {(analysis?.findings ?? []).map((f, i) => (
+              <li
+                key={`${f.kind}-${f.entityIds.join(",")}-${i}`}
+                data-testid="graph-analyze-finding"
+                data-finding-kind={f.kind}
+                className="rounded border p-2"
+              >
+                <button
+                  type="button"
+                  className="text-left hover:underline"
+                  onClick={() => focusFinding(f)}
+                >
+                  <span className="font-medium">{f.kind.replaceAll("_", " ")}</span>{" "}
+                  <span style={{ color: "var(--muted)" }}>({f.severity})</span> — {f.message}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {loading ? (
         <p data-testid="graph-loading" className="text-sm" style={{ color: "var(--muted)" }}>
           Loading impact graph…
         </p>
@@ -559,6 +906,86 @@ export function GraphExplorer(): JSX.Element {
                   >
                     Expand around
                   </button>
+                </div>
+                <div className="mt-3 border-t pt-2" data-testid="graph-inspector-simulate">
+                  <p className="font-medium">Simulate change</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    <select
+                      data-testid="graph-inspector-simulate-type"
+                      value={simChangeType}
+                      onChange={(e) => setSimChangeType(e.target.value as GraphImpactChangeType)}
+                      className="rounded border px-1 py-0.5 text-xs"
+                    >
+                      <option value="REMOVE">Remove</option>
+                      <option value="UPDATE">Update</option>
+                      <option value="ARCHIVE">Archive</option>
+                    </select>
+                    <button
+                      type="button"
+                      data-testid="graph-inspector-simulate-run"
+                      disabled={simBusy}
+                      onClick={() => void runSimulation()}
+                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                    >
+                      Simulate
+                    </button>
+                    {simReport ? (
+                      <button
+                        type="button"
+                        data-testid="graph-impact-clear"
+                        onClick={clearSimulation}
+                        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                      >
+                        Clear simulation
+                      </button>
+                    ) : null}
+                  </div>
+                  {simError ? (
+                    <p
+                      data-testid="graph-impact-error"
+                      className="mt-1 text-red-600 dark:text-red-400"
+                    >
+                      {simError}
+                    </p>
+                  ) : null}
+                  {simReport && simReport.entityId === selected.id ? (
+                    <div data-testid="graph-impact-panel" className="mt-2">
+                      <p style={{ color: "var(--muted)" }}>
+                        {simReport.summary.total} affected ({simReport.summary.direct} direct,{" "}
+                        {simReport.summary.transitive} transitive)
+                      </p>
+                      {simReport.affectedNodes.length === 0 ? (
+                        <p data-testid="graph-impact-empty" style={{ color: "var(--muted)" }}>
+                          Nothing else is affected.
+                        </p>
+                      ) : (
+                        <ul className="mt-1 flex flex-col gap-1">
+                          {simReport.affectedNodes.map((n) => (
+                            <li
+                              key={n.entityId}
+                              data-testid="graph-impact-node"
+                              className="rounded border p-1.5"
+                            >
+                              <button
+                                type="button"
+                                className="hover:underline"
+                                onClick={() => setSelectedId(n.entityId)}
+                              >
+                                {n.title}
+                              </button>{" "}
+                              <span style={{ color: "var(--muted)" }}>
+                                ({n.kind} · depth {n.depth} · {n.direct ? "direct" : "transitive"} ·{" "}
+                                {n.certainty})
+                              </span>
+                              <span className="block" style={{ color: "var(--muted)" }}>
+                                {n.reason}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
                 <p className="mt-2 font-medium">Depends on / leads to ({outgoing.length})</p>
                 <ul className="mt-1 flex flex-col gap-1">

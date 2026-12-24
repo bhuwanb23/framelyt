@@ -50,6 +50,14 @@ function NodeChrome({
             STALE
           </span>
         ) : null}
+        {data.flagged ? (
+          <span
+            data-testid="graph-node-finding-badge"
+            className="rounded bg-amber-100 px-1 font-medium text-amber-700 dark:bg-amber-900 dark:text-amber-200"
+          >
+            findings
+          </span>
+        ) : null}
         {specialized ? null : <span>· node</span>}
       </p>
       <Handle type="source" position={Position.Right} />

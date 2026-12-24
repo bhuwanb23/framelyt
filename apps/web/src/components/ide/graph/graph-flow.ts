@@ -13,6 +13,8 @@ export type GraphFlowNodeData = {
   depth: number;
   stale: boolean;
   evidenceCount: number;
+  /** True when dependency analysis flags this node (3.12.9 badge). */
+  flagged?: boolean;
 };
 
 export type GraphFlowNode = Node<GraphFlowNodeData, "product">;
@@ -36,7 +38,14 @@ export const GRAPH_KIND_ACCENTS: Partial<Record<ProductEntityType, string>> = {
   RISK: "#dc2626",
 };
 
-export function projectionToFlow(projection: GraphProjection): {
+export function projectionToFlow(
+  projection: GraphProjection,
+  highlight?: {
+    edgeIds?: ReadonlySet<string>;
+    nodeIds?: ReadonlySet<string>;
+    flaggedNodeIds?: ReadonlySet<string>;
+  },
+): {
   nodes: GraphFlowNode[];
   edges: GraphFlowEdge[];
 } {
@@ -44,6 +53,7 @@ export function projectionToFlow(projection: GraphProjection): {
     id: node.id,
     type: "product",
     position: { x: 0, y: 0 },
+    className: highlight?.nodeIds?.has(node.id) ? "graph-node-trace" : undefined,
     data: {
       title: node.title,
       kind: node.kind,
@@ -51,6 +61,7 @@ export function projectionToFlow(projection: GraphProjection): {
       depth: node.depth,
       stale: node.stale,
       evidenceCount: node.evidenceCount,
+      flagged: highlight?.flaggedNodeIds?.has(node.id) ?? false,
     },
   }));
 
@@ -59,10 +70,11 @@ export function projectionToFlow(projection: GraphProjection): {
     source: edge.sourceId,
     target: edge.targetId,
     label: edge.type,
-    className: `graph-edge-${edge.provenance.toLowerCase()}${edge.verificationStatus === "STALE" ? " graph-edge-stale" : ""}`,
+    className: `graph-edge-${edge.provenance.toLowerCase()}${edge.verificationStatus === "STALE" ? " graph-edge-stale" : ""}${highlight?.edgeIds?.has(edge.id) ? " graph-edge-trace" : ""}`,
     style: {
       ...(edge.provenance === "INFERRED" ? { strokeDasharray: "6 4" } : {}),
       ...(edge.verificationStatus === "STALE" ? { stroke: "#dc2626" } : {}),
+      ...(highlight?.edgeIds?.has(edge.id) ? { stroke: "#7c3aed", strokeWidth: 2.5 } : {}),
     },
     data: {
       type: edge.type,

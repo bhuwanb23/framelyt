@@ -15867,4 +15867,593 @@ describe("API integration", () => {
       [decision.id, metric.id].sort(),
     );
   });
+
+  it("Subphase 3.12.8: graph trace path carries per-hop evidence; cross-project and outsider rejected", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `gt-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "GT Owner");
+    const outsider = await register(`gt-outsider-${stamp}@example.com`, "GT Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `GT WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GT Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const proj2Res = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GT Other Project", status: "ACTIVE" })
+      .expect(201);
+    const otherProjectId = proj2Res.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    async function seed(type: string, title: string, project = projectId) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: project } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const goal = await seed("GOAL", "Grow activation");
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration");
+    const decision = await seed("DECISION", "Use messaging API");
+    const task = await seed("TASK", "Implement wiring");
+    const isolated = await seed("INSIGHT", "Lonely insight");
+    const foreign = await seed("TASK", "Other project task", otherProjectId);
+    await prisma.sourceReference.create({
+      data: {
+        entityId: requirement.id,
+        sourceLocation: "prd/whatsapp.md",
+        excerpt: "integration must ship",
+        createdBy: ownerUser!.id,
+      },
+    });
+    await prisma.sourceReference.create({
+      data: {
+        entityId: decision.id,
+        sourceLocation: "adr/0007-messaging.md",
+        createdBy: ownerUser!.id,
+      },
+    });
+    async function link(sourceId: string, targetId: string, type: string) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, createdBy: ownerUser!.id },
+      });
+    }
+    await link(task.id, requirement.id, "IMPLEMENTS");
+    await link(requirement.id, decision.id, "SUPPORTED_BY");
+    await link(decision.id, goal.id, "DERIVED_FROM");
+    await link(decision.id, task.id, "BLOCKS");
+
+    // Shortest path wins: decision->task BLOCKS is a shortcut (walked IN),
+    // so task->goal is 2 edges despite the longer IMPLEMENTS chain.
+    const traced = await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${goal.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(traced.body.found).toBe(true);
+    expect(traced.body.hops.map((h: { entityId: string }) => h.entityId)).toEqual([
+      task.id,
+      decision.id,
+      goal.id,
+    ]);
+    expect(traced.body.hops.map((h: { via: string | null }) => h.via)).toEqual([
+      null,
+      "BLOCKS",
+      "DERIVED_FROM",
+    ]);
+    expect(traced.body.hops.map((h: { direction: string | null }) => h.direction)).toEqual([
+      null,
+      "IN",
+      "OUT",
+    ]);
+    expect(traced.body.hops[1].evidence[0].sourceLocation).toBe("adr/0007-messaging.md");
+    expect(traced.body.hops[0].missingEvidence).toBe(true);
+    expect(traced.body.hops[2].missingEvidence).toBe(true);
+
+    // Full implementation chain with BLOCKS filtered out by type.
+    const chain = await api()
+      .get(
+        `/api/v1/entities/${task.id}/graph/path?toId=${goal.id}&types=IMPLEMENTS,SUPPORTED_BY,DERIVED_FROM`,
+      )
+      .set("Cookie", owner)
+      .expect(200);
+    expect(chain.body.hops.map((h: { entityId: string }) => h.entityId)).toEqual([
+      task.id,
+      requirement.id,
+      decision.id,
+      goal.id,
+    ]);
+    expect(chain.body.hops.map((h: { via: string | null }) => h.via)).toEqual([
+      null,
+      "IMPLEMENTS",
+      "SUPPORTED_BY",
+      "DERIVED_FROM",
+    ]);
+    expect(chain.body.hops.map((h: { direction: string | null }) => h.direction)).toEqual([
+      null,
+      "OUT",
+      "OUT",
+      "OUT",
+    ]);
+    const reqHop = chain.body.hops[1];
+    expect(reqHop.missingEvidence).toBe(false);
+    expect(reqHop.evidence[0].sourceLocation).toBe("prd/whatsapp.md");
+    expect(chain.body.hops[2].evidence[0].sourceLocation).toBe("adr/0007-messaging.md");
+
+    // Reverse walk records IN for the upstream leg.
+    const reversed = await api()
+      .get(`/api/v1/entities/${goal.id}/graph/path?toId=${task.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(reversed.body.hops.map((h: { entityId: string }) => h.entityId)).toEqual([
+      goal.id,
+      decision.id,
+      task.id,
+    ]);
+    expect(reversed.body.hops.map((h: { direction: string | null }) => h.direction)).toEqual([
+      null,
+      "IN",
+      "OUT",
+    ]);
+
+    // Type filter and depth budget can turn a real path into no-path.
+    const typed = await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${goal.id}&types=MEASURES`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(typed.body.found).toBe(false);
+    expect(typed.body.hops).toEqual([]);
+    const shallow = await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${goal.id}&maxDepth=1`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(shallow.body.found).toBe(false);
+
+    // Self path, disconnected entity, and validation failures.
+    const self = await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${task.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(self.body.found).toBe(true);
+    expect(self.body.hops).toHaveLength(1);
+    const disconnected = await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${isolated.id}`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(disconnected.body.found).toBe(false);
+    expect(disconnected.body.hops).toEqual([]);
+    await api().get(`/api/v1/entities/${task.id}/graph/path`).set("Cookie", owner).expect(400);
+    await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${foreign.id}`)
+      .set("Cookie", owner)
+      .expect(400);
+    await api()
+      .get(`/api/v1/entities/${task.id}/graph/path?toId=${goal.id}`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .get(`/api/v1/entities/nonexistent-id/graph/path?toId=${goal.id}`)
+      .set("Cookie", owner)
+      .expect(404);
+  });
+
+  it("Subphase 3.12.9: dependency analysis reports exact findings; outsider 404; empty project clean", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `ga-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "GA Owner");
+    const outsider = await register(`ga-outsider-${stamp}@example.com`, "GA Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `GA WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GA Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const emptyRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GA Empty", status: "ACTIVE" })
+      .expect(201);
+    const emptyProjectId = emptyRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    // Empty project: authorized empty analysis.
+    const empty = await api()
+      .get(`/api/v1/projects/${emptyProjectId}/graph/analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(empty.body.findings).toEqual([]);
+    expect(empty.body.nodeCount).toBe(0);
+
+    async function seed(type: string, title: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const goal = await seed("GOAL", "Grow activation");
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration");
+    const decision = await seed("DECISION", "Use messaging API");
+    const taskA = await seed("TASK", "Task A");
+    const taskB = await seed("TASK", "Task B");
+    const taskC = await seed("TASK", "Task C");
+    const taskT1 = await seed("TASK", "Task T1");
+    const taskT2 = await seed("TASK", "Task T2");
+    const taskT3 = await seed("TASK", "Task T3");
+    const taskX = await seed("TASK", "Task X");
+    const taskY = await seed("TASK", "Task Y");
+    const hub = await seed("METRIC", "Hub metric");
+    const orphan = await seed("INSIGHT", "Lonely insight");
+    await prisma.sourceReference.create({
+      data: {
+        entityId: requirement.id,
+        sourceLocation: "prd/whatsapp.md",
+        createdBy: ownerUser!.id,
+      },
+    });
+    async function link(
+      sourceId: string,
+      targetId: string,
+      type: string,
+      verificationStatus?: string,
+    ) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, verificationStatus, createdBy: ownerUser!.id },
+      });
+    }
+    await link(taskA.id, taskB.id, "BLOCKS");
+    await link(taskB.id, taskC.id, "BLOCKS");
+    await link(taskT1.id, taskT2.id, "DEPENDS_ON");
+    await link(taskT2.id, taskT3.id, "DEPENDS_ON");
+    await link(taskX.id, taskY.id, "DEPENDS_ON");
+    await link(taskY.id, taskX.id, "DEPENDS_ON");
+    await link(requirement.id, goal.id, "REFERENCES", "STALE");
+    await link(requirement.id, decision.id, "SUPPORTED_BY");
+    await link(hub.id, taskA.id, "REFERENCES");
+    await link(hub.id, taskB.id, "REFERENCES");
+    await link(hub.id, taskC.id, "REFERENCES");
+    await link(hub.id, taskT1.id, "REFERENCES");
+    await link(hub.id, taskT2.id, "REFERENCES");
+
+    const res = await api()
+      .get(`/api/v1/projects/${projectId}/graph/analysis`)
+      .set("Cookie", owner)
+      .expect(200);
+    const byKind = (kind: string) =>
+      (res.body.findings as Array<{ kind: string }>).filter((f) => f.kind === kind);
+    expect(byKind("BLOCKER_CHAIN")).toHaveLength(1);
+    expect(byKind("BLOCKER_CHAIN")[0]?.entityIds).toEqual([taskA.id, taskB.id, taskC.id]);
+    expect(byKind("CRITICAL_PATH_CANDIDATE")).toHaveLength(1);
+    expect(byKind("CRITICAL_PATH_CANDIDATE")[0]?.entityIds).toEqual([
+      taskT1.id,
+      taskT2.id,
+      taskT3.id,
+    ]);
+    expect(byKind("CRITICAL_PATH_CANDIDATE")[0]?.message).toContain("no scheduling data");
+    expect(byKind("DEPENDENCY_CYCLE")).toHaveLength(1);
+    expect([...(byKind("DEPENDENCY_CYCLE")[0]?.entityIds ?? [])].sort()).toEqual(
+      [taskX.id, taskY.id].sort(),
+    );
+    expect(byKind("HIGHLY_CONNECTED").map((f) => f.entityIds)).toEqual([[hub.id]]);
+    expect(byKind("ORPHAN").map((f) => f.entityIds)).toEqual([[orphan.id]]);
+    expect(byKind("STALE_LINK")).toHaveLength(1);
+    expect(byKind("STALE_LINK")[0]?.entityIds).toEqual([requirement.id, goal.id]);
+    expect(byKind("COVERAGE_GAP").map((f) => f.entityIds)).toEqual([[decision.id]]);
+    expect(res.body.findings).toHaveLength(7);
+    expect(res.body.nodeCount).toBe(13);
+    expect(res.body.edgeCount).toBe(13);
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/graph/analysis`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .get(`/api/v1/projects/nonexistent-id/graph/analysis`)
+      .set("Cookie", owner)
+      .expect(404);
+  });
+
+  it("Subphase 3.12.10: simulated REMOVE impact report over WhatsApp scenario; no writes", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `gi-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "GI Owner");
+    const outsider = await register(`gi-outsider-${stamp}@example.com`, "GI Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `GI WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GI Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    async function seed(type: string, title: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration");
+    const decision = await seed("DECISION", "Use messaging API");
+    const goal = await seed("GOAL", "Grow activation");
+    const task = await seed("TASK", "Implement wiring");
+    const metric = await seed("METRIC", "Activation rate");
+    async function link(
+      sourceId: string,
+      targetId: string,
+      type: string,
+      verificationStatus?: string,
+    ) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, verificationStatus, createdBy: ownerUser!.id },
+      });
+    }
+    await link(task.id, requirement.id, "IMPLEMENTS");
+    await link(requirement.id, decision.id, "SUPPORTED_BY", "SUPPORTED");
+    await link(decision.id, goal.id, "DERIVED_FROM");
+    const staleEdge = await link(goal.id, metric.id, "MEASURES", "STALE");
+
+    const relCountBefore = await prisma.relationship.count({
+      where: { sourceId: { in: [requirement.id] } },
+    });
+    const res = await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/impact`)
+      .set("Cookie", owner)
+      .send({ changeType: "REMOVE" })
+      .expect(200);
+    expect(res.body.entityId).toBe(requirement.id);
+    expect(res.body.changeType).toBe("REMOVE");
+    expect(res.body.summary).toEqual({ direct: 2, transitive: 2, total: 4 });
+    const byId = new Map(
+      (res.body.affectedNodes as Array<Record<string, unknown>>).map((n) => [n.entityId, n]),
+    );
+    expect(byId.get(decision.id)).toMatchObject({
+      depth: 1,
+      direct: true,
+      certainty: "CONFIRMED",
+      viaTypes: ["SUPPORTED_BY"],
+    });
+    expect(byId.get(task.id)).toMatchObject({
+      depth: 1,
+      direct: true,
+      certainty: "INFERRED",
+      viaTypes: ["IMPLEMENTS"],
+    });
+    expect(byId.get(goal.id)).toMatchObject({
+      depth: 2,
+      direct: false,
+      certainty: "INFERRED",
+      viaTypes: ["SUPPORTED_BY", "DERIVED_FROM"],
+    });
+    expect(byId.get(metric.id)).toMatchObject({ depth: 3, direct: false, certainty: "INFERRED" });
+    expect(res.body.staleEdgeIds).toEqual([staleEdge.id]);
+    expect(res.body.affectedNodes).toHaveLength(4);
+
+    // Depth budget restricts to direct neighbors.
+    const shallow = await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/impact`)
+      .set("Cookie", owner)
+      .send({ changeType: "UPDATE", maxDepth: 1 })
+      .expect(200);
+    expect(shallow.body.summary).toEqual({ direct: 2, transitive: 0, total: 2 });
+
+    // No writes: relationships and the simulated entity are untouched.
+    const relCountAfter = await prisma.relationship.count({
+      where: { sourceId: { in: [requirement.id] } },
+    });
+    expect(relCountAfter).toBe(relCountBefore);
+    const stillThere = await prisma.productEntity.findUnique({ where: { id: requirement.id } });
+    expect(stillThere?.status).toBe("ACTIVE");
+
+    await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/impact`)
+      .set("Cookie", owner)
+      .send({ changeType: "DELETE" })
+      .expect(400);
+    await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/impact`)
+      .set("Cookie", outsider)
+      .send({ changeType: "REMOVE" })
+      .expect(404);
+    await api()
+      .post(`/api/v1/entities/nonexistent-id/graph/impact`)
+      .set("Cookie", owner)
+      .send({ changeType: "REMOVE" })
+      .expect(404);
+  });
+
+  it("Subphase 3.12.11: graph assistant answers with grounded citations; outsider/unknown rejected", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `gk-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "GK Owner");
+    const outsider = await register(`gk-outsider-${stamp}@example.com`, "GK Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `GK WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GK Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    async function seed(type: string, title: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration");
+    const decision = await seed("DECISION", "Use messaging API");
+    const goal = await seed("GOAL", "Grow activation");
+    const task = await seed("TASK", "Implement wiring");
+    await prisma.sourceReference.create({
+      data: {
+        entityId: requirement.id,
+        sourceLocation: "prd/whatsapp.md",
+        createdBy: ownerUser!.id,
+      },
+    });
+    async function link(sourceId: string, targetId: string, type: string) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, createdBy: ownerUser!.id },
+      });
+    }
+    await link(task.id, requirement.id, "IMPLEMENTS");
+    await link(requirement.id, decision.id, "SUPPORTED_BY");
+    await link(decision.id, goal.id, "DERIVED_FROM");
+
+    // Why-connected: traced path with grounded citations.
+    const why = await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/ask`)
+      .set("Cookie", owner)
+      .send({ question: "How is WhatsApp integration connected to Grow activation?" })
+      .expect(200);
+    expect(why.body.answer).toContain("Path:");
+    expect(why.body.nodeIds).toEqual([requirement.id, decision.id, goal.id]);
+    expect(why.body.edgeIds).toHaveLength(2);
+
+    // Dependents intent against the entity center.
+    const deps = await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/ask`)
+      .set("Cookie", owner)
+      .send({ question: "What depends on WhatsApp integration?" })
+      .expect(200);
+    expect(deps.body.answer).toContain("Implement wiring");
+    expect(deps.body.nodeIds).toContain(task.id);
+
+    // Project-scope lacking-evidence list (requirement has evidence, others not).
+    const gaps = await api()
+      .post(`/api/v1/projects/${projectId}/graph/ask`)
+      .set("Cookie", owner)
+      .send({ question: "Which entities are lacking evidence?" })
+      .expect(200);
+    expect(gaps.body.nodeIds).toContain(decision.id);
+    expect(gaps.body.nodeIds).not.toContain(requirement.id);
+
+    await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/ask`)
+      .set("Cookie", owner)
+      .send({ question: "   " })
+      .expect(400);
+    await api()
+      .post(`/api/v1/entities/${requirement.id}/graph/ask`)
+      .set("Cookie", outsider)
+      .send({ question: "What depends on WhatsApp integration?" })
+      .expect(404);
+    await api()
+      .post(`/api/v1/entities/nonexistent-id/graph/ask`)
+      .set("Cookie", owner)
+      .send({ question: "What depends on anything?" })
+      .expect(404);
+    await api()
+      .post(`/api/v1/projects/${projectId}/graph/ask`)
+      .set("Cookie", outsider)
+      .send({ question: "Which entities are lacking evidence?" })
+      .expect(404);
+  });
 });
