@@ -16456,4 +16456,158 @@ describe("API integration", () => {
       .send({ question: "Which entities are lacking evidence?" })
       .expect(404);
   });
+
+  it("Subphase 3.12.12: suggestions exact set; accept writes via relationships; dismiss writes nothing; outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `gs-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "GS Owner");
+    const outsider = await register(`gs-outsider-${stamp}@example.com`, "GS Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `GS WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "GS Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    async function seed(type: string, title: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        },
+      });
+    }
+    const requirement = await seed("REQUIREMENT", "WhatsApp integration");
+    const decision = await seed("DECISION", "Use messaging API");
+    const goal = await seed("GOAL", "Grow activation");
+    const insight = await seed("INSIGHT", "Customer wants WhatsApp chats");
+    const taskA = await seed("TASK", "Implement WhatsApp integration API");
+    const taskB = await seed("TASK", "Fix login bug");
+    const taskC = await seed("TASK", "Ship WhatsApp integration");
+    const milestone = await seed("MILESTONE", "Beta launch");
+    async function link(
+      sourceId: string,
+      targetId: string,
+      type: string,
+      verificationStatus?: string,
+    ) {
+      return prisma.relationship.create({
+        data: { sourceId, targetId, type, verificationStatus, createdBy: ownerUser!.id },
+      });
+    }
+    await link(taskC.id, requirement.id, "IMPLEMENTS");
+    const staleEdge = await link(decision.id, goal.id, "DERIVED_FROM", "STALE");
+
+    const list = await api()
+      .get(`/api/v1/projects/${projectId}/graph/suggestions`)
+      .set("Cookie", owner)
+      .expect(200);
+    const suggestions = list.body.suggestions as Array<Record<string, unknown>>;
+    const byKind = (k: string) => suggestions.filter((s) => s.kind === k);
+    expect(byKind("UNLINKED_TASK_REQUIREMENT")).toHaveLength(2);
+    expect(byKind("MILESTONE_WITHOUT_TASKS")).toHaveLength(1);
+    expect(byKind("REQUIREMENT_WITHOUT_EVIDENCE")).toHaveLength(1);
+    expect(byKind("REQUIREMENT_WITHOUT_EVIDENCE")[0]).toMatchObject({
+      sourceId: requirement.id,
+      targetId: insight.id,
+      type: "SUPPORTED_BY",
+    });
+    expect(byKind("STALE_LINK")).toHaveLength(1);
+    expect(byKind("STALE_LINK")[0]?.key).toBe(`STALE_LINK:${staleEdge.id}`);
+    expect(suggestions).toHaveLength(5);
+    expect(typeof suggestions[0]?.narration).toBe("string");
+    const taskAKey = suggestions.find(
+      (s) => s.kind === "UNLINKED_TASK_REQUIREMENT" && s.sourceId === taskA.id,
+    )?.key as string;
+    const taskBKey = suggestions.find(
+      (s) => s.kind === "UNLINKED_TASK_REQUIREMENT" && s.sourceId === taskB.id,
+    )?.key as string;
+    expect(taskAKey).toBeTruthy();
+
+    // Dismiss writes nothing.
+    const dismissed = await api()
+      .post(`/api/v1/projects/${projectId}/graph/suggestions/reject`)
+      .set("Cookie", owner)
+      .send({ key: taskBKey })
+      .expect(200);
+    expect(dismissed.body.status).toBe("DISMISSED");
+    expect(
+      await prisma.relationship.count({
+        where: { sourceId: taskB.id, targetId: requirement.id, type: "IMPLEMENTS" },
+      }),
+    ).toBe(0);
+
+    // Accept writes through RelationshipsService exactly once.
+    const relCountBefore = await prisma.relationship.count();
+    const accepted = await api()
+      .post(`/api/v1/projects/${projectId}/graph/suggestions/accept`)
+      .set("Cookie", owner)
+      .send({ key: taskAKey })
+      .expect(200);
+    expect(accepted.body.status).toBe("CREATED");
+    expect(accepted.body.relationship).toMatchObject({
+      sourceId: taskA.id,
+      targetId: requirement.id,
+      type: "IMPLEMENTS",
+    });
+    expect(await prisma.relationship.count()).toBe(relCountBefore + 1);
+    // Suggestion no longer fires after the write (task now implements).
+    await api()
+      .post(`/api/v1/projects/${projectId}/graph/suggestions/accept`)
+      .set("Cookie", owner)
+      .send({ key: taskAKey })
+      .expect(404);
+
+    // Stale-link accept acknowledges without writing.
+    const staleKey = byKind("STALE_LINK")[0]?.key as string;
+    const acked = await api()
+      .post(`/api/v1/projects/${projectId}/graph/suggestions/accept`)
+      .set("Cookie", owner)
+      .send({ key: staleKey })
+      .expect(200);
+    expect(acked.body.status).toBe("ACKNOWLEDGED");
+    expect(acked.body.relationship).toBeNull();
+    expect(await prisma.relationship.count()).toBe(relCountBefore + 1);
+
+    await api()
+      .get(`/api/v1/projects/${projectId}/graph/suggestions`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .post(`/api/v1/projects/${projectId}/graph/suggestions/accept`)
+      .set("Cookie", outsider)
+      .send({ key: taskBKey })
+      .expect(404);
+    await api()
+      .post(`/api/v1/projects/${projectId}/graph/suggestions/accept`)
+      .set("Cookie", owner)
+      .send({ key: "bogus-key" })
+      .expect(404);
+  });
 });

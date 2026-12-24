@@ -3,6 +3,8 @@ import type {
   GraphAnswer,
   GraphImpactChangeType,
   GraphImpactReport,
+  GraphSuggestionDecisionResult,
+  GraphSuggestions,
   GraphProjection,
   GraphTraceResult,
   ProductEntityType,
@@ -91,4 +93,29 @@ export function askProjectGraph(projectId: string, question: string): Promise<Gr
     method: "POST",
     body: JSON.stringify({ question }),
   });
+}
+
+/** Stage 3.12.12: relationship suggestions (accept is the only write path). */
+export function getGraphSuggestions(projectId: string): Promise<GraphSuggestions> {
+  return apiFetch<GraphSuggestions>(`/projects/${projectId}/graph/suggestions`);
+}
+
+export function acceptGraphSuggestion(
+  projectId: string,
+  key: string,
+): Promise<GraphSuggestionDecisionResult> {
+  return apiFetch<GraphSuggestionDecisionResult>(
+    `/projects/${projectId}/graph/suggestions/accept`,
+    { method: "POST", body: JSON.stringify({ key }) },
+  );
+}
+
+export function rejectGraphSuggestion(
+  projectId: string,
+  key: string,
+): Promise<GraphSuggestionDecisionResult> {
+  return apiFetch<GraphSuggestionDecisionResult>(
+    `/projects/${projectId}/graph/suggestions/reject`,
+    { method: "POST", body: JSON.stringify({ key }) },
+  );
 }

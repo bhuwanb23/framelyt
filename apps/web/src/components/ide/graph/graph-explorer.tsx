@@ -13,6 +13,7 @@ import type {
   GraphNodeDto,
   GraphAnalysis,
   GraphAnswer,
+  GraphSuggestion,
   GraphFinding,
   GraphImpactChangeType,
   GraphImpactReport,
@@ -28,6 +29,9 @@ import {
   getTracePath,
   askEntityGraph,
   askProjectGraph,
+  acceptGraphSuggestion,
+  getGraphSuggestions,
+  rejectGraphSuggestion,
   simulateGraphImpact,
 } from "@/lib/api/graph";
 import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
@@ -150,6 +154,9 @@ export function GraphExplorer(): JSX.Element {
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [askAnswer, setAskAnswer] = useState<GraphAnswer | null>(null);
+  const [suggestions, setSuggestions] = useState<GraphSuggestion[] | null>(null);
+  const [suggBusyKey, setSuggBusyKey] = useState<string | null>(null);
+  const [suggError, setSuggError] = useState<string | null>(null);
   const [focusStack, setFocusStack] = useState<Array<{ centerId: string | null; label: string }>>(
     [],
   );
@@ -240,9 +247,23 @@ export function GraphExplorer(): JSX.Element {
     }
   }, [projectId]);
 
+  const loadSuggestions = useCallback(async () => {
+    if (!projectId) return;
+    setSuggError(null);
+    try {
+      const out = await getGraphSuggestions(projectId);
+      setSuggestions(out.suggestions);
+    } catch {
+      setSuggError("Could not load relationship suggestions for this project.");
+    }
+  }, [projectId]);
+
   useEffect(() => {
-    if (mode === "ANALYZE") void loadAnalysis();
-  }, [mode, loadAnalysis]);
+    if (mode === "ANALYZE") {
+      void loadAnalysis();
+      void loadSuggestions();
+    }
+  }, [mode, loadAnalysis, loadSuggestions]);
 
   const focusFinding = useCallback((f: GraphFinding) => {
     if (f.entityIds[0]) setSelectedId(f.entityIds[0]);
@@ -296,6 +317,34 @@ export function GraphExplorer(): JSX.Element {
       }
     },
     [projectId],
+  );
+
+  const decideSuggestion = useCallback(
+    async (suggestion: GraphSuggestion, accept: boolean) => {
+      if (!projectId) return;
+      setSuggBusyKey(suggestion.key);
+      setSuggError(null);
+      try {
+        if (accept) {
+          await acceptGraphSuggestion(projectId, suggestion.key);
+          setSuggestions((cur) => (cur ?? []).filter((s) => s.key !== suggestion.key));
+          await load();
+          void loadSuggestions();
+        } else {
+          await rejectGraphSuggestion(projectId, suggestion.key);
+          setSuggestions((cur) => (cur ?? []).filter((s) => s.key !== suggestion.key));
+        }
+      } catch {
+        setSuggError(
+          accept
+            ? "Could not accept that suggestion (the link may already exist)."
+            : "Could not dismiss that suggestion.",
+        );
+      } finally {
+        setSuggBusyKey(null);
+      }
+    },
+    [projectId, load, loadSuggestions],
   );
 
   const focusedPrevRef = useRef(false);
@@ -827,6 +876,77 @@ export function GraphExplorer(): JSX.Element {
               </li>
             ))}
           </ul>
+          <div data-testid="graph-suggestions" className="mt-2 border-t pt-2">
+            <div className="flex items-center gap-2">
+              <p className="font-medium">Relationship suggestions</p>
+              <button
+                type="button"
+                data-testid="graph-suggestions-refresh"
+                onClick={() => void loadSuggestions()}
+                className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Refresh
+              </button>
+            </div>
+            {suggError ? (
+              <p
+                data-testid="graph-suggestions-error"
+                className="mt-1 text-red-600 dark:text-red-400"
+              >
+                {suggError}
+              </p>
+            ) : null}
+            {suggestions && suggestions.length === 0 ? (
+              <p
+                data-testid="graph-suggestions-empty"
+                className="mt-1"
+                style={{ color: "var(--muted)" }}
+              >
+                No missing links found — traceability coverage looks complete.
+              </p>
+            ) : null}
+            <ul className="mt-1 flex flex-col gap-1">
+              {(suggestions ?? []).map((s) => (
+                <li
+                  key={s.key}
+                  data-testid="graph-suggestion"
+                  data-suggestion-kind={s.kind}
+                  className="rounded border p-2"
+                >
+                  <p>
+                    <span className="font-medium">
+                      {s.sourceTitle} {s.type} {s.targetTitle}
+                    </span>{" "}
+                    <span style={{ color: "var(--muted)" }}>
+                      ({s.kind.replaceAll("_", " ")} · {Math.round(s.confidence * 100)}%)
+                    </span>
+                  </p>
+                  <p style={{ color: "var(--muted)" }}>{s.evidence.join(" ")}</p>
+                  {s.narration ? <p>{s.narration}</p> : null}
+                  <div className="mt-1 flex gap-1">
+                    <button
+                      type="button"
+                      data-testid="graph-suggestion-accept"
+                      disabled={suggBusyKey === s.key}
+                      onClick={() => void decideSuggestion(s, true)}
+                      className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="graph-suggestion-reject"
+                      disabled={suggBusyKey === s.key}
+                      onClick={() => void decideSuggestion(s, false)}
+                      className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       ) : null}
       {loading ? (

@@ -224,4 +224,12 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await expect(page.getByTestId("graph-inspector-title")).not.toHaveText(titleBeforeAsk, {
     timeout: 10_000,
   });
+
+  // Stage 3.12.12: suggestions list the evidence gap; accepting writes the
+  // link through the relationships API and the canvas gains the new edge.
+  await page.getByTestId("graph-mode-analyze").click();
+  await expect(page.getByTestId("graph-suggestion")).toHaveCount(1, { timeout: 20_000 });
+  await page.getByTestId("graph-suggestion-accept").first().click();
+  await expect(page.getByTestId("graph-suggestion")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("graph-edge")).toHaveCount(4, { timeout: 20_000 });
 });

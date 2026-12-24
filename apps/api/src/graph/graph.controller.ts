@@ -19,8 +19,10 @@ import {
   graphLimitQuerySchema,
   graphPathTargetQuerySchema,
   graphAskSchema,
+  graphSuggestionDecisionSchema,
   graphSimulateImpactSchema,
   type GraphAskInput,
+  type GraphSuggestionDecisionInput,
   type GraphSimulateImpactInput,
   graphOffsetQuerySchema,
   graphSearchQuerySchema,
@@ -141,5 +143,33 @@ export class GraphController {
     @Body(new ZodValidationPipe(graphAskSchema)) body: GraphAskInput,
   ) {
     return this.graphQuery.askGraph(req.user?.id ?? "", { projectId }, body);
+  }
+
+  @Get("projects/:projectId/graph/suggestions")
+  @ApiOperation({ summary: "Deterministic relationship suggestions for a project (3.12.12)" })
+  projectSuggestions(@Req() req: AuthedRequest, @Param("projectId") projectId: string) {
+    return this.graphQuery.getSuggestions(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:projectId/graph/suggestions/accept")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Accept a suggestion — the only write path, via RelationshipsService" })
+  acceptSuggestion(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(graphSuggestionDecisionSchema)) body: GraphSuggestionDecisionInput,
+  ) {
+    return this.graphQuery.acceptSuggestion(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:projectId/graph/suggestions/reject")
+  @HttpCode(200)
+  @ApiOperation({ summary: "Dismiss a suggestion (stateless, no writes)" })
+  rejectSuggestion(
+    @Req() req: AuthedRequest,
+    @Param("projectId") projectId: string,
+    @Body(new ZodValidationPipe(graphSuggestionDecisionSchema)) body: GraphSuggestionDecisionInput,
+  ) {
+    return this.graphQuery.rejectSuggestion(req.user?.id ?? "", projectId, body);
   }
 }

@@ -31,6 +31,7 @@ import { GraphProjectionService } from "./graph/graph-projection.service.js";
 import { GraphQueryService } from "./graph/graph-query.service.js";
 import { analyzeGraph } from "./graph/graph-analysis.js";
 import { computeImpact } from "./graph/graph-impact.js";
+import { computeSuggestions } from "./graph/graph-suggestions.js";
 import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
 import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
 import {
@@ -1064,5 +1065,131 @@ describe("graph assistant grounding (3.12.11)", () => {
     expect(graphAskSchema.parse({ question: "  hi  " }).question).toBe("hi");
     expect(() => graphAskSchema.parse({ question: "   " })).toThrow();
     expect(() => graphAnswerSchema.parse({ answer: "a", nodeIds: [1], edgeIds: [] })).toThrow();
+  });
+});
+
+describe("graph relationship suggestions (3.12.12)", () => {
+  const node = (id: string, kind: string, title: string, evidenceCount = 0) => ({
+    id,
+    kind,
+    title,
+    status: "ACTIVE",
+    depth: 0,
+    stale: false,
+    evidenceCount,
+  });
+  const edge = (
+    id: string,
+    sourceId: string,
+    targetId: string,
+    type: string,
+    verificationStatus = "UNVERIFIED",
+  ) => ({ id, sourceId, targetId, type, provenance: "CONFIRMED", verificationStatus });
+  const fixture = {
+    centerId: null,
+    nodes: [
+      node("req", "REQUIREMENT", "WhatsApp integration", 0),
+      node("dec", "DECISION", "Use messaging API", 0),
+      node("goal", "GOAL", "Grow activation", 0),
+      node("insight", "INSIGHT", "Customer wants WhatsApp chats", 0),
+      node("taskA", "TASK", "Implement WhatsApp integration API", 0),
+      node("taskB", "TASK", "Fix login bug", 0),
+      node("taskC", "TASK", "Ship WhatsApp integration", 0),
+      node("milestone", "MILESTONE", "Beta launch", 0),
+    ],
+    edges: [
+      edge("e1", "taskC", "req", "IMPLEMENTS"),
+      edge("e2", "dec", "goal", "DERIVED_FROM", "STALE"),
+    ],
+    truncated: false,
+  };
+
+  it("each rule fires exactly once on seeded gaps, no duplicates", () => {
+    const out = computeSuggestions(fixture as never);
+    expect(new Set(out.map((s) => s.key)).size).toBe(out.length);
+    const byKind = (k: string) => out.filter((s) => s.kind === k);
+    expect(
+      byKind("UNLINKED_TASK_REQUIREMENT")
+        .map((s) => s.sourceId)
+        .sort(),
+    ).toEqual(["taskA", "taskB"]);
+    const taskA = out.find((s) => s.sourceId === "taskA") as never;
+    expect(taskA.targetId).toBe("req");
+    expect(taskA.type).toBe("IMPLEMENTS");
+    expect(taskA.confidence).toBeCloseTo(0.85);
+    expect(byKind("MILESTONE_WITHOUT_TASKS")).toHaveLength(1);
+    expect(byKind("MILESTONE_WITHOUT_TASKS")[0]?.targetId).toBe("milestone");
+    const evidenceSuggestion = byKind("REQUIREMENT_WITHOUT_EVIDENCE");
+    expect(evidenceSuggestion).toHaveLength(1);
+    expect(evidenceSuggestion[0]).toMatchObject({
+      sourceId: "req",
+      targetId: "insight",
+      type: "SUPPORTED_BY",
+    });
+    const stale = byKind("STALE_LINK");
+    expect(stale).toHaveLength(1);
+    expect(stale[0]?.key).toBe("STALE_LINK:e2");
+    expect(out).toHaveLength(5);
+    for (const s of out) {
+      expect(s.confidence).toBeGreaterThan(0);
+      expect(s.confidence).toBeLessThanOrEqual(1);
+      expect(s.evidence.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("healthy graph yields no suggestions", () => {
+    const healthy = {
+      centerId: null,
+      nodes: [
+        node("req", "REQUIREMENT", "WhatsApp integration", 1),
+        node("taskC", "TASK", "Ship WhatsApp integration", 0),
+        node("milestone", "MILESTONE", "Beta launch", 0),
+      ],
+      edges: [
+        edge("e1", "taskC", "req", "IMPLEMENTS"),
+        edge("e2", "taskC", "milestone", "RELATES_TO"),
+      ],
+      truncated: false,
+    };
+    expect(computeSuggestions(healthy as never)).toEqual([]);
+  });
+
+  it("narration merges by key; accept writes once via relationships; stale accept writes nothing", async () => {
+    const calls: Array<{ userId: string; sourceId: string; input: unknown }> = [];
+    const fakeProvider = new TestAiProvider();
+    const svc = new GraphQueryService(
+      { projectProjectGraph: async () => fixture } as never,
+      {
+        generateStructured: async (input: never) => fakeProvider.generateStructured(input),
+      } as never,
+      {
+        createRelationship: async (userId: string, sourceId: string, input: unknown) => {
+          calls.push({ userId, sourceId, input });
+          return { id: "rel-1" };
+        },
+      } as never,
+    );
+    const { suggestions } = await svc.getSuggestions("u", "p");
+    const taskASuggestion = suggestions.find(
+      (s) => s.kind === "UNLINKED_TASK_REQUIREMENT" && s.sourceId === "taskA",
+    );
+    expect(taskASuggestion?.narration).toContain("Suggested IMPLEMENTS");
+
+    const accepted = await svc.acceptSuggestion("u", "p", { key: taskASuggestion!.key });
+    expect(accepted.status).toBe("CREATED");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.sourceId).toBe("taskA");
+    expect(calls[0]?.input).toMatchObject({ targetId: "req", type: "IMPLEMENTS" });
+
+    const staleKey = suggestions.find((s) => s.kind === "STALE_LINK")!.key;
+    const acked = await svc.acceptSuggestion("u", "p", { key: staleKey });
+    expect(acked.status).toBe("ACKNOWLEDGED");
+    expect(acked.relationship).toBeNull();
+    expect(calls).toHaveLength(1);
+
+    await expect(svc.rejectSuggestion("u", "p", { key: "nope" })).rejects.toThrow(/not found/);
+    const dismissed = await svc.rejectSuggestion("u", "p", { key: taskASuggestion!.key });
+    expect(dismissed.status).toBe("DISMISSED");
+    expect(calls).toHaveLength(1);
   });
 });

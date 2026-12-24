@@ -7,6 +7,7 @@ import {
   type ProductEntityType,
 } from "../product-brain.js";
 import {
+  relationshipDtoSchema,
   relationshipTypeSchema,
   type RelationshipDto,
   type RelationshipType,
@@ -297,6 +298,55 @@ export const graphAnswerSchema = z.object({
   edgeIds: z.array(z.string()),
 });
 export type GraphAnswer = z.infer<typeof graphAnswerSchema>;
+
+// --- Relationship suggestions (3.12.12) --------------------------------------
+// Deterministic missing-link proposals with evidence + confidence. Nothing
+// is written until a suggestion is explicitly accepted (and then only via
+// RelationshipsService); dismissing never writes.
+export const graphSuggestionKindSchema = z.enum([
+  "UNLINKED_TASK_REQUIREMENT",
+  "MILESTONE_WITHOUT_TASKS",
+  "REQUIREMENT_WITHOUT_EVIDENCE",
+  "STALE_LINK",
+]);
+export type GraphSuggestionKind = z.infer<typeof graphSuggestionKindSchema>;
+
+export const graphSuggestionSchema = z.object({
+  /** Stable recomputation key: kind:sourceId>targetId:type (STALE_LINK: kind:edgeId). */
+  key: z.string(),
+  kind: graphSuggestionKindSchema,
+  sourceId: z.string(),
+  sourceTitle: z.string(),
+  sourceKind: graphNodeKindSchema,
+  targetId: z.string(),
+  targetTitle: z.string(),
+  targetKind: graphNodeKindSchema,
+  type: relationshipTypeSchema,
+  confidence: z.number().min(0).max(1),
+  evidence: z.array(z.string()),
+  /** Fake-provider narration merged by the API; null when narration unavailable. */
+  narration: z.string().nullable(),
+});
+export type GraphSuggestion = z.infer<typeof graphSuggestionSchema>;
+
+export const graphSuggestionsSchema = z.object({
+  suggestions: z.array(graphSuggestionSchema),
+});
+export type GraphSuggestions = z.infer<typeof graphSuggestionsSchema>;
+
+export const graphSuggestionDecisionSchema = z
+  .object({
+    key: z.string().trim().min(1).max(500),
+  })
+  .strict();
+export type GraphSuggestionDecisionInput = z.infer<typeof graphSuggestionDecisionSchema>;
+
+export const graphSuggestionDecisionResultSchema = z.object({
+  status: z.enum(["CREATED", "ACKNOWLEDGED", "DISMISSED"]),
+  key: z.string(),
+  relationship: relationshipDtoSchema.nullable(),
+});
+export type GraphSuggestionDecisionResult = z.infer<typeof graphSuggestionDecisionResultSchema>;
 
 export const graphComparisonRequestSchema = z.object({
   actor: graphActorContextSchema,

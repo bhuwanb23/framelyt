@@ -1,9 +1,19 @@
-import { Inject, Injectable, InternalServerErrorException } from "@nestjs/common";
+import {
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from "@nestjs/common";
 import { graphAnswerSchema } from "@onesource/shared";
+import { z } from "zod";
 import { AiGatewayService } from "../ai/ai.service.js";
+import { RelationshipsService } from "../relationships/relationships.service.js";
 import type {
   GraphAnalysis,
   GraphAnswer,
+  GraphSuggestionDecisionInput,
+  GraphSuggestionDecisionResult,
+  GraphSuggestions,
   GraphAskInput,
   GraphExpandQuery,
   GraphImpactReport,
@@ -16,6 +26,7 @@ import type {
 import { GraphProjectionService } from "./graph-projection.service.js";
 import { analyzeGraph } from "./graph-analysis.js";
 import { computeImpact } from "./graph-impact.js";
+import { computeSuggestions } from "./graph-suggestions.js";
 
 /**
  * Stage 3.12.3: Graph Query & Retrieval Engine facade.
@@ -29,6 +40,7 @@ export class GraphQueryService {
   constructor(
     @Inject(GraphProjectionService) private readonly projection: GraphProjectionService,
     @Inject(AiGatewayService) private readonly ai: AiGatewayService,
+    @Inject(RelationshipsService) private readonly relationships: RelationshipsService,
   ) {}
 
   async getProjectGraph(
@@ -153,6 +165,82 @@ export class GraphQueryService {
       nodeIds: parsed.data.nodeIds.filter((id) => nodeIdSet.has(id)),
       edgeIds: parsed.data.edgeIds.filter((id) => edgeIdSet.has(id)),
     };
+  }
+
+  /**
+   * Stage 3.12.12: deterministic suggestions from the rule engine, phrased
+   * by the fake provider (RELATIONSHIP_SUGGESTION_REQUEST). Narration is
+   * best-effort: provider failure leaves narration null, suggestions stand.
+   */
+  async getSuggestions(userId: string, projectId: string): Promise<GraphSuggestions> {
+    const full = await this.projection.projectProjectGraph(userId, projectId);
+    const base = computeSuggestions(full);
+    if (base.length === 0) return { suggestions: [] };
+    const narrations = new Map<string, string>();
+    try {
+      const userPrompt = [
+        "RELATIONSHIP_SUGGESTION_REQUEST",
+        `Suggestions JSON: ${JSON.stringify({ suggestions: base })}`,
+        "Return JSON only: {narrations:{key:string,text:string}[]}.",
+      ].join("\n");
+      const result = await this.ai.generateStructured({
+        maxTokens: 1600,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You phrase relationship suggestions for a product graph. Never invent new suggestions.",
+          },
+          { role: "user", content: userPrompt },
+        ],
+      });
+      const parsed = z
+        .object({ narrations: z.array(z.object({ key: z.string(), text: z.string() })) })
+        .safeParse(result.data);
+      if (parsed.success) {
+        for (const n of parsed.data.narrations) narrations.set(n.key, n.text);
+      }
+    } catch {
+      // Narration is optional decoration; rule findings remain authoritative.
+    }
+    return {
+      suggestions: base.map((s) => ({ ...s, narration: narrations.get(s.key) ?? null })),
+    };
+  }
+
+  /** Accept = the ONLY write path: delegates to RelationshipsService rules. */
+  async acceptSuggestion(
+    userId: string,
+    projectId: string,
+    input: GraphSuggestionDecisionInput,
+  ): Promise<GraphSuggestionDecisionResult> {
+    const { suggestions } = await this.getSuggestions(userId, projectId);
+    const found = suggestions.find((s) => s.key === input.key);
+    if (!found) throw new NotFoundException("Suggestion not found.");
+    if (found.kind === "STALE_LINK") {
+      return { status: "ACKNOWLEDGED", key: found.key, relationship: null };
+    }
+    const relationship = await this.relationships.createRelationship(userId, found.sourceId, {
+      targetId: found.targetId,
+      type: found.type,
+      verificationStatus: "UNVERIFIED",
+      explanation: `Accepted from graph suggestion ${found.kind}: ${found.evidence[0] ?? ""}`,
+      reason: "graph-suggestion-accept",
+    });
+    return { status: "CREATED", key: found.key, relationship };
+  }
+
+  /** Dismissal is stateless (no writes, nothing persisted). */
+  async rejectSuggestion(
+    userId: string,
+    projectId: string,
+    input: GraphSuggestionDecisionInput,
+  ): Promise<GraphSuggestionDecisionResult> {
+    const { suggestions } = await this.getSuggestions(userId, projectId);
+    if (!suggestions.some((s) => s.key === input.key)) {
+      throw new NotFoundException("Suggestion not found.");
+    }
+    return { status: "DISMISSED", key: input.key, relationship: null };
   }
 
   /** Stage 3.12.8: shortest evidence-carrying path between two entities. */

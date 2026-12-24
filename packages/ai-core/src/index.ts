@@ -1827,6 +1827,36 @@ export class TestAiProvider implements AiProvider {
         edgeIds: edgeIds.slice(0, 50),
       };
     }
+    // 3.12.12: deterministic narration for relationship suggestions computed
+    // by the API rule engine and embedded in the prompt as JSON. The fake
+    // provider only phrases the suggestion; it never invents new ones.
+    if (source.includes("RELATIONSHIP_SUGGESTION_REQUEST")) {
+      type MiniSuggestion = {
+        key?: string;
+        sourceTitle?: string;
+        targetTitle?: string;
+        type?: string;
+        evidence?: string[];
+      };
+      let items: MiniSuggestion[] = [];
+      const jsonStart = source.indexOf("Suggestions JSON: ");
+      if (jsonStart >= 0) {
+        const after = source.slice(jsonStart + "Suggestions JSON: ".length);
+        const jsonText = after.slice(0, after.indexOf("\nReturn JSON"));
+        try {
+          const parsed = JSON.parse(jsonText) as { suggestions?: MiniSuggestion[] };
+          if (Array.isArray(parsed.suggestions)) items = parsed.suggestions;
+        } catch {
+          // Malformed context yields empty narration (API falls back to null).
+        }
+      }
+      payload = {
+        narrations: items.slice(0, 50).map((s) => ({
+          key: s.key ?? "",
+          text: `Suggested ${s.type ?? "link"}: "${s.sourceTitle ?? "?"}" -> "${s.targetTitle ?? "?"}". ${s.evidence?.[0] ?? ""}`.trim(),
+        })),
+      };
+    }
     const rawText = JSON.stringify(payload);
     const tokens = countApprox(source + rawText);
     return {
