@@ -1,22 +1,29 @@
 {
   "mcpServers": {
     "serena": {
-      "command": "serena",
+      "type": "stdio",
+      "command": "C:\\Users\\Bhuwan\\.local\\bin\\serena.exe",
       "args": [
         "start-mcp-server",
         "--context",
-        "claude-code",
+        "ide",
         "--project",
         "D:/projects/software/framelyt",
         "--enable-web-dashboard",
+        "false",
+        "--open-web-dashboard",
         "false",
         "--enable-gui-log-window",
         "false"
       ]
     },
     "headroom": {
-      "command": "headroom",
-      "args": ["mcp", "serve"]
+      "type": "stdio",
+      "command": "C:\\Users\\Bhuwan\\.local\\bin\\headroom.exe",
+      "args": ["mcp", "serve", "--proxy-url", "http://127.0.0.1:8787"],
+      "env": {
+        "HEADROOM_OFFLINE": "1"
+      }
     }
   }
 }

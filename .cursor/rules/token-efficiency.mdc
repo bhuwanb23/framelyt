@@ -67,3 +67,22 @@ not fix the detection-chain hang on this machine, so do not gate work
 on Headroom compress — bounded detached-log slices remain the
 substitute for bulk outputs, and MCP `headroom_stats` remains the
 activation/usage record (63 in / 63 out / 0 saved at last check).
+
+**CORRECTION (same day, 2026-12-24, later): Headroom 0.46.0 works.**
+The hang above was version 0.25.0 — which this machine's PATH resolves
+first (`Python313\Scripts\headroom.exe`), while the healthy 0.46.0 was
+already installed at `C:\Users\Bhuwan\.local\bin\headroom.exe` (uv tool).
+With the absolute 0.46 binary + `HEADROOM_OFFLINE=1`: in-process gate
+(`brag-output/work/headroom-046-gate.py`) — structured JSON tool message
+63,009 → 28,933 tokens (34,076 saved, 1.3s), multi-message 63,040 →
+28,964 (3.9s), raw 240k log text completes in 3.4s with 0 saved
+(protected class, by design — compress structured messages/JSON, not
+raw logs). MCP server (respawned from merged user config as
+`user-headroom`): `headroom_compress` on a JSON blob saved 303/757
+tokens (40%, `router:smart_crusher:0.41`) with retrievable hash;
+`headroom_stats` works (proxy-unreachable warning is cosmetic/expected
+for stdio). Both `mcp.json` files now point at the absolute 0.46 binary
+with `HEADROOM_OFFLINE=1` (backups `*.bak-20261224`); live namespaces
+on this machine are `user-serena` / `user-headroom`. Default: use
+`headroom_compress` for structured JSON/message-shaped bulk content;
+raw logs still go through bounded detached-log slices (or RTK).
