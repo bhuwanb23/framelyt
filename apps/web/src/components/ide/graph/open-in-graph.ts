@@ -24,9 +24,24 @@ export function graphFocusDetail(
   return trimmed ? { entityId, from: trimmed } : { entityId };
 }
 
+/**
+ * 3.12.20 fix for a 3.12.4 handoff flaw: section tabs unmount while inactive
+ * (editor-area renders only the active non-artifact tab), so a synchronous
+ * CustomEvent dispatched as the Graph tab opens is lost. The detail is
+ * stashed here and consumed by the explorer on mount (and cleared when the
+ * live event handles it while mounted).
+ */
+let pendingFocus: { entityId: string; from?: string } | null = null;
+
+export function takePendingGraphFocus(): { entityId: string; from?: string } | null {
+  const pending = pendingFocus;
+  pendingFocus = null;
+  return pending;
+}
+
 export function openEntityInGraph(ide: OpenGraphIde, entityId: string, from?: string): void {
+  const detail = graphFocusDetail(entityId, from);
+  pendingFocus = detail;
   ide.openTab({ kind: "section", id: "section:Graph", title: "Graph", projectId: ide.projectId });
-  window.dispatchEvent(
-    new CustomEvent(GRAPH_FOCUS_EVENT, { detail: graphFocusDetail(entityId, from) }),
-  );
+  window.dispatchEvent(new CustomEvent(GRAPH_FOCUS_EVENT, { detail }));
 }

@@ -17767,4 +17767,239 @@ describe("API integration", () => {
       .set("Cookie", outsider)
       .expect(404);
   });
+
+  it("Subphase 3.12.23: outsider-leak sweep over every graph endpoint + projection-cache invalidation", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const ownerEmail = `sweep-owner-${stamp}@example.com`;
+    const owner = await register(ownerEmail, "SWEEP Owner");
+    const outsider = await register(`sweep-outsider-${stamp}@example.com`, "SWEEP Outsider");
+    const ws = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", owner)
+      .send({ name: `SWEEP WS ${stamp}` })
+      .expect(201);
+    const workspaceId = ws.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", owner)
+      .send({ name: "SWEEP Project", status: "ACTIVE" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    expect(ownerUser).not.toBeNull();
+
+    async function seed(type: string, title: string) {
+      return prisma.productEntity.create({
+        data: {
+          workspace: { connect: { id: workspaceId } },
+          project: { connect: { id: projectId } },
+          type,
+          title,
+          status: "ACTIVE",
+          payloadJson: "{}",
+          creator: { connect: { id: ownerUser!.id } },
+          updater: { connect: { id: ownerUser!.id } },
+        } as never,
+      });
+    }
+    const req = await seed("REQUIREMENT", "SWEEP-SECRET-TITLE requirement");
+    const dec = await seed("DECISION", "SWEEP-SECRET-TITLE decision");
+    await prisma.relationship.create({
+      data: {
+        sourceId: req.id,
+        targetId: dec.id,
+        type: "SUPPORTED_BY",
+        verificationStatus: "UNVERIFIED",
+        createdBy: ownerUser!.id,
+      } as never,
+    });
+
+    // Owner sanity: seeded graph visible; second read hits the 3.12.23 cache.
+    const firstRead = await api()
+      .get(`/api/v1/projects/${projectId}/graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(JSON.stringify(firstRead.body)).toContain("SWEEP-SECRET-TITLE requirement");
+    const secondRead = await api()
+      .get(`/api/v1/projects/${projectId}/graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(secondRead.body).toEqual(firstRead.body);
+
+    // Owner creates a real proposal so lifecycle routes have a target id.
+    const proposal = await api()
+      .post(`/api/v1/projects/${projectId}/graph/change-proposals`)
+      .set("Cookie", owner)
+      .send({ entityId: req.id, title: "Sweep rename" })
+      .expect(201);
+    const proposalId = proposal.body.id as string;
+
+    const nowIso = new Date().toISOString();
+    const routes: Array<{ name: string; method: "get" | "post"; url: string; body?: unknown }> = [
+      { name: "project graph", method: "get", url: `/api/v1/projects/${projectId}/graph` },
+      {
+        name: "expand",
+        method: "get",
+        url: `/api/v1/entities/${req.id}/graph/expand?depth=2`,
+      },
+      {
+        name: "path",
+        method: "get",
+        url: `/api/v1/entities/${req.id}/graph/path?toId=${dec.id}`,
+      },
+      {
+        name: "analysis",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/analysis`,
+      },
+      { name: "health", method: "get", url: `/api/v1/projects/${projectId}/graph/health` },
+      {
+        name: "impact",
+        method: "post",
+        url: `/api/v1/entities/${req.id}/graph/impact`,
+        body: { changeType: "REMOVE" },
+      },
+      {
+        name: "scenario simulate",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/scenarios/simulate`,
+        body: { operations: [{ type: "REMOVE_ENTITY", entityId: req.id }] },
+      },
+      {
+        name: "compare",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/compare`,
+        body: { a: { kind: "CURRENT" }, b: { kind: "CURRENT" } },
+      },
+      {
+        name: "proposal create",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals`,
+        body: { entityId: req.id, title: "Outsider rename" },
+      },
+      {
+        name: "proposal list",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals`,
+      },
+      {
+        name: "proposal get",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals/${proposalId}`,
+      },
+      {
+        name: "proposal submit",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals/${proposalId}/submit`,
+        body: {},
+      },
+      {
+        name: "proposal approve",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals/${proposalId}/approve`,
+        body: {},
+      },
+      {
+        name: "proposal reject",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals/${proposalId}/reject`,
+        body: {},
+      },
+      {
+        name: "proposal cancel",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals/${proposalId}/cancel`,
+        body: {},
+      },
+      {
+        name: "proposal apply",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/change-proposals/${proposalId}/apply`,
+        body: {},
+      },
+      {
+        name: "history",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/history?at=${encodeURIComponent(nowIso)}`,
+      },
+      {
+        name: "freshness",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/freshness`,
+      },
+      {
+        name: "entity timeline",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/history/entities/${req.id}`,
+      },
+      {
+        name: "ask entity",
+        method: "post",
+        url: `/api/v1/entities/${req.id}/graph/ask`,
+        body: { question: "Why is this connected?" },
+      },
+      {
+        name: "ask project",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/ask`,
+        body: { question: "Why is this connected?" },
+      },
+      {
+        name: "suggestions",
+        method: "get",
+        url: `/api/v1/projects/${projectId}/graph/suggestions`,
+      },
+      {
+        name: "suggestion accept",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/suggestions/accept`,
+        body: { key: "STALE_LINK:e1" },
+      },
+      {
+        name: "suggestion reject",
+        method: "post",
+        url: `/api/v1/projects/${projectId}/graph/suggestions/reject`,
+        body: { key: "STALE_LINK:e1" },
+      },
+    ];
+
+    const failures: string[] = [];
+    for (const route of routes) {
+      const call =
+        route.method === "get" ? api().get(route.url) : api().post(route.url).send(route.body);
+      const res = await call.set("Cookie", outsider);
+      if (![401, 403, 404].includes(res.status)) {
+        failures.push(`${route.name}: status ${res.status}`);
+      }
+      if (JSON.stringify(res.body).includes("SWEEP-SECRET-TITLE")) {
+        failures.push(`${route.name}: leaked seeded title`);
+      }
+    }
+    expect(failures).toEqual([]);
+
+    // Cache invalidation: a domain rename (ChangeRecord) must bust the cache.
+    await api()
+      .patch(`/api/v1/entities/${req.id}`)
+      .set("Cookie", owner)
+      .send({ title: "Renamed after cache", expectedVersion: 1 })
+      .expect(200);
+    const afterRename = await api()
+      .get(`/api/v1/projects/${projectId}/graph`)
+      .set("Cookie", owner)
+      .expect(200);
+    expect(JSON.stringify(afterRename.body)).toContain("Renamed after cache");
+    expect(JSON.stringify(afterRename.body)).not.toContain("SWEEP-SECRET-TITLE requirement");
+  });
 });

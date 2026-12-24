@@ -44,6 +44,17 @@ type EdgeRow = {
   verificationStatus: string;
 };
 
+/**
+ * Stage 3.12.23 hardening: wall-clock budget for BFS traversals. Exceeding
+ * it stops expansion with `truncated=true` (graceful degradation — a partial
+ * projection beats a hung request). Env-tunable; default 3s sits above the
+ * spec's 2s five-hop p95 target so healthy graphs never trip it.
+ */
+export const GRAPH_TRAVERSAL_BUDGET_MS =
+  Number(process.env.GRAPH_TRAVERSAL_BUDGET_MS) > 0
+    ? Number(process.env.GRAPH_TRAVERSAL_BUDGET_MS)
+    : 3000;
+
 const entitySelect = {
   id: true,
   workspaceId: true,
@@ -57,9 +68,49 @@ const entitySelect = {
 export class GraphProjectionService {
   constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
 
+  /**
+   * Stage 3.12.23: whole-project projection cache, single-flight per project.
+   * Validity = the 3.12.18 freshness version (ChangeRecord count + latest
+   * timestamp): any domain mutation advances it, so hits are never stale
+   * beyond the version check itself. Authorization always runs BEFORE the
+   * cache is consulted, so cached data can never leak to outsiders.
+   */
+  private readonly projectGraphCache = new Map<
+    string,
+    { version: string; promise: Promise<GraphProjection> }
+  >();
+
+  private async freshnessVersionKey(projectId: string): Promise<string> {
+    const where = { projectId, subject: { in: ["ENTITY", "RELATIONSHIP"] } };
+    const [count, latest] = await Promise.all([
+      prisma.changeRecord.count({ where }),
+      prisma.changeRecord.findFirst({
+        where,
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      }),
+    ]);
+    return `${count}:${latest?.createdAt.toISOString() ?? "none"}`;
+  }
+
   /** Whole-project projection: every non-archived entity (capped) + recorded edges among them. */
   async projectProjectGraph(userId: string, projectId: string): Promise<GraphProjection> {
     await this.authz.assertProjectAccess(userId, projectId);
+    const version = await this.freshnessVersionKey(projectId);
+    const hit = this.projectGraphCache.get(projectId);
+    if (hit && hit.version === version) return hit.promise;
+    const promise = this.computeProjectGraph(projectId).catch((err) => {
+      // Never cache failures: evict so the next caller retries (concurrent
+      // identical requests still share this single attempt).
+      const current = this.projectGraphCache.get(projectId);
+      if (current?.promise === promise) this.projectGraphCache.delete(projectId);
+      throw err;
+    });
+    this.projectGraphCache.set(projectId, { version, promise });
+    return promise;
+  }
+
+  private async computeProjectGraph(projectId: string): Promise<GraphProjection> {
     const entities = await prisma.productEntity.findMany({
       where: { projectId, status: { not: "ARCHIVED" } },
       select: entitySelect,
@@ -104,8 +155,15 @@ export class GraphProjectionService {
     const edgeRows = new Map<string, EdgeRow>();
     let truncated = false;
     let frontier = [center.id];
+    // 3.12.23: wall-clock budget — degrade to a truncated partial view.
+    const startedAt = Date.now();
+    const overBudget = () => Date.now() - startedAt > GRAPH_TRAVERSAL_BUDGET_MS;
 
     for (let depth = 1; depth <= maxDepth && frontier.length > 0; depth += 1) {
+      if (overBudget()) {
+        truncated = true;
+        break;
+      }
       const discovered = new Map<string, EntityRow>();
       const collectEdge = (rel: EdgeRow, other: EntityRow) => {
         if (!edgeRows.has(rel.id)) edgeRows.set(rel.id, rel);
@@ -149,7 +207,7 @@ export class GraphProjectionService {
         depthOf.set(id, depth);
         nodeRows.set(id, row);
         frontier.push(id);
-        if (nodeRows.size >= MAX_GRAPH_NODES) {
+        if (nodeRows.size >= MAX_GRAPH_NODES || overBudget()) {
           truncated = true;
           break;
         }
@@ -272,8 +330,12 @@ export class GraphProjectionService {
     const visited = new Set<string>([fromId]);
     let frontier = [fromId];
     let foundAt: string | null = null;
+    // 3.12.23: same wall-clock budget as neighborhood expansion; on expiry
+    // the walk stops and reports "no path within budget" (found=false).
+    const startedAt = Date.now();
 
     for (let depth = 1; depth <= maxDepth && frontier.length > 0 && !foundAt; depth += 1) {
+      if (Date.now() - startedAt > GRAPH_TRAVERSAL_BUDGET_MS) break;
       const next: string[] = [];
       const consider = (rel: EdgeRow, other: EntityRow, direction: "OUT" | "IN") => {
         if (visited.has(other.id) || other.status === "ARCHIVED") return;

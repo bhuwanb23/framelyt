@@ -104,7 +104,7 @@ async function seedBrain(page: Page, stamp: number): Promise<Seeded> {
     await link(requirement.id, decision.id, "SUPPORTED_BY");
     await link(decision.id, goal.id, "DERIVED_FROM");
     await link(insight.id, requirement.id, "REFERENCES");
-    return { requirementId: requirement.id, decisionId: decision.id };
+    return { requirementId: requirement.id, decisionId: decision.id, projectId };
   }, `Graph Workspace ${stamp}`);
 }
 
@@ -352,4 +352,110 @@ test("impact graph: fixture renders in Graph tab, inspector opens, mode stubs re
   await expect(page.getByTestId("graph-suggestions")).toBeVisible({ timeout: 10_000 });
   await page.getByTestId("graph-mode-explore").click();
   await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.20: Requirements workspace deep-link — open the seeded
+  // requirement (title carries the 3.12.18 freshness-probe rename), use its
+  // editor's graph entry point, and verify the origin chip + return path.
+  await page.getByRole("button", { name: /^requirements$/i }).click();
+  await page.locator('[aria-label="Requirement list"] button:has-text("freshness probe")').click();
+  await page.getByTestId("requirement-open-in-graph").click();
+  await expect(page.getByTestId("graph-focus-from")).toContainText("From Requirements", {
+    timeout: 15_000,
+  });
+  await expect(page.getByTestId("graph-breadcrumb-chip").first()).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("graph-reset-view").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+  await expect(page.getByTestId("graph-focus-from")).toHaveCount(0, { timeout: 10_000 });
+
+  // Stage 3.12.21: client-side exports of the visible (authorized) graph.
+  const readDownload = async (trigger: () => Promise<void>) => {
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 20_000 }),
+      trigger(),
+    ]);
+    const path = await download.path();
+    expect(path).toBeTruthy();
+    const fs = await import("node:fs");
+    return fs.readFileSync(path!, "utf8");
+  };
+  const jsonText = await readDownload(() => page.getByTestId("graph-export-json").click());
+  const json = JSON.parse(jsonText) as {
+    nodes: Array<{ id: string }>;
+    edges: Array<{ id: string }>;
+    legend: Array<{ kind: string }>;
+    graphVersion: number | null;
+  };
+  expect(json.nodes.map((n) => n.id).sort()).toEqual(
+    expect.arrayContaining([seeded.requirementId, seeded.decisionId]),
+  );
+  expect(json.nodes).toHaveLength(4);
+  // 3 seeded edges + 1 applied by the 3.12.16 proposals tail.
+  expect(json.edges).toHaveLength(4);
+  expect(json.legend.map((l) => l.kind)).toContain("REQUIREMENT");
+  const csvText = await readDownload(() => page.getByTestId("graph-export-csv").click());
+  expect(csvText).toContain("SUPPORTED_BY");
+  expect(csvText).toContain(seeded.requirementId);
+  expect(csvText.trimEnd().split("\n")).toHaveLength(5);
+  const svgText = await readDownload(() => page.getByTestId("graph-export-svg").click());
+  expect(svgText).toContain("Use WhatsApp API");
+  expect(svgText).toContain("Legend");
+  expect(svgText).toContain("framelyt-impact-graph");
+  const pngText = await readDownload(() => page.getByTestId("graph-export-png").click());
+  expect(pngText.length).toBeGreaterThan(0);
+
+  // Stage 3.12.22: Impact Lens + legend collapse + saved view + context menu.
+  await page.getByTestId("graph-lens-engineering").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(1, { timeout: 10_000 });
+  await page.getByTestId("graph-view-name").fill("Engineering only");
+  await page.getByTestId("graph-view-save").click();
+  await expect(page.getByTestId("graph-view-apply")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-lens-all").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 10_000 });
+  await page.getByTestId("graph-view-apply").first().click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(1, { timeout: 10_000 });
+  await page.getByTestId("graph-lens-all").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 10_000 });
+  // Legend cluster collapse hides the decision node; expanding restores it.
+  await page.getByTestId("graph-legend-kind-DECISION").click();
+  await expect(
+    page.locator(`[data-testid="graph-node"][data-node-id="${seeded.decisionId}"]`),
+  ).toHaveCount(0, { timeout: 10_000 });
+  await page.getByTestId("graph-legend-kind-DECISION").click();
+  await expect(
+    page.locator(`[data-testid="graph-node"][data-node-id="${seeded.decisionId}"]`),
+  ).toBeVisible({ timeout: 10_000 });
+  // Node context menu: right-click the decision, focus it from the menu.
+  await page
+    .locator(`[data-testid="graph-node"][data-node-id="${seeded.decisionId}"]`)
+    .click({ button: "right" });
+  await expect(page.getByTestId("graph-node-context-menu")).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId("graph-context-focus").click();
+  await expect(page.getByTestId("graph-reset-view")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("graph-reset-view").click();
+  await expect(page.getByTestId("graph-node")).toHaveCount(4, { timeout: 20_000 });
+
+  // Stage 3.12.24 Step 13 (security): an unauthorized second account gets no
+  // graph data — restricted entities and hidden relationships stay excluded.
+  // Runs last because the sign-up replaces this browser context's session.
+  const outsider = await page.evaluate(async (projectId) => {
+    const apiBase = "http://localhost:4000/api/v1";
+    const signup = await fetch(`${apiBase}/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://localhost:4000" },
+      credentials: "include",
+      body: JSON.stringify({
+        name: "Graph Outsider",
+        email: `e2e-outsider-${Date.now()}@example.com`,
+        password: "TestPass123!",
+      }),
+    });
+    if (!signup.ok) return { graphStatus: -1, body: `signup:${signup.status}` };
+    const res = await fetch(`${apiBase}/projects/${projectId}/graph`, {
+      credentials: "include",
+    });
+    return { graphStatus: res.status, body: await res.text() };
+  }, seeded.projectId);
+  expect([401, 403, 404]).toContain(outsider.graphStatus);
+  expect(outsider.body).not.toContain("WhatsApp integration");
+  expect(outsider.body).not.toContain("Use WhatsApp API");
 });

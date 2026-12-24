@@ -59,10 +59,37 @@ import {
 } from "@/lib/api/graph";
 import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { projectionToFlow, type GraphFlowEdge, type GraphFlowNode } from "./graph-flow";
+import {
+  GRAPH_KIND_ACCENTS,
+  projectionToFlow,
+  type GraphFlowEdge,
+  type GraphFlowNode,
+} from "./graph-flow";
+import {
+  buildExportCsv,
+  buildExportJson,
+  buildExportSvg,
+  downloadSvgAsPng,
+  downloadTextFile,
+  printSvgAsPdf,
+  type GraphExportMeta,
+} from "./graph-export";
+import {
+  GRAPH_LENS_ORDER,
+  GRAPH_LENSES,
+  applyLens,
+  graphBookmarksStorageKey,
+  graphViewsStorageKey,
+  lensKinds,
+  parseBookmarks,
+  parseSavedViews,
+  type GraphBookmark,
+  type GraphLensId,
+  type GraphSavedView,
+} from "./graph-lenses";
 import { layoutFlowNodes } from "./graph-layout";
 import { GRAPH_NODE_TYPES } from "./graph-node-types";
-import { GRAPH_FOCUS_EVENT } from "./open-in-graph";
+import { GRAPH_FOCUS_EVENT, takePendingGraphFocus } from "./open-in-graph";
 
 type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE" | "SCENARIO" | "COMPARE" | "PROPOSALS" | "HISTORY";
 
@@ -108,12 +135,16 @@ function GraphCanvas({
   centerId,
   onSelect,
   onFocus,
+  onNodeContextMenu,
+  onPaneClick,
 }: {
   nodes: GraphFlowNode[];
   edges: GraphFlowEdge[];
   centerId: string | null;
   onSelect: (id: string) => void;
   onFocus: (id: string) => void;
+  onNodeContextMenu?: (event: { clientX: number; clientY: number }, nodeId: string) => void;
+  onPaneClick?: () => void;
 }): JSX.Element {
   const rf = useReactFlow();
   const signature = `${centerId ?? "project"}:${nodes.map((n) => n.id).join(",")}`;
@@ -131,6 +162,11 @@ function GraphCanvas({
       nodeTypes={GRAPH_NODE_TYPES}
       onNodeClick={(_, node) => onSelect(node.id)}
       onNodeDoubleClick={(_, node) => onFocus(node.id)}
+      onNodeContextMenu={(event, node) => {
+        event.preventDefault();
+        onNodeContextMenu?.(event, node.id);
+      }}
+      onPaneClick={() => onPaneClick?.()}
       minZoom={0.2}
     >
       <Controls position="bottom-left" />
@@ -190,6 +226,17 @@ export function GraphExplorer(): JSX.Element {
   );
   // 3.12.20: originating-studio label for cross-studio deep-links ("From Research").
   const [focusFrom, setFocusFrom] = useState<string | null>(null);
+  // 3.12.21: client-side export failure note (e.g. PNG rasterization).
+  const [exportError, setExportError] = useState<string | null>(null);
+  // 3.12.22: Impact Lens + collapsed kinds + node context menu + saved views/bookmarks.
+  const [lensId, setLensId] = useState<GraphLensId>("ALL");
+  const [hiddenKinds, setHiddenKinds] = useState<ProductEntityType[]>([]);
+  const [contextMenu, setContextMenu] = useState<{ nodeId: string; x: number; y: number } | null>(
+    null,
+  );
+  const [savedViews, setSavedViews] = useState<GraphSavedView[]>([]);
+  const [bookmarks, setBookmarks] = useState<GraphBookmark[]>([]);
+  const [viewName, setViewName] = useState("");
   const projectionRef = useRef<GraphProjection | null>(null);
   projectionRef.current = projection;
   const [flowNodes, setFlowNodes] = useState<GraphFlowNode[]>([]);
@@ -227,6 +274,68 @@ export function GraphExplorer(): JSX.Element {
       cancelled = true;
     };
   }, [projection, traceResult, analysis, analyzeEdgeIds, simEdgeIds, simNodeIds]);
+
+  // 3.12.22: lens + collapsed-kind visibility (client-side only).
+  const hiddenKindsSet = useMemo(() => new Set(hiddenKinds), [hiddenKinds]);
+  const visibleFlow = useMemo(
+    () => applyLens(flowNodes, flowEdges, lensId, hiddenKindsSet),
+    [flowNodes, flowEdges, lensId, hiddenKindsSet],
+  );
+  const visibleProjection = useMemo<GraphProjection | null>(() => {
+    if (!projection) return null;
+    const allowed = lensKinds(lensId);
+    const nodes = projection.nodes.filter(
+      (n) => (!allowed || allowed.has(n.kind)) && !hiddenKindsSet.has(n.kind),
+    );
+    const ids = new Set(nodes.map((n) => n.id));
+    return {
+      ...projection,
+      nodes,
+      edges: projection.edges.filter((e) => ids.has(e.sourceId) && ids.has(e.targetId)),
+    };
+  }, [projection, lensId, hiddenKindsSet]);
+
+  // 3.12.22: saved views + bookmarks persist per project in localStorage.
+  useEffect(() => {
+    try {
+      setSavedViews(parseSavedViews(localStorage.getItem(graphViewsStorageKey(projectId))));
+      setBookmarks(parseBookmarks(localStorage.getItem(graphBookmarksStorageKey(projectId))));
+    } catch {
+      setSavedViews([]);
+      setBookmarks([]);
+    }
+  }, [projectId]);
+  const persistViews = useCallback(
+    (views: GraphSavedView[]) => {
+      setSavedViews(views);
+      try {
+        localStorage.setItem(graphViewsStorageKey(projectId), JSON.stringify(views));
+      } catch {
+        // Storage full/blocked: keep the in-memory list only.
+      }
+    },
+    [projectId],
+  );
+  const persistBookmarks = useCallback(
+    (next: GraphBookmark[]) => {
+      setBookmarks(next);
+      try {
+        localStorage.setItem(graphBookmarksStorageKey(projectId), JSON.stringify(next));
+      } catch {
+        // Keep the in-memory list only.
+      }
+    },
+    [projectId],
+  );
+  const addBookmark = useCallback(
+    (entityId: string, title: string) => {
+      persistBookmarks([
+        ...bookmarks.filter((b) => b.entityId !== entityId),
+        { entityId, title, savedAt: new Date().toISOString() },
+      ]);
+    },
+    [bookmarks, persistBookmarks],
+  );
 
   const load = useCallback(async () => {
     if (!projectId) return;
@@ -853,7 +962,44 @@ export function GraphExplorer(): JSX.Element {
     void load();
   }, [load]);
 
+  // 3.12.21: export the currently visible (authorized) projection client-side.
+  const exportMeta = useCallback((): GraphExportMeta => {
+    return {
+      exportedAt: new Date().toISOString(),
+      graphVersion: loadedVersionRef.current ?? freshnessInfo?.version ?? null,
+      freshness: freshnessInfo,
+    };
+  }, [freshnessInfo]);
+  const exportProjectionSvg = useCallback((): string | null => {
+    if (!projection || visibleFlow.nodes.length === 0) return null;
+    return buildExportSvg(visibleFlow.nodes, visibleFlow.edges, {
+      ...exportMeta(),
+      centerId: projection.centerId ?? null,
+    });
+  }, [exportMeta, projection, visibleFlow]);
+
   const onCanvasKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // 3.12.22 shortcuts: Esc closes menus / resets focus, f focuses the
+    // selected node, b bookmarks it. Never hijack typing in form fields.
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName;
+    if (event.key === "Escape") {
+      setContextMenu(null);
+      if (projection?.centerId) resetToProject();
+      return;
+    }
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+      return;
+    }
+    if ((event.key === "f" || event.key === "F") && selectedId) {
+      void focusEntity(selectedId);
+      return;
+    }
+    if ((event.key === "b" || event.key === "B") && selectedId) {
+      const node = nodesById.get(selectedId);
+      if (node) addBookmark(selectedId, node.title);
+      return;
+    }
     if (!projection || projection.nodes.length === 0) return;
     const ids = projection.nodes.map((n) => n.id);
     const idx = selectedId ? ids.indexOf(selectedId) : -1;
@@ -874,12 +1020,19 @@ export function GraphExplorer(): JSX.Element {
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ entityId?: string; from?: string }>).detail;
+      takePendingGraphFocus();
       if (detail?.entityId) {
         setFocusFrom(detail.from?.trim() ? detail.from : null);
         void focusEntity(detail.entityId);
       }
     };
     window.addEventListener(GRAPH_FOCUS_EVENT, handler);
+    // 3.12.20: consume a deep-link dispatched while this tab was unmounted.
+    const pending = takePendingGraphFocus();
+    if (pending?.entityId) {
+      setFocusFrom(pending.from?.trim() ? pending.from : null);
+      void focusEntity(pending.entityId);
+    }
     return () => window.removeEventListener(GRAPH_FOCUS_EVENT, handler);
   }, [focusEntity]);
 
@@ -1008,6 +1161,95 @@ export function GraphExplorer(): JSX.Element {
             ))}
           </nav>
         ) : null}
+        <span
+          data-testid="graph-export"
+          className="flex items-center gap-1"
+          aria-label="Export graph"
+        >
+          <button
+            type="button"
+            data-testid="graph-export-json"
+            disabled={!projection || projection.nodes.length === 0}
+            onClick={() => {
+              if (!projection) return;
+              setExportError(null);
+              downloadTextFile(
+                "impact-graph.json",
+                buildExportJson(visibleProjection ?? projection, exportMeta()),
+                "application/json",
+              );
+            }}
+            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            JSON
+          </button>
+          <button
+            type="button"
+            data-testid="graph-export-csv"
+            disabled={!projection || projection.nodes.length === 0}
+            onClick={() => {
+              if (!projection) return;
+              setExportError(null);
+              downloadTextFile(
+                "impact-graph.csv",
+                buildExportCsv(visibleProjection ?? projection),
+                "text/csv",
+              );
+            }}
+            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            data-testid="graph-export-svg"
+            disabled={!projection || projection.nodes.length === 0}
+            onClick={() => {
+              const svg = exportProjectionSvg();
+              if (!svg) return;
+              setExportError(null);
+              downloadTextFile("impact-graph.svg", svg, "image/svg+xml");
+            }}
+            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            SVG
+          </button>
+          <button
+            type="button"
+            data-testid="graph-export-png"
+            disabled={!projection || projection.nodes.length === 0}
+            onClick={() => {
+              const svg = exportProjectionSvg();
+              if (!svg) return;
+              setExportError(null);
+              void downloadSvgAsPng(svg, "impact-graph.png").catch((err) =>
+                setExportError(err instanceof Error ? err.message : "PNG export failed."),
+              );
+            }}
+            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            PNG
+          </button>
+          <button
+            type="button"
+            data-testid="graph-export-pdf"
+            disabled={!projection || projection.nodes.length === 0}
+            onClick={() => {
+              const svg = exportProjectionSvg();
+              if (!svg) return;
+              setExportError(null);
+              printSvgAsPdf(svg, exportMeta());
+            }}
+            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          >
+            PDF
+          </button>
+        </span>
+        {exportError ? (
+          <span role="alert" className="text-sm text-red-600">
+            {exportError}
+          </span>
+        ) : null}
         {focusFrom ? (
           <span
             data-testid="graph-focus-from"
@@ -1108,6 +1350,177 @@ export function GraphExplorer(): JSX.Element {
             Clear filters
           </button>
         </div>
+      ) : null}
+      {mode === "EXPLORE" ? (
+        <>
+          <div
+            data-testid="graph-lens-row"
+            className="flex flex-wrap items-center gap-1 text-sm"
+            aria-label="Impact Lens"
+          >
+            <span className="text-xs font-semibold">Impact Lens:</span>
+            {GRAPH_LENS_ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={`graph-lens-${id.toLowerCase()}`}
+                aria-pressed={lensId === id}
+                onClick={() => setLensId(id)}
+                className={`rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
+                  lensId === id ? "bg-neutral-200 font-medium dark:bg-neutral-700" : ""
+                }`}
+                style={{ borderColor: "var(--border)" }}
+              >
+                {GRAPH_LENSES[id].label}
+              </button>
+            ))}
+            <span className="text-xs" style={{ color: "var(--muted)" }}>
+              {visibleFlow.nodes.length} of {flowNodes.length} nodes visible
+            </span>
+          </div>
+          <div
+            data-testid="graph-legend"
+            className="flex flex-wrap items-center gap-1 text-xs"
+            aria-label="Graph legend (click a kind to collapse its cluster)"
+          >
+            <span className="font-semibold">Legend:</span>
+            {[...new Set((projection?.nodes ?? []).map((n) => n.kind))].sort().map((kind) => {
+              const count = (projection?.nodes ?? []).filter((n) => n.kind === kind).length;
+              const hidden = hiddenKindsSet.has(kind);
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  data-testid={`graph-legend-kind-${kind}`}
+                  aria-pressed={!hidden}
+                  title={hidden ? `Show ${kind} cluster` : `Collapse ${kind} cluster`}
+                  onClick={() =>
+                    setHiddenKinds((prev) =>
+                      hidden ? prev.filter((k) => k !== kind) : [...prev, kind],
+                    )
+                  }
+                  className={`flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
+                    hidden ? "opacity-45 line-through" : ""
+                  }`}
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-sm"
+                    style={{ background: GRAPH_KIND_ACCENTS[kind] ?? "#525252" }}
+                  />
+                  {kind} ({count})
+                </button>
+              );
+            })}
+            <span style={{ color: "var(--muted)" }}>— edge</span>
+            <span style={{ color: "#dc2626" }}>— STALE</span>
+            <span className="border-t border-dashed border-neutral-500">- - INFERRED</span>
+          </div>
+          <div
+            data-testid="graph-views-panel"
+            className="flex flex-wrap items-center gap-1 text-sm"
+            aria-label="Saved views and bookmarks"
+          >
+            <input
+              data-testid="graph-view-name"
+              value={viewName}
+              onChange={(e) => setViewName(e.target.value)}
+              placeholder="View name…"
+              aria-label="Saved view name"
+              className="rounded border px-2 py-1 text-xs"
+            />
+            <button
+              type="button"
+              data-testid="graph-view-save"
+              disabled={!viewName.trim()}
+              onClick={() => {
+                const name = viewName.trim();
+                if (!name) return;
+                persistViews([
+                  ...savedViews,
+                  {
+                    id: `${Date.now()}`,
+                    name,
+                    lensId,
+                    hiddenKinds,
+                    centerId: projection?.centerId ?? null,
+                    selectedId,
+                    savedAt: new Date().toISOString(),
+                  },
+                ]);
+                setViewName("");
+              }}
+              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            >
+              Save view
+            </button>
+            {savedViews.map((view) => (
+              <span key={view.id} className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  data-testid="graph-view-apply"
+                  data-view-id={view.id}
+                  onClick={() => {
+                    setLensId(view.lensId);
+                    setHiddenKinds(view.hiddenKinds);
+                    setContextMenu(null);
+                    if (view.centerId) void focusEntity(view.centerId);
+                    else if (view.selectedId) setSelectedId(view.selectedId);
+                  }}
+                  className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  {view.name}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete view ${view.name}`}
+                  onClick={() => persistViews(savedViews.filter((v) => v.id !== view.id))}
+                  className="rounded px-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {selectedId ? (
+              <button
+                type="button"
+                data-testid="graph-bookmark-selected"
+                onClick={() => {
+                  const node = nodesById.get(selectedId);
+                  if (node) addBookmark(selectedId, node.title);
+                }}
+                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Bookmark selected
+              </button>
+            ) : null}
+            {bookmarks.map((bookmark) => (
+              <span key={bookmark.entityId} className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  data-testid="graph-bookmark-apply"
+                  data-node-id={bookmark.entityId}
+                  onClick={() => void focusEntity(bookmark.entityId)}
+                  className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  ★ {bookmark.title}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove bookmark ${bookmark.title}`}
+                  onClick={() =>
+                    persistBookmarks(bookmarks.filter((b) => b.entityId !== bookmark.entityId))
+                  }
+                  className="rounded px-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </>
       ) : null}
       {askOpen ? (
         <div
@@ -2033,13 +2446,85 @@ export function GraphExplorer(): JSX.Element {
             >
               <ReactFlowProvider>
                 <GraphCanvas
-                  nodes={flowNodes}
-                  edges={flowEdges}
+                  nodes={visibleFlow.nodes}
+                  edges={visibleFlow.edges}
                   centerId={projection.centerId}
                   onSelect={setSelectedId}
                   onFocus={(id) => void focusEntity(id)}
+                  onNodeContextMenu={(event, nodeId) =>
+                    setContextMenu({ nodeId, x: event.clientX, y: event.clientY })
+                  }
+                  onPaneClick={() => setContextMenu(null)}
                 />
               </ReactFlowProvider>
+              {contextMenu ? (
+                <div
+                  data-testid="graph-node-context-menu"
+                  role="menu"
+                  aria-label={`Actions for ${nodesById.get(contextMenu.nodeId)?.title ?? "node"}`}
+                  className="fixed z-50 flex w-48 flex-col rounded border bg-[var(--background)] p-1 shadow-lg"
+                  style={{
+                    borderColor: "var(--border)",
+                    left: contextMenu.x,
+                    top: contextMenu.y,
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="graph-context-focus"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    onClick={() => {
+                      void focusEntity(contextMenu.nodeId);
+                      setContextMenu(null);
+                    }}
+                  >
+                    Focus node
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="graph-context-explain"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    onClick={() => {
+                      const node = nodesById.get(contextMenu.nodeId);
+                      setSelectedId(contextMenu.nodeId);
+                      setAskOpen(true);
+                      setContextMenu(null);
+                      void askQuestion(
+                        `Why is ${node?.title ?? "this entity"} connected in this graph?`,
+                      );
+                    }}
+                  >
+                    Explain with AI
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="graph-context-bookmark"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    onClick={() => {
+                      const node = nodesById.get(contextMenu.nodeId);
+                      if (node) addBookmark(contextMenu.nodeId, node.title);
+                      setContextMenu(null);
+                    }}
+                  >
+                    Bookmark node
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="graph-context-select"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    onClick={() => {
+                      setSelectedId(contextMenu.nodeId);
+                      setContextMenu(null);
+                    }}
+                  >
+                    Select
+                  </button>
+                </div>
+              ) : null}
             </div>
             <ul className="flex flex-col gap-1">
               {projection.edges.map((edge) => (

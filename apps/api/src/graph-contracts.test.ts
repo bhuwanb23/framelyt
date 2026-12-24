@@ -46,6 +46,16 @@ import { reconstructGraphAsOf } from "./graph/graph-history.service.js";
 import { diffProjections } from "./graph/graph-diff.js";
 import { isSpecializedKind, projectionToFlow } from "../../web/src/components/ide/graph/graph-flow";
 import { graphFocusDetail } from "../../web/src/components/ide/graph/open-in-graph";
+import {
+  buildExportCsv,
+  buildExportJson,
+  buildExportSvg,
+} from "../../web/src/components/ide/graph/graph-export";
+import {
+  applyLens,
+  parseBookmarks,
+  parseSavedViews,
+} from "../../web/src/components/ide/graph/graph-lenses";
 import { GRAPH_NODE_TYPES } from "../../web/src/components/ide/graph/graph-node-types";
 import {
   clearGraphLayoutCache,
@@ -1749,5 +1759,518 @@ describe("graphFocusDetail (3.12.20)", () => {
     expect(graphFocusDetail("ent-3")).toEqual({ entityId: "ent-3" });
     expect(graphFocusDetail("ent-4", "   ")).toEqual({ entityId: "ent-4" });
     expect("from" in graphFocusDetail("ent-5", "")).toBe(false);
+  });
+});
+
+// Stage 3.12.21: client-side export serializers (exact authorized set out).
+describe("graph export serializers (3.12.21)", () => {
+  const projection = {
+    centerId: "req-1",
+    truncated: false,
+    nodes: [
+      {
+        id: "req-1",
+        kind: "REQUIREMENT" as const,
+        title: "Activated, users <beta>",
+        status: "ACTIVE" as const,
+        depth: 0,
+        stale: false,
+        evidenceCount: 2,
+      },
+      {
+        id: "dec-1",
+        kind: "DECISION" as const,
+        title: "Use API",
+        status: "ACTIVE" as const,
+        depth: 1,
+        stale: false,
+        evidenceCount: 0,
+      },
+      {
+        id: "goal-1",
+        kind: "GOAL" as const,
+        title: "Activation lift",
+        status: "ACTIVE" as const,
+        depth: 1,
+        stale: false,
+        evidenceCount: 1,
+      },
+    ],
+    edges: [
+      {
+        id: "e1",
+        sourceId: "req-1",
+        targetId: "dec-1",
+        type: "SUPPORTED_BY" as const,
+        provenance: "CONFIRMED" as const,
+        verificationStatus: "UNVERIFIED" as const,
+      },
+      {
+        id: "e2",
+        sourceId: "dec-1",
+        targetId: "goal-1",
+        type: "DERIVED_FROM" as const,
+        provenance: "CONFIRMED" as const,
+        verificationStatus: "VERIFIED" as const,
+      },
+    ],
+  };
+  const meta = {
+    exportedAt: "2026-12-24T00:00:00.000Z",
+    graphVersion: 7,
+    freshness: null,
+  };
+
+  it("JSON payload equals exactly the exported projection set + legend + source refs", () => {
+    const parsed = JSON.parse(buildExportJson(projection, meta)) as {
+      nodes: Array<{ id: string }>;
+      edges: Array<{ id: string }>;
+      legend: Array<{ kind: string }>;
+      sourceReferences: Array<{ entityId: string; evidenceCount: number }>;
+      graphVersion: number;
+      exportedAt: string;
+      centerId: string;
+    };
+    expect(parsed.nodes.map((n) => n.id)).toEqual(["req-1", "dec-1", "goal-1"]);
+    expect(parsed.edges.map((e) => e.id)).toEqual(["e1", "e2"]);
+    expect(parsed.legend.map((l) => l.kind)).toEqual(["DECISION", "GOAL", "REQUIREMENT"]);
+    expect(parsed.sourceReferences).toEqual([
+      {
+        entityId: "req-1",
+        kind: "REQUIREMENT",
+        title: "Activated, users <beta>",
+        evidenceCount: 2,
+      },
+      { entityId: "dec-1", kind: "DECISION", title: "Use API", evidenceCount: 0 },
+      { entityId: "goal-1", kind: "GOAL", title: "Activation lift", evidenceCount: 1 },
+    ]);
+    expect(parsed.graphVersion).toBe(7);
+    expect(parsed.exportedAt).toBe("2026-12-24T00:00:00.000Z");
+    expect(parsed.centerId).toBe("req-1");
+  });
+
+  it("CSV relationship report escapes commas/quotes and resolves titles", () => {
+    const csv = buildExportCsv(projection);
+    const lines = csv.trimEnd().split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("source_id");
+    expect(lines[1]).toContain('"Activated, users <beta>"');
+    expect(lines[1]).toContain("req-1");
+    expect(lines[1]).toContain("SUPPORTED_BY");
+    expect(lines[1]).toContain("CONFIRMED");
+    expect(lines[2]).toContain("dec-1");
+    expect(lines[2]).toContain("goal-1");
+    expect(lines[2]).toContain("DERIVED_FROM");
+  });
+
+  it("SVG carries escaped labels, edge types, legend, and metadata comment", () => {
+    const flow = projectionToFlow(projection);
+    flow.nodes.forEach((node, i) => {
+      node.position = { x: i * 260, y: i * 40 };
+    });
+    const svg = buildExportSvg(flow.nodes, flow.edges, { ...meta, centerId: "req-1" });
+    expect(svg).toContain("<svg");
+    expect(svg).toContain("Activated, users &lt;beta&gt;");
+    expect(svg).toContain("SUPPORTED_BY");
+    expect(svg).toContain("Legend");
+    expect(svg).toContain("REQUIREMENT");
+    expect(svg).toContain("exportedAt=2026-12-24T00:00:00.000Z");
+    expect(svg).toContain("graphVersion=7");
+    expect(svg).toContain("nodes=3 edges=2");
+  });
+
+  it("empty projection still serializes validly", () => {
+    const empty = { centerId: null, truncated: false, nodes: [], edges: [] };
+    const parsed = JSON.parse(buildExportJson(empty, meta)) as {
+      nodes: unknown[];
+      legend: unknown[];
+    };
+    expect(parsed.nodes).toEqual([]);
+    expect(parsed.legend).toEqual([]);
+    expect(buildExportCsv(empty).trimEnd().split("\n")).toHaveLength(1);
+    expect(buildExportSvg([], [], { ...meta, centerId: null })).toContain("<svg");
+  });
+});
+
+// Stage 3.12.22: Impact Lens filtering (canonical graph untouched).
+describe("graph lenses + saved views (3.12.22)", () => {
+  const lensProjection = {
+    centerId: null,
+    truncated: false,
+    nodes: [
+      {
+        id: "req",
+        kind: "REQUIREMENT" as const,
+        title: "R",
+        status: "ACTIVE" as const,
+        depth: 0,
+        stale: false,
+        evidenceCount: 0,
+      },
+      {
+        id: "task",
+        kind: "TASK" as const,
+        title: "T",
+        status: "ACTIVE" as const,
+        depth: 0,
+        stale: false,
+        evidenceCount: 0,
+      },
+      {
+        id: "dec",
+        kind: "DECISION" as const,
+        title: "D",
+        status: "ACTIVE" as const,
+        depth: 0,
+        stale: false,
+        evidenceCount: 0,
+      },
+      {
+        id: "goal",
+        kind: "GOAL" as const,
+        title: "G",
+        status: "ACTIVE" as const,
+        depth: 0,
+        stale: false,
+        evidenceCount: 0,
+      },
+      {
+        id: "ins",
+        kind: "INSIGHT" as const,
+        title: "I",
+        status: "ACTIVE" as const,
+        depth: 0,
+        stale: false,
+        evidenceCount: 0,
+      },
+    ],
+    edges: [
+      {
+        id: "e-rt",
+        sourceId: "req",
+        targetId: "task",
+        type: "IMPLEMENTS" as const,
+        provenance: "CONFIRMED" as const,
+        verificationStatus: "UNVERIFIED" as const,
+      },
+      {
+        id: "e-rd",
+        sourceId: "req",
+        targetId: "dec",
+        type: "SUPPORTED_BY" as const,
+        provenance: "CONFIRMED" as const,
+        verificationStatus: "UNVERIFIED" as const,
+      },
+      {
+        id: "e-dg",
+        sourceId: "dec",
+        targetId: "goal",
+        type: "DERIVED_FROM" as const,
+        provenance: "CONFIRMED" as const,
+        verificationStatus: "UNVERIFIED" as const,
+      },
+      {
+        id: "e-ir",
+        sourceId: "ins",
+        targetId: "req",
+        type: "REFERENCES" as const,
+        provenance: "CONFIRMED" as const,
+        verificationStatus: "UNVERIFIED" as const,
+      },
+    ],
+  };
+  const flow = projectionToFlow(lensProjection);
+
+  it("Engineering lens keeps REQUIREMENT+TASK and their mutual edges only", () => {
+    const out = applyLens(flow.nodes, flow.edges, "ENGINEERING", new Set());
+    expect(out.nodes.map((n) => n.id).sort()).toEqual(["req", "task"]);
+    expect(out.edges.map((e) => e.id)).toEqual(["e-rt"]);
+  });
+
+  it("Product lens keeps GOAL/DECISION and the dec->goal edge", () => {
+    const out = applyLens(flow.nodes, flow.edges, "PRODUCT", new Set());
+    expect(out.nodes.map((n) => n.id).sort()).toEqual(["dec", "goal"]);
+    expect(out.edges.map((e) => e.id)).toEqual(["e-dg"]);
+  });
+
+  it("Evidence lens keeps INSIGHT; collapsing a kind removes its cluster + edges", () => {
+    const evidence = applyLens(flow.nodes, flow.edges, "EVIDENCE", new Set());
+    expect(evidence.nodes.map((n) => n.id)).toEqual(["ins"]);
+    const collapsed = applyLens(flow.nodes, flow.edges, "ALL", new Set(["DECISION"]));
+    expect(collapsed.nodes.map((n) => n.id).sort()).toEqual(["goal", "ins", "req", "task"]);
+    expect(collapsed.edges.map((e) => e.id).sort()).toEqual(["e-ir", "e-rt"]);
+  });
+
+  it("saved-view/bookmark parsing round-trips and tolerates garbage", () => {
+    const views = parseSavedViews(
+      JSON.stringify([
+        {
+          id: "1",
+          name: "Eng view",
+          lensId: "ENGINEERING",
+          hiddenKinds: ["GOAL"],
+          centerId: "req",
+          selectedId: null,
+          savedAt: "2026-01-01",
+        },
+        { bad: true },
+        { id: "2", name: "Broken lens", lensId: "NOPE" },
+      ]),
+    );
+    expect(views).toHaveLength(2);
+    expect(views[0]).toMatchObject({ name: "Eng view", lensId: "ENGINEERING", centerId: "req" });
+    expect(views[1].lensId).toBe("ALL");
+    expect(parseSavedViews(null)).toEqual([]);
+    expect(parseSavedViews("{not json")).toEqual([]);
+    expect(parseBookmarks(JSON.stringify([{ entityId: "x", title: "X", savedAt: "t" }]))).toEqual([
+      { entityId: "x", title: "X", savedAt: "t" },
+    ]);
+    expect(parseBookmarks("nope")).toEqual([]);
+  });
+});
+
+// Stage 3.12.23: deterministic perf guards on the pure engines (spec
+// targets: diff 500 nodes < 1s, local filter < 200ms). Thresholds are the
+// spec budgets; these engines run in single-digit ms locally.
+describe("graph perf guards (3.12.23)", () => {
+  const bigProjection = {
+    centerId: null,
+    truncated: false,
+    nodes: Array.from({ length: 500 }, (_, i) => ({
+      id: `n${i}`,
+      kind: (["REQUIREMENT", "TASK", "DECISION", "GOAL"] as const)[i % 4],
+      title: `Node ${i}`,
+      status: "ACTIVE" as const,
+      depth: 0,
+      stale: false,
+      evidenceCount: i % 3,
+    })),
+    edges: Array.from({ length: 499 }, (_, i) => ({
+      id: `e${i}`,
+      sourceId: `n${i}`,
+      targetId: `n${i + 1}`,
+      type: "BLOCKS" as const,
+      provenance: "CONFIRMED" as const,
+      verificationStatus: "UNVERIFIED" as const,
+    })),
+  };
+
+  it("diff of a 500-node graph is exact and under the 1s spec budget", () => {
+    const modified = {
+      centerId: null,
+      truncated: false,
+      nodes: [
+        ...bigProjection.nodes.slice(0, 490).map((n, i) => {
+          if (i < 3) return { ...n, title: `${n.title} v2` };
+          if (i < 5) return { ...n, status: "DRAFT" as const };
+          return n;
+        }),
+        ...Array.from({ length: 5 }, (_, i) => ({
+          id: `new${i}`,
+          kind: "GOAL" as const,
+          title: `New ${i}`,
+          status: "ACTIVE" as const,
+          depth: 0,
+          stale: false,
+          evidenceCount: 0,
+        })),
+      ],
+      edges: [
+        ...bigProjection.edges.filter(
+          (e) => ![10, 20].includes(Number(e.id.slice(1))) && Number(e.id.slice(1)) < 489,
+        ),
+        ...Array.from({ length: 5 }, (_, i) => ({
+          id: `ne${i}`,
+          sourceId: `n${i}`,
+          targetId: `new${i}`,
+          type: "SUPPORTED_BY" as const,
+          provenance: "CONFIRMED" as const,
+          verificationStatus: "UNVERIFIED" as const,
+        })),
+      ],
+    };
+    const started = Date.now();
+    const diff = diffProjections(bigProjection as never, modified as never);
+    const elapsed = Date.now() - started;
+    expect(diff.addedNodes).toHaveLength(5);
+    expect(diff.removedNodes).toHaveLength(10);
+    expect(diff.modifiedNodes).toHaveLength(5);
+    expect(diff.statusChanges).toHaveLength(2);
+    expect(diff.removedEdges).toHaveLength(12);
+    expect(diff.addedEdges).toHaveLength(5);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it("extended analysis over 500 nodes stays under the 1s budget", () => {
+    const started = Date.now();
+    const out = analyzeGraph(bigProjection as never, { extended: true });
+    expect(out.nodeCount).toBe(500);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("lens filtering over 500 nodes stays under the 200ms local-filter budget", () => {
+    const flow = projectionToFlow(bigProjection as never);
+    const started = Date.now();
+    const out = applyLens(flow.nodes, flow.edges, "ENGINEERING", new Set());
+    expect(Date.now() - started).toBeLessThan(200);
+    // REQUIREMENT+TASK are 2 of the 4 rotating kinds.
+    expect(out.nodes).toHaveLength(250);
+  });
+});
+
+// Stage 3.12.24: deterministic quality dataset (spec section 30) —
+// 500 entities (50 decisions / 100 requirements / 150 tasks / 30 roadmap
+// items / 20 sources / 20 insights / 130 features), 2,000 relationships,
+// 20 intentionally orphaned tasks (missing links), 20 rationale-less
+// decisions. Metrics: node identity 100%, duplicate nodes 0, diff exact,
+// scenario isolation (base immutable across 20 scenarios), exposure 0 here
+// (covered by the 3.12.23 outsider sweep).
+describe("quality dataset (3.12.24)", () => {
+  const ORPHAN_TASKS = Array.from({ length: 20 }, (_, i) => `e${280 + i}`);
+  const kindOf = (i: number) =>
+    i < 50
+      ? ("DECISION" as const)
+      : i < 150
+        ? ("REQUIREMENT" as const)
+        : i < 300
+          ? ("TASK" as const)
+          : i < 330
+            ? ("ROADMAP_ITEM" as const)
+            : i < 350
+              ? ("SOURCE" as const)
+              : i < 370
+                ? ("INSIGHT" as const)
+                : ("FEATURE" as const);
+  const nodes = Array.from({ length: 500 }, (_, i) => ({
+    id: `e${i}`,
+    kind: kindOf(i),
+    title: `Entity ${i}`,
+    status: "ACTIVE" as const,
+    depth: 0,
+    stale: false,
+    evidenceCount: i % 5,
+  }));
+  const edges: Array<{
+    id: string;
+    sourceId: string;
+    targetId: string;
+    type: "SUPPORTED_BY" | "IMPLEMENTS" | "DERIVED_FROM" | "REFERENCES" | "RELATES_TO";
+    provenance: "CONFIRMED";
+    verificationStatus: "UNVERIFIED";
+  }> = [];
+  const push = (sourceId: string, targetId: string, type: (typeof edges)[number]["type"]) => {
+    edges.push({
+      id: `edge-${edges.length}`,
+      sourceId,
+      targetId,
+      type,
+      provenance: "CONFIRMED",
+      verificationStatus: "UNVERIFIED",
+    });
+  };
+  for (let i = 0; i < 100; i += 1) push(`e${50 + i}`, `e${i}`, "SUPPORTED_BY"); // req->dec (100)
+  for (let j = 0; j < 130; j += 1) push(`e${150 + j}`, `e${50 + (j % 100)}`, "IMPLEMENTS"); // task->req (130)
+  for (let k = 0; k < 50; k += 1) push(`e${k}`, `e${370 + k}`, "DERIVED_FROM"); // dec->feature (50)
+  for (let m = 0; m < 20; m += 1) push(`e${350 + m}`, `e${50 + m}`, "REFERENCES"); // insight->req (20)
+  // Filler ring to 2,000 edges; endpoints avoid orphan tasks 280..299 so the
+  // orphan finding stays exact. Stride construction with dedupe by triple.
+  const fillerTypes = ["SUPPORTED_BY", "RELATES_TO", "DERIVED_FROM", "REFERENCES"] as const;
+  const seenTriples = new Set(edges.map((e) => `${e.sourceId}|${e.targetId}|${e.type}`));
+  const isOrphan = (i: number) => i >= 280 && i < 300;
+  let round = 0;
+  while (edges.length < 2000 && round < 200) {
+    for (let i = 0; i < 500 && edges.length < 2000; i += 1) {
+      const target = (i * 7919 + round * 104729 + 13) % 500;
+      if (i === target || isOrphan(i) || isOrphan(target)) continue;
+      const type = fillerTypes[(i + round) % fillerTypes.length]!;
+      const key = `e${i}|e${target}|${type}`;
+      if (seenTriples.has(key)) continue;
+      seenTriples.add(key);
+      push(`e${i}`, `e${target}`, type);
+    }
+    round += 1;
+  }
+  const base = { centerId: null, truncated: false, nodes, edges };
+  const payloads = new Map(
+    Array.from({ length: 50 }, (_, i) => [`e${i}`, i < 30 ? { rationale: `Because ${i}` } : {}]),
+  );
+
+  it("dataset shape is exact: 500 nodes (kind census), 2000 edges, unique ids", () => {
+    expect(base.nodes).toHaveLength(500);
+    expect(new Set(base.nodes.map((n) => n.id)).size).toBe(500);
+    expect(base.edges).toHaveLength(2000);
+    const census = (kind: string) => base.nodes.filter((n) => n.kind === kind).length;
+    expect(census("DECISION")).toBe(50);
+    expect(census("REQUIREMENT")).toBe(100);
+    expect(census("TASK")).toBe(150);
+    expect(census("ROADMAP_ITEM")).toBe(30);
+    expect(census("SOURCE")).toBe(20);
+  });
+
+  it("canonical node identity is preserved through flow projection (100%, 0 duplicates)", () => {
+    const flow = projectionToFlow(base as never);
+    expect(flow.nodes).toHaveLength(500);
+    expect(new Set(flow.nodes.map((n) => n.id))).toEqual(new Set(base.nodes.map((n) => n.id)));
+    expect(flow.edges).toHaveLength(2000);
+  });
+
+  it("extended analysis finds exactly the 20 orphan tasks and 20 rationale-less decisions", () => {
+    const out = analyzeGraph(base as never, { extended: true, payloads: payloads as never });
+    const orphans = out.findings
+      .filter((f) => f.kind === "TASK_WITHOUT_REQUIREMENT")
+      .flatMap((f) => f.entityIds)
+      .sort();
+    expect(orphans).toEqual([...ORPHAN_TASKS].sort());
+    const rationaleLess = out.findings
+      .filter((f) => f.kind === "DECISION_WITHOUT_RATIONALE")
+      .flatMap((f) => f.entityIds)
+      .sort();
+    expect(rationaleLess).toEqual(Array.from({ length: 20 }, (_, i) => `e${30 + i}`).sort());
+  });
+
+  it("scenario isolation: 20 removal scenarios never mutate the base projection", () => {
+    const snapshot = JSON.stringify(base);
+    for (let s = 0; s < 20; s += 1) {
+      const result = applyScenarioOps(
+        base as never,
+        [{ type: "REMOVE_ENTITY", entityId: `e${50 + s}` }] as never,
+      );
+      expect(result.projection.nodes.some((n) => n.id === `e${50 + s}`)).toBe(false);
+      expect(
+        result.projection.edges.some(
+          (e) => e.sourceId === `e${50 + s}` || e.targetId === `e${50 + s}`,
+        ),
+      ).toBe(false);
+    }
+    expect(JSON.stringify(base)).toBe(snapshot);
+  });
+
+  it("diff vs a scenario is exact on nodes (added 1 / removed 1 / modified 1)", () => {
+    const scenario = applyScenarioOps(
+      base as never,
+      [
+        { type: "REMOVE_ENTITY", entityId: "e50" },
+        {
+          type: "ADD_ENTITY",
+          node: {
+            id: "e-new",
+            kind: "REQUIREMENT",
+            title: "Scenario requirement",
+            status: "ACTIVE",
+            depth: 0,
+            stale: false,
+            evidenceCount: 0,
+          },
+        },
+        { type: "MODIFY_SCOPE", entityId: "e51", title: "Retitled requirement" },
+      ] as never,
+    );
+    const diff = diffProjections(base as never, scenario.projection as never);
+    expect(diff.addedNodes.map((n) => n.id)).toEqual(["e-new"]);
+    expect(diff.removedNodes.map((n) => n.id)).toEqual(["e50"]);
+    expect(diff.modifiedNodes.map((n) => n.id)).toEqual(["e51"]);
+    expect(diff.addedEdges).toHaveLength(0);
+    expect(diff.removedEdges.length).toBeGreaterThanOrEqual(4);
+    expect(diff.removedEdges.every((e) => e.sourceId === "e50" || e.targetId === "e50")).toBe(true);
   });
 });
