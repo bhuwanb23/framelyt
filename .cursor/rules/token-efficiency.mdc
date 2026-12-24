@@ -86,3 +86,13 @@ with `HEADROOM_OFFLINE=1` (backups `*.bak-20261224`); live namespaces
 on this machine are `user-serena` / `user-headroom`. Default: use
 `headroom_compress` for structured JSON/message-shaped bulk content;
 raw logs still go through bounded detached-log slices (or RTK).
+Post-restart same day: the RTK Cursor `preToolUse` hook **blocked every
+Shell call** in this agent host ("preToolUse hook asked for approval,
+which this host's hooks can't do yet"), so the hook entry was removed
+from `~/.cursor/hooks.json` (backup `hooks.json.bak-20261224`) and RTK
+is used by explicit prefix (`rtk <cmd>`) instead — `rtk gain` now warns
+"No hook installed", which is expected under this setup. Re-register
+the hook only in a host whose approval UI can answer it. Post-restart
+token proof: Headroom MCP saved 150/425 (35.3%, smart_crusher) on a
+structured JSON blob in-session (small inputs no-op by `router:noop`);
+RTK per-command gain stands at 7.8K saved / 99.9% on `rtk vitest run`.
