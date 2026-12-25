@@ -4,6 +4,11 @@ import type { JSX } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { usePresence } from "@/lib/realtime/use-presence";
 import { CollaborationComments } from "./collaboration-comments";
+import { ReviewPanel } from "./review-panel";
+import { NotificationInbox } from "./notification-inbox";
+import { ActivityPanel } from "./activity-panel";
+import { AssistantPanel } from "./assistant-panel";
+import { SharePanel } from "./share-panel";
 
 /**
  * Stage 3.15.5 shell, 3.15.7 presence wired, 3.15.11 discussion wired.
@@ -63,15 +68,29 @@ export function CollaborationPanel(): JSX.Element {
           </p>
         )}
       </div>
+      <div data-testid="collab-reviews-slot" className="text-sm">
+        <p className="font-medium">Reviews</p>
+        <ReviewPanel artifactId={commentsArtifactId} />
+      </div>
       <div data-testid="collab-comments-slot" className="text-sm">
         <p className="font-medium">Discussion</p>
         <CollaborationComments artifactId={commentsArtifactId} />
       </div>
+      <div data-testid="collab-share-slot" className="text-sm">
+        <p className="font-medium">Share</p>
+        <SharePanel workspaceId={ide.workspaceId} artifactId={commentsArtifactId} />
+      </div>
+      <div data-testid="collab-assistant-slot" className="text-sm">
+        <p className="font-medium">Team assistant</p>
+        <AssistantPanel workspaceId={ide.workspaceId} />
+      </div>
+      <div data-testid="collab-notifications-slot" className="text-sm">
+        <p className="font-medium">Notifications</p>
+        <NotificationInbox workspaceId={ide.workspaceId} />
+      </div>
       <div data-testid="collab-activity-slot" className="text-sm">
         <p className="font-medium">Recent activity</p>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
-          Team activity is visible in the Teams panel audit trail.
-        </p>
+        <ActivityPanel workspaceId={ide.workspaceId} artifactId={commentsArtifactId} />
       </div>
     </section>
   );

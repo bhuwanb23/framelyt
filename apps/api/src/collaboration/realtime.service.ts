@@ -297,6 +297,25 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
   private async authorizeRoom(state: ClientState, room: string): Promise<boolean> {
     try {
+      // Stage 3.15.19: guests are REST-scoped only — never admitted to
+      // realtime rooms (no presence leakage, no CRDT writes).
+      const roomWorkspaceId = room.startsWith("workspace:")
+        ? room.slice("workspace:".length)
+        : room.startsWith("artifact:")
+          ? ((
+              await prisma.artifact.findUnique({
+                where: { id: room.slice("artifact:".length) },
+                select: { project: { select: { workspaceId: true } } },
+              })
+            )?.project.workspaceId ?? "")
+          : "";
+      if (roomWorkspaceId) {
+        const effective = await this.authz.effectiveCollaborationRole(
+          state.userId,
+          roomWorkspaceId,
+        );
+        if (effective === "guest") return false;
+      }
       if (room.startsWith("workspace:")) {
         const workspaceId = room.slice("workspace:".length);
         await this.authz.assertWorkspaceAccess(state.userId, workspaceId);

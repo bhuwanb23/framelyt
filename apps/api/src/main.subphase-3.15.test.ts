@@ -1236,4 +1236,692 @@ describe("API integration", () => {
     expect(taskMentions).toHaveLength(1);
     expect(taskMentions[0]?.mentionedUserId).toBe(memberUser!.id);
   });
+
+  it("Subphase 3.15.13-14: review lifecycle pins version, stale approval refused, multi-reviewer quorum, reject needs reason, outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const reviewerEmail = `t315-rev-reviewer-${stamp}@example.com`;
+    const otherEmail = `t315-rev-other-${stamp}@example.com`;
+    const outsiderEmail = `t315-rev-outsider-${stamp}@example.com`;
+    const reviewer = await register(reviewerEmail, "Reviewer One");
+    const other = await register(otherEmail, "Reviewer Two");
+    const outsider = await register(outsiderEmail, "Outsider");
+    const reviewerUser = await prisma.user.findUnique({ where: { email: reviewerEmail } });
+    const otherUser = await prisma.user.findUnique({ where: { email: otherEmail } });
+    const ownerUser = await prisma.user.findUnique({ where: { email: reviewerEmail } });
+    expect(reviewerUser).not.toBeNull();
+    expect(otherUser).not.toBeNull();
+    void ownerUser;
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Review WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    for (const email of [reviewerEmail, otherEmail]) {
+      await api()
+        .post(`/api/v1/workspaces/${workspaceId}/members`)
+        .set("Cookie", cookie)
+        .send({ email, role: "member" })
+        .expect(201);
+    }
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Review Project ${stamp}`, slug: `rev-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-main" },
+          content: [{ type: "text", text: "Seed." }],
+        },
+      ],
+    });
+    const docRes = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Review PRD", content })
+      .expect(201);
+    const artifactId = docRes.body.artifactId as string;
+    const artifactRow = await prisma.artifact.findUnique({ where: { id: artifactId } });
+    expect(artifactRow).not.toBeNull();
+
+    // Create review pinned to the artifact's current version; outsider
+    // reviewer id is rejected with 400 (no outsider exposure).
+    const outsiderUser = await prisma.user.findUnique({ where: { email: outsiderEmail } });
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        title: "Bad reviewers",
+        reviewerIds: [outsiderUser!.id],
+      })
+      .expect(400);
+    const createRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        title: "Please review the PRD",
+        reviewerIds: [reviewerUser!.id, otherUser!.id],
+      })
+      .expect(201);
+    const reviewId = createRes.body.id as string;
+    expect(createRes.body.status).toBe("DRAFT");
+    expect(createRes.body.baseVersion).toBe(artifactRow!.currentVersion);
+    expect(createRes.body.stale).toBe(false);
+
+    // Non-reviewer cannot act; reject without a reason is refused.
+    const submitRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", cookie)
+      .send({ action: "submit" })
+      .expect(201);
+    expect(submitRes.body.status).toBe("REQUESTED");
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", outsider)
+      .send({ action: "approve" })
+      .expect(404);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", reviewer)
+      .send({ action: "reject" })
+      .expect(400);
+
+    // First reviewer approves → still IN_REVIEW (quorum = all reviewers).
+    const firstApprove = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", reviewer)
+      .send({ action: "approve" })
+      .expect(201);
+    expect(firstApprove.body.status).toBe("IN_REVIEW");
+
+    // Bump the artifact version underneath the review → the remaining
+    // approval is now stale and must be refused.
+    await prisma.artifact.update({
+      where: { id: artifactId },
+      data: { currentVersion: (artifactRow!.currentVersion ?? 1) + 1 },
+    });
+    const staleRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", other)
+      .send({ action: "approve" });
+    expect(staleRes.status).toBe(409);
+
+    // Requester cancels; pending inbox for the reviewer empties.
+    const cancelRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", cookie)
+      .send({ action: "cancel" })
+      .expect(201);
+    expect(cancelRes.body.status).toBe("CANCELLED");
+    const pending = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/reviews/pending-mine`)
+      .set("Cookie", reviewer)
+      .expect(200);
+    expect(pending.body.some((r: { id: string }) => r.id === reviewId)).toBe(false);
+
+    // Full happy path on a fresh review: both approve → APPROVED, and
+    // the requester gets a decision notification + audit rows exist.
+    const create2 = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        title: "Second pass",
+        reviewerIds: [reviewerUser!.id, otherUser!.id],
+      })
+      .expect(201);
+    const review2Id = create2.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${review2Id}/actions`)
+      .set("Cookie", cookie)
+      .send({ action: "submit" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${review2Id}/actions`)
+      .set("Cookie", reviewer)
+      .send({ action: "approve" })
+      .expect(201);
+    const finalRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${review2Id}/actions`)
+      .set("Cookie", other)
+      .send({ action: "approve", note: "Looks good" })
+      .expect(201);
+    expect(finalRes.body.status).toBe("APPROVED");
+    const audits = await prisma.auditEvent.findMany({
+      where: { entityId: review2Id, action: { startsWith: "review." } },
+    });
+    expect(audits.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("Subphase 3.15.15-16: notification engine dedupes/mutes/defers (quiet hours), inbox read works, activity feed projects audit with actor names", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const memberEmail = `t315-notif-member-${stamp}@example.com`;
+    const outsiderEmail = `t315-notif-outsider-${stamp}@example.com`;
+    const member = await register(memberEmail, "Notif Member");
+    const outsider = await register(outsiderEmail, "Outsider");
+    const memberUser = await prisma.user.findUnique({ where: { email: memberEmail } });
+    expect(memberUser).not.toBeNull();
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Notif WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Notif Project ${stamp}`, slug: `notif-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-main" },
+          content: [{ type: "text", text: "Seed." }],
+        },
+      ],
+    });
+    const docRes = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Notif PRD", content })
+      .expect(201);
+    const artifactId = docRes.body.artifactId as string;
+
+    async function commentMentioning(text: string): Promise<string> {
+      const res = await api()
+        .post(`/api/v1/workspaces/${workspaceId}/comments`)
+        .set("Cookie", cookie)
+        .send({ targetType: "ARTIFACT", targetId: artifactId, body: text })
+        .expect(201);
+      return res.body.id as string;
+    }
+
+    // 1) Normal mention → notification lands in the member inbox.
+    const c1 = await commentMentioning(`Hi @${memberUser!.id} first ping`);
+    const inbox1 = await api()
+      .get(`/api/v1/notifications/inbox?workspaceId=${workspaceId}`)
+      .set("Cookie", member)
+      .expect(200);
+    const n1 = inbox1.body.find((n: { entityId: string }) => n.entityId === c1);
+    expect(n1).toBeTruthy();
+    expect(n1.kind).toBe("comment.mentioned");
+    const count1 = await api()
+      .get(`/api/v1/notifications/unread-count?workspaceId=${workspaceId}`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(count1.body.count).toBeGreaterThanOrEqual(1);
+
+    // Outsider cannot read someone else's notification (404).
+    await api().patch(`/api/v1/notifications/${n1.id}/read`).set("Cookie", outsider).expect(404);
+    // Owner marks read → unreadOnly inbox no longer contains it.
+    await api().patch(`/api/v1/notifications/${n1.id}/read`).set("Cookie", member).expect(200);
+    const unreadAfter = await api()
+      .get(`/api/v1/notifications/inbox?workspaceId=${workspaceId}&unreadOnly=true`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(unreadAfter.body.some((n: { id: string }) => n.id === n1.id)).toBe(false);
+
+    // 2) Muted kind: Mention row still recorded, notification suppressed.
+    await api()
+      .patch("/api/v1/notifications/preferences")
+      .set("Cookie", member)
+      .send({ mutedKinds: ["comment.mentioned"] })
+      .expect(200);
+    const c2 = await commentMentioning(`Hi @${memberUser!.id} muted ping`);
+    const mentions2 = await prisma.mention.findMany({ where: { commentId: c2 } });
+    expect(mentions2).toHaveLength(1);
+    const notifs2 = await prisma.notification.findMany({
+      where: { userId: memberUser!.id, entityId: c2 },
+    });
+    expect(notifs2).toHaveLength(0);
+    await api()
+      .patch("/api/v1/notifications/preferences")
+      .set("Cookie", member)
+      .send({ mutedKinds: [] })
+      .expect(200);
+
+    // 3) Quiet hours: notification is created deferred, hidden from inbox.
+    await api()
+      .patch("/api/v1/notifications/preferences")
+      .set("Cookie", member)
+      .send({ quietHours: { enabled: true, start: "00:00", end: "23:59" } })
+      .expect(200);
+    const c3 = await commentMentioning(`Hi @${memberUser!.id} quiet ping`);
+    const notifs3 = await prisma.notification.findMany({
+      where: { userId: memberUser!.id, entityId: c3 },
+    });
+    expect(notifs3).toHaveLength(1);
+    expect(notifs3[0]?.deliverAfter).not.toBeNull();
+    const inbox3 = await api()
+      .get(`/api/v1/notifications/inbox?workspaceId=${workspaceId}`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(inbox3.body.some((n: { entityId: string }) => n.entityId === c3)).toBe(false);
+    await api()
+      .patch("/api/v1/notifications/preferences")
+      .set("Cookie", member)
+      .send({ quietHours: { enabled: false, start: "22:00", end: "07:00" } })
+      .expect(200);
+
+    // 4) Activity feed: artifact history shows the comments with the
+    // owner's actor name; actor filter narrows; outsider gets 404.
+    const feed = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/activity?entityId=${artifactId}&limit=50`)
+      .set("Cookie", member)
+      .expect(200);
+    const created = feed.body.filter((e: { action: string }) => e.action === "comment.created");
+    expect(created.length).toBeGreaterThanOrEqual(3);
+    expect(created[0].actorName).toBeTruthy();
+    expect(created[0].label).toBe("commented");
+    const firstEntryId = created[0].id as string;
+    const detail = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/activity/${firstEntryId}`)
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(detail.body.id).toBe(firstEntryId);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/activity`)
+      .set("Cookie", outsider)
+      .expect(404);
+  });
+
+  it("Subphase 3.15.17-18: deterministic assistant reflects recorded data only, shared agent runs list/takeover/prepare-approval with dual attribution", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const memberEmail = `t315-ai-member-${stamp}@example.com`;
+    const outsiderEmail = `t315-ai-outsider-${stamp}@example.com`;
+    const member = await register(memberEmail, "AI Member");
+    const outsider = await register(outsiderEmail, "Outsider");
+    const memberUser = await prisma.user.findUnique({ where: { email: memberEmail } });
+    expect(memberUser).not.toBeNull();
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Assistant WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    const ownerMembership = await prisma.membership.findFirst({
+      where: { workspaceId, role: "owner" },
+    });
+    expect(ownerMembership).not.toBeNull();
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Assistant Project ${stamp}`, slug: `asst-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-main" },
+          content: [{ type: "text", text: "Seed." }],
+        },
+      ],
+    });
+    const docRes = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Assistant PRD", content })
+      .expect(201);
+    const artifactId = docRes.body.artifactId as string;
+
+    // Seed an open question + a submitted review (pending approval).
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/comments`)
+      .set("Cookie", member)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        body: "Should launch wait for pricing approval?",
+      })
+      .expect(201);
+    const reviewRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        title: "Launch readiness review",
+        reviewerIds: [memberUser!.id],
+      })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewRes.body.id}/actions`)
+      .set("Cookie", cookie)
+      .send({ action: "submit" })
+      .expect(201);
+
+    // Discussion summary reflects the recorded question exactly.
+    const discussion = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/assistant/summarize`)
+      .set("Cookie", member)
+      .send({ kind: "discussion", artifactId })
+      .expect(201);
+    expect(discussion.body.counts.unresolved).toBeGreaterThanOrEqual(1);
+    const flat = discussion.body.sections.flatMap((s: { items: string[] }) => s.items).join("\n");
+    expect(flat).toContain("pricing approval");
+
+    // Pending approvals lists the submitted review as PENDING (never
+    // as completed) and fabricated approvals are impossible: counts
+    // come only from recorded rows.
+    const pending = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/assistant/summarize`)
+      .set("Cookie", member)
+      .send({ kind: "pending-approvals" })
+      .expect(201);
+    expect(pending.body.counts.pendingReviews).toBeGreaterThanOrEqual(1);
+    const pendingFlat = pending.body.sections
+      .flatMap((s: { items: string[] }) => s.items)
+      .join("\n");
+    expect(pendingFlat).toContain("Launch readiness review");
+    expect(pendingFlat).not.toContain("APPROVED");
+
+    // Handoff composes the same recorded queues.
+    const handoff = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/assistant/summarize`)
+      .set("Cookie", member)
+      .send({ kind: "handoff", artifactId })
+      .expect(201);
+    expect(handoff.body.counts.pendingReviews).toBeGreaterThanOrEqual(1);
+    expect(handoff.body.counts.unresolved).toBeGreaterThanOrEqual(1);
+
+    // Outsider cannot summarize (404) and cannot read agent runs.
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/assistant/summarize`)
+      .set("Cookie", outsider)
+      .send({ kind: "discussion" })
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/agent-runs`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    // Shared agent workflow: seed a run, list it, prepare approval,
+    // take over.
+    const run = await prisma.agentRun.create({
+      data: {
+        projectId,
+        workspaceId,
+        mode: "AGENT",
+        state: "RUNNING",
+        prompt: "Draft launch brief",
+        provider: "local-test",
+        model: "test-model-1",
+        createdBy: ownerMembership!.userId,
+      },
+    });
+    await prisma.agentEvent.create({
+      data: { runId: run.id, seq: 1, type: "STATE", status: "ok", message: "Run started" },
+    });
+    const runs = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/agent-runs`)
+      .set("Cookie", member)
+      .expect(200);
+    const mine = runs.body.find((r: { id: string }) => r.id === run.id);
+    expect(mine).toBeTruthy();
+    expect(mine.authorizingUserId).toBe(ownerMembership!.userId);
+    expect(mine.authorizingUserName).toBeTruthy();
+    expect(mine.modelName).toBe("test-model-1");
+
+    const detail = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/agent-runs/${run.id}`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(detail.body.events).toHaveLength(1);
+
+    const prepared = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/agent-runs/${run.id}/prepare-approval`)
+      .set("Cookie", member)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        title: "Agent-drafted brief review",
+        reviewerIds: [memberUser!.id],
+      })
+      .expect(201);
+    const preparedRow = await prisma.reviewRequest.findUnique({
+      where: { id: prepared.body.reviewId },
+    });
+    expect(preparedRow?.preparedByAgentRunId).toBe(run.id);
+    expect(preparedRow?.status).toBe("DRAFT");
+
+    const takeover = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/agent-runs/${run.id}/takeover`)
+      .set("Cookie", member)
+      .expect(201);
+    expect(takeover.body.takenOverById).toBe(memberUser!.id);
+    expect(takeover.body.takenOverAt).toBeTruthy();
+    const takeoverEvent = await prisma.agentEvent.findFirst({
+      where: { runId: run.id, type: "TAKEOVER" },
+    });
+    expect(takeoverEvent).not.toBeNull();
+
+    // Suggested reviewers: member appears (recorded participation).
+    const suggested = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/assistant/summarize`)
+      .set("Cookie", cookie)
+      .send({ kind: "suggested-reviewers" })
+      .expect(201);
+    const suggFlat = suggested.body.sections
+      .flatMap((s: { items: string[] }) => s.items)
+      .join("\n");
+    expect(suggFlat).toContain("AI Member");
+  });
+
+  it("Subphase 3.15.19: share links are hashed/expiring/revocable + access-logged; guest accounts are resource-scoped (comment only where granted)", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const guestEmail = `t315-guest-${stamp}@example.com`;
+    const viewerEmail = `t315-guest-viewer-${stamp}@example.com`;
+    const guest = await register(guestEmail, "Guest Stakeholder");
+    const viewer = await register(viewerEmail, "Viewer Member");
+    const guestUser = await prisma.user.findUnique({ where: { email: guestEmail } });
+    expect(guestUser).not.toBeNull();
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Sharing WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Sharing Project ${stamp}`, slug: `share-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    async function makeDoc(title: string): Promise<string> {
+      const c = JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            attrs: { id: "p-main" },
+            content: [{ type: "text", text: "Seed." }],
+          },
+        ],
+      });
+      const res = await api()
+        .post(`/api/v1/projects/${projectId}/documents`)
+        .set("Cookie", cookie)
+        .send({ documentType: "PRD", title, content: c })
+        .expect(201);
+      return res.body.artifactId as string;
+    }
+    const roadmapId = await makeDoc("Shared Roadmap");
+    const internalId = await makeDoc("Internal Research");
+
+    // Viewer-role members cannot manage sharing (403).
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/shares`)
+      .set("Cookie", viewer)
+      .send({ targetType: "ARTIFACT", targetId: roadmapId })
+      .expect(403);
+
+    // Link lifecycle: create → public preview → access log → revoke → 404.
+    const linkRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/shares`)
+      .set("Cookie", cookie)
+      .send({ targetType: "ARTIFACT", targetId: roadmapId, expiresInDays: 7 })
+      .expect(201);
+    const token = linkRes.body.token as string;
+    expect(token.length).toBeGreaterThanOrEqual(32);
+    const linkRow = await prisma.shareLink.findUnique({
+      where: { id: linkRes.body.share.id },
+    });
+    expect(linkRow?.tokenHash).not.toBe(token);
+    const preview = await api().get(`/api/v1/share/${token}`).expect(200);
+    expect(preview.body.title).toBe("Shared Roadmap");
+    expect(preview.body.access).toBe("READ");
+    const logs = await prisma.accessLog.findMany({
+      where: { shareLinkId: linkRow!.id, actorKind: "LINK" },
+    });
+    expect(logs.length).toBeGreaterThanOrEqual(1);
+    // The unshared artifact is not reachable through the roadmap link:
+    // preview only ever returns the linked target.
+    expect(preview.body.targetId).toBe(roadmapId);
+    expect(preview.body.targetId).not.toBe(internalId);
+    await api()
+      .delete(`/api/v1/workspaces/${workspaceId}/shares/${linkRow!.id}`)
+      .set("Cookie", cookie)
+      .expect(200);
+    await api().get(`/api/v1/share/${token}`).expect(404);
+
+    // Expired link → 404.
+    const expRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/shares`)
+      .set("Cookie", cookie)
+      .send({ targetType: "ARTIFACT", targetId: roadmapId, expiresInDays: 1 })
+      .expect(201);
+    await prisma.shareLink.update({
+      where: { id: expRes.body.share.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await api().get(`/api/v1/share/${expRes.body.token}`).expect(404);
+
+    // Guest account: COMMENT grant on the roadmap only.
+    const grant = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/guests`)
+      .set("Cookie", cookie)
+      .send({
+        userId: guestUser!.id,
+        targetType: "ARTIFACT",
+        targetId: roadmapId,
+        access: "COMMENT",
+      })
+      .expect(201);
+    const membership = await prisma.membership.findUnique({
+      where: { userId_workspaceId: { userId: guestUser!.id, workspaceId } },
+    });
+    expect(membership?.role).toBe("guest");
+    // Guest can list + comment on the granted roadmap...
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/comments?targetType=ARTIFACT&targetId=${roadmapId}`)
+      .set("Cookie", guest)
+      .expect(200);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/comments`)
+      .set("Cookie", guest)
+      .send({ targetType: "ARTIFACT", targetId: roadmapId, body: "Guest feedback on roadmap" })
+      .expect(201);
+    // ...but not on the internal artifact (404 list, 403 create).
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/comments?targetType=ARTIFACT&targetId=${internalId}`)
+      .set("Cookie", guest)
+      .expect(404);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/comments`)
+      .set("Cookie", guest)
+      .send({ targetType: "ARTIFACT", targetId: internalId, body: "Should be denied" })
+      .expect(403);
+    // Revocation stops access immediately.
+    await api()
+      .delete(`/api/v1/workspaces/${workspaceId}/guests/${grant.body.id}`)
+      .set("Cookie", cookie)
+      .expect(200);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/comments`)
+      .set("Cookie", guest)
+      .send({ targetType: "ARTIFACT", targetId: roadmapId, body: "After revoke" })
+      .expect(403);
+  });
 });

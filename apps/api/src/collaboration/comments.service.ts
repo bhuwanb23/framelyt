@@ -117,6 +117,28 @@ export class CommentsService {
   ) {}
 
   /** Resolve a polymorphic target to its workspace/project scope. */
+  /** Stage 3.15.19: active resource-scoped guest grant check. */
+  private async hasGuestAccess(
+    userId: string,
+    workspaceId: string,
+    targetType: CommentTargetType,
+    targetId: string,
+    need: "READ" | "COMMENT",
+  ): Promise<boolean> {
+    const rows = await prisma.guestAccess.findMany({
+      where: { userId, workspaceId, revokedAt: null, targetId },
+    });
+    const now = Date.now();
+    return rows.some(
+      (g) =>
+        (g.targetType === targetType ||
+          g.targetType === "ARTIFACT" ||
+          g.targetType === "PROJECT") &&
+        (!g.expiresAt || g.expiresAt.getTime() > now) &&
+        (need === "READ" || g.access === "COMMENT"),
+    );
+  }
+
   private async resolveTarget(
     targetType: CommentTargetType,
     targetId: string,
@@ -174,8 +196,22 @@ export class CommentsService {
     const input = createCommentSchema.parse(rawInput);
     await this.authz.assertWorkspaceAccess(userId, workspaceId);
     const effective = await this.authz.effectiveCollaborationRole(userId, workspaceId);
-    if (effective === "viewer" || effective === "guest") {
+    if (effective === "viewer") {
       throw new ForbiddenException("Your role cannot comment in this workspace");
+    }
+    if (effective === "guest") {
+      // Stage 3.15.19: guests may comment only with an active
+      // resource-scoped COMMENT grant for this target.
+      const granted = await this.hasGuestAccess(
+        userId,
+        workspaceId,
+        input.targetType,
+        input.targetId,
+        "COMMENT",
+      );
+      if (!granted) {
+        throw new ForbiddenException("Guests can comment only on resources shared with them");
+      }
     }
     const target = await this.resolveTarget(input.targetType, input.targetId);
     if (!target || target.workspaceId !== workspaceId) {
@@ -243,6 +279,12 @@ export class CommentsService {
     const parsed = commentTargetTypeSchema.safeParse(targetTypeRaw);
     if (!parsed.success) throw new BadRequestException("Invalid targetType");
     await this.authz.assertWorkspaceAccess(userId, workspaceId);
+    const effective = await this.authz.effectiveCollaborationRole(userId, workspaceId);
+    if (effective === "guest") {
+      // Stage 3.15.19: guests see comments only on granted resources.
+      const granted = await this.hasGuestAccess(userId, workspaceId, parsed.data, targetId, "READ");
+      if (!granted) throw new NotFoundException("Comment target not found");
+    }
     const rows = await prisma.collaborationComment.findMany({
       where: { workspaceId, targetType: parsed.data, targetId },
       orderBy: { createdAt: "asc" },

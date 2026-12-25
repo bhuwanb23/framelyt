@@ -8,6 +8,7 @@ import {
   type MemberSuggestionDto,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { notifyUsers } from "./notifications.service.js";
 
 // Stage 3.15.12: @mentions & assignments.
 //
@@ -47,17 +48,18 @@ export async function processMentions(args: ProcessMentionsArgs): Promise<string
     })),
   });
   if (args.projectId) {
-    await prisma.notification.createMany({
-      data: memberIds.map((userId) => ({
-        userId,
-        projectId: args.projectId as string,
-        workspaceId: args.workspaceId,
-        kind: "comment.mentioned",
-        title: args.notifyTitle,
-        body: args.text.slice(0, 200),
-        entityKind: args.taskId ? "task" : "collaboration_comment",
-        entityId: args.taskId ?? args.commentId ?? "",
-      })),
+    // Stage 3.15.15: route through the notification engine for dedupe,
+    // mute prefs, and quiet-hours deferral.
+    await notifyUsers({
+      userIds: memberIds,
+      workspaceId: args.workspaceId,
+      projectId: args.projectId,
+      kind: "comment.mentioned",
+      title: args.notifyTitle,
+      body: args.text.slice(0, 200),
+      entityKind: args.taskId ? "task" : "collaboration_comment",
+      entityId: args.taskId ?? args.commentId ?? "",
+      actorId: args.authorId,
     });
   }
   return memberIds;

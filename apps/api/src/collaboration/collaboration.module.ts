@@ -10,6 +10,17 @@ import { CommentsController } from "./comments.controller.js";
 import { CommentsService } from "./comments.service.js";
 import { MentionsController } from "./mentions.controller.js";
 import { MentionsService } from "./mentions.service.js";
+import { ReviewsController } from "./reviews.controller.js";
+import { ReviewsService } from "./reviews.service.js";
+import { NotificationsController } from "./notifications.controller.js";
+import { NotificationsService } from "./notifications.service.js";
+import { ActivityController } from "./activity.controller.js";
+import { ActivityService } from "./activity.service.js";
+import { AssistantController, AgentWorkflowsController } from "./assistant.controller.js";
+import { AssistantService } from "./assistant.service.js";
+import { AgentWorkflowsService } from "./agent-workflows.service.js";
+import { GuestsController, PublicShareController, SharesController } from "./shares.controller.js";
+import { SharesService } from "./shares.service.js";
 
 // Stage 3.15.2: Collaboration domain module (teams first; invitations,
 // realtime, presence, comments, and mentions register here as they land).
@@ -23,8 +34,40 @@ import { MentionsService } from "./mentions.service.js";
     RealtimeController,
     CommentsController,
     MentionsController,
+    ReviewsController,
+    NotificationsController,
+    ActivityController,
+    AssistantController,
+    AgentWorkflowsController,
+    SharesController,
+    GuestsController,
+    PublicShareController,
   ],
-  providers: [TeamsService, InvitationsService, RealtimeService, CommentsService, MentionsService],
-  exports: [TeamsService, InvitationsService, RealtimeService, CommentsService, MentionsService],
+  providers: [
+    TeamsService,
+    InvitationsService,
+    RealtimeService,
+    CommentsService,
+    MentionsService,
+    ReviewsService,
+    NotificationsService,
+    ActivityService,
+    AssistantService,
+    AgentWorkflowsService,
+    SharesService,
+  ],
+  exports: [
+    TeamsService,
+    InvitationsService,
+    RealtimeService,
+    CommentsService,
+    MentionsService,
+    ReviewsService,
+    NotificationsService,
+    ActivityService,
+    AssistantService,
+    AgentWorkflowsService,
+    SharesService,
+  ],
 })
 export class CollaborationModule {}

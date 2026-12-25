@@ -30,6 +30,11 @@ model User {
   invitationsCreated Invitation[] @relation("InvitationCreator")
   collaborationComments CollaborationComment[] @relation("CollaborationCommentAuthor")
   mentionsReceived Mention[] @relation("MentionTarget")
+  reviewRequestsRequested ReviewRequest[] @relation("ReviewRequester")
+  reviewAssignments ReviewRequestReviewer[] @relation("ReviewReviewer")
+  collaborationPreference CollaborationPreference?
+  shareLinksCreated ShareLink[] @relation("ShareLinkCreator")
+  guestAccesses GuestAccess[] @relation("GuestAccessUser")
   auditEvents AuditEvent[]
   projects    Project[] @relation("ProjectOwner")
   createdEntities ProductEntity[] @relation("EntityCreator")
@@ -131,6 +136,10 @@ model Workspace {
   invitations Invitation[]
   collaborationComments CollaborationComment[]
   mentions      Mention[]
+  reviewRequests ReviewRequest[]
+  shareLinks ShareLink[]
+  guestAccesses GuestAccess[]
+  accessLogs AccessLog[]
   projects    Project[]
   productEntities ProductEntity[]
   outboxEvents OutboxEvent[]
@@ -276,6 +285,113 @@ model Mention {
 
   @@index([mentionedUserId, workspaceId, createdAt])
   @@map("mentions")
+}
+
+// Stage 3.15.13: structured review requests. Targets reuse the comment
+// taxonomy (targetType/targetId); baseVersion pins the target revision so
+// approvals cannot silently land on stale content. Reviewer responses are
+// normalized rows; decision completion routes through the governance rules
+// mirroring ApprovalsService (3.15.14).
+model ReviewRequest {
+  id                    String    @id @default(cuid())
+  workspaceId           String
+  workspace             Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId             String?
+  targetType            String
+  targetId              String
+  title                 String
+  summary               String?
+  status                String    @default("DRAFT") // DRAFT | REQUESTED | IN_REVIEW | CHANGES_REQUESTED | APPROVED | REJECTED | CANCELLED
+  baseVersion           Int?
+  requesterId           String
+  requester             User      @relation("ReviewRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  preparedByAgentRunId  String?
+  approvalRequestId     String?
+  decisionNote          String?
+  dueAt                 DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  reviewers             ReviewRequestReviewer[]
+
+  @@index([workspaceId, targetType, targetId, createdAt])
+  @@index([requesterId])
+  @@map("review_requests")
+}
+
+model ReviewRequestReviewer {
+  id        String        @id @default(cuid())
+  reviewId  String
+  review    ReviewRequest @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User          @relation("ReviewReviewer", fields: [userId], references: [id], onDelete: Cascade)
+  state     String        @default("PENDING") // PENDING | APPROVED | CHANGES_REQUESTED | REJECTED
+  note      String?
+  respondedAt DateTime?
+  createdAt DateTime      @default(now())
+
+  @@unique([reviewId, userId])
+  @@index([userId, state])
+  @@map("review_request_reviewers")
+}
+
+// Stage 3.15.19: external sharing — hashed expiring/revocable share
+// links (read-only) and resource-scoped guest account access. Every
+// acceptance is written to AccessLog.
+model ShareLink {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId   String?
+  targetType  String
+  targetId    String
+  tokenHash   String    @unique
+  access      String    @default("READ") // READ (links are read-only by design)
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdById String
+  createdBy   User      @relation("ShareLinkCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  accessLogs  AccessLog[]
+
+  @@index([workspaceId, targetType, targetId])
+  @@map("share_links")
+}
+
+model GuestAccess {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation("GuestAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  targetType  String
+  targetId    String
+  access      String    @default("READ") // READ | COMMENT
+  invitedById String
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, targetType, targetId])
+  @@index([workspaceId, userId])
+  @@map("guest_accesses")
+}
+
+model AccessLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  shareLinkId String?
+  shareLink   ShareLink? @relation(fields: [shareLinkId], references: [id], onDelete: SetNull)
+  guestUserId String?
+  actorKind   String    // LINK | GUEST | USER
+  targetType  String?
+  targetId    String?
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@map("access_logs")
 }
 
 model Project {
@@ -637,6 +753,9 @@ model AgentRun {
   error         String?
   resultJson    String   @default("null")
   cancelRequested Boolean @default(false)
+  // Stage 3.15.18: human takeover of a shared agent run.
+  takenOverById   String?
+  takenOverAt     DateTime?
   // 3.2.14: async-creation idempotency key, unique per project. A repeated
   // create with the same key returns the original run instead of a new one.
   idempotencyKey String?
@@ -1607,18 +1726,38 @@ model Notification {
   userId      String
   projectId   String
   workspaceId String
-  kind        String // task.assigned | task.status_changed | comment.mentioned | risk.detected | impact.pending | agent.completed
+  kind        String // task.assigned | task.status_changed | comment.mentioned | risk.detected | impact.pending | agent.completed | review.requested | review.decided
   title       String
   body        String?
-  entityKind  String // task | task_risk | task_impact | execution_agent
+  entityKind  String // task | task_risk | task_impact | execution_agent | review_request | collaboration_comment
   entityId    String
+  dedupeKey   String?
+  groupKey    String?
+  deepLink    String?
+  deliverAfter DateTime?
   readAt      DateTime?
   createdAt   DateTime  @default(now())
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, dedupeKey])
   @@index([userId, projectId, readAt])
+  @@index([userId, workspaceId, readAt])
   @@map("notifications")
+}
+
+// Stage 3.15.15/3.15.21: per-user collaboration preferences (quiet hours,
+// presence visibility, review defaults, muted kinds). One global row per
+// user; validated by collaborationPreferenceSchema in shared contracts.
+model CollaborationPreference {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prefsJson String   @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("collaboration_preferences")
 }
 
 model NotificationPreference {

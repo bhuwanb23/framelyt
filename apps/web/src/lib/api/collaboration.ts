@@ -13,6 +13,21 @@ import type {
   TransferTeamOwnershipInput,
   UpdateTeamInput,
   UpdateTeamMemberInput,
+  CreateReviewRequestInput,
+  ReviewActionRequest,
+  ReviewRequestDto,
+  ActivityEntry,
+  CollaborationPreferenceDto,
+  NotificationInboxItem,
+  UpdateCollaborationPreferenceInput,
+  AssistantSummary,
+  AssistantSummaryRequest,
+  SharedAgentRunDto,
+  CreateShareLinkInput,
+  ShareLinkDto,
+  CreateGuestAccessInput,
+  GuestAccessDto,
+  SharedResourceDto,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -212,4 +227,166 @@ export function deleteComment(workspaceId: string, commentId: string): Promise<C
   return apiFetch<CommentDto>(`/workspaces/${workspaceId}/comments/${commentId}`, {
     method: "DELETE",
   });
+}
+
+// Stage 3.15.13–3.15.14: structured review requests + governance actions.
+
+export function listReviews(
+  workspaceId: string,
+  targetType: string,
+  targetId: string,
+): Promise<ReviewRequestDto[]> {
+  return apiFetch<ReviewRequestDto[]>(
+    `/workspaces/${workspaceId}/reviews?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}`,
+  );
+}
+
+export function listPendingReviews(workspaceId: string): Promise<ReviewRequestDto[]> {
+  return apiFetch<ReviewRequestDto[]>(`/workspaces/${workspaceId}/reviews/pending-mine`);
+}
+
+export function createReview(
+  workspaceId: string,
+  input: CreateReviewRequestInput,
+): Promise<ReviewRequestDto> {
+  return apiFetch<ReviewRequestDto>(`/workspaces/${workspaceId}/reviews`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function actOnReview(
+  workspaceId: string,
+  reviewId: string,
+  input: ReviewActionRequest,
+): Promise<ReviewRequestDto> {
+  return apiFetch<ReviewRequestDto>(`/workspaces/${workspaceId}/reviews/${reviewId}/actions`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+// Stage 3.15.15–3.15.16: notification inbox + activity feed.
+
+export function listNotificationInbox(params: {
+  workspaceId?: string;
+  unreadOnly?: boolean;
+}): Promise<NotificationInboxItem[]> {
+  const qs = new URLSearchParams();
+  if (params.workspaceId) qs.set("workspaceId", params.workspaceId);
+  if (params.unreadOnly) qs.set("unreadOnly", "true");
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<NotificationInboxItem[]>(`/notifications/inbox${suffix}`);
+}
+
+export function getUnreadNotificationCount(workspaceId?: string): Promise<{ count: number }> {
+  const suffix = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
+  return apiFetch<{ count: number }>(`/notifications/unread-count${suffix}`);
+}
+
+export function markNotificationRead(notificationId: string): Promise<NotificationInboxItem> {
+  return apiFetch<NotificationInboxItem>(`/notifications/${notificationId}/read`, {
+    method: "PATCH",
+  });
+}
+
+export function getCollaborationPreferences(): Promise<CollaborationPreferenceDto> {
+  return apiFetch<CollaborationPreferenceDto>(`/notifications/preferences`);
+}
+
+export function updateCollaborationPreferences(
+  input: UpdateCollaborationPreferenceInput,
+): Promise<CollaborationPreferenceDto> {
+  return apiFetch<CollaborationPreferenceDto>(`/notifications/preferences`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+// Stage 3.15.17–3.15.18: deterministic assistant + shared agent runs.
+
+export function summarizeCollaboration(
+  workspaceId: string,
+  input: AssistantSummaryRequest,
+): Promise<AssistantSummary> {
+  return apiFetch<AssistantSummary>(`/workspaces/${workspaceId}/assistant/summarize`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listSharedAgentRuns(workspaceId: string): Promise<SharedAgentRunDto[]> {
+  return apiFetch<SharedAgentRunDto[]>(`/workspaces/${workspaceId}/agent-runs`);
+}
+
+export function takeoverAgentRun(workspaceId: string, runId: string): Promise<SharedAgentRunDto> {
+  return apiFetch<SharedAgentRunDto>(`/workspaces/${workspaceId}/agent-runs/${runId}/takeover`, {
+    method: "POST",
+  });
+}
+
+export function cancelSharedAgentRun(
+  workspaceId: string,
+  runId: string,
+): Promise<SharedAgentRunDto> {
+  return apiFetch<SharedAgentRunDto>(`/workspaces/${workspaceId}/agent-runs/${runId}/cancel`, {
+    method: "POST",
+  });
+}
+
+// Stage 3.15.19: share links + guest access + public preview.
+
+export function createShareLink(
+  workspaceId: string,
+  input: CreateShareLinkInput,
+): Promise<{ share: ShareLinkDto; token: string }> {
+  return apiFetch<{ share: ShareLinkDto; token: string }>(`/workspaces/${workspaceId}/shares`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listShareLinks(workspaceId: string): Promise<ShareLinkDto[]> {
+  return apiFetch<ShareLinkDto[]>(`/workspaces/${workspaceId}/shares`);
+}
+
+export function revokeShareLink(workspaceId: string, shareId: string): Promise<ShareLinkDto> {
+  return apiFetch<ShareLinkDto>(`/workspaces/${workspaceId}/shares/${shareId}`, {
+    method: "DELETE",
+  });
+}
+
+export function createGuestAccess(
+  workspaceId: string,
+  input: CreateGuestAccessInput,
+): Promise<GuestAccessDto> {
+  return apiFetch<GuestAccessDto>(`/workspaces/${workspaceId}/guests`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listGuestAccesses(workspaceId: string): Promise<GuestAccessDto[]> {
+  return apiFetch<GuestAccessDto[]>(`/workspaces/${workspaceId}/guests`);
+}
+
+export function revokeGuestAccess(workspaceId: string, accessId: string): Promise<GuestAccessDto> {
+  return apiFetch<GuestAccessDto>(`/workspaces/${workspaceId}/guests/${accessId}`, {
+    method: "DELETE",
+  });
+}
+
+export function previewSharedResource(token: string): Promise<SharedResourceDto> {
+  return apiFetch<SharedResourceDto>(`/share/${encodeURIComponent(token)}`);
+}
+
+export function listActivity(
+  workspaceId: string,
+  params?: { entityId?: string; limit?: number },
+): Promise<ActivityEntry[]> {
+  const qs = new URLSearchParams();
+  if (params?.entityId) qs.set("entityId", params.entityId);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiFetch<ActivityEntry[]>(`/workspaces/${workspaceId}/activity${suffix}`);
 }

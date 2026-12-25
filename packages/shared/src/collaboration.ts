@@ -426,6 +426,282 @@ export const versionConflictBodySchema = z.object({
 });
 export type VersionConflictBody = z.infer<typeof versionConflictBodySchema>;
 
+// ---- Review requests (3.15.13–3.15.14) ----
+
+export const reviewStatusSchema = z.enum([
+  "DRAFT",
+  "REQUESTED",
+  "IN_REVIEW",
+  "CHANGES_REQUESTED",
+  "APPROVED",
+  "REJECTED",
+  "CANCELLED",
+]);
+export type ReviewStatus = z.infer<typeof reviewStatusSchema>;
+
+export const reviewResponseStateSchema = z.enum([
+  "PENDING",
+  "APPROVED",
+  "CHANGES_REQUESTED",
+  "REJECTED",
+]);
+export type ReviewResponseState = z.infer<typeof reviewResponseStateSchema>;
+
+export const createReviewRequestSchema = z.object({
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  title: z.string().min(1).max(200),
+  summary: z.string().max(5000).optional(),
+  reviewerIds: z.array(idSchema).min(1).max(25),
+  dueAt: timestampSchema.optional(),
+  baseVersion: z.number().int().min(0).optional(),
+  preparedByAgentRunId: idSchema.optional(),
+});
+export type CreateReviewRequestInput = z.infer<typeof createReviewRequestSchema>;
+
+export const reviewActionSchema = z.enum([
+  "submit",
+  "start",
+  "approve",
+  "request_changes",
+  "reject",
+  "cancel",
+]);
+
+export const reviewActionRequestSchema = z.object({
+  action: reviewActionSchema,
+  note: z.string().max(5000).optional(),
+  expectedBaseVersion: z.number().int().min(0).optional(),
+});
+export type ReviewActionRequest = z.infer<typeof reviewActionRequestSchema>;
+
+export const reviewReviewerDtoSchema = z.object({
+  userId: idSchema,
+  state: reviewResponseStateSchema,
+  note: z.string().nullable(),
+  respondedAt: timestampSchema.nullable(),
+});
+export type ReviewReviewerDto = z.infer<typeof reviewReviewerDtoSchema>;
+
+export const reviewRequestDtoSchema = z.object({
+  id: idSchema,
+  workspaceId: idSchema,
+  projectId: idSchema.nullable(),
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  title: z.string(),
+  summary: z.string().nullable(),
+  status: reviewStatusSchema,
+  baseVersion: z.number().int().min(0).nullable(),
+  currentVersion: z.number().int().min(0).nullable(),
+  stale: z.boolean().default(false),
+  requesterId: idSchema,
+  preparedByAgentRunId: idSchema.nullable(),
+  approvalRequestId: idSchema.nullable(),
+  decisionNote: z.string().nullable(),
+  dueAt: timestampSchema.nullable(),
+  reviewers: z.array(reviewReviewerDtoSchema).default([]),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type ReviewRequestDto = z.infer<typeof reviewRequestDtoSchema>;
+
+// ---- Notification engine + activity (3.15.15–3.15.16) ----
+
+export const notificationInboxItemSchema = z.object({
+  id: idSchema,
+  kind: z.string(),
+  title: z.string(),
+  body: z.string().nullable(),
+  entityKind: z.string(),
+  entityId: z.string(),
+  projectId: idSchema,
+  workspaceId: idSchema,
+  groupKey: z.string().nullable(),
+  deepLink: z.string().nullable(),
+  readAt: timestampSchema.nullable(),
+  createdAt: timestampSchema,
+});
+export type NotificationInboxItem = z.infer<typeof notificationInboxItemSchema>;
+
+export const quietHoursSchema = z.object({
+  enabled: z.boolean().default(false),
+  start: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .default("22:00"),
+  end: z
+    .string()
+    .regex(/^\d{2}:\d{2}$/)
+    .default("07:00"),
+});
+export type QuietHours = z.infer<typeof quietHoursSchema>;
+
+export const collaborationPreferenceSchema = z.object({
+  quietHours: quietHoursSchema.default({ enabled: false, start: "22:00", end: "07:00" }),
+  presenceVisible: z.boolean().default(true),
+  defaultReviewerIds: z.array(idSchema).max(25).default([]),
+  defaultDueDays: z.number().int().min(0).max(90).nullable().default(null),
+  mutedKinds: z.array(z.string().max(60)).max(50).default([]),
+});
+export type CollaborationPreferenceDto = z.infer<typeof collaborationPreferenceSchema>;
+export type UpdateCollaborationPreferenceInput = Partial<CollaborationPreferenceDto>;
+
+export const activityEntrySchema = z.object({
+  id: idSchema,
+  action: z.string(),
+  label: z.string(),
+  actorId: idSchema.nullable(),
+  actorName: z.string().nullable(),
+  entity: z.string(),
+  entityId: idSchema.nullable(),
+  projectId: idSchema.nullable(),
+  workspaceId: idSchema.nullable(),
+  targetType: z.string().nullable(),
+  targetId: idSchema.nullable(),
+  metadata: z.record(z.string(), z.unknown()).nullable(),
+  createdAt: timestampSchema,
+});
+export type ActivityEntry = z.infer<typeof activityEntrySchema>;
+
+// ---- AI collaboration assistant (3.15.17, deterministic) ----
+
+export const assistantSummaryKindSchema = z.enum([
+  "discussion",
+  "unresolved",
+  "review-agenda",
+  "pending-approvals",
+  "changes",
+  "suggested-reviewers",
+  "handoff",
+]);
+export type AssistantSummaryKind = z.infer<typeof assistantSummaryKindSchema>;
+
+export const assistantSummaryRequestSchema = z.object({
+  kind: assistantSummaryKindSchema,
+  artifactId: idSchema.optional(),
+  targetType: commentTargetTypeSchema.optional(),
+  targetId: idSchema.optional(),
+  since: timestampSchema.optional(),
+});
+export type AssistantSummaryRequest = z.infer<typeof assistantSummaryRequestSchema>;
+
+export const assistantSectionSchema = z.object({
+  title: z.string(),
+  items: z.array(z.string()).default([]),
+});
+export type AssistantSection = z.infer<typeof assistantSectionSchema>;
+
+export const assistantSummarySchema = z.object({
+  kind: assistantSummaryKindSchema,
+  generatedAt: timestampSchema,
+  // Deterministic read-model: every item is derived from stored,
+  // authorized records. Pending work is listed as PENDING — the
+  // assistant never reports an approval that has not been recorded.
+  sections: z.array(assistantSectionSchema),
+  counts: z.record(z.string(), z.number().int().min(0)).default({}),
+});
+export type AssistantSummary = z.infer<typeof assistantSummarySchema>;
+
+// ---- Shared agent workflows (3.15.18) ----
+
+export const sharedAgentRunSchema = z.object({
+  id: idSchema,
+  projectId: idSchema,
+  workspaceId: idSchema,
+  mode: z.string(),
+  state: z.string(),
+  prompt: z.string(),
+  // Dual attribution: the model/provider that executed + the human who
+  // authorized the run (createdBy). Approvals always need a human session.
+  provider: z.string().nullable(),
+  modelName: z.string(),
+  authorizingUserId: idSchema,
+  authorizingUserName: z.string().nullable(),
+  takenOverById: idSchema.nullable(),
+  takenOverAt: timestampSchema.nullable(),
+  toolCallCount: z.number().int().min(0),
+  error: z.string().nullable(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type SharedAgentRunDto = z.infer<typeof sharedAgentRunSchema>;
+
+export const sharedAgentRunDetailSchema = sharedAgentRunSchema.extend({
+  events: z
+    .array(
+      z.object({
+        seq: z.number().int().min(0),
+        type: z.string(),
+        tool: z.string().nullable(),
+        status: z.string(),
+        message: z.string(),
+        createdAt: timestampSchema,
+      }),
+    )
+    .default([]),
+});
+export type SharedAgentRunDetail = z.infer<typeof sharedAgentRunDetailSchema>;
+
+// ---- Guest access & external sharing (3.15.19) ----
+
+export const shareAccessSchema = z.enum(["READ", "COMMENT"]);
+export type ShareAccess = z.infer<typeof shareAccessSchema>;
+
+export const createShareLinkSchema = z.object({
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  expiresInDays: z.number().int().min(1).max(365).optional(),
+});
+export type CreateShareLinkInput = z.infer<typeof createShareLinkSchema>;
+
+export const shareLinkDtoSchema = z.object({
+  id: idSchema,
+  workspaceId: idSchema,
+  projectId: idSchema.nullable(),
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  access: shareAccessSchema,
+  expiresAt: timestampSchema.nullable(),
+  revokedAt: timestampSchema.nullable(),
+  createdById: idSchema,
+  createdAt: timestampSchema,
+});
+export type ShareLinkDto = z.infer<typeof shareLinkDtoSchema>;
+
+export const createGuestAccessSchema = z.object({
+  userId: idSchema,
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  access: shareAccessSchema.default("READ"),
+  expiresInDays: z.number().int().min(1).max(365).optional(),
+});
+export type CreateGuestAccessInput = z.infer<typeof createGuestAccessSchema>;
+
+export const guestAccessDtoSchema = z.object({
+  id: idSchema,
+  workspaceId: idSchema,
+  userId: idSchema,
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  access: shareAccessSchema,
+  expiresAt: timestampSchema.nullable(),
+  revokedAt: timestampSchema.nullable(),
+  createdAt: timestampSchema,
+});
+export type GuestAccessDto = z.infer<typeof guestAccessDtoSchema>;
+
+export const sharedResourceSchema = z.object({
+  targetType: commentTargetTypeSchema,
+  targetId: idSchema,
+  title: z.string(),
+  kind: z.string(),
+  content: z.string().nullable(),
+  access: shareAccessSchema,
+  expiresAt: timestampSchema.nullable(),
+});
+export type SharedResourceDto = z.infer<typeof sharedResourceSchema>;
+
 // ---- Service contract (3.15.1.3) ----
 
 /** Authenticated actor context carried by every production operation. */
