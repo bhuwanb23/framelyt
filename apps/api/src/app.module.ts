@@ -26,6 +26,7 @@ import { TasksModule } from "./tasks/tasks.module.js";
 import { RequirementsModule } from "./requirements/requirements.module.js";
 import { GraphModule } from "./graph/graph.module.js";
 import { RoadmapsModule } from "./roadmaps/roadmaps.module.js";
+import { CollaborationModule } from "./collaboration/collaboration.module.js";
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { RoadmapsModule } from "./roadmaps/roadmaps.module.js";
     RequirementsModule,
     GraphModule,
     RoadmapsModule,
+    CollaborationModule,
   ],
 })
 export class AppModule {}

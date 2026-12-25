@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useReducer, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type JSX } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
@@ -90,6 +90,7 @@ import {
   scrollToBlock,
   selectedBlockIds,
 } from "./document-editor-helpers";
+import { createDocumentCollab } from "@/lib/realtime/document-collab";
 
 /**
  * 3.4.3: Tiptap rich-text document editor.
@@ -182,10 +183,17 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   ideRef.current = ide;
   const projectIdRef = useRef("");
 
+  // Stage 3.15.8: Yjs collaboration bound to this artifact's room.
+  const collab = useMemo(() => createDocumentCollab(artifactId), [artifactId]);
+  useEffect(() => () => collab.dispose(), [collab]);
+
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
+      // No PM history extension (Tiptap v3 StarterKit excludes it):
+      // the Yjs UndoManager in the collab extension owns undo.
       StarterKit,
+      collab.extension,
       Table,
       TableRow,
       TableHeader,
@@ -488,6 +496,9 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         parsed = undefined;
       }
       ed.commands.setContent(parsed ?? "", { emitUpdate: false });
+      // Stage 3.15.8: seed the Y fragment from the loaded snapshot when
+      // the room has no persisted CRDT state yet (first collab session).
+      void collab.seedIfEmpty(ed.schema, ed.getJSON());
       ed.setEditable(dto.status !== "ARCHIVED");
       ensureBlockIds(ed);
       applyingRemoteRef.current = false;

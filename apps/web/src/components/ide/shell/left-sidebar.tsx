@@ -3,6 +3,8 @@
 import type { JSX } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { ProjectExplorer } from "@/components/ide/explorer";
+import { TeamPanel } from "@/components/ide/collaboration/team-panel";
+import { CollaborationPanel } from "@/components/ide/collaboration/collaboration-panel";
 import { cn } from "@/lib/utils";
 
 const SECTIONS = [
@@ -70,6 +72,10 @@ export function LeftSidebar(): JSX.Element {
       </div>
 
       <ProjectExplorer />
+
+      <TeamPanel />
+
+      <CollaborationPanel />
 
       <button
         type="button"

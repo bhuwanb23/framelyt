@@ -206,3 +206,4 @@ export type { VerificationMethod as RequirementVerificationMethod } from "./requ
 export type { EstimateUnit as RoadmapEstimateUnit } from "./roadmaps/core.js";
 export * from "./roadmaps.js";
 export * from "./graph.js";
+export * from "./collaboration.js";
