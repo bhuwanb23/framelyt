@@ -28,6 +28,8 @@ model User {
   teamMemberships TeamMembership[]
   teamsCreated Team[] @relation("TeamCreator")
   invitationsCreated Invitation[] @relation("InvitationCreator")
+  collaborationComments CollaborationComment[] @relation("CollaborationCommentAuthor")
+  mentionsReceived Mention[] @relation("MentionTarget")
   auditEvents AuditEvent[]
   projects    Project[] @relation("ProjectOwner")
   createdEntities ProductEntity[] @relation("EntityCreator")
@@ -127,6 +129,8 @@ model Workspace {
   memberships Membership[]
   teams       Team[]
   invitations Invitation[]
+  collaborationComments CollaborationComment[]
+  mentions      Mention[]
   projects    Project[]
   productEntities ProductEntity[]
   outboxEvents OutboxEvent[]
@@ -221,6 +225,57 @@ model CollabDocUpdate {
 
   @@index([room])
   @@map("collab_doc_updates")
+}
+
+// Stage 3.15.11: unified collaboration comments. Polymorphic target
+// (artifact/entity/task/project) with optional in-target anchor
+// (document block id or canvas element id), threading via parentId,
+// resolve/reopen, soft edit/delete. workspaceId is denormalized at
+// creation so listing survives target deletion (targetMissing).
+model CollaborationComment {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId      String?
+  targetType     String // DOCUMENT | DOCUMENT_BLOCK | CANVAS_ELEMENT | REQUIREMENT | TASK | ROADMAP_ITEM | DECISION | RESEARCH_FINDING | PRESENTATION | ANALYTICS_REPORT | ARTIFACT | PROJECT
+  targetId       String
+  anchorId       String?
+  parentId       String?
+  parent         CollaborationComment?  @relation("CommentThread", fields: [parentId], references: [id], onDelete: SetNull)
+  replies        CollaborationComment[] @relation("CommentThread")
+  authorId       String
+  author         User      @relation("CollaborationCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  body           String
+  sourceRefsJson String    @default("[]")
+  resolvedAt     DateTime?
+  resolvedById   String?
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([workspaceId, targetType, targetId, createdAt])
+  @@index([parentId])
+  @@map("collaboration_comments")
+}
+
+// Stage 3.15.12: @mention records. Created when a comment/task body
+// contains @userId tokens for workspace members (outsiders filtered).
+// Pairs with a Notification (kind "comment.mentioned") for delivery.
+model Mention {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  commentId       String?
+  taskId          String?
+  mentionedUserId String
+  mentionedUser   User      @relation("MentionTarget", fields: [mentionedUserId], references: [id], onDelete: Cascade)
+  mentionedById   String
+  readAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([mentionedUserId, workspaceId, createdAt])
+  @@map("mentions")
 }
 
 model Project {

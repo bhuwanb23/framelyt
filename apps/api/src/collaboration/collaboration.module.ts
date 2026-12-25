@@ -6,6 +6,10 @@ import { InvitationAcceptController, InvitationsController } from "./invitations
 import { InvitationsService } from "./invitations.service.js";
 import { RealtimeController } from "./realtime.controller.js";
 import { RealtimeService } from "./realtime.service.js";
+import { CommentsController } from "./comments.controller.js";
+import { CommentsService } from "./comments.service.js";
+import { MentionsController } from "./mentions.controller.js";
+import { MentionsService } from "./mentions.service.js";
 
 // Stage 3.15.2: Collaboration domain module (teams first; invitations,
 // realtime, presence, comments, and mentions register here as they land).
@@ -17,8 +21,10 @@ import { RealtimeService } from "./realtime.service.js";
     InvitationsController,
     InvitationAcceptController,
     RealtimeController,
+    CommentsController,
+    MentionsController,
   ],
-  providers: [TeamsService, InvitationsService, RealtimeService],
-  exports: [TeamsService, InvitationsService, RealtimeService],
+  providers: [TeamsService, InvitationsService, RealtimeService, CommentsService, MentionsService],
+  exports: [TeamsService, InvitationsService, RealtimeService, CommentsService, MentionsService],
 })
 export class CollaborationModule {}

@@ -127,6 +127,7 @@ import {
   toDto,
   writeAudit,
 } from "./tasks.service-base.js";
+import { processMentions } from "../collaboration/mentions.service.js";
 export class TasksLifecycleService extends TasksServiceBase {
   constructor(
     @Inject(AuthorizationService) authz: AuthorizationService,
@@ -241,6 +242,19 @@ export class TasksLifecycleService extends TasksServiceBase {
       key: created.key,
       projectId,
     });
+    // Stage 3.15.12: @userId tokens in title/description → mentions.
+    try {
+      await processMentions({
+        authorId: userId,
+        workspaceId: project.workspaceId,
+        projectId,
+        text: `${created.title} ${created.description ?? ""}`,
+        taskId: created.id,
+        notifyTitle: `You were mentioned on ${created.key}`,
+      });
+    } catch {
+      // Mention fan-out is best-effort; the task already committed.
+    }
     if (created.assigneeId && created.assigneeId !== userId) {
       await this.notifyUsers(
         project.workspaceId,

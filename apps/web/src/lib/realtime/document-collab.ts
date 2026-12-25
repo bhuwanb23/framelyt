@@ -24,6 +24,11 @@ export interface DocumentCollab {
   extension: Extension;
   /** Seed the Y fragment from initial PM JSON once sync settles. */
   seedIfEmpty: (schema: Schema, json: unknown) => Promise<boolean>;
+  /** True when the fragment already synced remote content before the
+   * first snapshot setContent — applying the snapshot would clobber
+   * the binding back to the (possibly stale) saved JSON. */
+  shouldSkipInitialSetContent: () => boolean;
+  markHydrated: () => void;
   dispose: () => void;
 }
 
@@ -37,8 +42,7 @@ export function createDocumentCollab(artifactId: string, userName?: string): Doc
   });
   client.connect();
   provider.connect(client);
-  // TEMP DEBUG (3.15.8 probe): expose provider for E2E inspection.
-  (globalThis as unknown as { __collab315?: YjsRoomProvider }).__collab315 = provider;
+  let hydrated = false;
 
   const extension = Extension.create({
     name: "collaboration315",
@@ -64,6 +68,12 @@ export function createDocumentCollab(artifactId: string, userName?: string): Doc
       } catch {
         return false;
       }
+    },
+    shouldSkipInitialSetContent() {
+      return !hydrated && provider.isSynced && fragment.length > 0;
+    },
+    markHydrated() {
+      hydrated = true;
     },
     dispose() {
       provider.dispose();

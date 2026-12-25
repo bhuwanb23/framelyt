@@ -230,10 +230,6 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     payload: Record<string, unknown> | undefined,
   ): Promise<void> {
     const encoded = payload?.yjs;
-    // TEMP DEBUG (3.15.8 probe)
-    console.log(
-      `YJS_SYNC room=${room} sync=${String(payload?.sync)} type=${typeof encoded} len=${typeof encoded === "string" ? encoded.length : -1}`,
-    );
     if (typeof encoded !== "string") return;
     const bytes = new Uint8Array(Buffer.from(encoded, "base64"));
     const doc = await this.loadRoomDoc(room);

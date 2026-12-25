@@ -495,10 +495,18 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       } catch {
         parsed = undefined;
       }
-      ed.commands.setContent(parsed ?? "", { emitUpdate: false });
-      // Stage 3.15.8: seed the Y fragment from the loaded snapshot when
-      // the room has no persisted CRDT state yet (first collab session).
-      void collab.seedIfEmpty(ed.schema, ed.getJSON());
+      // Stage 3.15.8: if the room already synced CRDT content, the
+      // binding owns the PM doc — setContent(snapshot) would clobber
+      // newer remote state with the last autosaved JSON.
+      if (collab.shouldSkipInitialSetContent()) {
+        collab.markHydrated();
+      } else {
+        collab.markHydrated();
+        ed.commands.setContent(parsed ?? "", { emitUpdate: false });
+        // Seed the Y fragment from the loaded snapshot when the room
+        // has no persisted CRDT state yet (first collab session).
+        void collab.seedIfEmpty(ed.schema, ed.getJSON());
+      }
       ed.setEditable(dto.status !== "ARCHIVED");
       ensureBlockIds(ed);
       applyingRemoteRef.current = false;

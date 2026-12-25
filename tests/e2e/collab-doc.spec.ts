@@ -98,22 +98,6 @@ test("collaborative document editing: two users sync text live without reload (3
   await owner.keyboard.press("Control+End");
   await owner.keyboard.type(" AlphaMarker");
   await expect(ownerEditor).toContainText("AlphaMarker", { timeout: 10_000 });
-  const ownerProbe = await owner.evaluate(() => {
-    const p = (
-      globalThis as unknown as {
-        __collab315?: { doc: import("yjs").Doc; isSynced: boolean; sentUpdates: number };
-      }
-    ).__collab315;
-    if (!p) return "NO_PROVIDER";
-    const frag = p.doc.getXmlFragment("prosemirror");
-    return JSON.stringify({
-      synced: p.isSynced,
-      sent: p.sentUpdates,
-      fragLen: frag.length,
-      frag: frag.toString().slice(0, 160),
-    });
-  });
-  console.log("OWNER_PROBE", ownerProbe);
 
   // Member opens the same document and sees the live-typed text.
   await member.goto(projectUrl);

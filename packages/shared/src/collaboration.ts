@@ -363,6 +363,8 @@ export const commentDtoSchema = z.object({
   resolvedAt: timestampSchema.nullable(),
   deletedAt: timestampSchema.nullable(),
   sourceRefs: z.array(sourceRefSchema),
+  /** True when the comment's target no longer exists (3.15.11). */
+  targetMissing: z.boolean().default(false),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
 });

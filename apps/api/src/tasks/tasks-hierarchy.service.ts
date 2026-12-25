@@ -129,6 +129,51 @@ import {
   toDto,
   writeAudit,
 } from "./tasks.service-base.js";
+import { analyzeChanges, versionConflictError } from "../collaboration/structured-concurrency.js";
+import { processMentions } from "../collaboration/mentions.service.js";
+
+// Stage 3.15.10: fields that must never merge on a version mismatch
+// (status transitions are consequential — a human must review them).
+const TASK_CONSEQUENTIAL_FIELDS: ReadonlySet<string> = new Set(["status"]);
+
+/** Normalized field values of a task row, for conflict analysis. */
+function taskSubmittedValues(task: TaskRow): Record<string, unknown> {
+  return {
+    title: task.title,
+    description: task.description,
+    kind: task.kind,
+    type: task.type,
+    priority: task.priority,
+    status: task.status,
+    parentId: task.parentId,
+    assigneeId: task.assigneeId,
+    sprintId: task.sprintId,
+    estimate: {
+      value: task.estimateValue,
+      unit: task.estimateUnit,
+      uncertain: task.estimateUncertain,
+    },
+    dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+    startDate: task.startDate ? task.startDate.toISOString() : null,
+    acceptanceCriteria: parseStringArray(task.acceptanceCriteriaJson),
+    sourceLinks: parseSourceLinks(task.sourceLinksJson),
+  };
+}
+
+/** Normalize client-sent base dates to stored ISO form for comparison. */
+function normalizeTaskBase(base?: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (!base) return undefined;
+  const out = { ...base };
+  for (const field of ["dueDate", "startDate"]) {
+    const v = out[field];
+    if (typeof v === "string") {
+      const d = new Date(v);
+      if (!Number.isNaN(d.getTime())) out[field] = d.toISOString();
+    }
+  }
+  return out;
+}
+
 export class TasksHierarchyService extends TasksLifecycleService {
   constructor(
     @Inject(AuthorizationService) authz: AuthorizationService,
@@ -145,28 +190,90 @@ export class TasksHierarchyService extends TasksLifecycleService {
   async updateTask(userId: string, taskId: string, rawInput: UpdateTaskRequest): Promise<TaskDto> {
     const input = updateTaskRequestSchema.parse(rawInput);
     const { task, project } = await this.loadForWrite(userId, taskId);
-    if (input.version !== task.version) {
-      throw new ConflictException("Task was modified by someone else; reload and retry");
+    // Stage 3.15.10: optimistic concurrency with field-level conflicts.
+    // Version match -> apply everything (previous behavior). Mismatch ->
+    // disjoint fields merge when `base` proves they were untouched;
+    // consequential fields (status) never merge (no LWW).
+    const submitted: Record<string, unknown> = {};
+    if (input.title !== undefined) submitted.title = input.title;
+    if (input.description !== undefined) submitted.description = input.description;
+    if (input.kind !== undefined) submitted.kind = input.kind;
+    if (input.type !== undefined) submitted.type = input.type;
+    if (input.priority !== undefined) submitted.priority = input.priority;
+    if (input.status !== undefined) submitted.status = input.status;
+    if (input.parentId !== undefined) submitted.parentId = input.parentId;
+    if (input.assigneeId !== undefined) submitted.assigneeId = input.assigneeId;
+    if (input.sprintId !== undefined) submitted.sprintId = input.sprintId;
+    if (input.estimate !== undefined) {
+      submitted.estimate = {
+        value: input.estimate.value ?? null,
+        unit: input.estimate.unit,
+        uncertain: input.estimate.uncertain,
+      };
     }
+    if (input.dueDate !== undefined) submitted.dueDate = new Date(input.dueDate).toISOString();
+    if (input.clearDueDate) submitted.dueDate = null;
+    if (input.startDate !== undefined)
+      submitted.startDate = new Date(input.startDate).toISOString();
+    if (input.clearStartDate) submitted.startDate = null;
+    if (input.acceptanceCriteria !== undefined) {
+      submitted.acceptanceCriteria = input.acceptanceCriteria;
+    }
+    if (input.sourceLinks !== undefined) submitted.sourceLinks = input.sourceLinks;
+
+    const currentValues = taskSubmittedValues(task);
+    const normalizedBase = normalizeTaskBase(input.base);
+    let applicable: string[] | null = null;
+    let mergedFields: string[] = [];
+    if (input.version !== task.version) {
+      const analysis = analyzeChanges({
+        submitted,
+        current: currentValues,
+        base: normalizedBase,
+        consequentialFields: TASK_CONSEQUENTIAL_FIELDS,
+      });
+      if (analysis.conflicts.length > 0) {
+        throw versionConflictError({
+          currentVersion: task.version,
+          conflicts: analysis.conflicts,
+          mergedFields: analysis.mergedFields,
+        });
+      }
+      applicable = analysis.applicableFields;
+      mergedFields = analysis.mergedFields;
+    }
+    const applies = (field: string): boolean => applicable === null || applicable.includes(field);
+
     // 3.10.7: status changes via PATCH obey the same lifecycle gate.
-    if (input.status && input.status !== task.status) {
+    const effStatus =
+      applies("status") && submitted.status !== undefined
+        ? (submitted.status as string)
+        : task.status;
+    if (effStatus && effStatus !== task.status) {
       const workflow = await this.ensureWorkflow(task.projectId);
       const gate = checkTransitionGate(
         workflow,
         {
           status: task.status as LifecycleTaskStatus,
           acceptanceCriteria:
-            input.acceptanceCriteria ?? parseStringArray(task.acceptanceCriteriaJson),
-          estimateValue: input.estimate?.value ?? task.estimateValue,
+            applies("acceptanceCriteria") && input.acceptanceCriteria !== undefined
+              ? input.acceptanceCriteria
+              : parseStringArray(task.acceptanceCriteriaJson),
+          estimateValue:
+            applies("estimate") && input.estimate !== undefined
+              ? (input.estimate.value ?? null)
+              : task.estimateValue,
         },
-        input.status,
+        effStatus as LifecycleTaskStatus,
         {},
       );
       if (!gate.ok) throw new BadRequestException(gate.error);
     }
     // 3.10.6: validate merged kind/parent (covers reparent + kind changes).
-    const effKind = input.kind ?? (task.kind as HierarchyTaskKind);
-    const effParent = input.parentId !== undefined ? input.parentId : task.parentId;
+    const effKind =
+      applies("kind") && input.kind !== undefined ? input.kind : (task.kind as HierarchyTaskKind);
+    const effParent =
+      applies("parentId") && input.parentId !== undefined ? input.parentId : task.parentId;
     const moveError = validateHierarchyMove(
       await this.loadHierarchy(task.projectId),
       taskId,
@@ -175,7 +282,7 @@ export class TasksHierarchyService extends TasksLifecycleService {
     );
     if (moveError) throw new BadRequestException(moveError);
     // 3.10.13: sprint assignment must reference a sprint in this project.
-    if (input.sprintId) {
+    if (applies("sprintId") && input.sprintId) {
       const sprint = await prisma.sprint.findFirst({
         where: { id: input.sprintId, projectId: task.projectId },
         select: { id: true },
@@ -191,38 +298,76 @@ export class TasksHierarchyService extends TasksLifecycleService {
       estimateValue: task.estimateValue,
     };
     const data: Record<string, unknown> = { version: { increment: 1 } };
-    if (input.title !== undefined) data.title = input.title;
-    if (input.description !== undefined) data.description = input.description;
-    if (input.kind !== undefined) data.kind = input.kind;
-    if (input.type !== undefined) data.type = input.type;
-    if (input.priority !== undefined) data.priority = input.priority;
-    if (input.status !== undefined) data.status = input.status;
-    if (input.parentId !== undefined) data.parentId = input.parentId;
-    if (input.assigneeId !== undefined) data.assigneeId = input.assigneeId;
-    if (input.estimate !== undefined) {
+    if (submitted.title !== undefined && applies("title")) data.title = input.title;
+    if (submitted.description !== undefined && applies("description"))
+      data.description = input.description;
+    if (submitted.kind !== undefined && applies("kind")) data.kind = input.kind;
+    if (submitted.type !== undefined && applies("type")) data.type = input.type;
+    if (submitted.priority !== undefined && applies("priority")) data.priority = input.priority;
+    if (submitted.status !== undefined && applies("status")) data.status = input.status;
+    if (submitted.parentId !== undefined && applies("parentId")) data.parentId = input.parentId;
+    if (submitted.assigneeId !== undefined && applies("assigneeId"))
+      data.assigneeId = input.assigneeId;
+    if (submitted.estimate !== undefined && applies("estimate") && input.estimate !== undefined) {
       data.estimateValue = input.estimate.value ?? null;
       data.estimateUnit = input.estimate.unit;
       data.estimateUncertain = input.estimate.uncertain;
     }
-    if (input.dueDate !== undefined) data.dueDate = new Date(input.dueDate);
-    if (input.clearDueDate) data.dueDate = null;
-    if (input.startDate !== undefined) data.startDate = new Date(input.startDate);
-    if (input.clearStartDate) data.startDate = null;
-    if (input.sprintId !== undefined) data.sprintId = input.sprintId;
-    if (input.acceptanceCriteria !== undefined) {
+    if (applies("dueDate")) {
+      if (input.dueDate !== undefined) data.dueDate = new Date(input.dueDate);
+      if (input.clearDueDate) data.dueDate = null;
+    }
+    if (applies("startDate")) {
+      if (input.startDate !== undefined) data.startDate = new Date(input.startDate);
+      if (input.clearStartDate) data.startDate = null;
+    }
+    if (submitted.sprintId !== undefined && applies("sprintId")) data.sprintId = input.sprintId;
+    if (submitted.acceptanceCriteria !== undefined && applies("acceptanceCriteria")) {
       data.acceptanceCriteriaJson = JSON.stringify(input.acceptanceCriteria);
     }
-    if (input.sourceLinks !== undefined) {
+    if (submitted.sourceLinks !== undefined && applies("sourceLinks")) {
       data.sourceLinksJson = JSON.stringify(input.sourceLinks);
     }
+    const assigneeChanged =
+      applies("assigneeId") && !!input.assigneeId && input.assigneeId !== task.assigneeId;
 
     const updated = await prisma.$transaction(async (tx) => {
-      const row = await tx.task.update({
-        where: { id: taskId },
+      // Atomic version-checked write (3.15.10): the row must still be
+      // at the version this update was based on.
+      const write = await tx.task.updateMany({
+        where: { id: taskId, version: task.version },
         data,
+      });
+      if (write.count === 0) {
+        const fresh = await tx.task.findUnique({ where: { id: taskId } });
+        const analysis = analyzeChanges({
+          submitted,
+          current: fresh ? taskSubmittedValues(fresh as unknown as TaskRow) : currentValues,
+          base: normalizedBase,
+          consequentialFields: TASK_CONSEQUENTIAL_FIELDS,
+        });
+        throw versionConflictError({
+          currentVersion: fresh?.version ?? task.version,
+          conflicts:
+            analysis.conflicts.length > 0
+              ? analysis.conflicts
+              : [
+                  {
+                    field: "version",
+                    baseValue: task.version,
+                    yourValue: input.version,
+                    currentValue: fresh?.version ?? null,
+                  },
+                ],
+          mergedFields: analysis.mergedFields,
+        });
+      }
+      const row = await tx.task.findUnique({
+        where: { id: taskId },
         include: { verifications: { select: { result: true } } },
       });
-      if (input.estimate?.value != null) {
+      if (!row) throw new NotFoundException("Task not found");
+      if (applies("estimate") && input.estimate?.value != null) {
         await tx.taskEstimate.create({
           data: {
             taskId,
@@ -233,7 +378,7 @@ export class TasksHierarchyService extends TasksLifecycleService {
           },
         });
       }
-      if (input.assigneeId && input.assigneeId !== task.assigneeId) {
+      if (assigneeChanged && input.assigneeId) {
         await tx.taskAssignment.upsert({
           where: { taskId_userId: { taskId, userId: input.assigneeId } },
           create: { taskId, userId: input.assigneeId, assignedById: userId },
@@ -246,17 +391,17 @@ export class TasksHierarchyService extends TasksLifecycleService {
           actorId: userId,
           action: "task.updated",
           beforeJson: JSON.stringify(before),
-          afterJson: JSON.stringify({ version: row.version }),
+          afterJson: JSON.stringify({ version: row.version, mergedFields }),
         },
       });
       return row;
     });
-    if (input.assigneeId && input.assigneeId !== task.assigneeId) {
+    if (assigneeChanged) {
       await writeAudit(userId, "task.assigned", taskId, project.workspaceId, {
         assigneeId: input.assigneeId,
       });
     }
-    if (input.assigneeId && input.assigneeId !== task.assigneeId) {
+    if (assigneeChanged && input.assigneeId) {
       await this.notifyUsers(
         project.workspaceId,
         project.id,
@@ -268,6 +413,21 @@ export class TasksHierarchyService extends TasksLifecycleService {
         taskId,
         userId,
       );
+    }
+    // Stage 3.15.12: @userId tokens in title/description → mentions.
+    if (applies("title") || applies("description")) {
+      try {
+        await processMentions({
+          authorId: userId,
+          workspaceId: project.workspaceId,
+          projectId: project.id,
+          text: `${input.title ?? ""} ${input.description ?? ""}`,
+          taskId,
+          notifyTitle: `You were mentioned on ${task.key}`,
+        });
+      } catch {
+        // Mention fan-out is best-effort; the update already committed.
+      }
     }
     await writeAudit(userId, "task.updated", taskId, project.workspaceId, {});
     return toDto(updated as unknown as TaskRow);

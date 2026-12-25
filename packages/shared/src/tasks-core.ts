@@ -257,6 +257,9 @@ export type CreateTaskRequest = z.infer<typeof createTaskRequestSchema>;
 
 export const updateTaskRequestSchema = createTaskRequestSchema.partial().extend({
   version: z.number().int().min(0),
+  // Stage 3.15.10: field values the client read (for disjoint-field
+  // merge on version mismatch). Optional — absent means strict OCC.
+  base: z.record(z.string(), z.unknown()).optional(),
   parentId: z.string().nullable().optional(),
   assigneeId: z.string().nullable().optional(),
   sprintId: z.string().nullable().optional(),

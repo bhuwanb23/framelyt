@@ -1,9 +1,13 @@
 import type {
   AddTeamMemberInput,
+  CommentDto,
+  CreateCollaborationCommentInput,
+  UpdateCommentInput,
   CreateInvitationInput,
   CreateTeamInput,
   InvitationDto,
   MemberDto,
+  MemberSuggestionDto,
   TeamDto,
   TeamMemberDto,
   TransferTeamOwnershipInput,
@@ -159,5 +163,53 @@ export function declineInvitation(token: string): Promise<InvitationDto> {
   return apiFetch<InvitationDto>(`/invitations/decline`, {
     method: "POST",
     body: JSON.stringify({ token }),
+  });
+}
+
+// Stage 3.15.11: unified collaboration comments.
+
+export function listComments(
+  workspaceId: string,
+  targetType: string,
+  targetId: string,
+): Promise<CommentDto[]> {
+  return apiFetch<CommentDto[]>(
+    `/workspaces/${workspaceId}/comments?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}`,
+  );
+}
+
+export function createComment(
+  workspaceId: string,
+  input: CreateCollaborationCommentInput,
+): Promise<CommentDto> {
+  return apiFetch<CommentDto>(`/workspaces/${workspaceId}/comments`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateComment(
+  workspaceId: string,
+  commentId: string,
+  input: UpdateCommentInput,
+): Promise<CommentDto> {
+  return apiFetch<CommentDto>(`/workspaces/${workspaceId}/comments/${commentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listMentionSuggestions(
+  workspaceId: string,
+  q: string,
+): Promise<MemberSuggestionDto[]> {
+  return apiFetch<MemberSuggestionDto[]>(
+    `/workspaces/${workspaceId}/mentions/suggestions?q=${encodeURIComponent(q)}`,
+  );
+}
+
+export function deleteComment(workspaceId: string, commentId: string): Promise<CommentDto> {
+  return apiFetch<CommentDto>(`/workspaces/${workspaceId}/comments/${commentId}`, {
+    method: "DELETE",
   });
 }

@@ -759,4 +759,481 @@ describe("API integration", () => {
       sockB.close();
     }
   });
+
+  it("Subphase 3.15.10: task OCC merges disjoint fields and reports structured field conflicts (no LWW on status)", async () => {
+    const stamp = Date.now();
+    const api = () => request(app.getHttpServer());
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `OCC Task WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `OCC Task Project ${stamp}`, slug: `occ-task-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+
+    const taskRes = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", cookie)
+      .send({ title: "Original title", description: "Original description" })
+      .expect(201);
+    const task = taskRes.body as { id: string; version: number; status: string };
+    expect(task.version).toBe(0);
+
+    // Editor B updates the title (fast path) -> version 1.
+    const bRes = await api()
+      .patch(`/api/v1/tasks/${task.id}`)
+      .set("Cookie", cookie)
+      .send({ title: "Editor B title", version: 0 })
+      .expect(200);
+    expect(bRes.body.version).toBe(1);
+
+    // Editor A (stale version 0) edits description — disjoint, base
+    // proves it untouched — merges over B's title change.
+    const mergeRes = await api()
+      .patch(`/api/v1/tasks/${task.id}`)
+      .set("Cookie", cookie)
+      .send({
+        description: "Editor A description",
+        version: 0,
+        base: { description: "Original description", title: "Original title" },
+      })
+      .expect(200);
+    expect(mergeRes.body.version).toBe(2);
+    expect(mergeRes.body.title).toBe("Editor B title");
+    expect(mergeRes.body.description).toBe("Editor A description");
+
+    // Editor A (stale) edits the same title field — structured 409.
+    const conflictRes = await api()
+      .patch(`/api/v1/tasks/${task.id}`)
+      .set("Cookie", cookie)
+      .send({ title: "Editor A title", version: 0, base: { title: "Original title" } });
+    expect(conflictRes.status).toBe(409);
+    const details = conflictRes.body.error.details as {
+      code: string;
+      currentVersion: number;
+      conflicts: Array<{
+        field: string;
+        baseValue: unknown;
+        yourValue: unknown;
+        currentValue: unknown;
+      }>;
+      mergedFields: string[];
+    };
+    expect(details.code).toBe("VERSION_CONFLICT");
+    expect(details.currentVersion).toBe(2);
+    expect(details.conflicts).toHaveLength(1);
+    expect(details.conflicts[0]?.field).toBe("title");
+    expect(details.conflicts[0]?.currentValue).toBe("Editor B title");
+    expect(details.conflicts[0]?.yourValue).toBe("Editor A title");
+
+    // Consequential: status never merges on mismatch, even when the
+    // base matches the current status (no last-write-wins).
+    const statusRes = await api()
+      .patch(`/api/v1/tasks/${task.id}`)
+      .set("Cookie", cookie)
+      .send({ status: "IN_PROGRESS", version: 0, base: { status: task.status } });
+    expect(statusRes.status).toBe(409);
+    const statusDetails = statusRes.body.error.details as {
+      conflicts: Array<{ field: string }>;
+    };
+    expect(statusDetails.conflicts.some((c) => c.field === "status")).toBe(true);
+  });
+
+  it("Subphase 3.15.10: entity OCC merges title over payload change; payload conflicts stay structured (no LWW)", async () => {
+    const stamp = Date.now();
+    const api = () => request(app.getHttpServer());
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `OCC Entity WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `OCC Entity Project ${stamp}`, slug: `occ-entity-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+
+    const entRes = await api()
+      .post(`/api/v1/projects/${projectId}/entities`)
+      .set("Cookie", cookie)
+      .send({
+        type: "REQUIREMENT",
+        title: "Req one",
+        payload: { statement: "The system shall logins." },
+      })
+      .expect(201);
+    const ent = entRes.body as { id: string; version: number };
+    expect(ent.version).toBe(1);
+
+    // Editor B changes the payload statement -> version 2.
+    await api()
+      .patch(`/api/v1/entities/${ent.id}`)
+      .set("Cookie", cookie)
+      .send({
+        payload: { statement: "The system shall authenticate users." },
+        expectedVersion: 1,
+      })
+      .expect(200);
+
+    // Editor A (stale v1) renames the title with base -> merges over
+    // B's payload change (title is mergeable, payload untouched).
+    const merged = await api()
+      .patch(`/api/v1/entities/${ent.id}`)
+      .set("Cookie", cookie)
+      .send({ title: "Req one renamed", expectedVersion: 1, base: { title: "Req one" } })
+      .expect(200);
+    expect(merged.body.version).toBe(3);
+    expect(merged.body.title).toBe("Req one renamed");
+    expect(merged.body.payload.statement).toBe("The system shall authenticate users.");
+
+    // Editor A (stale) edits the payload — consequential, conflicts.
+    const payloadConflict = await api()
+      .patch(`/api/v1/entities/${ent.id}`)
+      .set("Cookie", cookie)
+      .send({
+        payload: { statement: "A conflicting statement." },
+        expectedVersion: 1,
+        base: { payload: { statement: "The system shall logins." } },
+      });
+    expect(payloadConflict.status).toBe(409);
+    const payloadDetails = payloadConflict.body.error.details as {
+      code: string;
+      conflicts: Array<{ field: string }>;
+    };
+    expect(payloadDetails.code).toBe("VERSION_CONFLICT");
+    expect(payloadDetails.conflicts.some((c) => c.field === "payload")).toBe(true);
+
+    // Editor A2 (stale v1) renames title already renamed by the merge —
+    // same-field conflict with B's current value reported.
+    const titleConflict = await api()
+      .patch(`/api/v1/entities/${ent.id}`)
+      .set("Cookie", cookie)
+      .send({ title: "Another name", expectedVersion: 1, base: { title: "Req one" } });
+    expect(titleConflict.status).toBe(409);
+    const titleDetails = titleConflict.body.error.details as {
+      conflicts: Array<{ field: string; currentValue: unknown }>;
+    };
+    expect(titleDetails.conflicts).toHaveLength(1);
+    expect(titleDetails.conflicts[0]?.field).toBe("title");
+    expect(titleDetails.conflicts[0]?.currentValue).toBe("Req one renamed");
+  });
+
+  it("Subphase 3.15.11: unified comments thread/resolve/edit/soft-delete, outsider 404, viewer cannot create, deleted-target handling", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const memberEmail = `t315-cmt-member-${stamp}@example.com`;
+    const viewerEmail = `t315-cmt-viewer-${stamp}@example.com`;
+    const member = await register(memberEmail, "Comment Member");
+    const viewer = await register(viewerEmail, "Comment Viewer");
+    const outsider = await register(`t315-cmt-outsider-${stamp}@example.com`, "Outsider");
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Comment WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: viewerEmail, role: "viewer" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Comment Project ${stamp}`, slug: `cmt-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-main" },
+          content: [{ type: "text", text: "Seed paragraph." }],
+        },
+      ],
+    });
+    const docRes = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Comment PRD", content })
+      .expect(201);
+    const artifactId = docRes.body.artifactId as string;
+    expect(artifactId).toBeTruthy();
+
+    const base = `/api/v1/workspaces/${workspaceId}/comments`;
+
+    // Root comment with anchor + reply threading.
+    const rootRes = await api()
+      .post(base)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "DOCUMENT",
+        targetId: artifactId,
+        anchorId: "p-main",
+        body: "First comment",
+      })
+      .expect(201);
+    expect(rootRes.body.anchorId).toBe("p-main");
+    expect(rootRes.body.targetMissing).toBe(false);
+    const rootId = rootRes.body.id as string;
+
+    const replyRes = await api()
+      .post(base)
+      .set("Cookie", member)
+      .send({
+        targetType: "DOCUMENT",
+        targetId: artifactId,
+        parentId: rootId,
+        body: "Reply from member",
+      })
+      .expect(201);
+    expect(replyRes.body.parentId).toBe(rootId);
+
+    // Bad parent (comment on a different target) rejected. Seed a
+    // second document + comment to borrow a foreign parent id from.
+    const doc2Res = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Doomed PRD", content })
+      .expect(201);
+    const doomedArtifactId = doc2Res.body.artifactId as string;
+    const foreignRes = await api()
+      .post(base)
+      .set("Cookie", cookie)
+      .send({ targetType: "DOCUMENT", targetId: doomedArtifactId, body: "on doomed doc" })
+      .expect(201);
+    await api()
+      .post(base)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "DOCUMENT",
+        targetId: artifactId,
+        parentId: foreignRes.body.id,
+        body: "x",
+      })
+      .expect(400);
+
+    // List returns the thread in order.
+    const listRes = await api()
+      .get(`${base}?targetType=DOCUMENT&targetId=${artifactId}`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(listRes.body).toHaveLength(2);
+    expect(listRes.body[0].id).toBe(rootId);
+    expect(listRes.body[1].parentId).toBe(rootId);
+
+    // Viewer cannot create comments.
+    await api()
+      .post(base)
+      .set("Cookie", viewer)
+      .send({ targetType: "DOCUMENT", targetId: artifactId, body: "viewer comment" })
+      .expect(403);
+
+    // Member edits someone else's comment -> 403; author edit ok.
+    await api()
+      .patch(`${base}/${rootId}`)
+      .set("Cookie", member)
+      .send({ body: "hijacked" })
+      .expect(403);
+    const edited = await api()
+      .patch(`${base}/${rootId}`)
+      .set("Cookie", cookie)
+      .send({ body: "First comment (edited)" })
+      .expect(200);
+    expect(edited.body.body).toBe("First comment (edited)");
+    const dbRow = await prisma.collaborationComment.findUnique({ where: { id: rootId } });
+    expect(dbRow?.editedAt).not.toBeNull();
+
+    // Member (editor) can resolve; author can reopen.
+    const resolved = await api()
+      .patch(`${base}/${rootId}`)
+      .set("Cookie", member)
+      .send({ resolved: true })
+      .expect(200);
+    expect(resolved.body.resolvedAt).not.toBeNull();
+    const reopened = await api()
+      .patch(`${base}/${rootId}`)
+      .set("Cookie", cookie)
+      .send({ resolved: false })
+      .expect(200);
+    expect(reopened.body.resolvedAt).toBeNull();
+
+    // Soft delete: member cannot delete owner's comment; author can.
+    await api().delete(`${base}/${rootId}`).set("Cookie", member).expect(403);
+    const deleted = await api().delete(`${base}/${rootId}`).set("Cookie", cookie).expect(200);
+    expect(deleted.body.deletedAt).not.toBeNull();
+    expect(deleted.body.body).toBe("");
+
+    // Outsider sees nothing (404).
+    await api()
+      .get(`${base}?targetType=DOCUMENT&targetId=${artifactId}`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    // Deleted target: comments remain listable with targetMissing=true.
+    await prisma.artifact.delete({ where: { id: doomedArtifactId } });
+    const doomedList = await api()
+      .get(`${base}?targetType=DOCUMENT&targetId=${doomedArtifactId}`)
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(doomedList.body).toHaveLength(1);
+    expect(doomedList.body[0].targetMissing).toBe(true);
+  });
+
+  it("Subphase 3.15.12: @mentions create Mention+Notification for members only, suggestions are permission-scoped, history + read work", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const memberEmail = `t315-men-member-${stamp}@example.com`;
+    const member = await register(memberEmail, "Mention Member");
+    const outsider = await register(`t315-men-outsider-${stamp}@example.com`, "Outsider");
+    const memberUser = await prisma.user.findUnique({ where: { email: memberEmail } });
+    const outsiderUser = await prisma.user.findUnique({
+      where: { email: `t315-men-outsider-${stamp}@example.com` },
+    });
+    expect(memberUser).not.toBeNull();
+    expect(outsiderUser).not.toBeNull();
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Mention WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Mention Project ${stamp}`, slug: `men-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-main" },
+          content: [{ type: "text", text: "Seed." }],
+        },
+      ],
+    });
+    const docRes = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Mention PRD", content })
+      .expect(201);
+    const artifactId = docRes.body.artifactId as string;
+
+    // Suggestions: member visible to owner; outsider never exposed.
+    const sugg = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/mentions/suggestions?q=mention`)
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(sugg.body.some((s: { userId: string }) => s.userId === memberUser!.id)).toBe(true);
+    expect(sugg.body.some((s: { userId: string }) => s.userId === outsiderUser!.id)).toBe(false);
+    // Outsider cannot query suggestions (404).
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/mentions/suggestions?q=`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    // Comment mentioning the member AND the outsider: only the member
+    // gets a Mention + Notification.
+    const commentRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/comments`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "DOCUMENT",
+        targetId: artifactId,
+        body: `Hey @${memberUser!.id} and @${outsiderUser!.id} please review`,
+      })
+      .expect(201);
+    const commentId = commentRes.body.id as string;
+
+    const mentions = await prisma.mention.findMany({ where: { commentId } });
+    expect(mentions).toHaveLength(1);
+    expect(mentions[0]?.mentionedUserId).toBe(memberUser!.id);
+
+    const notifs = await prisma.notification.findMany({
+      where: { userId: memberUser!.id, entityId: commentId },
+    });
+    expect(notifs).toHaveLength(1);
+    expect(notifs[0]?.kind).toBe("comment.mentioned");
+    const outsiderNotifs = await prisma.notification.findMany({
+      where: { userId: outsiderUser!.id, entityId: commentId },
+    });
+    expect(outsiderNotifs).toHaveLength(0);
+
+    // History + mark-read for the mentioned member.
+    const history = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/mentions`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(history.body.some((m: { id: string }) => m.id === mentions[0]!.id)).toBe(true);
+    const unread = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/mentions?unreadOnly=true`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(unread.body).toHaveLength(1);
+    await api()
+      .patch(`/api/v1/workspaces/${workspaceId}/mentions/${mentions[0]!.id}/read`)
+      .set("Cookie", member)
+      .expect(200);
+    const afterRead = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/mentions?unreadOnly=true`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(afterRead.body).toHaveLength(0);
+
+    // Task-body mentions: creating a task that @-mentions the member
+    // records a task mention too.
+    const taskRes = await api()
+      .post(`/api/v1/projects/${projectId}/tasks`)
+      .set("Cookie", cookie)
+      .send({ title: `Ping @${memberUser!.id} on this`, description: "details" })
+      .expect(201);
+    const taskMentions = await prisma.mention.findMany({ where: { taskId: taskRes.body.id } });
+    expect(taskMentions).toHaveLength(1);
+    expect(taskMentions[0]?.mentionedUserId).toBe(memberUser!.id);
+  });
 });

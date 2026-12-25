@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import {
   emptyCanvasDocument,
   validateDiagram,
@@ -21,6 +21,7 @@ import { CanvasSelectionBar } from "./canvas-selection-bar";
 import { useCanvasActionEvents, useCanvasSearch } from "./use-canvas-ux";
 import { useCanvasHistory, useCanvasSelectionActions, useCanvasSpawns } from "./use-canvas-actions";
 import { useCanvasLoader } from "./use-canvas-loader";
+import { createCanvasCollab } from "@/lib/realtime/canvas-collab";
 
 /**
  * 3.6.3: Canvas Studio shell.
@@ -81,6 +82,14 @@ export function CanvasStudio({
   const docRef = useRef(document);
   docRef.current = document;
 
+  // Stage 3.15.9: Yjs collaborative editing over the realtime gateway.
+  // Local mutations publish per-element through applyChange; remote
+  // updates replace the document from the shared maps.
+  const collab = useMemo(() => createCanvasCollab(artifactId), [artifactId]);
+  useEffect(() => () => collab.dispose(), [collab]);
+  const collabHydratedRef = useRef(false);
+  const [peerSelectedIds, setPeerSelectedIds] = useState<string[]>([]);
+
   const { undoStack, redoStack, undo, redo, recordSnapshot } = useCanvasHistory({
     docRef,
     setDocument,
@@ -90,16 +99,64 @@ export function CanvasStudio({
   const applyChange = useCallback(
     (mutate: (doc: CanvasDocument) => void) => {
       recordSnapshot();
-      setDocument((prev) => {
-        const next = structuredClone(prev);
-        mutate(next);
-        return next;
-      });
+      // Compute synchronously from docRef (kept fresh every render): a
+      // functional setState updater would run later during render,
+      // which is too late to publish this mutation to collaborators.
+      const next = structuredClone(docRef.current);
+      mutate(next);
+      docRef.current = next;
+      setDocument(next);
+      // 3.15.9: stream the mutation to collaborators (per-element diff).
+      collab.publish(next);
       setDirty(true);
       setNotice(null);
     },
-    [recordSnapshot],
+    [recordSnapshot, collab],
   );
+
+  // Hydration: once the loader settles, prefer synced room content;
+  // seed the room when we are the first opener (mirrors 3.15.8).
+  useEffect(() => {
+    if (!loaded || collabHydratedRef.current) return;
+    collabHydratedRef.current = true;
+    void (async () => {
+      await collab.whenReady();
+      if (collab.isSeeded()) {
+        const remote = collab.toDocument();
+        if (remote) {
+          setDocument(remote);
+          setDirty(true);
+        }
+      } else {
+        await collab.seedIfEmpty(docRef.current);
+      }
+    })();
+  }, [loaded, collab, setDocument]);
+
+  // Remote updates (after hydration) flow straight into React state;
+  // autosave persists them as the next revision snapshot.
+  useEffect(() => {
+    return collab.onRemote(() => {
+      if (!collabHydratedRef.current) return;
+      const remote = collab.toDocument();
+      if (remote) {
+        setDocument(remote);
+        setDirty(true);
+      }
+    });
+  }, [collab, setDocument]);
+
+  // Selection awareness: publish ours, track peers' (amber rings).
+  useEffect(() => {
+    collab.setSelection(selectedIds);
+  }, [collab, selectedIds]);
+  useEffect(() => {
+    const update = () => {
+      setPeerSelectedIds(Object.values(collab.peerSelections()).flat());
+    };
+    update();
+    return collab.onAwarenessChange(update);
+  }, [collab]);
 
   // 3.6.15: save path extracted (autosave + palette save + draft
   // recovery) so lifecycle features fit the line budget.
@@ -315,6 +372,7 @@ export function CanvasStudio({
             document={document}
             tool={tool}
             selectedIds={selectedIds}
+            peerSelectedIds={peerSelectedIds}
             onSelect={setSelectedIds}
             onChange={applyChange}
             onUndo={undo}

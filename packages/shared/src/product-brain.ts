@@ -319,6 +319,9 @@ export const updateEntitySchema = z
     payload: z.record(z.string(), z.unknown()).optional(),
     reason: z.string().trim().max(500).optional(),
     expectedVersion: z.number().int().min(1),
+    // Stage 3.15.10: field values the client read (disjoint-field merge
+    // on version mismatch). Optional — absent means strict OCC.
+    base: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 export type UpdateEntityInput = z.infer<typeof updateEntitySchema>;

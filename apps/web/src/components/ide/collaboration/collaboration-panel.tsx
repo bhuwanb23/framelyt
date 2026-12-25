@@ -3,10 +3,11 @@
 import type { JSX } from "react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { usePresence } from "@/lib/realtime/use-presence";
+import { CollaborationComments } from "./collaboration-comments";
 
 /**
- * Stage 3.15.5 shell, 3.15.7 presence wired.
- * Comments (3.15.11) and activity slots fill in as their waves land.
+ * Stage 3.15.5 shell, 3.15.7 presence wired, 3.15.11 discussion wired.
+ * The activity slot fills in with later waves.
  * Presence resolves the active artifact tab (artifact tabs carry the
  * artifact id, optionally prefixed); section tabs have no artifact room.
  */
@@ -19,6 +20,11 @@ export function CollaborationPanel(): JSX.Element {
   const ide = useIde();
   const artifactId = activeArtifactId(ide.session.activeTabId ?? "");
   const peers = usePresence(artifactId);
+  // Discussion targets artifacts (documents/canvases) by artifact id;
+  // entity/section tabs have no artifact room to attach to (yet).
+  const commentsArtifactId = (ide.session.activeTabId ?? "").startsWith("artifact:")
+    ? artifactId
+    : null;
 
   return (
     <section
@@ -59,9 +65,7 @@ export function CollaborationPanel(): JSX.Element {
       </div>
       <div data-testid="collab-comments-slot" className="text-sm">
         <p className="font-medium">Discussion</p>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
-          Contextual comments arrive in 3.15.11.
-        </p>
+        <CollaborationComments artifactId={commentsArtifactId} />
       </div>
       <div data-testid="collab-activity-slot" className="text-sm">
         <p className="font-medium">Recent activity</p>

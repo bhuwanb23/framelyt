@@ -29,6 +29,20 @@ import {
   type ProductBrainRepository,
   type SourceRefRow,
 } from "./product-brain.repository.js";
+import { analyzeChanges, versionConflictError } from "../collaboration/structured-concurrency.js";
+
+// Stage 3.15.10: status transitions and payload edits are
+// consequential — they never merge on a version mismatch (no LWW).
+const ENTITY_CONSEQUENTIAL_FIELDS: ReadonlySet<string> = new Set(["status", "payload"]);
+
+/** Normalized field values of an entity row, for conflict analysis. */
+function entityFieldValues(row: EntityRow): Record<string, unknown> {
+  return {
+    title: row.title,
+    status: row.status,
+    payload: parseJsonSafe<Record<string, unknown>>(row.payloadJson, {}),
+  };
+}
 
 function toEntityDto(row: EntityRow): ProductEntityDto {
   return {
@@ -187,21 +201,56 @@ export class ProductBrainService {
       const payload = parseEntityPayload(row.type as ProductEntityType, input.payload);
       payloadJson = JSON.stringify(payload);
     }
-    const updated = await this.repo.updateEntityVersioned(entityId, input.expectedVersion, {
+    // Stage 3.15.10: on version mismatch, merge disjoint fields when
+    // `base` proves they were untouched; consequential fields
+    // (status, payload) always conflict instead of last-write-wins.
+    const submitted: Record<string, unknown> = {};
+    if (input.title !== undefined) submitted.title = input.title;
+    if (input.status !== undefined) submitted.status = input.status;
+    if (input.payload !== undefined) {
+      submitted.payload = parseJsonSafe<Record<string, unknown>>(payloadJson ?? "{}", {});
+    }
+    let updated = await this.repo.updateEntityVersioned(entityId, input.expectedVersion, {
       title: input.title,
       status: input.status,
       payloadJson,
       updatedBy: userId,
     });
+    let baseRow = row;
     if (!updated) {
-      throw new ConflictException(
-        "Entity changed since you loaded it (version conflict). Reload and try again.",
-      );
+      const fresh = await this.loadEntityForWrite(userId, entityId);
+      const analysis = analyzeChanges({
+        submitted,
+        current: entityFieldValues(fresh),
+        base: input.base,
+        consequentialFields: ENTITY_CONSEQUENTIAL_FIELDS,
+      });
+      if (analysis.conflicts.length > 0) {
+        throw versionConflictError({
+          currentVersion: fresh.version,
+          conflicts: analysis.conflicts,
+          mergedFields: analysis.mergedFields,
+        });
+      }
+      updated = await this.repo.updateEntityVersioned(entityId, fresh.version, {
+        title: analysis.applicableFields.includes("title") ? input.title : undefined,
+        status: analysis.applicableFields.includes("status") ? input.status : undefined,
+        payloadJson: analysis.applicableFields.includes("payload") ? payloadJson : undefined,
+        updatedBy: userId,
+      });
+      if (!updated) {
+        throw versionConflictError({
+          currentVersion: fresh.version,
+          conflicts: analysis.conflicts,
+          mergedFields: analysis.mergedFields,
+        });
+      }
+      baseRow = fresh;
     }
     const before = {
-      title: row.title,
-      status: row.status,
-      payload: parseJsonSafe<Record<string, unknown>>(row.payloadJson, {}),
+      title: baseRow.title,
+      status: baseRow.status,
+      payload: parseJsonSafe<Record<string, unknown>>(baseRow.payloadJson, {}),
     };
     const after = {
       title: updated.title,
@@ -213,8 +262,8 @@ export class ProductBrainService {
       await this.changes.record({
         subject: "ENTITY",
         subjectId: entityId,
-        projectId: row.projectId,
-        versionFrom: row.version,
+        projectId: baseRow.projectId,
+        versionFrom: baseRow.version,
         versionTo: updated.version,
         fields,
         actorId: userId,
@@ -225,7 +274,7 @@ export class ProductBrainService {
     // 3.10.19 Living Tasks: a REQUIREMENT statement change with linked tasks
     // records a PENDING change impact for human review. Never blocks the
     // entity update, and never writes tasks by itself.
-    if (row.type === "REQUIREMENT" && input.payload !== undefined) {
+    if (baseRow.type === "REQUIREMENT" && input.payload !== undefined) {
       const beforeStatement =
         typeof before.payload.statement === "string" ? before.payload.statement : "";
       const afterStatement =
@@ -234,7 +283,7 @@ export class ProductBrainService {
         try {
           await this.tasks.recordRequirementStatementChange(
             userId,
-            row.projectId,
+            baseRow.projectId,
             entityId,
             beforeStatement,
             afterStatement,
