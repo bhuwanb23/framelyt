@@ -19,6 +19,7 @@ export const DEFAULT_COLLAB_PREFS: CollaborationPreferenceDto = {
   defaultReviewerIds: [],
   defaultDueDays: null,
   mutedKinds: [],
+  savedDashboardFilters: [],
 };
 
 export async function getCollaborationPrefs(userId: string): Promise<CollaborationPreferenceDto> {

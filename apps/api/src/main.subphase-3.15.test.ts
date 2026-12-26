@@ -1924,4 +1924,314 @@ describe("API integration", () => {
       .send({ targetType: "ARTIFACT", targetId: roadmapId, body: "After revoke" })
       .expect(403);
   });
+
+  it("Subphase 3.15.20: dashboard aggregates my tasks/pending reviews/blockers/projects from recorded data, outsider 404, saved filters persist in prefs", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const memberEmail = `t315-dash-member-${stamp}@example.com`;
+    const outsiderEmail = `t315-dash-outsider-${stamp}@example.com`;
+    const member = await register(memberEmail, "Dash Member");
+    const outsider = await register(outsiderEmail, "Outsider");
+    const memberUser = await prisma.user.findUnique({ where: { email: memberEmail } });
+    expect(memberUser).not.toBeNull();
+
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `Dash WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `Dash Project ${stamp}`, slug: `dash-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    await prisma.project.update({ where: { id: projectId }, data: { status: "ACTIVE" } });
+
+    await prisma.task.create({
+      data: {
+        key: `DASH-${stamp}-1`,
+        projectId,
+        workspaceId,
+        title: "Member dashboard task",
+        status: "BACKLOG",
+        assigneeId: memberUser!.id,
+      },
+    });
+    await prisma.task.create({
+      data: {
+        key: `DASH-${stamp}-2`,
+        projectId,
+        workspaceId,
+        title: "Blocked by vendor",
+        status: "BLOCKED",
+      },
+    });
+    const content = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { id: "p-main" },
+          content: [{ type: "text", text: "Seed." }],
+        },
+      ],
+    });
+    const docRes = await api()
+      .post(`/api/v1/projects/${projectId}/documents`)
+      .set("Cookie", cookie)
+      .send({ documentType: "PRD", title: "Dash PRD", content })
+      .expect(201);
+    const artifactId = docRes.body.artifactId as string;
+    const reviewRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifactId,
+        title: "Dash review",
+        reviewerIds: [memberUser!.id],
+      })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewRes.body.id}/actions`)
+      .set("Cookie", cookie)
+      .send({ action: "submit" })
+      .expect(201);
+
+    const summary = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/dashboards/summary`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(summary.body.myTasks.openCount).toBeGreaterThanOrEqual(1);
+    expect(
+      summary.body.myTasks.items.some(
+        (t: { title: string }) => t.title === "Member dashboard task",
+      ),
+    ).toBe(true);
+    expect(summary.body.pendingReviewsMine).toBeGreaterThanOrEqual(1);
+    expect(summary.body.pendingReviewsTeam).toBeGreaterThanOrEqual(1);
+    expect(summary.body.blockedWork.count).toBeGreaterThanOrEqual(1);
+    expect(summary.body.activeProjects).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(summary.body.recentChanges)).toBe(true);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/dashboards/summary`)
+      .set("Cookie", outsider)
+      .expect(404);
+
+    // Saved filters persist on the collaboration preference row.
+    await api()
+      .patch("/api/v1/notifications/preferences")
+      .set("Cookie", member)
+      .send({
+        savedDashboardFilters: [{ name: "My workspace", workspaceId, filter: {} }],
+      })
+      .expect(200);
+    const prefs = await api()
+      .get("/api/v1/notifications/preferences")
+      .set("Cookie", member)
+      .expect(200);
+    expect(
+      prefs.body.savedDashboardFilters.some((f: { name: string }) => f.name === "My workspace"),
+    ).toBe(true);
+  });
+
+  it("Subphase 3.15.21: presence visibility preference hides/shows realtime presence", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const aEmail = `pv315-a-${stamp}@example.com`;
+    const bEmail = `pv315-b-${stamp}@example.com`;
+    const cookieA = await register(aEmail, "Visible A");
+    const cookieB = await register(bEmail, "Hidden B");
+    const bUser = await prisma.user.findUnique({ where: { email: bEmail } });
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookieA)
+      .send({ name: `PresenceVis WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookieA)
+      .send({ email: bEmail, role: "member" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookieA)
+      .send({ name: "PresenceVis Project" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerUser = await prisma.user.findUnique({ where: { email: aEmail } });
+    const artifact = await prisma.artifact.create({
+      data: {
+        projectId,
+        type: "DOCUMENT",
+        title: "PresenceVis Doc",
+        createdBy: ownerUser!.id,
+        updatedBy: ownerUser!.id,
+      },
+    });
+    const server = app.getHttpServer() as import("node:net").Server;
+    if (!server.listening) {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    }
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const wsUrl = `ws://127.0.0.1:${port}/api/v1/collab/ws`;
+    function connect(c: string): Promise<WebSocket> {
+      return new Promise((resolve, reject) => {
+        const socket = new WebSocket(wsUrl, { headers: { Cookie: c } });
+        socket.once("open", () => resolve(socket));
+        socket.once("error", reject);
+      });
+    }
+    const room = `artifact:${artifact.id}`;
+    const sockA = await connect(cookieA);
+    const sockB = await connect(cookieB);
+    try {
+      const seenByA: string[] = [];
+      sockA.on("message", (data) => seenByA.push(data.toString()));
+      sockA.send(JSON.stringify({ kind: "join", room }));
+      sockB.send(JSON.stringify({ kind: "join", room }));
+      await new Promise((r) => setTimeout(r, 300));
+      // B hides presence → A receives nothing from B.
+      await api()
+        .patch("/api/v1/notifications/preferences")
+        .set("Cookie", cookieB)
+        .send({ presenceVisible: false })
+        .expect(200);
+      seenByA.length = 0;
+      sockB.send(JSON.stringify({ kind: "presence", room, payload: { cursor: 1 } }));
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(seenByA.some((m) => m.includes(bUser!.id))).toBe(false);
+      // B shows presence again → A now receives stamped presence.
+      await api()
+        .patch("/api/v1/notifications/preferences")
+        .set("Cookie", cookieB)
+        .send({ presenceVisible: true })
+        .expect(200);
+      seenByA.length = 0;
+      sockB.send(JSON.stringify({ kind: "presence", room, payload: { cursor: 2 } }));
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(seenByA.some((m) => m.includes(bUser!.id))).toBe(true);
+    } finally {
+      sockA.close();
+      sockB.close();
+    }
+  });
+
+  it("Subphase 3.15.22: resolve-target maps entity tabs to REQUIREMENT, unified comments+reviews work on entity targets, outsider 404", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const memberEmail = `t315-xs-member-${stamp}@example.com`;
+    const outsiderEmail = `t315-xs-outsider-${stamp}@example.com`;
+    const member = await register(memberEmail, "XS Member");
+    const outsider = await register(outsiderEmail, "Outsider");
+    const memberUser = await prisma.user.findUnique({ where: { email: memberEmail } });
+    expect(memberUser).not.toBeNull();
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", cookie)
+      .send({ name: `XS WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", cookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", cookie)
+      .send({ name: `XS Project ${stamp}`, slug: `xs-${stamp}` })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const ownerMembership = await prisma.membership.findFirst({
+      where: { workspaceId, role: "owner" },
+    });
+    const requirement = await prisma.productEntity.create({
+      data: {
+        workspaceId,
+        projectId,
+        type: "REQUIREMENT",
+        title: "Cross-studio requirement",
+        createdBy: ownerMembership!.userId,
+        updatedBy: ownerMembership!.userId,
+      },
+    });
+    const resolved = await api()
+      .get(`/api/v1/workspaces/${workspaceId}/comments/resolve-target?targetId=${requirement.id}`)
+      .set("Cookie", member)
+      .expect(200);
+    expect(resolved.body.targetType).toBe("REQUIREMENT");
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/comments/resolve-target?targetId=${requirement.id}`)
+      .set("Cookie", outsider)
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/comments/resolve-target?targetId=does-not-exist`)
+      .set("Cookie", member)
+      .expect(404);
+    const comment = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/comments`)
+      .set("Cookie", member)
+      .send({
+        targetType: "REQUIREMENT",
+        targetId: requirement.id,
+        body: "Entity-tab comment works",
+      })
+      .expect(201);
+    expect(comment.body.targetType).toBe("REQUIREMENT");
+    const review = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", cookie)
+      .send({
+        targetType: "REQUIREMENT",
+        targetId: requirement.id,
+        title: "Requirement review",
+        reviewerIds: [memberUser!.id],
+      })
+      .expect(201);
+    expect(review.body.baseVersion).toBe(requirement.version);
+    expect(review.body.stale).toBe(false);
+  });
 });

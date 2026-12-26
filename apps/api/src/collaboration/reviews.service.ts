@@ -206,12 +206,15 @@ export class ReviewsService {
   }
 
   private broadcast(
-    review: { targetType: string; targetId: string },
+    review: { targetType: string; targetId: string; workspaceId?: string },
     payload: Record<string, unknown>,
   ): void {
     try {
       if (ARTIFACT_TARGET_TYPES.has(review.targetType as CommentTargetType)) {
         this.realtime?.broadcastToRoom(`artifact:${review.targetId}`, "event", payload);
+      } else if (review.workspaceId) {
+        // Stage 3.15.22: entity targets live-update via workspace room.
+        this.realtime?.broadcastToRoom(`workspace:${review.workspaceId}`, "event", payload);
       }
     } catch {
       // Realtime fan-out is best-effort.

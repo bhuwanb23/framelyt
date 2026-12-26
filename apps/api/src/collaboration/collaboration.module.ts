@@ -21,6 +21,8 @@ import { AssistantService } from "./assistant.service.js";
 import { AgentWorkflowsService } from "./agent-workflows.service.js";
 import { GuestsController, PublicShareController, SharesController } from "./shares.controller.js";
 import { SharesService } from "./shares.service.js";
+import { DashboardsController } from "./dashboards.controller.js";
+import { DashboardsService } from "./dashboards.service.js";
 
 // Stage 3.15.2: Collaboration domain module (teams first; invitations,
 // realtime, presence, comments, and mentions register here as they land).
@@ -42,6 +44,7 @@ import { SharesService } from "./shares.service.js";
     SharesController,
     GuestsController,
     PublicShareController,
+    DashboardsController,
   ],
   providers: [
     TeamsService,
@@ -55,6 +58,7 @@ import { SharesService } from "./shares.service.js";
     AssistantService,
     AgentWorkflowsService,
     SharesService,
+    DashboardsService,
   ],
   exports: [
     TeamsService,
@@ -68,6 +72,7 @@ import { SharesService } from "./shares.service.js";
     AssistantService,
     AgentWorkflowsService,
     SharesService,
+    DashboardsService,
   ],
 })
 export class CollaborationModule {}

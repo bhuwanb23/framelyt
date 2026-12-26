@@ -28,6 +28,7 @@ import type {
   CreateGuestAccessInput,
   GuestAccessDto,
   SharedResourceDto,
+  TeamDashboard,
 } from "@onesource/shared";
 import { apiFetch } from "../api-client";
 
@@ -378,6 +379,27 @@ export function revokeGuestAccess(workspaceId: string, accessId: string): Promis
 
 export function previewSharedResource(token: string): Promise<SharedResourceDto> {
   return apiFetch<SharedResourceDto>(`/share/${encodeURIComponent(token)}`);
+}
+
+export function getTeamDashboard(workspaceId: string): Promise<TeamDashboard> {
+  return apiFetch<TeamDashboard>(`/workspaces/${workspaceId}/dashboards/summary`);
+}
+
+// Stage 3.15.22: cross-studio target resolution + generic tab target.
+
+export interface CollabTarget {
+  targetType: string;
+  targetId: string;
+  room: string;
+}
+
+export function resolveCollaborationTarget(
+  workspaceId: string,
+  targetId: string,
+): Promise<{ targetType: string; targetId: string }> {
+  return apiFetch<{ targetType: string; targetId: string }>(
+    `/workspaces/${workspaceId}/comments/resolve-target?targetId=${encodeURIComponent(targetId)}`,
+  );
 }
 
 export function listActivity(

@@ -139,6 +139,45 @@ export class CommentsService {
     );
   }
 
+  /** Stage 3.15.22: map any tab record id to a comment/review targetType. */
+  async resolveTargetType(
+    userId: string,
+    workspaceId: string,
+    targetId: string,
+  ): Promise<{ targetType: CommentTargetType; targetId: string }> {
+    await this.authz.assertWorkspaceAccess(userId, workspaceId);
+    const artifact = await prisma.artifact.findUnique({
+      where: { id: targetId },
+      select: { project: { select: { workspaceId: true } } },
+    });
+    if (artifact && artifact.project.workspaceId === workspaceId) {
+      return { targetType: "ARTIFACT", targetId };
+    }
+    const entity = await prisma.productEntity.findUnique({
+      where: { id: targetId },
+      select: { workspaceId: true, type: true },
+    });
+    if (entity && entity.workspaceId === workspaceId) {
+      const mapped: Record<string, CommentTargetType> = {
+        REQUIREMENT: "REQUIREMENT",
+        DECISION: "DECISION",
+      };
+      const targetType = mapped[entity.type];
+      if (targetType) return { targetType, targetId };
+    }
+    const task = await prisma.task.findUnique({
+      where: { id: targetId },
+      select: { workspaceId: true },
+    });
+    if (task && task.workspaceId === workspaceId) return { targetType: "TASK", targetId };
+    const project = await prisma.project.findUnique({
+      where: { id: targetId },
+      select: { workspaceId: true },
+    });
+    if (project && project.workspaceId === workspaceId) return { targetType: "PROJECT", targetId };
+    throw new NotFoundException("Target not found in this workspace");
+  }
+
   private async resolveTarget(
     targetType: CommentTargetType,
     targetId: string,
@@ -178,10 +217,16 @@ export class CommentsService {
     targetType: CommentTargetType,
     targetId: string,
     payload: Record<string, unknown>,
+    workspaceId?: string,
   ): void {
     try {
       if (ARTIFACT_TARGET_TYPES.has(targetType)) {
         this.realtime?.broadcastToRoom(`artifact:${targetId}`, "event", payload);
+      } else if (workspaceId) {
+        // Stage 3.15.22: entity/task/project targets have no artifact
+        // room; live-update subscribers listen on the workspace room
+        // and filter by payload.targetId.
+        this.realtime?.broadcastToRoom(`workspace:${workspaceId}`, "event", payload);
       }
     } catch {
       // Realtime fan-out is best-effort; the comment is already stored.
@@ -194,14 +239,13 @@ export class CommentsService {
     rawInput: CreateCollaborationCommentInput,
   ): Promise<CommentDto> {
     const input = createCommentSchema.parse(rawInput);
-    await this.authz.assertWorkspaceAccess(userId, workspaceId);
-    const effective = await this.authz.effectiveCollaborationRole(userId, workspaceId);
-    if (effective === "viewer") {
-      throw new ForbiddenException("Your role cannot comment in this workspace");
-    }
-    if (effective === "guest") {
-      // Stage 3.15.19: guests may comment only with an active
-      // resource-scoped COMMENT grant for this target.
+    // Stage 3.15.19: guest memberships have roleRank 0 (no general
+    // workspace access); they enter only via a resource-scoped grant.
+    const membership = await prisma.membership.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+      select: { role: true },
+    });
+    if (membership?.role === "guest") {
       const granted = await this.hasGuestAccess(
         userId,
         workspaceId,
@@ -211,6 +255,12 @@ export class CommentsService {
       );
       if (!granted) {
         throw new ForbiddenException("Guests can comment only on resources shared with them");
+      }
+    } else {
+      await this.authz.assertWorkspaceAccess(userId, workspaceId);
+      const effective = await this.authz.effectiveCollaborationRole(userId, workspaceId);
+      if (effective === "viewer" || effective === "guest") {
+        throw new ForbiddenException("Your role cannot comment in this workspace");
       }
     }
     const target = await this.resolveTarget(input.targetType, input.targetId);
@@ -261,12 +311,17 @@ export class CommentsService {
     } catch {
       // Mention fan-out is best-effort; the comment itself is stored.
     }
-    this.broadcastCommentEvent(input.targetType, input.targetId, {
-      type: "comment.created",
-      commentId: row.id,
-      targetType: input.targetType,
-      targetId: input.targetId,
-    });
+    this.broadcastCommentEvent(
+      input.targetType,
+      input.targetId,
+      {
+        type: "comment.created",
+        commentId: row.id,
+        targetType: input.targetType,
+        targetId: input.targetId,
+      },
+      workspaceId,
+    );
     return toCommentDto(row);
   }
 
@@ -278,12 +333,16 @@ export class CommentsService {
   ): Promise<CommentDto[]> {
     const parsed = commentTargetTypeSchema.safeParse(targetTypeRaw);
     if (!parsed.success) throw new BadRequestException("Invalid targetType");
-    await this.authz.assertWorkspaceAccess(userId, workspaceId);
-    const effective = await this.authz.effectiveCollaborationRole(userId, workspaceId);
-    if (effective === "guest") {
+    const membership = await prisma.membership.findUnique({
+      where: { userId_workspaceId: { userId, workspaceId } },
+      select: { role: true },
+    });
+    if (membership?.role === "guest") {
       // Stage 3.15.19: guests see comments only on granted resources.
       const granted = await this.hasGuestAccess(userId, workspaceId, parsed.data, targetId, "READ");
       if (!granted) throw new NotFoundException("Comment target not found");
+    } else {
+      await this.authz.assertWorkspaceAccess(userId, workspaceId);
     }
     const rows = await prisma.collaborationComment.findMany({
       where: { workspaceId, targetType: parsed.data, targetId },
@@ -341,12 +400,17 @@ export class CommentsService {
       resolved: input.resolved,
     });
     if (input.resolved !== undefined) {
-      this.broadcastCommentEvent(updated.targetType as CommentTargetType, updated.targetId, {
-        type: input.resolved ? "comment.resolved" : "comment.reopened",
-        commentId: updated.id,
-        targetType: updated.targetType,
-        targetId: updated.targetId,
-      });
+      this.broadcastCommentEvent(
+        updated.targetType as CommentTargetType,
+        updated.targetId,
+        {
+          type: input.resolved ? "comment.resolved" : "comment.reopened",
+          commentId: updated.id,
+          targetType: updated.targetType,
+          targetId: updated.targetId,
+        },
+        workspaceId,
+      );
     }
     const target = await this.resolveTarget(
       updated.targetType as CommentTargetType,

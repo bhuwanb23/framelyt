@@ -537,12 +537,20 @@ export const quietHoursSchema = z.object({
 });
 export type QuietHours = z.infer<typeof quietHoursSchema>;
 
+export const savedDashboardFilterSchema = z.object({
+  name: z.string().min(1).max(80),
+  workspaceId: idSchema,
+  filter: z.record(z.string(), z.unknown()).default({}),
+});
+export type SavedDashboardFilter = z.infer<typeof savedDashboardFilterSchema>;
+
 export const collaborationPreferenceSchema = z.object({
   quietHours: quietHoursSchema.default({ enabled: false, start: "22:00", end: "07:00" }),
   presenceVisible: z.boolean().default(true),
   defaultReviewerIds: z.array(idSchema).max(25).default([]),
   defaultDueDays: z.number().int().min(0).max(90).nullable().default(null),
   mutedKinds: z.array(z.string().max(60)).max(50).default([]),
+  savedDashboardFilters: z.array(savedDashboardFilterSchema).max(20).default([]),
 });
 export type CollaborationPreferenceDto = z.infer<typeof collaborationPreferenceSchema>;
 export type UpdateCollaborationPreferenceInput = Partial<CollaborationPreferenceDto>;
@@ -701,6 +709,46 @@ export const sharedResourceSchema = z.object({
   expiresAt: timestampSchema.nullable(),
 });
 export type SharedResourceDto = z.infer<typeof sharedResourceSchema>;
+
+// ---- Team dashboards (3.15.20) ----
+
+export const dashboardTaskItemSchema = z.object({
+  id: idSchema,
+  title: z.string(),
+  status: z.string(),
+  projectId: idSchema,
+  dueDate: timestampSchema.nullable(),
+});
+export type DashboardTaskItem = z.infer<typeof dashboardTaskItemSchema>;
+
+export const teamDashboardSchema = z.object({
+  workspaceId: idSchema,
+  generatedAt: timestampSchema,
+  myTasks: z.object({
+    openCount: z.number().int().min(0),
+    items: z.array(dashboardTaskItemSchema).default([]),
+  }),
+  pendingReviewsMine: z.number().int().min(0),
+  pendingReviewsTeam: z.number().int().min(0),
+  assignedDecisions: z.object({
+    count: z.number().int().min(0),
+    items: z.array(z.object({ id: idSchema, title: z.string(), status: z.string() })).default([]),
+  }),
+  activeProjects: z.number().int().min(0),
+  blockedWork: z.object({
+    count: z.number().int().min(0),
+    items: z.array(dashboardTaskItemSchema).default([]),
+  }),
+  upcomingDeadlines: z.array(dashboardTaskItemSchema).default([]),
+  recentChanges: z
+    .array(z.object({ action: z.string(), label: z.string(), createdAt: timestampSchema }))
+    .default([]),
+  agentActivity: z.object({
+    runsLast7Days: z.number().int().min(0),
+    byState: z.record(z.string(), z.number().int().min(0)).default({}),
+  }),
+});
+export type TeamDashboard = z.infer<typeof teamDashboardSchema>;
 
 // ---- Service contract (3.15.1.3) ----
 

@@ -7,6 +7,7 @@ import { useSession } from "@/lib/auth-client";
 import {
   actOnReview,
   createReview,
+  type CollabTarget,
   listReviews,
   listWorkspaceMembers,
 } from "@/lib/api/collaboration";
@@ -18,7 +19,8 @@ import { CollaborationClient } from "@/lib/realtime/collaboration-client";
 // for the current user. Stale reviews (target moved past baseVersion)
 // are flagged and submission re-pins the version.
 
-export function ReviewPanel({ artifactId }: { artifactId: string | null }): JSX.Element {
+export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.Element {
+  const artifactId = target?.targetId ?? null;
   const ide = useIde();
   const workspaceId = ide.workspaceId;
   const session = useSession();
@@ -44,7 +46,7 @@ export function ReviewPanel({ artifactId }: { artifactId: string | null }): JSX.
       return;
     }
     let cancelled = false;
-    listReviews(workspaceId, "ARTIFACT", artifactId)
+    listReviews(workspaceId, target?.targetType ?? "ARTIFACT", artifactId)
       .then((rows) => {
         if (!cancelled) setReviews(rows);
       })
@@ -59,8 +61,8 @@ export function ReviewPanel({ artifactId }: { artifactId: string | null }): JSX.
   // Live updates: review.created / review.requested / review.decided are
   // broadcast to the artifact room.
   useEffect(() => {
-    if (!artifactId) return;
-    const client = new CollaborationClient(`artifact:${artifactId}`);
+    if (!target) return;
+    const client = new CollaborationClient(target.room);
     client.connect();
     const off = client.on("event", (message) => {
       const payload = (message.payload ?? {}) as { type?: string; targetId?: string };
@@ -106,7 +108,7 @@ export function ReviewPanel({ artifactId }: { artifactId: string | null }): JSX.
     setError(null);
     try {
       await createReview(workspaceId, {
-        targetType: "ARTIFACT",
+        targetType: (target?.targetType ?? "ARTIFACT") as never,
         targetId: artifactId,
         title: title.trim(),
         reviewerIds: selected,

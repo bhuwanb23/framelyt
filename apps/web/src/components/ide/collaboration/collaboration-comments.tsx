@@ -7,6 +7,7 @@ import { useSession } from "@/lib/auth-client";
 import {
   createComment,
   deleteComment,
+  type CollabTarget,
   listComments,
   listMentionSuggestions,
   listWorkspaceMembers,
@@ -40,7 +41,8 @@ function authorLabel(c: CommentDto, currentUserId: string | null): string {
   return c.authorId.slice(0, 8);
 }
 
-export function CollaborationComments({ artifactId }: { artifactId: string | null }): JSX.Element {
+export function CollaborationComments({ target }: { target: CollabTarget | null }): JSX.Element {
+  const artifactId = target?.targetId ?? null;
   const ide = useIde();
   const session = useSession();
   const currentUserId = session.data?.user?.id ?? null;
@@ -61,7 +63,7 @@ export function CollaborationComments({ artifactId }: { artifactId: string | nul
       return;
     }
     let cancelled = false;
-    listComments(ide.workspaceId, "ARTIFACT", artifactId)
+    listComments(ide.workspaceId, target?.targetType ?? "ARTIFACT", artifactId)
       .then((list) => {
         if (!cancelled) setComments(list);
       })
@@ -73,10 +75,11 @@ export function CollaborationComments({ artifactId }: { artifactId: string | nul
     };
   }, [artifactId, ide.workspaceId, reloadKey]);
 
-  // Live updates over the artifact room's event broadcasts.
+  // Live updates over the target room's event broadcasts (artifact
+  // room for artifacts, workspace room for entity/task targets).
   useEffect(() => {
-    if (!artifactId) return;
-    const client = new CollaborationClient(`artifact:${artifactId}`);
+    if (!target) return;
+    const client = new CollaborationClient(target.room);
     client.connect();
     const off = client.on("event", (message) => {
       const payload = (message.payload ?? {}) as { targetId?: string };
@@ -154,7 +157,7 @@ export function CollaborationComments({ artifactId }: { artifactId: string | nul
     if (!artifactId || !draft.trim()) return;
     void run(async () => {
       await createComment(ide.workspaceId, {
-        targetType: "ARTIFACT",
+        targetType: (target?.targetType ?? "ARTIFACT") as never,
         targetId: artifactId,
         body: draft.trim(),
         sourceRefs: [],
@@ -167,7 +170,7 @@ export function CollaborationComments({ artifactId }: { artifactId: string | nul
     if (!artifactId || !replyDraft.trim()) return;
     void run(async () => {
       await createComment(ide.workspaceId, {
-        targetType: "ARTIFACT",
+        targetType: (target?.targetType ?? "ARTIFACT") as never,
         targetId: artifactId,
         parentId,
         body: replyDraft.trim(),

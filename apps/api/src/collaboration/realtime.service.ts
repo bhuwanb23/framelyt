@@ -295,6 +295,18 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
     return true;
   }
 
+  private async presenceVisible(userId: string): Promise<boolean> {
+    try {
+      const row = await prisma.collaborationPreference.findUnique({
+        where: { userId },
+        select: { prefsJson: true },
+      });
+      return !row || JSON.parse(row.prefsJson)?.presenceVisible !== false;
+    } catch {
+      return true;
+    }
+  }
+
   private async authorizeRoom(state: ClientState, room: string): Promise<boolean> {
     try {
       // Stage 3.15.19: guests are REST-scoped only — never admitted to
@@ -419,6 +431,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
 
     if (kind === "presence") {
       if (!state.rooms.has(room)) return;
+      // Stage 3.15.21: honor presence-visibility preference.
+      if (!(await this.presenceVisible(state.userId))) return;
       // Server stamps identity: clients cannot spoof another user's presence.
       const stamped: Record<string, unknown> = { ...(payload ?? {}), userId: state.userId };
       let roomPresence = this.presence.get(room);

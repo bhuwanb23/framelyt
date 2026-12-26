@@ -59,6 +59,16 @@ export class CommentsController {
     );
   }
 
+  @Get("resolve-target")
+  @ApiOperation({ summary: "Resolve a tab record id to a comment/review targetType (3.15.22)" })
+  resolveTarget(
+    @Req() req: AuthedRequest,
+    @Param("workspaceId") workspaceId: string,
+    @Query("targetId") targetId: string,
+  ): Promise<{ targetType: string; targetId: string }> {
+    return this.comments.resolveTargetType(req.user?.id ?? "", workspaceId, targetId ?? "");
+  }
+
   @Patch(":commentId")
   @ApiOperation({ summary: "Edit body (author) or resolve/reopen (author/editors+)" })
   update(

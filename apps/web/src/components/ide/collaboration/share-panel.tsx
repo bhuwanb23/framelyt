@@ -5,6 +5,7 @@ import type { GuestAccessDto, MemberDto, ShareLinkDto } from "@onesource/shared"
 import { useSession } from "@/lib/auth-client";
 import {
   createGuestAccess,
+  type CollabTarget,
   createShareLink,
   listGuestAccesses,
   listShareLinks,
@@ -19,11 +20,12 @@ import {
 
 export function SharePanel({
   workspaceId,
-  artifactId,
+  target,
 }: {
   workspaceId: string;
-  artifactId: string | null;
+  target: CollabTarget | null;
 }): JSX.Element {
+  const artifactId = target?.targetId ?? null;
   const session = useSession();
   const currentUserId = session.data?.user?.id ?? null;
   const [links, setLinks] = useState<ShareLinkDto[]>([]);
@@ -55,7 +57,7 @@ export function SharePanel({
     setError(null);
     try {
       const res = await createShareLink(workspaceId, {
-        targetType: "ARTIFACT",
+        targetType: (target?.targetType ?? "ARTIFACT") as never,
         targetId: artifactId,
       });
       setToken(res.token);
@@ -71,7 +73,7 @@ export function SharePanel({
     try {
       await createGuestAccess(workspaceId, {
         userId,
-        targetType: "ARTIFACT",
+        targetType: (target?.targetType ?? "ARTIFACT") as never,
         targetId: artifactId,
         access,
       });

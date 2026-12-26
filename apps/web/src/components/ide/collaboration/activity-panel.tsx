@@ -9,10 +9,10 @@ import { listActivity } from "@/lib/api/collaboration";
 
 export function ActivityPanel({
   workspaceId,
-  artifactId,
+  targetId: artifactId,
 }: {
   workspaceId: string;
-  artifactId: string | null;
+  targetId: string | null;
 }): JSX.Element {
   const [entries, setEntries] = useState<ActivityEntry[]>([]);
 
