@@ -5,6 +5,7 @@ import {
   PRESENTATION_LAYOUTS,
   getPresentationLayout,
   isPresentationLayoutId,
+  type AlignmentSnapGuide,
   type PresentationLayoutId,
   type PresentationThemeOverrides,
   type SlideElement,
@@ -58,6 +59,8 @@ interface SlideEditorStageProps {
   themeOverrides?: PresentationThemeOverrides | null;
   /** 3.13.11: resolved live bindings for the stage slide. */
   visuals?: Record<string, VisualResolution>;
+  /** 3.13.22: live alignment guides during drag snapping. */
+  alignGuides?: AlignmentSnapGuide[];
 }
 
 export function SlideEditorStage({
@@ -73,6 +76,7 @@ export function SlideEditorStage({
   themeId,
   themeOverrides,
   visuals,
+  alignGuides,
 }: SlideEditorStageProps): JSX.Element {
   const guides =
     slide.layoutId && isPresentationLayoutId(slide.layoutId)
@@ -122,6 +126,7 @@ export function SlideEditorStage({
         onSelectElement={onSelectElement}
         onMoveElement={onMoveElement}
         onMoveEnd={onMoveEnd}
+        alignGuides={alignGuides}
       />
       <p className="text-xs" style={{ color: "var(--muted)" }}>
         Slide {slide.order + 1} · layout {slide.layoutId ?? "freeform"} · {draftElements.length}{" "}

@@ -204,7 +204,7 @@ test("mode+sharing: token lifecycle, public bundle, panel, presenter mode", asyn
 
   await mode.getByRole("button", { name: "Toggle presentation timer" }).click();
   await page.waitForTimeout(1300);
-  await expect(mode.getByLabel("Presentation timer")).toContainText(/^0:0[12]$/);
+  await expect(mode.getByLabel("Presentation timer", { exact: true })).toContainText(/^0:0[12]$/);
 
   await page.keyboard.press("ArrowRight");
   await expect(mode).toContainText("Slide 2 of 2");
@@ -218,9 +218,13 @@ test("mode+sharing: token lifecycle, public bundle, panel, presenter mode", asyn
 
   // Public page renders for token B; revoke -> unavailable page.
   await page.goto(shareUrl);
-  await expect(page.getByLabel("Shared presentation")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByLabel("Shared presentation")).toContainText("Mode Deck");
-  await expect(page.getByLabel("Shared presentation")).toContainText("Mode opener");
+  await expect(page.getByLabel("Shared presentation", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByLabel("Shared presentation", { exact: true })).toContainText("Mode Deck");
+  await expect(page.getByLabel("Shared presentation", { exact: true })).toContainText(
+    "Mode opener",
+  );
 
   const listNow = (await readJson(
     await request.get(sharesUrl, { headers: owner }),

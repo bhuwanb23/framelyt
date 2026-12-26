@@ -17,6 +17,10 @@ import {
   type PresentationLayoutId,
   type PresentationTemplateId,
   type PresentationThemeId,
+  computeAlignmentSnap,
+  moveElementWithGroup,
+  slideGroupMemberIds,
+  type AlignmentSnapGuide,
   type PresentationTransitionAction,
   type SlideElement,
   type SlideSummaryDto,
@@ -57,6 +61,10 @@ import { CommentsPanel } from "./comments-panel";
 import { ExportPanel } from "./export-panel";
 import { SharePanel } from "./share-panel";
 import { PresentationMode } from "./presentation-mode";
+import { LayerPanel } from "./layer-panel";
+import { OpsFeedPanel } from "./ops-feed-panel";
+import { CommandPalette } from "./command-palette";
+import { SourcePreview } from "./source-preview";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -109,12 +117,27 @@ export function PresentationsWorkspace(): JSX.Element {
   const [fullSlides, setFullSlides] = useState<Record<string, PresentationSlide>>({});
   const [selectedSlideId, setSelectedSlideId] = useState<string>("");
   const [presenting, setPresenting] = useState(false);
+  // 3.13.22: advanced-UX state — drag guides, element-op undo
+  // stack, focus mode, slide search, DnD reorder, palette.
+  const [alignGuides, setAlignGuides] = useState<AlignmentSnapGuide[]>([]);
+  const elementHistoryRef = useRef<SlideElement[][]>([]);
+  const [focusMode, setFocusMode] = useState(false);
+  const [slideSearch, setSlideSearch] = useState("");
+  const [draggedSlideId, setDraggedSlideId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [showSourcePreview, setShowSourcePreview] = useState(false);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [draftElements, setDraftElements] = useState<SlideElement[]>([]);
   // Mirrors draftElements for drag-end reads: the renderer's window
   // pointer-up listener closes over the props from pointer-down time,
   // so state alone would be stale when onMoveEnd fires.
   const draftElementsRef = useRef<SlideElement[]>([]);
+  // 3.13.23: autosave mirrors (latest draft + slides for timers).
+  const notesDraftRef = useRef("");
+  const notesFocusedRef = useRef(false);
+  const fullSlidesRef = useRef<Record<string, PresentationSlide>>({});
+  const [autosaving, setAutosaving] = useState(false);
+  const [lastAutosaveAt, setLastAutosaveAt] = useState<string | null>(null);
   const [titleInput, setTitleInput] = useState("");
   const [templateIdInput, setTemplateIdInput] = useState<string>("");
   const [documents, setDocuments] = useState<DocumentSummaryDto[]>([]);
@@ -206,9 +229,65 @@ export function PresentationsWorkspace(): JSX.Element {
     };
   }, [deckId, selectedSlideId, selectedSlideVersion]);
 
+  // 3.13.23: keep refs current for the autosave timer.
   useEffect(() => {
-    setNotesDraft(selectedSlide?.speakerNotes ?? "");
+    notesDraftRef.current = notesDraft;
+  }, [notesDraft]);
+  useEffect(() => {
+    fullSlidesRef.current = fullSlides;
+  }, [fullSlides]);
+
+  // Sync the draft from the saved slide — but never while the
+  // user is typing in the notes box (autosave writes would
+  // otherwise revert freshly typed characters).
+  useEffect(() => {
+    if (notesFocusedRef.current) return;
+    const saved = selectedSlide?.speakerNotes ?? "";
+    setNotesDraft(saved);
+    notesDraftRef.current = saved;
   }, [selectedSlideId, selectedSlide?.speakerNotes]);
+
+  // 3.13.23: debounced notes autosave (1s after last keystroke).
+  // Reads the latest draft/slide via refs so a save landing
+  // mid-typing can never persist a stale version or snapshot.
+  const autosaveNotes = async (): Promise<void> => {
+    const slideId = selectedSlideId;
+    if (!slideId || !deck) return;
+    const slide = fullSlidesRef.current[slideId];
+    if (!slide) return;
+    const value = notesDraftRef.current.trim() ? notesDraftRef.current : "";
+    if (value === (slide.speakerNotes ?? "")) return;
+    setAutosaving(true);
+    try {
+      await updateSlide(slideId, {
+        speakerNotes: value ? value : null,
+        expectedVersion: slide.version,
+      });
+      setLastAutosaveAt(new Date().toLocaleTimeString());
+      await loadDeck(deck.id);
+    } catch (err) {
+      const msg = errText(err);
+      if (msg.includes("modified by someone else")) {
+        setNotice("Notes changed elsewhere — reloaded the latest version.");
+        await loadDeck(deck.id).catch(() => undefined);
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setAutosaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedSlide || !deck) return;
+    if (notesDraft === (selectedSlide.speakerNotes ?? "")) return;
+    const timer = setTimeout(() => {
+      void autosaveNotes();
+    }, 1000);
+    return () => clearTimeout(timer);
+    // autosaveNotes reads refs/current state at fire time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notesDraft, selectedSlide?.id, selectedSlide?.speakerNotes, deck?.id]);
 
   // Draft elements mirror the selected slide; drag edits stay local
   // until pointer-up persists them.
@@ -382,6 +461,36 @@ export function PresentationsWorkspace(): JSX.Element {
     });
   };
 
+  // Ref mirror of draggedSlideId: drop must read the drag source
+  // synchronously, before React commits the dragstart setState.
+  const draggedSlideRef = useRef<string | null>(null);
+
+  // 3.13.22: HTML5 drag-and-drop slide reorder (same endpoint
+  // as the move buttons).
+  const onDropSlide = (targetId: string) => {
+    const draggedId = draggedSlideRef.current;
+    if (!deck || !draggedId || draggedId === targetId) return;
+    draggedSlideRef.current = null;
+    setDraggedSlideId(null);
+    guard("drop-slide", async () => {
+      const ids = deck.slideIds.filter((id) => id !== draggedId);
+      const at = ids.indexOf(targetId);
+      if (at < 0) return;
+      ids.splice(at, 0, draggedId);
+      await reorderSlides(deck.id, { slideIds: ids, expectedVersion: deck.version });
+      await reloadAll(deck.id);
+      setNotice("Slide moved");
+    });
+  };
+
+  // 3.13.22: slide search matches serialized element content.
+  const matchesSlideSearch = (summary: SlideSummaryDto): boolean => {
+    const q = slideSearch.trim().toLowerCase();
+    if (!q) return true;
+    const full = fullSlides[summary.id];
+    return full ? JSON.stringify(full.elements).toLowerCase().includes(q) : false;
+  };
+
   const onSaveNotes = () => {
     if (!selectedSlide) return;
     guard("save-notes", async () => {
@@ -407,8 +516,31 @@ export function PresentationsWorkspace(): JSX.Element {
 
   // ── Element editing (3.13.4) ──────────────────────────────────────
 
+  // 3.13.22: snapshot current saved elements for Ctrl+Z undo.
+  const pushElementHistory = () => {
+    if (!selectedSlide) return;
+    const stack = elementHistoryRef.current;
+    stack.push(selectedSlide.elements.map((el) => ({ ...el })));
+    if (stack.length > 50) stack.shift();
+  };
+
+  // 3.13.22: persist a whole elements array (group moves, layer
+  // reorder, undo) in one version-checked slide update.
+  const persistElements = (next: SlideElement[], notice?: string) => {
+    if (!selectedSlide || !deck) return;
+    guard("save-elements", async () => {
+      await updateSlide(selectedSlide.id, {
+        elements: next,
+        expectedVersion: selectedSlide.version,
+      });
+      await loadDeck(deck.id);
+      if (notice) setNotice(notice);
+    });
+  };
+
   const persistElement = (element: SlideElement) => {
     if (!selectedSlide || !deck) return;
+    pushElementHistory();
     guard("save-element", async () => {
       await updateSlideElement(selectedSlide.id, element.id, {
         element,
@@ -419,18 +551,40 @@ export function PresentationsWorkspace(): JSX.Element {
     });
   };
 
+  // 3.13.22: drags snap to the 8px grid and to sibling alignment
+  // lines (guides shown live); group members move together.
   const onMoveElement = (elementId: string, x: number, y: number) => {
-    const next = draftElementsRef.current.map((el) => (el.id === elementId ? { ...el, x, y } : el));
+    const current = draftElementsRef.current;
+    const dragged = current.find((el) => el.id === elementId);
+    if (!dragged) return;
+    const memberIds = new Set(slideGroupMemberIds(current, elementId));
+    const others = current
+      .filter((el) => !memberIds.has(el.id))
+      .map((el) => ({ x: el.x, y: el.y, width: el.width, height: el.height }));
+    const snapped = computeAlignmentSnap(
+      { x, y, width: dragged.width, height: dragged.height },
+      others,
+    );
+    setAlignGuides(snapped.guides);
+    const next = moveElementWithGroup(current, elementId, snapped.x, snapped.y);
     draftElementsRef.current = next;
     setDraftElements(next);
   };
 
-  const onMoveEnd = (elementId: string) => {
-    const draft = draftElementsRef.current.find((el) => el.id === elementId);
-    const saved = selectedSlide?.elements.find((el) => el.id === elementId);
-    if (!draft || !saved) return;
-    if (draft.x === saved.x && draft.y === saved.y) return;
-    persistElement(draft);
+  const onMoveEnd = (_elementId: string) => {
+    setAlignGuides([]);
+    if (!selectedSlide) return;
+    const draft = draftElementsRef.current;
+    const saved = selectedSlide.elements;
+    const changed =
+      draft.length !== saved.length ||
+      draft.some((el) => {
+        const before = saved.find((s) => s.id === el.id);
+        return !before || before.x !== el.x || before.y !== el.y;
+      });
+    if (!changed) return;
+    pushElementHistory();
+    persistElements(draft);
   };
 
   const onAddElement = (kind: "TEXT" | "SHAPE") => {
@@ -456,6 +610,7 @@ export function PresentationsWorkspace(): JSX.Element {
             shape: "RECT",
             fill: "#2563eb",
           };
+    pushElementHistory();
     guard("add-element", async () => {
       await addSlideElement(selectedSlide.id, {
         element,
@@ -475,6 +630,7 @@ export function PresentationsWorkspace(): JSX.Element {
       x: source.x + 24,
       y: source.y + 24,
     };
+    pushElementHistory();
     guard("duplicate-element", async () => {
       await addSlideElement(selectedSlide.id, {
         element: copy,
@@ -560,15 +716,145 @@ export function PresentationsWorkspace(): JSX.Element {
     });
   };
 
+  // 3.13.22: deleting a grouped element removes its whole group.
   const onDeleteElement = (elementId: string) => {
     if (!selectedSlide || !deck) return;
+    const memberIds = new Set(slideGroupMemberIds(draftElementsRef.current, elementId));
+    pushElementHistory();
     guard("delete-element", async () => {
-      await deleteSlideElement(selectedSlide.id, elementId, {
-        expectedVersion: selectedSlide.version,
-      });
+      if (memberIds.size <= 1) {
+        await deleteSlideElement(selectedSlide.id, elementId, {
+          expectedVersion: selectedSlide.version,
+        });
+      } else {
+        await updateSlide(selectedSlide.id, {
+          elements: draftElementsRef.current.filter((el) => !memberIds.has(el.id)),
+          expectedVersion: selectedSlide.version,
+        });
+      }
       setSelectedElementId(null);
       await loadDeck(deck.id);
-      setNotice("Element deleted");
+      setNotice(memberIds.size > 1 ? "Group deleted" : "Element deleted");
+    });
+  };
+
+  // 3.13.22: layer panel — z-order reorder + grouping.
+  const onReorderElements = (next: SlideElement[]) => {
+    if (!selectedSlide) return;
+    pushElementHistory();
+    persistElements(next, "Layer order updated");
+  };
+
+  const onGroupElements = (elementIds: string[]) => {
+    if (!selectedSlide) return;
+    const groupId = `grp-${Math.random().toString(36).slice(2, 10)}`;
+    const idSet = new Set(elementIds);
+    pushElementHistory();
+    persistElements(
+      draftElementsRef.current.map((el) => (idSet.has(el.id) ? { ...el, groupId } : el)),
+      "Elements grouped",
+    );
+  };
+
+  const onUngroupElement = (elementId: string) => {
+    if (!selectedSlide) return;
+    const memberIds = new Set(slideGroupMemberIds(draftElementsRef.current, elementId));
+    pushElementHistory();
+    persistElements(
+      draftElementsRef.current.map((el) => {
+        if (!memberIds.has(el.id)) return el;
+        const copy = { ...el };
+        delete copy.groupId;
+        return copy;
+      }),
+      "Group removed",
+    );
+  };
+
+  // 3.13.22: Ctrl+Z pops the element-op history stack.
+  const onUndoElementOp = () => {
+    if (!selectedSlide || !deck) return;
+    const previous = elementHistoryRef.current.pop();
+    if (!previous) {
+      setNotice("Nothing to undo");
+      return;
+    }
+    persistElements(previous, "Undid last element change");
+  };
+
+  // 3.13.22: keyboard shortcuts — arrows nudge (Shift = x10),
+  // Ctrl+D duplicate, Delete removes, Ctrl+Z undo, Ctrl/Cmd+K
+  // toggles the AI command palette. Ignored while typing in a
+  // field, presenting, or with the palette open (its input owns
+  // the keyboard then, except Ctrl+K toggling it shut).
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      const typing =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable === true;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      if (typing || presenting || paletteOpen) return;
+      // One persistence at a time: a shortcut fired mid-save would
+      // write with a stale slide version and 409.
+      if (busy !== null) return;
+      if (!selectedSlide || !selectedElementId) return;
+      const current = draftElementsRef.current;
+      const selected = current.find((el) => el.id === selectedElementId);
+      if (!selected) return;
+      const step = event.shiftKey ? 10 : 1;
+      if (event.key.startsWith("Arrow")) {
+        event.preventDefault();
+        const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+        const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+        const next = moveElementWithGroup(current, selected.id, selected.x + dx, selected.y + dy);
+        draftElementsRef.current = next;
+        setDraftElements(next);
+        pushElementHistory();
+        persistElements(next);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        onDuplicateElement(selected);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        onUndoElementOp();
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        onDeleteElement(selected.id);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+    // Handlers close over current slide/selection/busy state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedSlide, selectedElementId, presenting, paletteOpen, busy]);
+
+  // 3.13.22: command palette runs through the AI edit endpoint
+  // on the selected slide (same path as the AI EDIT box).
+  const onRunCommand = (instruction: string) => {
+    if (!selectedSlide || !deck) return;
+    guard("ai-command", async () => {
+      const result = await aiEditSlide(deck.id, selectedSlide.id, {
+        instruction,
+        scopeElementIds: selectedElementId ? [selectedElementId] : undefined,
+      });
+      setLastAiUndo({ slideId: selectedSlide.id, previous: result.previous });
+      setPaletteOpen(false);
+      await loadDeck(deck.id);
+      setNotice(result.summary || "AI command applied");
     });
   };
 
@@ -583,10 +869,14 @@ export function PresentationsWorkspace(): JSX.Element {
       aria-label="Presentation studio"
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col"
     >
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[210px_minmax(320px,1fr)_280px] overflow-x-auto">
+      <div
+        className="grid min-h-0 min-w-0 flex-1 grid-cols-[210px_minmax(320px,1fr)_280px] overflow-x-auto"
+        style={focusMode ? { gridTemplateColumns: "minmax(320px, 1fr)" } : undefined}
+      >
         <div
           aria-label="Slide navigator"
           className="flex min-h-0 flex-col gap-2 overflow-y-auto border-r p-3"
+          style={focusMode ? { display: "none" } : undefined}
         >
           <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
             Deck
@@ -714,17 +1004,45 @@ export function PresentationsWorkspace(): JSX.Element {
             Generate from source
           </button>
 
+          <input
+            aria-label="Search slides"
+            style={inputStyle}
+            value={slideSearch}
+            onChange={(e) => setSlideSearch(e.target.value)}
+            placeholder="Search slide text…"
+          />
+          {slideSearch.trim() ? (
+            <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+              {summaries.filter(matchesSlideSearch).length} of {summaries.length} slides match
+            </p>
+          ) : null}
           <div className="mt-2 flex flex-col gap-2">
-            {summaries.map((summary) => {
+            {summaries.filter(matchesSlideSearch).map((summary) => {
               const full = fullSlides[summary.id];
               const active = summary.id === selectedSlideId;
               return (
                 <div
                   key={summary.id}
                   className="rounded border p-1"
+                  draggable={!slideSearch.trim()}
+                  onDragStart={(e) => {
+                    draggedSlideRef.current = summary.id;
+                    setDraggedSlideId(summary.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragEnd={() => {
+                    draggedSlideRef.current = null;
+                    setDraggedSlideId(null);
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    onDropSlide(summary.id);
+                  }}
                   style={{
                     borderColor: active ? "#2563eb" : "var(--border)",
                     borderWidth: active ? 2 : 1,
+                    opacity: draggedSlideId === summary.id ? 0.5 : undefined,
                   }}
                 >
                   <button
@@ -818,7 +1136,39 @@ export function PresentationsWorkspace(): JSX.Element {
                     {ACTION_LABELS[action]}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  style={btnStyle}
+                  aria-label="Toggle focus mode"
+                  aria-pressed={focusMode}
+                  onClick={() => setFocusMode((f) => !f)}
+                >
+                  {focusMode ? "Exit focus" : "Focus mode"}
+                </button>
+                <button
+                  type="button"
+                  style={btnStyle}
+                  aria-label="Open AI command palette"
+                  disabled={busy !== null || !selectedSlide}
+                  onClick={() => setPaletteOpen(true)}
+                >
+                  AI command
+                </button>
+                {deck.sourceDocumentId ? (
+                  <button
+                    type="button"
+                    style={btnStyle}
+                    aria-label="Toggle source preview"
+                    aria-pressed={showSourcePreview}
+                    onClick={() => setShowSourcePreview((s) => !s)}
+                  >
+                    Source preview
+                  </button>
+                ) : null}
               </div>
+              {deck.sourceDocumentId && showSourcePreview ? (
+                <SourcePreview documentId={deck.sourceDocumentId} projectId={projectId} />
+              ) : null}
               {selectedSlide ? (
                 <SlideEditorStage
                   slide={selectedSlide}
@@ -833,6 +1183,7 @@ export function PresentationsWorkspace(): JSX.Element {
                   themeId={deck.themeId}
                   themeOverrides={deck.themeOverrides}
                   visuals={visuals}
+                  alignGuides={alignGuides}
                 />
               ) : (
                 <p className="text-sm" style={{ color: "var(--muted)" }}>
@@ -850,6 +1201,7 @@ export function PresentationsWorkspace(): JSX.Element {
         <div
           aria-label="Presentation inspector"
           className="flex min-h-0 flex-col gap-3 overflow-y-auto border-l p-3"
+          style={focusMode ? { display: "none" } : undefined}
         >
           <div>
             <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
@@ -907,6 +1259,17 @@ export function PresentationsWorkspace(): JSX.Element {
               </p>
             )}
           </div>
+          {selectedSlide ? (
+            <LayerPanel
+              elements={draftElements}
+              selectedElementId={selectedElementId}
+              busy={busy !== null}
+              onSelectElement={setSelectedElementId}
+              onReorderElements={onReorderElements}
+              onGroupElements={onGroupElements}
+              onUngroupElement={onUngroupElement}
+            />
+          ) : null}
           {deck && selectedSlide ? (
             <div className="border-t pt-2">
               <EvidencePanel
@@ -965,17 +1328,36 @@ export function PresentationsWorkspace(): JSX.Element {
               style={{ ...inputStyle, minHeight: 90 }}
               value={notesDraft}
               disabled={!selectedSlide}
+              onFocus={() => {
+                notesFocusedRef.current = true;
+              }}
+              onBlur={() => {
+                notesFocusedRef.current = false;
+                void autosaveNotes();
+              }}
               onChange={(e) => setNotesDraft(e.target.value)}
             />
           </label>
-          <button
-            type="button"
-            style={btnStyle}
-            disabled={busy !== null || !selectedSlide}
-            onClick={() => void onSaveNotes()}
-          >
-            Save notes
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              style={btnStyle}
+              disabled={busy !== null || autosaving || !selectedSlide}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void onSaveNotes()}
+            >
+              Save notes
+            </button>
+            {autosaving ? (
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Autosaving…
+              </span>
+            ) : lastAutosaveAt ? (
+              <span className="text-xs" style={{ color: "var(--muted)" }}>
+                Autosaved {lastAutosaveAt}
+              </span>
+            ) : null}
+          </div>
           {deck ? (
             <NarrativeOutlinePanel
               deckId={deck.id}
@@ -1015,6 +1397,7 @@ export function PresentationsWorkspace(): JSX.Element {
           ) : null}
           {deck ? <ExportPanel deckId={deck.id} /> : null}
           {deck ? <SharePanel deckId={deck.id} /> : null}
+          {deck ? <OpsFeedPanel deckId={deck.id} /> : null}
         </div>
       </div>
 
@@ -1074,6 +1457,13 @@ export function PresentationsWorkspace(): JSX.Element {
           onClose={() => setPresenting(false)}
         />
       ) : null}
+      <CommandPalette
+        open={paletteOpen}
+        busy={busy !== null}
+        slideLabel={selectedSlide ? `slide ${selectedSlide.order + 1}` : null}
+        onClose={() => setPaletteOpen(false)}
+        onRun={onRunCommand}
+      />
     </section>
   );
 }

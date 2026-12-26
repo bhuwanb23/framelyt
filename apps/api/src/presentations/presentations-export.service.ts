@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { prisma } from "@onesource/database";
 import {
@@ -90,6 +90,47 @@ export class PresentationsExportService {
     return resolve(process.env.PRESENTATION_EXPORT_DIR ?? join(process.cwd(), "exports"));
   }
 
+  // 3.13.23: artifact retention — files older than
+  // PRESENTATION_EXPORT_RETENTION_DAYS (default 7) are swept
+  // lazily from createExport (throttled to 5s; stat-ing a
+  // handful of files is cheap). Job rows stay; downloads of
+  // swept files answer 404.
+  private lastSweepAt = 0;
+
+  private retentionCutoffMs(): number {
+    const raw = Number(process.env.PRESENTATION_EXPORT_RETENTION_DAYS ?? "7");
+    const days = Number.isFinite(raw) && raw > 0 ? raw : 7;
+    return Date.now() - days * 24 * 60 * 60 * 1000;
+  }
+
+  async sweepExportArtifacts(): Promise<void> {
+    const dir = this.exportDir();
+    const cutoff = this.retentionCutoffMs();
+    let names: string[] = [];
+    try {
+      names = await readdir(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      try {
+        const info = await stat(join(dir, name));
+        if (info.isFile() && info.mtimeMs < cutoff) {
+          await unlink(join(dir, name));
+        }
+      } catch {
+        // Raced with another sweep/write; skip.
+      }
+    }
+  }
+
+  private async maybeSweep(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastSweepAt < 5000) return;
+    this.lastSweepAt = now;
+    await this.sweepExportArtifacts().catch(() => undefined);
+  }
+
   private async loadDeck(deckId: string, userId: string, write: boolean) {
     const row = (await prisma.productEntity.findFirst({
       where: { id: deckId, type: "PRESENTATION" },
@@ -115,6 +156,7 @@ export class PresentationsExportService {
     input: CreatePresentationExportInput,
   ): Promise<PresentationExportJobDto> {
     const deckRow = await this.loadDeck(deckId, userId, true);
+    await this.maybeSweep();
     const idempotencyKey = `${deckId}:${deckRow.version}:${input.format}`;
 
     let row = await prisma.presentationExport.findUnique({
@@ -188,7 +230,12 @@ export class PresentationsExportService {
     }
     const format = row.format as PresentationExportFormat;
     const storedName = `${row.id}.${EXTENSIONS[format]}`;
-    const buffer = await readFile(join(this.exportDir(), storedName));
+    let buffer: Buffer;
+    try {
+      buffer = await readFile(join(this.exportDir(), storedName));
+    } catch {
+      throw new NotFoundException("Export file is no longer available (retention expired)");
+    }
     return {
       buffer,
       fileName: row.fileName,

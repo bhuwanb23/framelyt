@@ -82,6 +82,11 @@ import {
   speakerNotesOutputSchema,
   contrastRatio,
   evaluatePresentationQuality,
+  computeAlignmentSnap,
+  isAllowedImageSrc,
+  moveElementWithGroup,
+  slideGroupMemberIds,
+  snapToSlideGrid,
   type SlideElement,
 } from "./presentations.js";
 
@@ -1514,5 +1519,106 @@ describe("presentation sharing (3.13.21)", () => {
         slides: [{ ...bundle.slides[0], speakerNotes: "secret" }],
       }),
     ).toThrow();
+  });
+});
+
+describe("advanced editor UX helpers (3.13.22)", () => {
+  const textEl = (over: Partial<SlideElement> & { id: string }): SlideElement =>
+    ({
+      kind: "TEXT",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 40,
+      text: over.id,
+      ...over,
+    }) as SlideElement;
+
+  it("accepts groupId additively on the element base schema", () => {
+    const parsed = slideElementBaseSchema.parse({
+      id: "el-1",
+      kind: "TEXT",
+      x: 1,
+      y: 2,
+      width: 10,
+      height: 10,
+      groupId: "grp-1",
+    });
+    expect(parsed.groupId).toBe("grp-1");
+    const ungrouped = slideElementBaseSchema.parse({
+      id: "el-1",
+      kind: "TEXT",
+      x: 1,
+      y: 2,
+      width: 10,
+      height: 10,
+    });
+    expect(ungrouped.groupId).toBeUndefined();
+  });
+
+  it("snaps coordinates to the 8px grid", () => {
+    expect(snapToSlideGrid(13)).toBe(16);
+    expect(snapToSlideGrid(11)).toBe(8);
+    expect(snapToSlideGrid(0)).toBe(0);
+    expect(snapToSlideGrid(100, 25)).toBe(100);
+  });
+
+  it("snaps to alignment lines and reports guides, else grid", () => {
+    const target = { x: 103, y: 50, width: 100, height: 40 };
+    const aligned = computeAlignmentSnap(target, [{ x: 100, y: 200, width: 80, height: 30 }]);
+    expect(aligned.x).toBe(100);
+    expect(aligned.guides).toContainEqual({ axis: "x", position: 100 });
+    const free = computeAlignmentSnap({ x: 313, y: 207, width: 100, height: 40 }, []);
+    expect(free.x).toBe(312);
+    expect(free.y).toBe(208);
+    expect(free.guides).toEqual([]);
+    // Center-anchor alignment: target center near sibling center.
+    const centered = computeAlignmentSnap({ x: 244, y: 0, width: 100, height: 40 }, [
+      { x: 200, y: 300, width: 200, height: 20 },
+    ]);
+    expect(centered.x).toBe(250);
+    expect(centered.guides).toContainEqual({ axis: "x", position: 300 });
+  });
+
+  it("moves groups together and lists members", () => {
+    const els = [
+      textEl({ id: "a", x: 10, y: 10, groupId: "g1" }),
+      textEl({ id: "b", x: 110, y: 10, groupId: "g1" }),
+      textEl({ id: "c", x: 10, y: 110 }),
+    ];
+    expect(slideGroupMemberIds(els, "a")).toEqual(["a", "b"]);
+    expect(slideGroupMemberIds(els, "c")).toEqual(["c"]);
+    expect(slideGroupMemberIds(els, "missing")).toEqual([]);
+    const moved = moveElementWithGroup(els, "a", 30, 25);
+    expect(moved.find((e) => e.id === "a")).toMatchObject({ x: 30, y: 25 });
+    expect(moved.find((e) => e.id === "b")).toMatchObject({ x: 130, y: 25 });
+    expect(moved.find((e) => e.id === "c")).toMatchObject({ x: 10, y: 110 });
+    expect(moveElementWithGroup(els, "missing", 0, 0)).toBe(els);
+  });
+
+  it("restricts IMAGE src to http(s) URLs and image data URIs (3.13.23)", () => {
+    expect(isAllowedImageSrc("https://cdn.example.com/a.png")).toBe(true);
+    expect(isAllowedImageSrc("http://127.0.0.1:9000/img.jpg")).toBe(true);
+    expect(isAllowedImageSrc("data:image/png;base64,iVBORw0KGgo=")).toBe(true);
+    expect(isAllowedImageSrc("data:image/svg+xml;base64,PHN2Zz4=")).toBe(true);
+    expect(isAllowedImageSrc("javascript:alert(1)")).toBe(false);
+    expect(isAllowedImageSrc("data:text/html;base64,PHNjcmlwdD4=")).toBe(false);
+    expect(isAllowedImageSrc("data:image/png,<script>")).toBe(false);
+    expect(isAllowedImageSrc("ftp://example.com/a.png")).toBe(false);
+    expect(isAllowedImageSrc("//evil.example.com/a.png")).toBe(false);
+    expect(isAllowedImageSrc("/local/a.png")).toBe(false);
+    const imageEl = (src: string) =>
+      slideElementSchema.parse({
+        id: "img-1",
+        kind: "IMAGE",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 80,
+        src,
+      });
+    expect(imageEl("https://example.com/a.png").kind).toBe("IMAGE");
+    expect(() => imageEl("javascript:alert(1)")).toThrow();
+    expect(() => imageEl("data:text/html;base64,PHNjcmlwdD4=")).toThrow();
   });
 });

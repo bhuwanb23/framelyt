@@ -121,3 +121,28 @@ Wave 2; enums mirror by construction) and hand-written migration
 500-ing three main.test.ts graph cases). No metered A/B exists for either
 tool; savings claim remains the mechanism (no whole-file/whole-log
 ingestion), never a percentage.
+
+**Stage 3.13.13–3.13.24 close-out (2026-12-26, Waves 1–12 of this
+segment + final regression, plans 198–209):** Serena LIVE under
+`user-serena` throughout — symbol overviews before reads,
+targeted symbol-body reads, `get_diagnostics_for_file` clean `{}`
+on touched files per wave (one unused-param hint on the new
+group-aware onMoveEnd fixed by rename). Headroom LIVE under
+`user-headroom` (`headroom_stats` checked at wave boundaries):
+0 compressions / 0 saved across Waves 21 and 23 checks —
+structured payloads stayed small enough to carry directly; raw
+logs stayed on bounded detached slices (`brag-output\work\w13-*`
+→ `w24-*`). RTK explicit-prefix: `rtk gain` = 104 commands,
+120.5K tokens saved / 99.7% (global counter across stages; "No
+hook installed" warning expected under explicit-prefix setup).
+Final suites: units shared 178/178, ai-core 16/16, API 445/445
+(+1 pre-existing skip); typecheck 21/21; E2E 24/24 presentation-*
+specs (incl. golden 13-step SaaS-CRM lifecycle, security audit,
+performance benchmarks, advanced UX) + prior regression set
+15/15 (smoke/decision-golden/decision-studio/impact-graph/
+requirements-workspace/roadmap-workspace/roadmap-golden,
+`--workers=1` env-pinned fake provider). One final-regression
+repair: presentation-studio spec notes selector rebuilt with
+exact label match (substring matched the AI-notes region).
+No metered A/B exists for either tool; savings claim remains the
+mechanism (no whole-file/whole-log ingestion), never a percentage.

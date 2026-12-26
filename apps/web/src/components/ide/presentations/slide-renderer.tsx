@@ -7,6 +7,7 @@ import {
   resolvePresentationTheme,
   themeCssVariables,
   type PresentationLayoutRegion,
+  type AlignmentSnapGuide,
   type PresentationThemeOverrides,
   type SlideElement,
   type VisualResolution,
@@ -32,6 +33,8 @@ interface SlideRendererProps {
   elements: SlideElement[];
   /** 3.13.5: dashed region guides for the slide's applied layout. */
   guides?: PresentationLayoutRegion[];
+  /** 3.13.22: live alignment lines while dragging (snap feedback). */
+  alignGuides?: AlignmentSnapGuide[];
   /** 3.13.6: deck theme; unknown/null resolves to DEFAULT. */
   themeId?: string | null;
   themeOverrides?: PresentationThemeOverrides | null;
@@ -54,6 +57,7 @@ function clampRound(value: number): number {
 export function SlideRenderer({
   elements,
   guides,
+  alignGuides,
   themeId,
   themeOverrides,
   visuals,
@@ -359,6 +363,21 @@ export function SlideRenderer({
             width: pct(region.width, SLIDE_WIDTH),
             height: pct(region.height, SLIDE_HEIGHT),
             border: `1px dashed ${tokens.accent}`,
+            pointerEvents: "none",
+          }}
+        />
+      ))}
+      {alignGuides?.map((guide, i) => (
+        <div
+          key={`${guide.axis}-${i}`}
+          data-testid="align-guide"
+          style={{
+            position: "absolute",
+            left: guide.axis === "x" ? pct(guide.position, SLIDE_WIDTH) : 0,
+            top: guide.axis === "y" ? pct(guide.position, SLIDE_HEIGHT) : 0,
+            width: guide.axis === "x" ? 2 : "100%",
+            height: guide.axis === "y" ? 2 : "100%",
+            background: "#db2777",
             pointerEvents: "none",
           }}
         />

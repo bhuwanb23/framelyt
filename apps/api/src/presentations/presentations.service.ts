@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
 } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
@@ -53,6 +54,18 @@ import {
 
 const DECK_CONFLICT = "Presentation was modified by someone else. Reload and retry.";
 const SLIDE_CONFLICT = "Slide was modified by someone else. Reload and retry.";
+
+// 3.13.23: payload byte caps on every user-driven write path.
+// Generous for real decks (100 slides x rich elements stays well
+// under the slide cap) while bounding DB row growth / abuse.
+const MAX_DECK_PAYLOAD_BYTES = 256_000;
+const MAX_SLIDE_PAYLOAD_BYTES = 512_000;
+
+function assertPayloadWithinCap(json: string, maxBytes: number, label: string): void {
+  if (Buffer.byteLength(json, "utf8") > maxBytes) {
+    throw new PayloadTooLargeException(`${label} payload exceeds the ${maxBytes}-byte limit`);
+  }
+}
 
 function setOrDelete(obj: Record<string, unknown>, key: string, val: unknown): void {
   if (val === undefined) return;
@@ -141,10 +154,12 @@ export class PresentationsService {
     title?: string,
   ): Promise<PresentationEntityRow> {
     const normalized = presentationPayloadSchema.parse(payload);
+    const deckJson = JSON.stringify(normalized);
+    assertPayloadWithinCap(deckJson, MAX_DECK_PAYLOAD_BYTES, "Presentation");
     const result = await prisma.productEntity.updateMany({
       where: { id: deckRow.id, version: deckRow.version },
       data: {
-        payloadJson: JSON.stringify(normalized),
+        payloadJson: deckJson,
         version: { increment: 1 },
         updatedBy: actorId,
         ...(title !== undefined ? { title } : {}),
@@ -176,10 +191,12 @@ export class PresentationsService {
     actorId: string,
   ): Promise<PresentationEntityRow> {
     const normalized = slidePayloadSchema.parse(payload);
+    const slideJson = JSON.stringify(normalized);
+    assertPayloadWithinCap(slideJson, MAX_SLIDE_PAYLOAD_BYTES, "Slide");
     const result = await prisma.productEntity.updateMany({
       where: { id: slideRow.id, version: slideRow.version },
       data: {
-        payloadJson: JSON.stringify(normalized),
+        payloadJson: slideJson,
         version: { increment: 1 },
         updatedBy: actorId,
       },
@@ -455,6 +472,7 @@ export class PresentationsService {
       speakerNotes: input.speakerNotes ?? null,
       references: [],
     });
+    assertPayloadWithinCap(JSON.stringify(slidePayload), MAX_SLIDE_PAYLOAD_BYTES, "Slide");
     const slide = await prisma.productEntity.create({
       data: {
         workspaceId: project.workspaceId,

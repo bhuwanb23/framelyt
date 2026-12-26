@@ -70,10 +70,32 @@ export const shapeSlideElementSchema = slideElementBaseSchema
   .strict();
 export type ShapeSlideElement = z.infer<typeof shapeSlideElementSchema>;
 
+/**
+ * 3.13.23: IMAGE src allowlist — http(s) URLs or raster/SVG
+ * data URIs only. Rejects javascript:, data:text/html,
+ * protocol-relative-ish junk, and non-image schemes so slide
+ * payloads can never smuggle active content into renderers,
+ * exports, or the public share page.
+ */
+export function isAllowedImageSrc(src: string): boolean {
+  if (/^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,/i.test(src)) return true;
+  try {
+    const url = new URL(src);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export const imageSlideElementSchema = slideElementBaseSchema
   .extend({
     kind: z.literal("IMAGE"),
-    src: z.string().trim().min(1).max(2000),
+    src: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .refine(isAllowedImageSrc, "IMAGE src must be an http(s) URL or image data URI"),
     alt: shortText(200).optional(),
   })
   .strict();

@@ -102,7 +102,7 @@ test("presentation studio: create deck, slide ops, notes persistence", async ({
     .toBe(true);
 
   // Speaker notes save + persistence across reload.
-  const notes = studio.getByLabel(/speaker notes/i);
+  const notes = studio.getByLabel("Speaker notes", { exact: true });
   await notes.fill("Opening line for executives");
   await studio.getByRole("button", { name: "Save notes", exact: true }).click();
   await expect(studio.getByText("Speaker notes saved")).toBeVisible({ timeout: 20_000 });
@@ -110,10 +110,9 @@ test("presentation studio: create deck, slide ops, notes persistence", async ({
   await page.reload();
   await expect(page.getByLabel(/ide shell/i)).toBeVisible({ timeout: 30_000 });
   await openStudio();
-  await expect(page.getByLabel("Presentation studio").getByLabel(/speaker notes/i)).toHaveValue(
-    "Opening line for executives",
-    { timeout: 20_000 },
-  );
+  await expect(
+    page.getByLabel("Presentation studio").getByLabel("Speaker notes", { exact: true }),
+  ).toHaveValue("Opening line for executives", { timeout: 20_000 });
 
   // Delete one slide -> two remain.
   await page

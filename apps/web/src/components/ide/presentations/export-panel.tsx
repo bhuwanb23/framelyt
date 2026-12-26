@@ -147,6 +147,17 @@ export function ExportPanel({ deckId }: ExportPanelProps): JSX.Element {
           {job.status === "FAILED" && job.error ? (
             <p style={{ color: "#b91c1c" }}>{job.error}</p>
           ) : null}
+          {job.status === "FAILED" ? (
+            <button
+              type="button"
+              style={btnStyle}
+              disabled={busyLocal}
+              aria-label="Retry export"
+              onClick={() => void start()}
+            >
+              Retry export
+            </button>
+          ) : null}
           {job.status === "COMPLETED" ? (
             <button
               type="button"

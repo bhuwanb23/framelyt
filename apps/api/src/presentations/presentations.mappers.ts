@@ -119,6 +119,7 @@ export function toPresentationDto(row: PresentationEntityRow): PresentationDto {
     branchGroupId: payload.branchGroupId ?? null,
     branchOfId: payload.branchOfId ?? null,
     branchName: payload.branchName ?? null,
+    sourceDocumentId: payload.sourceDocumentId ?? null,
   };
 }
 

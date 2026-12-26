@@ -102,6 +102,9 @@ export const slideElementBaseSchema = z
     name: z.string().trim().min(1).max(100).optional(),
     locked: z.boolean().optional(),
     visible: z.boolean().optional(),
+    // 3.13.22: grouping — elements sharing a groupId move/delete
+    // together in the editor. Additive + optional.
+    groupId: z.string().trim().min(1).max(64).optional(),
   })
   .strict();
 export type SlideElementBase = z.infer<typeof slideElementBaseSchema>;
@@ -189,6 +192,8 @@ export const presentationDtoSchema = z
     branchGroupId: idSchema.nullable().optional(),
     branchOfId: idSchema.nullable().optional(),
     branchName: shortText(200).nullable().optional(),
+    /** 3.13.22: source document provenance for split preview. */
+    sourceDocumentId: idSchema.nullable().optional(),
   })
   .strict();
 export type PresentationDto = z.infer<typeof presentationDtoSchema>;
