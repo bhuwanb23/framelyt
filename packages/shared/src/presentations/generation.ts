@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "../schemas.js";
-import { findOutOfBoundsElementIds, type SlideElement, type SlideReference } from "./deck.js";
+import { findOutOfBoundsElementIds, type SlideElement } from "./deck.js";
+import type { SlideReference } from "./core.js";
 import { presentationOutlineSchema } from "./narrative.js";
 
 /**

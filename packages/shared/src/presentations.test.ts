@@ -26,8 +26,13 @@ import {
   PRESENTATION_THEMES,
   applyLayout,
   createFromTemplateInputSchema,
+  aiSlideEditInputSchema,
+  applySlideEditOps,
   findUnknownOutlineEvidenceIds,
   flattenOutlineSlides,
+  generateSlidesInputSchema,
+  stampSlideReferences,
+  validateGeneratedSlideElements,
   instantiatePresentationTemplate,
   narrativeOutlineInputSchema,
   presentationOutlineSchema,
@@ -38,6 +43,8 @@ import {
   themeCssVariables,
   getPresentationLayout,
   presentationLayoutSchema,
+  slideVisualsResponseSchema,
+  visualResolutionSchema,
   type SlideElement,
 } from "./presentations.js";
 
@@ -576,6 +583,296 @@ describe("presentation narrative outline (3.13.8)", () => {
       narrativeOutlineInputSchema.parse({
         goal: "A sufficiently long goal",
         decisionIds: Array.from({ length: 11 }, (_, i) => `d-${i}`),
+      }),
+    ).toThrow();
+  });
+});
+
+describe("presentation slide generation (3.13.9)", () => {
+  const el = (id: string, extra: Partial<SlideElement> = {}): SlideElement =>
+    ({
+      id,
+      kind: "TEXT",
+      text: id,
+      x: 10,
+      y: 10,
+      width: 200,
+      height: 60,
+      ...extra,
+    }) as SlideElement;
+
+  it("validator passes in-bounds unique elements", () => {
+    const result = validateGeneratedSlideElements([el("a"), el("b", { x: 1000, width: 200 })]);
+    expect(result.ok).toBe(true);
+    expect(result.outOfBoundsIds).toEqual([]);
+    expect(result.duplicateIds).toEqual([]);
+  });
+
+  it("validator rejects out-of-bounds and duplicate-id elements", () => {
+    const oob = validateGeneratedSlideElements([el("a", { x: 1200, width: 400 })]);
+    expect(oob.ok).toBe(false);
+    expect(oob.outOfBoundsIds).toEqual(["a"]);
+    const dup = validateGeneratedSlideElements([el("a"), el("a")]);
+    expect(dup.ok).toBe(false);
+    expect(dup.duplicateIds).toEqual(["a"]);
+  });
+
+  it("reference stamping captures versions and reports unknown ids", () => {
+    const known = new Map([["req-1", { id: "req-1", type: "REQUIREMENT", version: 3 }]]);
+    const { references, unknownIds } = stampSlideReferences(["req-1", "ghost-9"], known);
+    expect(references).toEqual([
+      { entityId: "req-1", entityType: "REQUIREMENT", capturedVersion: 3 },
+    ]);
+    expect(unknownIds).toEqual(["ghost-9"]);
+  });
+
+  it("generation input schema is strict and scope-checked", () => {
+    const outline = {
+      title: "T",
+      goal: "G",
+      audience: null,
+      sections: [
+        {
+          id: "section-1",
+          title: "S",
+          slides: [
+            {
+              id: "slide-1",
+              title: "One",
+              intent: "I",
+              talkingPoints: [],
+              evidenceEntityIds: [],
+            },
+          ],
+        },
+      ],
+    };
+    expect(generateSlidesInputSchema.parse({ outline }).outline.title).toBe("T");
+    expect(
+      generateSlidesInputSchema.parse({ outline, sectionId: "section-1", generationKey: "k1" })
+        .generationKey,
+    ).toBe("k1");
+    expect(() => generateSlidesInputSchema.parse({ outline, nope: true })).toThrow();
+    expect(() =>
+      generateSlidesInputSchema.parse({ outline, sectionId: "section-1", slideIds: [] }),
+    ).toThrow();
+  });
+});
+
+describe("presentation AI editing ops (3.13.10)", () => {
+  const baseSlide = () => ({
+    layoutId: null as string | null,
+    elements: [
+      { id: "t-1", kind: "TEXT", text: "Old title", x: 10, y: 10, width: 600, height: 90 },
+      {
+        id: "s-1",
+        kind: "SHAPE",
+        shape: "RECT",
+        fill: "#111111",
+        x: 10,
+        y: 200,
+        width: 200,
+        height: 100,
+      },
+    ] as SlideElement[],
+  });
+
+  it("applies set-text + add-element without mutating the input", () => {
+    const slide = baseSlide();
+    const out = applySlideEditOps(slide, [
+      { type: "set-text", elementId: "t-1", text: "New title" },
+      {
+        type: "add-element",
+        element: {
+          id: "m-1",
+          kind: "METRIC",
+          entityId: "req-1",
+          metricKey: "primary",
+          x: 900,
+          y: 520,
+          width: 280,
+          height: 120,
+        } as SlideElement,
+      },
+    ]);
+    expect(out.elements).toHaveLength(3);
+    expect((out.elements.find((e) => e.id === "t-1") as { text?: string })?.text).toBe("New title");
+    expect((slide.elements[0] as { text?: string }).text).toBe("Old title");
+  });
+
+  it("rejects unknown elements, non-TEXT set-text, duplicates, and OOB moves atomically", () => {
+    const slide = baseSlide();
+    expect(() =>
+      applySlideEditOps(slide, [{ type: "remove-element", elementId: "ghost" }]),
+    ).toThrow(/unknown element/);
+    expect(() =>
+      applySlideEditOps(slide, [{ type: "set-text", elementId: "s-1", text: "nope" }]),
+    ).toThrow(/non-TEXT/);
+    expect(() =>
+      applySlideEditOps(slide, [
+        {
+          type: "add-element",
+          element: {
+            id: "t-1",
+            kind: "TEXT",
+            text: "dup",
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+          } as SlideElement,
+        },
+      ]),
+    ).toThrow(/duplicates/);
+    expect(() =>
+      applySlideEditOps(slide, [{ type: "move-element", elementId: "t-1", x: 1200, y: 10 }]),
+    ).toThrow(/out-of-bounds/);
+    // A valid op followed by an invalid one applies nothing (input intact).
+    expect(() =>
+      applySlideEditOps(slide, [
+        { type: "set-text", elementId: "t-1", text: "Changed" },
+        { type: "remove-element", elementId: "ghost" },
+      ]),
+    ).toThrow();
+    expect((slide.elements[0] as { text?: string }).text).toBe("Old title");
+  });
+
+  it("enforces selection scope for modifications but allows additions", () => {
+    const slide = baseSlide();
+    expect(() =>
+      applySlideEditOps(slide, [{ type: "set-text", elementId: "t-1", text: "X" }], ["s-1"]),
+    ).toThrow(/outside the selected scope/);
+    const out = applySlideEditOps(
+      slide,
+      [
+        { type: "move-element", elementId: "s-1", x: 50, y: 60 },
+        {
+          type: "add-element",
+          element: {
+            id: "t-2",
+            kind: "TEXT",
+            text: "added",
+            x: 0,
+            y: 400,
+            width: 200,
+            height: 50,
+          } as SlideElement,
+        },
+      ],
+      ["s-1"],
+    );
+    expect(out.elements).toHaveLength(3);
+  });
+
+  it("set-layout re-slots elements; set-theme reports deck theme", () => {
+    const slide = baseSlide();
+    const laid = applySlideEditOps(slide, [{ type: "set-layout", layoutId: "TITLE_CONTENT" }]);
+    expect(laid.layoutId).toBe("TITLE_CONTENT");
+    const title = laid.elements.find((e) => e.id === "t-1");
+    expect(title?.y).toBeLessThan(160);
+    const themed = applySlideEditOps(slide, [{ type: "set-theme", themeId: "DARK" }]);
+    expect(themed.deckThemeId).toBe("DARK");
+  });
+
+  it("edit input schema is strict", () => {
+    expect(aiSlideEditInputSchema.parse({ instruction: "make it pop" }).instruction).toBe(
+      "make it pop",
+    );
+    expect(() => aiSlideEditInputSchema.parse({ instruction: "   " })).toThrow();
+    expect(() => aiSlideEditInputSchema.parse({ instruction: "x", nope: true })).toThrow();
+  });
+});
+
+describe("visual bindings (3.13.11)", () => {
+  const base = { id: "el-1", x: 10, y: 10, width: 400, height: 200 };
+
+  it("bound kinds parse with their binding fields", () => {
+    expect(
+      slideElementSchema.parse({ ...base, kind: "ROADMAP", roadmapId: "rm-1", title: "Plan" }).kind,
+    ).toBe("ROADMAP");
+    expect(
+      slideElementSchema.parse({
+        ...base,
+        kind: "METRIC",
+        entityId: "req-1",
+        metricKey: "version",
+        label: "Req version",
+      }).kind,
+    ).toBe("METRIC");
+    expect(
+      slideElementSchema.parse({
+        ...base,
+        kind: "PRODUCT_REFERENCE",
+        entityId: "dec-1",
+        entityType: "DECISION",
+      }).kind,
+    ).toBe("PRODUCT_REFERENCE");
+  });
+
+  it("incomplete bindings are rejected", () => {
+    expect(() =>
+      slideElementSchema.parse({ ...base, kind: "METRIC", entityId: "req-1" }),
+    ).toThrow();
+    expect(() => slideElementSchema.parse({ ...base, kind: "ROADMAP" })).toThrow();
+    expect(() =>
+      slideElementSchema.parse({ ...base, kind: "PRODUCT_REFERENCE", entityId: "dec-1" }),
+    ).toThrow();
+  });
+
+  it("chart data must align labels and values; diagram needs nodes", () => {
+    const chart = slideElementSchema.parse({
+      ...base,
+      kind: "CHART",
+      chartType: "BAR",
+      data: { labels: ["Q1", "Q2"], values: [3, 7] },
+    });
+    expect(chart.kind).toBe("CHART");
+    expect(() =>
+      slideElementSchema.parse({
+        ...base,
+        kind: "CHART",
+        chartType: "BAR",
+        data: { labels: ["Q1"], values: [3, 7] },
+      }),
+    ).toThrow();
+    expect(() =>
+      slideElementSchema.parse({ ...base, kind: "DIAGRAM", nodes: [], edges: [] }),
+    ).toThrow();
+    const diagram = slideElementSchema.parse({
+      ...base,
+      kind: "DIAGRAM",
+      nodes: [
+        { id: "a", label: "Start" },
+        { id: "b", label: "Ship" },
+      ],
+      edges: [{ from: "a", to: "b" }],
+    });
+    expect(diagram.kind).toBe("DIAGRAM");
+  });
+
+  it("visual resolution response is strict and bounded", () => {
+    const parsed = slideVisualsResponseSchema.parse({
+      visuals: [
+        {
+          elementId: "el-1",
+          kind: "ROADMAP",
+          status: "ok",
+          title: "2026 Plan",
+          items: [{ label: "Launch beta", status: "IN_PROGRESS" }],
+        },
+        { elementId: "el-2", kind: "METRIC", status: "missing" },
+      ],
+    });
+    expect(parsed.visuals).toHaveLength(2);
+    expect(() =>
+      visualResolutionSchema.parse({ elementId: "el-3", kind: "CHART", status: "ok" }),
+    ).toThrow();
+    expect(() =>
+      visualResolutionSchema.parse({
+        elementId: "el-3",
+        kind: "METRIC",
+        status: "ok",
+        bogus: true,
       }),
     ).toThrow();
   });

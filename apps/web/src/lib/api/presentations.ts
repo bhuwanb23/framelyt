@@ -1,5 +1,9 @@
 import type {
+  AiSlideEditInput,
+  AiSlideEditResult,
+  GenerateSlidesInput,
   NarrativeOutlineInput,
+  PresentationGenerationResult,
   PresentationOutline,
   CreateFromTemplateInput,
   CreatePresentationInput,
@@ -13,6 +17,7 @@ import type {
   ReorderSlidesInput,
   SlideElement,
   SlideReference,
+  SlideVisualsResponse,
   SlideSummaryDto,
   UpdatePresentationInput,
   UpdateSlideInput,
@@ -59,6 +64,27 @@ export function createPresentationFromTemplate(
 ): Promise<PresentationDto> {
   return apiFetch<PresentationDto>(
     `/projects/${projectId}/presentations/from-template`,
+    json(input),
+  );
+}
+
+export function generatePresentationSlides(
+  deckId: string,
+  input: GenerateSlidesInput,
+): Promise<PresentationGenerationResult> {
+  return apiFetch<PresentationGenerationResult>(
+    `/presentations/${deckId}/generate-slides`,
+    json(input),
+  );
+}
+
+export function aiEditSlide(
+  deckId: string,
+  slideId: string,
+  input: AiSlideEditInput,
+): Promise<AiSlideEditResult> {
+  return apiFetch<AiSlideEditResult>(
+    `/presentations/${deckId}/slides/${slideId}/ai-edit`,
     json(input),
   );
 }
@@ -118,6 +144,11 @@ export function reorderSlides(deckId: string, input: ReorderSlidesInput): Promis
 
 export function getSlide(slideId: string): Promise<PresentationSlide> {
   return apiFetch<PresentationSlide>(`/slides/${slideId}`);
+}
+
+/** 3.13.11: resolve live ROADMAP/METRIC/PRODUCT_REFERENCE bindings. */
+export function getSlideVisuals(deckId: string, slideId: string): Promise<SlideVisualsResponse> {
+  return apiFetch<SlideVisualsResponse>(`/presentations/${deckId}/slides/${slideId}/visuals`);
 }
 
 export function updateSlide(slideId: string, input: UpdateSlideInput): Promise<PresentationSlide> {

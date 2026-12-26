@@ -9,7 +9,16 @@ import {
   type PresentationLayoutRegion,
   type PresentationThemeOverrides,
   type SlideElement,
+  type VisualResolution,
 } from "@onesource/shared";
+import {
+  ChartVisual,
+  DiagramVisual,
+  MetricVisual,
+  ProductReferenceVisual,
+  RoadmapVisual,
+  TableVisual,
+} from "./visual-element-renderers";
 
 /**
  * Stage 3.13.3/3.13.4: DOM slide renderer. Elements are positioned
@@ -26,6 +35,8 @@ interface SlideRendererProps {
   /** 3.13.6: deck theme; unknown/null resolves to DEFAULT. */
   themeId?: string | null;
   themeOverrides?: PresentationThemeOverrides | null;
+  /** 3.13.11: server-resolved live bindings keyed by element id. */
+  visuals?: Record<string, VisualResolution>;
   selectedElementId?: string | null;
   onSelectElement?: (elementId: string) => void;
   onMoveElement?: (elementId: string, x: number, y: number) => void;
@@ -45,6 +56,7 @@ export function SlideRenderer({
   guides,
   themeId,
   themeOverrides,
+  visuals,
   selectedElementId,
   onSelectElement,
   onMoveElement,
@@ -216,6 +228,76 @@ export function SlideRenderer({
             {...pick(element)}
           >
             {element.icon}
+          </div>
+        );
+      case "CHART":
+        return (
+          <div
+            key={element.id}
+            data-element-id={element.id}
+            style={{ ...style, position: "absolute" }}
+            {...pick(element)}
+          >
+            <ChartVisual element={element} tokens={tokens} />
+          </div>
+        );
+      case "TABLE":
+        return (
+          <div
+            key={element.id}
+            data-element-id={element.id}
+            style={{ ...style, position: "absolute" }}
+            {...pick(element)}
+          >
+            <TableVisual element={element} tokens={tokens} />
+          </div>
+        );
+      case "DIAGRAM":
+        return (
+          <div
+            key={element.id}
+            data-element-id={element.id}
+            style={{ ...style, position: "absolute" }}
+            {...pick(element)}
+          >
+            <DiagramVisual element={element} tokens={tokens} />
+          </div>
+        );
+      case "ROADMAP":
+        return (
+          <div
+            key={element.id}
+            data-element-id={element.id}
+            style={{ ...style, position: "absolute" }}
+            {...pick(element)}
+          >
+            <RoadmapVisual element={element} resolution={visuals?.[element.id]} tokens={tokens} />
+          </div>
+        );
+      case "METRIC":
+        return (
+          <div
+            key={element.id}
+            data-element-id={element.id}
+            style={{ ...style, position: "absolute" }}
+            {...pick(element)}
+          >
+            <MetricVisual element={element} resolution={visuals?.[element.id]} tokens={tokens} />
+          </div>
+        );
+      case "PRODUCT_REFERENCE":
+        return (
+          <div
+            key={element.id}
+            data-element-id={element.id}
+            style={{ ...style, position: "absolute" }}
+            {...pick(element)}
+          >
+            <ProductReferenceVisual
+              element={element}
+              resolution={visuals?.[element.id]}
+              tokens={tokens}
+            />
           </div>
         );
       default:

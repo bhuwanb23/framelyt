@@ -308,6 +308,90 @@ export class TestAiProvider implements AiProvider {
         speakerNotes: `Fake speaker notes for “${title}”.`,
       };
     }
+    // 3.13.10: deterministic fake AI slide edit. Derives typed ops
+    // from the instruction text: an explicit "title to <text>"
+    // clause renames the first (or first scoped) TEXT element, a
+    // "metric" ask adds a METRIC element bound to the first listed
+    // reference. MALFORMED_OP forces a semantically invalid op so
+    // server-side atomic validation has something to reject.
+    if (source.includes("PRESENTATION_EDIT_JSON_REQUEST")) {
+      const instruction = (source.match(/Instruction:\s*([^\n]+)/)?.[1] ?? "").trim();
+      const slideId = source.match(/Slide:\s*(\S+)/)?.[1] ?? "slide";
+      const elementLines = [...source.matchAll(/^- \[([^\]]+)\] \((\w+)\)(?:\s*"([^"]*)")?/gm)].map(
+        (m) => ({ id: m[1] ?? "", kind: m[2] ?? "", text: m[3] ?? "" }),
+      );
+      const scopedIds = (source.match(/Scope element ids:\s*([^\n]+)/)?.[1] ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .filter((s) => s !== "(whole slide)");
+      const refId = source.match(/Reference:\s*\[([^\]]+)\]/)?.[1] ?? "";
+      if (instruction.includes("MALFORMED_OP")) {
+        payload = {
+          operations: [{ type: "remove-element", elementId: "ghost-element" }],
+          summary: "Fake malformed edit (test).",
+        };
+      } else {
+        const operations: Array<Record<string, unknown>> = [];
+        const scopedText = elementLines.find((e) => e.kind === "TEXT" && scopedIds.includes(e.id));
+        const textEl = scopedText ?? elementLines.find((e) => e.kind === "TEXT");
+        const titleMatch = instruction.match(/title\s+to\s+(.+?)(?:\s+and\s+|$)/i);
+        if (textEl) {
+          operations.push({
+            type: "set-text",
+            elementId: textEl.id,
+            text: titleMatch?.[1]?.trim().slice(0, 200) || `Updated: ${instruction.slice(0, 60)}`,
+          });
+        }
+        if (/metric/i.test(instruction) && refId) {
+          operations.push({
+            type: "add-element",
+            element: {
+              id: `ai-metric-${slideId}`,
+              kind: "METRIC",
+              entityId: refId,
+              metricKey: "primary",
+              x: 900,
+              y: 520,
+              width: 280,
+              height: 120,
+            },
+          });
+        } else if (/shape/i.test(instruction)) {
+          operations.push({
+            type: "add-element",
+            element: {
+              id: `ai-shape-${slideId}`,
+              kind: "SHAPE",
+              shape: "RECT",
+              fill: "#2563eb",
+              x: 900,
+              y: 520,
+              width: 280,
+              height: 120,
+            },
+          });
+        }
+        if (/two.column/i.test(instruction)) {
+          operations.push({ type: "set-layout", layoutId: "TWO_COLUMN" });
+        } else if (/agenda/i.test(instruction)) {
+          operations.push({ type: "set-layout", layoutId: "AGENDA" });
+        }
+        payload = {
+          operations:
+            operations.length > 0
+              ? operations
+              : [
+                  {
+                    type: "set-text",
+                    elementId: textEl?.id ?? "unknown",
+                    text: `Updated: ${instruction.slice(0, 60)}`,
+                  },
+                ],
+          summary: "Fake AI edit (test).",
+        };
+      }
+    }
     // 3.6.8–3.6.14: deterministic fake canvas AI (same marker pattern).
     // Generation returns keyed nodes/edges; editing echoes real element
     // ids parsed from the prompt summary; refresh targets the named

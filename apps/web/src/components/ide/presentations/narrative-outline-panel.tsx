@@ -2,7 +2,12 @@
 
 import { useState, type JSX } from "react";
 import { applyLayout, flattenOutlineSlides, type PresentationOutline } from "@onesource/shared";
-import { addSlide, generatePresentationOutline, getPresentation } from "@/lib/api/presentations";
+import {
+  addSlide,
+  generatePresentationOutline,
+  generatePresentationSlides,
+  getPresentation,
+} from "@/lib/api/presentations";
 
 /**
  * Stage 3.13.8: AI narrative outline panel.
@@ -46,6 +51,7 @@ export function NarrativeOutlinePanel({
   const [goal, setGoal] = useState("");
   const [audience, setAudience] = useState("");
   const [outline, setOutline] = useState<PresentationOutline | null>(null);
+  const [accepted, setAccepted] = useState(false);
   const [busyLocal, setBusyLocal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,6 +65,7 @@ export function NarrativeOutlinePanel({
         slideCount: 8,
       });
       setOutline(result);
+      setAccepted(false);
       onNotice(`Outline generated: ${flattenOutlineSlides(result).length} slides`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -125,9 +132,34 @@ export function NarrativeOutlinePanel({
         });
         version += 1;
       }
-      setOutline(null);
+      setAccepted(true);
       await onChanged();
       onNotice(`Outline accepted: ${slides.length} slides created`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyLocal(false);
+    }
+  };
+
+  // 3.13.9: replace/extend the accepted slides with generated
+  // content. The deterministic generationKey makes a retry replay
+  // the server-side result instead of regenerating.
+  const onGenerateContent = async () => {
+    if (!outline) return;
+    setBusyLocal(true);
+    setError(null);
+    try {
+      const result = await generatePresentationSlides(deckId, {
+        outline,
+        generationKey: `panel-${flattenOutlineSlides(outline)
+          .map((s) => s.id)
+          .join("-")}`,
+      });
+      await onChanged();
+      onNotice(
+        `Generated slide content: ${result.slides.length} slides (deck v${result.deckVersion})`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -212,14 +244,25 @@ export function NarrativeOutlinePanel({
               })}
             </div>
           ))}
-          <button
-            type="button"
-            style={btnStyle}
-            disabled={busyLocal}
-            onClick={() => void onAccept()}
-          >
-            Accept outline ({slideTotal} slides)
-          </button>
+          {!accepted ? (
+            <button
+              type="button"
+              style={btnStyle}
+              disabled={busyLocal}
+              onClick={() => void onAccept()}
+            >
+              Accept outline ({slideTotal} slides)
+            </button>
+          ) : (
+            <button
+              type="button"
+              style={btnStyle}
+              disabled={busyLocal}
+              onClick={() => void onGenerateContent()}
+            >
+              Generate slide content
+            </button>
+          )}
         </div>
       ) : null}
     </div>

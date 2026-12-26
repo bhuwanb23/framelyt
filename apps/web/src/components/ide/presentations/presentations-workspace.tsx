@@ -10,6 +10,7 @@ import {
   type PresentationDto,
   type PresentationRevisionDto,
   type PresentationStatus,
+  type AiSlideEditPrevious,
   type PresentationLayoutId,
   type PresentationTemplateId,
   type PresentationThemeId,
@@ -20,6 +21,7 @@ import {
 import { useIde } from "@/features/ide/state/ide-context";
 import {
   addSlide,
+  aiEditSlide,
   addSlideElement,
   createPresentation,
   createPresentationFromTemplate,
@@ -98,6 +100,11 @@ export function PresentationsWorkspace(): JSX.Element {
   const [titleInput, setTitleInput] = useState("");
   const [templateIdInput, setTemplateIdInput] = useState<string>("");
   const [notesDraft, setNotesDraft] = useState("");
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [lastAiUndo, setLastAiUndo] = useState<{
+    slideId: string;
+    previous: AiSlideEditPrevious;
+  } | null>(null);
   const [history, setHistory] = useState<PresentationRevisionDto[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -425,6 +432,44 @@ export function PresentationsWorkspace(): JSX.Element {
     });
   };
 
+  // 3.13.10: AI edit the selected slide; the result's pre-edit
+  // state powers Undo (restore through version-checked APIs).
+  const onAiEdit = () => {
+    if (!selectedSlide || !deck || !aiInstruction.trim()) return;
+    guard("ai-edit", async () => {
+      const result = await aiEditSlide(deck.id, selectedSlide.id, {
+        instruction: aiInstruction.trim(),
+        scopeElementIds: selectedElementId ? [selectedElementId] : undefined,
+      });
+      setLastAiUndo({ slideId: selectedSlide.id, previous: result.previous });
+      await loadDeck(deck.id);
+      setNotice(result.summary || "AI edit applied");
+    });
+  };
+
+  const onUndoAiEdit = () => {
+    if (!lastAiUndo || !deck) return;
+    const undo = lastAiUndo;
+    guard("ai-undo", async () => {
+      const freshSlide = await getSlide(undo.slideId);
+      await updateSlide(undo.slideId, {
+        layoutId: undo.previous.layoutId,
+        elements: undo.previous.elements,
+        expectedVersion: freshSlide.version,
+      });
+      const freshDeck = await getPresentation(deck.id);
+      if ((freshDeck.themeId ?? null) !== undo.previous.deckThemeId) {
+        await updatePresentation(deck.id, {
+          themeId: undo.previous.deckThemeId,
+          expectedVersion: freshDeck.version,
+        });
+      }
+      setLastAiUndo(null);
+      await loadDeck(deck.id);
+      setNotice("AI edit undone");
+    });
+  };
+
   const onDeleteElement = (elementId: string) => {
     if (!selectedSlide || !deck) return;
     guard("delete-element", async () => {
@@ -703,6 +748,43 @@ export function PresentationsWorkspace(): JSX.Element {
                 No slide selected.
               </p>
             )}
+          </div>
+          <div className="flex flex-col gap-2 border-t pt-2">
+            <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              AI EDIT
+            </h3>
+            <label
+              className="flex flex-col gap-1 text-xs font-semibold"
+              style={{ color: "var(--muted)" }}
+            >
+              Instruction
+              <input
+                aria-label="AI edit instruction"
+                style={inputStyle}
+                value={aiInstruction}
+                disabled={!selectedSlide}
+                onChange={(e) => setAiInstruction(e.target.value)}
+                placeholder="Change the title to Launch and add a metric"
+              />
+            </label>
+            <button
+              type="button"
+              style={btnStyle}
+              disabled={busy !== null || !selectedSlide || !aiInstruction.trim()}
+              onClick={() => void onAiEdit()}
+            >
+              Apply AI edit
+            </button>
+            {lastAiUndo ? (
+              <button
+                type="button"
+                style={btnStyle}
+                disabled={busy !== null || !deck}
+                onClick={() => void onUndoAiEdit()}
+              >
+                Undo AI edit
+              </button>
+            ) : null}
           </div>
           <label
             className="flex flex-col gap-1 text-xs font-semibold"

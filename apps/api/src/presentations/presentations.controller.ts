@@ -14,6 +14,7 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
+  aiSlideEditInputSchema,
   createFromTemplateInputSchema,
   generateSlidesInputSchema,
   narrativeOutlineInputSchema,
@@ -31,9 +32,14 @@ import {
   type CreatePresentationInput,
   type CreateSlideInput,
   type DeleteSlideElementInput,
+  type AiSlideEditInput,
+  type AiSlideEditResult,
   type DeleteSlideInput,
+  type GenerateSlidesInput,
   type NarrativeOutlineInput,
   type PresentationDto,
+  type PresentationGenerationResult,
+  type SlideVisualsResponse,
   type PresentationOutline,
   type PresentationListQuery,
   type PresentationRevisionDto,
@@ -46,8 +52,11 @@ import {
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { PresentationsEditingService } from "./presentations-editing.service.js";
+import { PresentationsGenerationService } from "./presentations-generation.service.js";
 import { PresentationsNarrativeService } from "./presentations-narrative.service.js";
 import { PresentationsService } from "./presentations.service.js";
+import { PresentationsVisualsService } from "./presentations-visuals.service.js";
 import type { PresentationSlideDto } from "./presentations.mappers.js";
 
 @ApiTags("presentations")
@@ -60,6 +69,12 @@ export class PresentationsController {
     private readonly presentations: PresentationsService,
     @Inject(PresentationsNarrativeService)
     private readonly narrative: PresentationsNarrativeService,
+    @Inject(PresentationsGenerationService)
+    private readonly generation: PresentationsGenerationService,
+    @Inject(PresentationsEditingService)
+    private readonly editing: PresentationsEditingService,
+    @Inject(PresentationsVisualsService)
+    private readonly visuals: PresentationsVisualsService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -93,6 +108,39 @@ export class PresentationsController {
     body: NarrativeOutlineInput,
   ): Promise<PresentationOutline> {
     return this.narrative.generateOutline(req.user?.id ?? "", deckId, body);
+  }
+
+  @Post("presentations/:id/generate-slides")
+  @ApiOperation({ summary: "Generate slides from an outline (3.13.9)" })
+  generateSlides(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(generateSlidesInputSchema))
+    body: GenerateSlidesInput,
+  ): Promise<PresentationGenerationResult> {
+    return this.generation.generateSlides(req.user?.id ?? "", deckId, body);
+  }
+
+  @Post("presentations/:id/slides/:slideId/ai-edit")
+  @ApiOperation({ summary: "AI-edit one slide with typed operations (3.13.10)" })
+  aiEditSlide(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("slideId") slideId: string,
+    @Body(new ZodValidationPipe(aiSlideEditInputSchema))
+    body: AiSlideEditInput,
+  ): Promise<AiSlideEditResult> {
+    return this.editing.editSlide(req.user?.id ?? "", deckId, slideId, body);
+  }
+
+  @Get("presentations/:id/slides/:slideId/visuals")
+  @ApiOperation({ summary: "Resolve live visual bindings for one slide (3.13.11)" })
+  getSlideVisuals(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("slideId") slideId: string,
+  ): Promise<SlideVisualsResponse> {
+    return this.visuals.getSlideVisuals(req.user?.id ?? "", deckId, slideId);
   }
 
   @Get("projects/:id/presentations")

@@ -10,3 +10,5 @@ export * from "./presentations/themes.js";
 export * from "./presentations/templates.js";
 export * from "./presentations/narrative.js";
 export * from "./presentations/generation.js";
+export * from "./presentations/editing.js";
+export * from "./presentations/visuals.js";

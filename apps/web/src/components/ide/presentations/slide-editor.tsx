@@ -55,6 +55,8 @@ interface SlideEditorStageProps {
   onApplyLayout: (layoutId: PresentationLayoutId | null) => void;
   themeId?: string | null;
   themeOverrides?: PresentationThemeOverrides | null;
+  /** 3.13.11: resolved live bindings for the stage slide. */
+  visuals?: Record<string, VisualResolution>;
 }
 
 export function SlideEditorStage({
