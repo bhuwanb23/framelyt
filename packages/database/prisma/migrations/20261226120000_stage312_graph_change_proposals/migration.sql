@@ -3,7 +3,7 @@
 -- missing from the migration chain; this creates it exactly as
 -- declared in schema.prisma (GraphChangeProposal, no relations).
 
-CREATE TABLE "graph_change_proposals" (
+CREATE TABLE IF NOT EXISTS "graph_change_proposals" (
     "id" TEXT NOT NULL,
     "workspaceId" TEXT NOT NULL,
     "projectId" TEXT NOT NULL,
@@ -22,4 +22,4 @@ CREATE TABLE "graph_change_proposals" (
     CONSTRAINT "graph_change_proposals_pkey" PRIMARY KEY ("id")
 );
 
-CREATE INDEX "graph_change_proposals_projectId_status_idx" ON "graph_change_proposals"("projectId", "status");
+CREATE INDEX IF NOT EXISTS "graph_change_proposals_projectId_status_idx" ON "graph_change_proposals"("projectId", "status");

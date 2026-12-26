@@ -77,8 +77,8 @@ export function CommandPalette({
       >
         <h3 className="text-sm font-semibold">AI command</h3>
         <p className="text-xs" style={{ color: "var(--muted)" }}>
-          Applies to {slideLabel ?? "no slide selected"}. Describe the change, e.g. "make the title
-          larger and centered".
+          Applies to {slideLabel ?? "no slide selected"}. Describe the change, e.g. &ldquo;make the
+          title larger and centered&rdquo;.
         </p>
         <input
           ref={inputRef}
