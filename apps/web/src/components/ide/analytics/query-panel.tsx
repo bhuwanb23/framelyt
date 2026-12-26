@@ -88,7 +88,12 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
     setBusy(true);
     setError("");
     try {
-      setResult(await runAnalysis(projectId, analysisId));
+      const outcome = await runAnalysis(projectId, analysisId);
+      if ("segments" in outcome) {
+        setResult(outcome);
+      } else {
+        setError("Saved funnel results render in the Funnel panel below.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Run failed.");
     } finally {

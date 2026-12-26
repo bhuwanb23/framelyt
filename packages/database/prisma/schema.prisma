@@ -2878,6 +2878,21 @@ model ProductLearning {
   @@map("product_learnings")
 }
 
+model AnalyticsDashboard {
+  id          String   @id @default(cuid())
+  projectId   String
+  title       String
+  description String?
+  widgetsJson String
+  version     Int      @default(1)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([projectId])
+  @@map("analytics_dashboards")
+}
+
 model AnalyticsAlertRule {
   id              String    @id @default(cuid())
   projectId       String

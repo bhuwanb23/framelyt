@@ -635,3 +635,128 @@ describe("query executor (3.14.9)", () => {
     ).toBe(false);
   });
 });
+
+describe("dashboard contracts (3.14.10)", () => {
+  it("validates widget uniqueness and bounds", async () => {
+    const { createDashboardInputSchema } = await import("./analytics.js");
+    const widget = { id: "w1", kind: "KPI_CARD" as const, metricId: "m1" };
+    expect(createDashboardInputSchema.parse({ title: "Overview", widgets: [widget] }).title).toBe(
+      "Overview",
+    );
+    expect(
+      createDashboardInputSchema.safeParse({ title: "X", widgets: [widget, widget] }).success,
+    ).toBe(false);
+    expect(createDashboardInputSchema.safeParse({ title: "X", widgets: [] }).success).toBe(false);
+    expect(
+      createDashboardInputSchema.safeParse({
+        title: "X",
+        widgets: [{ id: "w1", kind: "PIE_CHART", metricId: "m1" }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("instantiates templates by metric key, skipping missing metrics", async () => {
+    const { DASHBOARD_TEMPLATES, instantiateDashboardTemplate } = await import("./analytics.js");
+    expect(DASHBOARD_TEMPLATES.length).toBeGreaterThanOrEqual(3);
+    const overview = instantiateDashboardTemplate("product_overview", { signups: "m-signups" });
+    expect(overview?.title).toBe("Product Overview");
+    expect(overview?.widgets).toHaveLength(3);
+    expect(overview?.widgets[0]).toMatchObject({ kind: "KPI_CARD", metricId: "m-signups" });
+    expect(instantiateDashboardTemplate("activation", { signups: "m1" })).toBeNull();
+    expect(instantiateDashboardTemplate("nope", {})).toBeNull();
+  });
+});
+
+describe("funnel executor (3.14.11)", () => {
+  const spec = {
+    steps: [
+      { key: "created", event: "account_created" },
+      { key: "configured", event: "workspace_configured" },
+      { key: "customer", event: "first_customer" },
+    ],
+    countingMode: "UNIQUE_SUBJECT" as const,
+    conversionWindowDays: 30,
+    subjectDimension: "subject",
+    eventDimension: "event",
+  };
+  const ev = (subjectId: string, event: string, day: string, weight = 1) => ({
+    timestamp: `${day}T00:00:00.000Z`,
+    event,
+    subjectId,
+    weight,
+  });
+
+  // Controlled dataset (independently verified expectations):
+  // u1 completes all 3 steps in 2 days; u2 stops at step 2;
+  // u3 stops at step 1; u4 configures BEFORE creating (order
+  // violation — enters at step 1 only); u5 converts too slowly
+  // for the 30-day window.
+  const rows = [
+    ev("u1", "account_created", "2026-01-01"),
+    ev("u1", "workspace_configured", "2026-01-02"),
+    ev("u1", "first_customer", "2026-01-03"),
+    ev("u2", "account_created", "2026-01-01"),
+    ev("u2", "workspace_configured", "2026-01-02"),
+    ev("u3", "account_created", "2026-01-01"),
+    ev("u4", "workspace_configured", "2026-01-01"),
+    ev("u4", "account_created", "2026-01-02"),
+    ev("u4", "first_customer", "2026-01-03"),
+    ev("u5", "account_created", "2026-01-01"),
+    ev("u5", "workspace_configured", "2026-02-15"),
+  ];
+
+  it("unique-subject mode: ordered matching, window, drop-off, median TTC", async () => {
+    const { executeFunnel } = await import("./analytics.js");
+    const result = executeFunnel(rows, spec);
+    expect(result.enteredCount).toBe(5);
+    expect(result.convertedCount).toBe(1);
+    expect(result.steps.map((s) => s.count)).toEqual([5, 2, 1]);
+    expect(result.steps[1]!.conversionFromPrevious).toBe(0.4);
+    expect(result.steps[2]!.conversionFromPrevious).toBe(0.5);
+    expect(result.steps[2]!.conversionFromFirst).toBe(0.2);
+    expect(result.steps[1]!.dropOffFromPrevious).toBe(0.6);
+    expect(result.overallConversion).toBe(0.2);
+    expect(result.medianTimeToConvertHours).toBe(48);
+  });
+
+  it("repeated events never double-count a unique subject", async () => {
+    const { executeFunnel } = await import("./analytics.js");
+    const withRepeats = [
+      ...rows,
+      ev("u1", "workspace_configured", "2026-01-02"),
+      ev("u1", "account_created", "2026-01-01"),
+      ev("u2", "workspace_configured", "2026-01-03"),
+    ];
+    const result = executeFunnel(withRepeats, spec);
+    expect(result.steps.map((s) => s.count)).toEqual([5, 2, 1]);
+  });
+
+  it("event-count mode sums weights for subjects whose chain reached the step", async () => {
+    const { executeFunnel } = await import("./analytics.js");
+    const weighted = [
+      ev("u1", "account_created", "2026-01-01", 1),
+      ev("u1", "workspace_configured", "2026-01-02", 2),
+      ev("u1", "workspace_configured", "2026-01-02", 3),
+      ev("u1", "first_customer", "2026-01-03", 1),
+    ];
+    const result = executeFunnel(weighted, { ...spec, countingMode: "EVENT_COUNT" });
+    expect(result.steps.map((s) => s.count)).toEqual([1, 5, 1]);
+    expect(result.overallConversion).toBe(1);
+  });
+
+  it("validates specs (unique events, bounds)", async () => {
+    const { funnelQueryInputSchema, validateFunnelAnalysisSpec } = await import("./analytics.js");
+    expect(
+      funnelQueryInputSchema.safeParse({
+        steps: [
+          { key: "a", event: "x" },
+          { key: "b", event: "x" },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(funnelQueryInputSchema.safeParse({ steps: [{ key: "a", event: "x" }] }).success).toBe(
+      false,
+    );
+    expect(validateFunnelAnalysisSpec({ metricId: "m1", steps: spec.steps }).success).toBe(true);
+  });
+});

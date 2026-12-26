@@ -2,7 +2,12 @@ import type {
   AnalysisDto,
   ConnectionValidationDto,
   CreateAnalysisInput,
+  CreateDashboardInput,
   CreateDataSourceInput,
+  DashboardDto,
+  FunnelQueryInput,
+  FunnelResult,
+  UpdateDashboardInput,
   CreateMetricInput,
   DataImportDto,
   DataSourceDto,
@@ -132,6 +137,28 @@ export function listDataSources(projectId: string): Promise<DataSourceDto[]> {
   return apiFetch<DataSourceDto[]>(`/projects/${projectId}/analytics/data-sources`);
 }
 
+export function createDashboard(
+  projectId: string,
+  input: CreateDashboardInput,
+): Promise<DashboardDto> {
+  return apiFetch<DashboardDto>(`/projects/${projectId}/analytics/dashboards`, json(input));
+}
+
+export function listDashboards(projectId: string): Promise<DashboardDto[]> {
+  return apiFetch<DashboardDto[]>(`/projects/${projectId}/analytics/dashboards`);
+}
+
+export function updateDashboard(
+  projectId: string,
+  dashboardId: string,
+  input: UpdateDashboardInput,
+): Promise<DashboardDto> {
+  return apiFetch<DashboardDto>(`/projects/${projectId}/analytics/dashboards/${dashboardId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
 export function queryMetric(projectId: string, spec: MetricQuerySpec): Promise<MetricQueryResult> {
   return apiFetch<MetricQueryResult>(`/projects/${projectId}/metrics/query`, json(spec));
 }
@@ -147,11 +174,22 @@ export function listAnalyses(projectId: string): Promise<AnalysisDto[]> {
   return apiFetch<AnalysisDto[]>(`/projects/${projectId}/analytics/analyses`);
 }
 
-export function runAnalysis(projectId: string, analysisId: string): Promise<MetricQueryResult> {
-  return apiFetch<MetricQueryResult>(
+export function runAnalysis(
+  projectId: string,
+  analysisId: string,
+): Promise<MetricQueryResult | FunnelResult> {
+  return apiFetch<MetricQueryResult | FunnelResult>(
     `/projects/${projectId}/analytics/analyses/${analysisId}/run`,
     { method: "POST" },
   );
+}
+
+export function runFunnel(
+  projectId: string,
+  metricId: string,
+  input: FunnelQueryInput,
+): Promise<FunnelResult> {
+  return apiFetch<FunnelResult>(`/projects/${projectId}/metrics/${metricId}/funnel`, json(input));
 }
 
 export function validateDataSource(

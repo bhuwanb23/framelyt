@@ -13,7 +13,9 @@ import {
   CALCULATION_ENGINE_VERSION,
   IMPORT_SCHEMA_VERSION,
   calculateMetricSeries,
+  executeFunnel,
   executeMetricQuery,
+  validateFunnelAnalysisSpec,
   validateMetricQuerySpec,
   calculateMetricValue,
   evaluateMetricDataQuality,
@@ -22,10 +24,19 @@ import {
   parseEntityPayload,
   parseMeasurementCsv,
   parseMeasurementJson,
+  addGrainPeriods,
+  grainPeriodsBetween,
+  periodStartOf,
   type AnalysisDto,
   type AnalyticsConnectorConfig,
   type ConnectionValidationDto,
   type CreateAnalysisInput,
+  type CreateDashboardInput,
+  type DashboardDto,
+  type DashboardWidget,
+  type UpdateDashboardInput,
+  type FunnelQueryInput,
+  type FunnelResult,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -61,12 +72,14 @@ import {
 import {
   parseMetricPayload,
   toAnalysisDto,
+  toDashboardDto,
   toDataImportDto,
   toDataSourceDto,
   toMeasurementDto,
   toMetricDto,
   toMetricVersionDto,
   type AnalysisRow,
+  type DashboardRow,
   type DataImportRow,
   type DataSourceRow,
   type MeasurementRow,
@@ -946,8 +959,18 @@ export class AnalyticsService {
     const dto = toMetricDto(await this.loadMetricRow(projectId, spec.metricId));
     let fetchFrom = spec.from;
     if (spec.compareWithPreviousPeriod && spec.from && spec.to) {
-      const len = new Date(spec.to).getTime() - new Date(spec.from).getTime();
-      fetchFrom = new Date(new Date(spec.from).getTime() - len).toISOString();
+      const grain = spec.groupBy ?? dto.timeGrain;
+      const count =
+        grainPeriodsBetween(
+          periodStartOf(new Date(spec.from), grain),
+          periodStartOf(new Date(spec.to), grain),
+          grain,
+        ) + 1;
+      fetchFrom = addGrainPeriods(
+        periodStartOf(new Date(spec.from), grain),
+        grain,
+        -count,
+      ).toISOString();
     }
     const rows = await this.fetchCalcRows(spec.metricId, { from: fetchFrom, to: spec.to });
     return executeMetricQuery(
@@ -997,6 +1020,19 @@ export class AnalyticsService {
         throw new BadRequestException("Query spec references an unknown metric in this project.");
       }
     }
+    if (input.kind === "FUNNEL") {
+      const validatedFunnel = validateFunnelAnalysisSpec(input.spec);
+      if (!validatedFunnel.success) {
+        throw new BadRequestException(`Invalid funnel spec: ${validatedFunnel.issues.join("; ")}`);
+      }
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: validatedFunnel.data.metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException("Funnel spec references an unknown metric in this project.");
+      }
+    }
     const row = await prisma.analyticsAnalysis.create({
       data: {
         projectId,
@@ -1027,18 +1063,56 @@ export class AnalyticsService {
     return (rows as unknown as AnalysisRow[]).map(toAnalysisDto);
   }
 
-  /** 3.14.9: run a saved QUERY analysis (other kinds land in later waves). */
+  /**
+   * 3.14.11: execute an ordered funnel over a metric's event
+   * measurements (dimensions carry event + subject; measurement
+   * value is the event weight).
+   */
+  private async executeFunnelForProject(
+    projectId: string,
+    metricId: string,
+    spec: FunnelQueryInput,
+  ): Promise<FunnelResult> {
+    await this.loadMetricRow(projectId, metricId);
+    const rows = await this.fetchCalcRows(metricId, { from: spec.from, to: spec.to });
+    const events = rows.flatMap((r) => {
+      const event = r.dimensions[spec.eventDimension];
+      const subjectId = r.dimensions[spec.subjectDimension];
+      if (!event || !subjectId) return [];
+      return [{ timestamp: r.periodStart, event, subjectId, weight: r.value }];
+    });
+    return executeFunnel(events, spec);
+  }
+
+  /** 3.14.11: ad-hoc funnel run. */
+  async runFunnel(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    input: FunnelQueryInput,
+  ): Promise<FunnelResult> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const result = await this.executeFunnelForProject(projectId, metricId, input);
+    await this.writeAudit(userId, "analysis.completed", metricId, project.workspaceId, {
+      funnel: true,
+      entered: result.enteredCount,
+      converted: result.convertedCount,
+    });
+    return result;
+  }
+
+  /** 3.14.9/3.14.11: run a saved QUERY or FUNNEL analysis (RETENTION lands in 3.14.12). */
   async runAnalysis(
     userId: string,
     projectId: string,
     analysisId: string,
-  ): Promise<MetricQueryResult> {
+  ): Promise<MetricQueryResult | FunnelResult> {
     const { project } = await this.authz.assertProjectAccess(userId, projectId);
     const row = await prisma.analyticsAnalysis.findFirst({
       where: { id: analysisId, projectId },
     });
     if (!row) throw new NotFoundException("Analysis not found in this project.");
-    if (row.kind !== "QUERY") {
+    if (row.kind !== "QUERY" && row.kind !== "FUNNEL") {
       throw new ConflictException(`Analysis kind ${row.kind} is not executable yet.`);
     }
     let specJson: unknown;
@@ -1046,6 +1120,23 @@ export class AnalyticsService {
       specJson = JSON.parse(row.specJson);
     } catch {
       throw new BadRequestException("Saved analysis spec is corrupted.");
+    }
+    if (row.kind === "FUNNEL") {
+      const validatedFunnel = validateFunnelAnalysisSpec(specJson);
+      if (!validatedFunnel.success) {
+        throw new BadRequestException(`Invalid funnel spec: ${validatedFunnel.issues.join("; ")}`);
+      }
+      const { metricId, ...funnelSpec } = validatedFunnel.data;
+      const result = await this.executeFunnelForProject(projectId, metricId, funnelSpec);
+      await this.writeAudit(
+        userId,
+        "analysis.completed",
+        row.id,
+        project.workspaceId,
+        { funnel: true, entered: result.enteredCount, converted: result.convertedCount },
+        "analysis",
+      );
+      return result;
     }
     const validated = validateMetricQuerySpec(specJson);
     if (!validated.success) {
@@ -1061,6 +1152,104 @@ export class AnalyticsService {
       "analysis",
     );
     return result;
+  }
+
+  /** 3.14.10: every widget metricId must resolve in-project. */
+  private async assertWidgetsValid(projectId: string, widgets: DashboardWidget[]): Promise<void> {
+    const metricIds = [...new Set(widgets.map((w) => w.metricId))];
+    const rows = await prisma.productEntity.findMany({
+      where: { projectId, type: "METRIC", id: { in: metricIds } },
+      select: { id: true },
+    });
+    const known = new Set(rows.map((r) => r.id));
+    const unknown = metricIds.filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      throw new BadRequestException(`Widgets reference unknown metrics: ${unknown.join(", ")}.`);
+    }
+  }
+
+  async createDashboard(
+    userId: string,
+    projectId: string,
+    input: CreateDashboardInput,
+  ): Promise<DashboardDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create dashboards");
+    if (project.status === "ARCHIVED") {
+      throw new ConflictException(
+        "This project is archived. Restore it before creating dashboards.",
+      );
+    }
+    await this.assertWidgetsValid(projectId, input.widgets);
+    const row = await prisma.analyticsDashboard.create({
+      data: {
+        projectId,
+        title: input.title,
+        description: input.description ?? null,
+        widgetsJson: JSON.stringify(input.widgets),
+        createdById: userId,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "dashboard.created",
+      row.id,
+      project.workspaceId,
+      { widgets: input.widgets.length },
+      "analytics_dashboard",
+    );
+    return toDashboardDto(row as unknown as DashboardRow);
+  }
+
+  async listDashboards(userId: string, projectId: string): Promise<DashboardDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsDashboard.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "asc" },
+    });
+    return (rows as unknown as DashboardRow[]).map(toDashboardDto);
+  }
+
+  async updateDashboard(
+    userId: string,
+    projectId: string,
+    dashboardId: string,
+    input: UpdateDashboardInput,
+  ): Promise<DashboardDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "update dashboards");
+    const existing = await prisma.analyticsDashboard.findFirst({
+      where: { id: dashboardId, projectId },
+    });
+    if (!existing) throw new NotFoundException("Dashboard not found in this project.");
+    if (existing.version !== input.expectedVersion) {
+      throw new ConflictException("Dashboard was modified by someone else. Reload and retry.");
+    }
+    if (input.widgets) await this.assertWidgetsValid(projectId, input.widgets);
+    const updated = await prisma.analyticsDashboard.updateMany({
+      where: { id: dashboardId, projectId, version: input.expectedVersion },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.widgets !== undefined ? { widgetsJson: JSON.stringify(input.widgets) } : {}),
+        version: { increment: 1 },
+      },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException("Dashboard was modified by someone else. Reload and retry.");
+    }
+    const fresh = await prisma.analyticsDashboard.findFirst({
+      where: { id: dashboardId, projectId },
+    });
+    await this.writeAudit(
+      userId,
+      "dashboard.updated",
+      dashboardId,
+      project.workspaceId,
+      { version: fresh?.version },
+      "analytics_dashboard",
+    );
+    return toDashboardDto(fresh as unknown as DashboardRow);
   }
 
   async createDataSource(

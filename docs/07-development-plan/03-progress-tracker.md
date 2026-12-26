@@ -422,6 +422,10 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.14.8 | Metrics Calculation Engine: pure deterministic aggregates (SUM/COUNT/AVERAGE/MIN/MAX/LAST/RATIO/PCT_CHANGE), missing-data policies, zero-denominator + non-finite handling, engine versioning, calculate/series endpoints, results panel | Completed | Shared units 32/32 (incl. blueprint 320/1000 fixture); typecheck 21/21; E2E `analytics-calculation.spec.ts` green; doc 216 |
 
+| 3.14.9 | Analytics Query Engine: typed allowlisted query specs (no SQL surface), pure executor with segmentation (50-cap + "(other)"), dimension filters, previous-period comparison; saved analyses CRUD + run with audit | Completed | Shared units 36/36; typecheck 21/21; E2E `analytics-query.spec.ts` green; doc 217 |
+
+| 3.14.10 | Product Analytics Dashboards: saved dashboards (version-checked widgets KPI/line/bar/table), Context7-verified Recharts rendering from typed query results, dashboard templates by metric key, builder UI | Completed | Shared units 38/38; typecheck 21/21; E2E `analytics-dashboards.spec.ts` green; doc 218 |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

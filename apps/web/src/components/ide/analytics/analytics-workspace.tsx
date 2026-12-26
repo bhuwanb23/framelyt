@@ -17,6 +17,8 @@ import { ConnectorPanel } from "./connector-panel";
 import { QualityPanel } from "./quality-panel";
 import { CalcPanel } from "./calc-panel";
 import { QueryPanel } from "./query-panel";
+import { DashboardPanel } from "./dashboard-panel";
+import { FunnelPanel } from "./funnel-panel";
 import {
   createDataSource,
   createMetric,
@@ -228,7 +230,7 @@ export function AnalyticsWorkspace(): JSX.Element {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto p-4">
       <div>
         <h2 className="text-xl font-semibold">Product Analytics</h2>
         <p className="text-sm" style={{ color: "var(--muted)" }}>
@@ -241,8 +243,8 @@ export function AnalyticsWorkspace(): JSX.Element {
         </p>
       ) : null}
 
-      <div className="grid gap-3 lg:grid-cols-[220px_minmax(0,1fr)_260px]">
-        <aside aria-label="Analytics explorer" className="flex flex-col gap-3">
+      <div className="grid min-w-0 gap-3 lg:grid-cols-[220px_minmax(0,1fr)_260px]">
+        <aside aria-label="Analytics explorer" className="flex min-w-0 flex-col gap-3">
           <nav aria-label="Analytics sections" className="flex flex-col gap-1">
             {EXPLORER_SECTIONS.map((section) => (
               <span
@@ -519,11 +521,9 @@ export function AnalyticsWorkspace(): JSX.Element {
           <QualityPanel projectId={projectId} metric={selected} />
 
           <CalcPanel projectId={projectId} metric={selected} />
-
-          <QueryPanel projectId={projectId} metric={selected} />
         </main>
 
-        <aside aria-label="AI analytics assistant" className="flex flex-col gap-2">
+        <aside aria-label="AI analytics assistant" className="flex min-w-0 flex-col gap-2">
           <h3 className="text-sm font-semibold">AI analytics assistant</h3>
           <p className="text-sm" style={{ color: "var(--muted)" }}>
             Ask questions, explain metrics, and investigate anomalies here. The analytics agent
@@ -531,6 +531,12 @@ export function AnalyticsWorkspace(): JSX.Element {
           </p>
         </aside>
       </div>
+
+      <QueryPanel projectId={projectId} metric={selected} />
+
+      <DashboardPanel projectId={projectId} />
+
+      <FunnelPanel projectId={projectId} metric={selected} />
 
       <section aria-label="Data activity" className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">Data connections</h3>

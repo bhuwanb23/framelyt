@@ -1526,6 +1526,362 @@ export const metricQueryResultSchema = z
   .strict();
 export type MetricQueryResult = z.infer<typeof metricQueryResultSchema>;
 
+// ── Dashboards (3.14.10): widgets, CRUD contracts, templates ────
+
+export const dashboardWidgetKindSchema = z.enum(["KPI_CARD", "LINE_CHART", "BAR_CHART", "TABLE"]);
+export type DashboardWidgetKind = z.infer<typeof dashboardWidgetKindSchema>;
+
+export const dashboardWidgetSchema = z
+  .object({
+    id: z.string().trim().min(1).max(64),
+    kind: dashboardWidgetKindSchema,
+    metricId: idSchema,
+    title: shortText(200).optional(),
+    segmentBy: metricKeySchema.optional(),
+  })
+  .strict();
+export type DashboardWidget = z.infer<typeof dashboardWidgetSchema>;
+
+export const createDashboardInputSchema = z
+  .object({
+    title: shortText(200),
+    description: longText.optional(),
+    widgets: z.array(dashboardWidgetSchema).min(1).max(12),
+  })
+  .strict()
+  .refine((v) => new Set(v.widgets.map((w) => w.id)).size === v.widgets.length, {
+    message: "widget ids must be unique",
+    path: ["widgets"],
+  });
+export type CreateDashboardInput = z.infer<typeof createDashboardInputSchema>;
+
+export const updateDashboardInputSchema = z
+  .object({
+    expectedVersion: z.number().int().min(1),
+    title: shortText(200).optional(),
+    description: longText.nullable().optional(),
+    widgets: z.array(dashboardWidgetSchema).min(1).max(12).optional(),
+  })
+  .strict()
+  .refine((v) => !v.widgets || new Set(v.widgets.map((w) => w.id)).size === v.widgets.length, {
+    message: "widget ids must be unique",
+    path: ["widgets"],
+  });
+export type UpdateDashboardInput = z.infer<typeof updateDashboardInputSchema>;
+
+export const dashboardDtoSchema = z
+  .object({
+    id: idSchema,
+    projectId: idSchema,
+    title: shortText(200),
+    description: longText.nullable(),
+    widgets: z.array(dashboardWidgetSchema),
+    version: z.number().int().min(1),
+    createdAt: timestampSchema,
+    updatedAt: timestampSchema,
+  })
+  .strict();
+export type DashboardDto = z.infer<typeof dashboardDtoSchema>;
+
+export interface DashboardTemplateWidget {
+  id: string;
+  kind: DashboardWidgetKind;
+  metricKey: string;
+  title?: string;
+  segmentBy?: string;
+}
+
+export interface DashboardTemplate {
+  id: string;
+  name: string;
+  description: string;
+  widgets: DashboardTemplateWidget[];
+}
+
+export const DASHBOARD_TEMPLATES: DashboardTemplate[] = [
+  {
+    id: "product_overview",
+    name: "Product Overview",
+    description: "Headline KPI plus trend and recent periods for the primary signup metric.",
+    widgets: [
+      { id: "signups-kpi", kind: "KPI_CARD", metricKey: "signups", title: "Signups (latest)" },
+      { id: "signups-line", kind: "LINE_CHART", metricKey: "signups", title: "Signups trend" },
+      { id: "signups-table", kind: "TABLE", metricKey: "signups", title: "Signups by period" },
+    ],
+  },
+  {
+    id: "activation",
+    name: "Activation",
+    description: "Activation rate KPI and trend once an activation_rate metric exists.",
+    widgets: [
+      {
+        id: "activation-kpi",
+        kind: "KPI_CARD",
+        metricKey: "activation_rate",
+        title: "Activation rate (latest)",
+      },
+      {
+        id: "activation-line",
+        kind: "LINE_CHART",
+        metricKey: "activation_rate",
+        title: "Activation trend",
+      },
+      {
+        id: "activation-bar",
+        kind: "BAR_CHART",
+        metricKey: "activation_rate",
+        title: "Activation by period",
+      },
+    ],
+  },
+  {
+    id: "engagement",
+    name: "Engagement",
+    description: "Weekly active users trend and latest value.",
+    widgets: [
+      {
+        id: "wau-kpi",
+        kind: "KPI_CARD",
+        metricKey: "weekly_active_users",
+        title: "Weekly active users (latest)",
+      },
+      {
+        id: "wau-line",
+        kind: "LINE_CHART",
+        metricKey: "weekly_active_users",
+        title: "Weekly active trend",
+      },
+    ],
+  },
+];
+
+/**
+ * Instantiate a template against project metrics keyed by metric
+ * `key`; widgets whose metric is missing are skipped. Returns
+ * null when no widget could be instantiated.
+ */
+export function instantiateDashboardTemplate(
+  templateId: string,
+  metricsByKey: Record<string, string>,
+): CreateDashboardInput | null {
+  const template = DASHBOARD_TEMPLATES.find((t) => t.id === templateId);
+  if (!template) return null;
+  const widgets: DashboardWidget[] = [];
+  for (const widget of template.widgets) {
+    const metricId = metricsByKey[widget.metricKey];
+    if (!metricId) continue;
+    widgets.push({
+      id: widget.id,
+      kind: widget.kind,
+      metricId,
+      ...(widget.title ? { title: widget.title } : {}),
+      ...(widget.segmentBy ? { segmentBy: widget.segmentBy } : {}),
+    });
+  }
+  if (!widgets.length) return null;
+  return { title: template.name, description: template.description, widgets };
+}
+
+// ── Funnels (3.14.11): ordered step conversion over events ──────
+
+export const funnelCountingModeSchema = z.enum(["UNIQUE_SUBJECT", "EVENT_COUNT"]);
+export type FunnelCountingMode = z.infer<typeof funnelCountingModeSchema>;
+
+export const funnelStepSchema = z
+  .object({
+    key: metricKeySchema,
+    event: shortText(200),
+  })
+  .strict();
+export type FunnelStep = z.infer<typeof funnelStepSchema>;
+
+const funnelFields = {
+  steps: z.array(funnelStepSchema).min(2).max(8),
+  countingMode: funnelCountingModeSchema.default("UNIQUE_SUBJECT"),
+  /** Required order window from first-step entry, in days. */
+  conversionWindowDays: z.number().int().min(1).max(365).default(30),
+  subjectDimension: metricKeySchema.default("subject"),
+  eventDimension: metricKeySchema.default("event"),
+  from: timestampSchema.optional(),
+  to: timestampSchema.optional(),
+};
+
+function uniqueStepEvents(v: { steps: FunnelStep[] }): boolean {
+  return new Set(v.steps.map((s) => s.event)).size === v.steps.length;
+}
+
+export const funnelQueryInputSchema = z
+  .object(funnelFields)
+  .strict()
+  .refine(uniqueStepEvents, {
+    message: "step events must be unique",
+    path: ["steps"],
+  });
+export type FunnelQueryInput = z.infer<typeof funnelQueryInputSchema>;
+
+export const funnelAnalysisSpecSchema = z
+  .object({ metricId: idSchema, ...funnelFields })
+  .strict()
+  .refine(uniqueStepEvents, { message: "step events must be unique", path: ["steps"] });
+export type FunnelAnalysisSpec = z.infer<typeof funnelAnalysisSpecSchema>;
+
+export function validateFunnelAnalysisSpec(
+  spec: unknown,
+): { success: true; data: FunnelAnalysisSpec } | { success: false; issues: string[] } {
+  const parsed = funnelAnalysisSpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
+
+export interface FunnelEventRow {
+  timestamp: string;
+  event: string;
+  subjectId: string;
+  weight: number;
+}
+
+export const funnelStepResultSchema = z
+  .object({
+    index: z.number().int().min(0),
+    key: metricKeySchema,
+    event: shortText(200),
+    count: z.number().finite().min(0),
+    conversionFromPrevious: z.number().finite().nullable(),
+    conversionFromFirst: z.number().finite().nullable(),
+    dropOffFromPrevious: z.number().finite().nullable(),
+  })
+  .strict();
+export type FunnelStepResult = z.infer<typeof funnelStepResultSchema>;
+
+export const funnelResultSchema = z
+  .object({
+    countingMode: funnelCountingModeSchema,
+    conversionWindowDays: z.number().int().min(1),
+    enteredCount: z.number().finite().min(0),
+    convertedCount: z.number().finite().min(0),
+    overallConversion: z.number().finite().nullable(),
+    medianTimeToConvertHours: z.number().finite().nullable(),
+    steps: z.array(funnelStepResultSchema),
+    calculationVersion: z.number().int().min(1),
+  })
+  .strict();
+export type FunnelResult = z.infer<typeof funnelResultSchema>;
+
+/**
+ * Pure ordered-funnel execution over event rows (blueprint
+ * calculation rules made explicit):
+ * - a subject enters at their first step-1 event in window;
+ * - each later step must occur at/after the previous step's
+ *   match, within `conversionWindowDays` of entry — out-of-order
+ *   and repeated events never advance or double-count a step;
+ * - UNIQUE_SUBJECT counts 1 per subject per step reached;
+ *   EVENT_COUNT sums event weights at/after the previous match
+ *   (from entry for step 1) within the window, for subjects
+ *   whose chain reached that step.
+ */
+export function executeFunnel(
+  rows: FunnelEventRow[],
+  spec: Omit<FunnelAnalysisSpec, "metricId">,
+): FunnelResult {
+  const windowMs = spec.conversionWindowDays * 86_400_000;
+  const bySubject = new Map<string, FunnelEventRow[]>();
+  for (const row of rows) {
+    const list = bySubject.get(row.subjectId) ?? [];
+    list.push(row);
+    bySubject.set(row.subjectId, list);
+  }
+
+  const stepCounts = spec.steps.map(() => 0);
+  const durationsHours: number[] = [];
+
+  for (const events of bySubject.values()) {
+    const sorted = [...events].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    const entry = sorted.find((e) => e.event === spec.steps[0]!.event);
+    if (!entry) continue;
+    const entryMs = new Date(entry.timestamp).getTime();
+    if (Number.isNaN(entryMs)) continue;
+    const deadline = entryMs + windowMs;
+
+    // Chain: first-match times per step, in order, within window.
+    const matchTimes: number[] = [entryMs];
+    let cursorMs = entryMs;
+    for (let s = 1; s < spec.steps.length; s++) {
+      const next = sorted.find((e) => {
+        if (e.event !== spec.steps[s]!.event) return false;
+        const t = new Date(e.timestamp).getTime();
+        return t >= cursorMs && t <= deadline;
+      });
+      if (!next) break;
+      cursorMs = new Date(next.timestamp).getTime();
+      matchTimes.push(cursorMs);
+    }
+
+    if (spec.countingMode === "UNIQUE_SUBJECT") {
+      matchTimes.forEach((_, i) => {
+        stepCounts[i] = (stepCounts[i] ?? 0) + 1;
+      });
+    } else {
+      for (let s = 0; s < matchTimes.length; s++) {
+        const fromMs = s === 0 ? entryMs : matchTimes[s - 1]!;
+        let sum = 0;
+        for (const e of sorted) {
+          if (e.event !== spec.steps[s]!.event) continue;
+          const t = new Date(e.timestamp).getTime();
+          if (t >= fromMs && t <= deadline && Number.isFinite(e.weight)) sum += e.weight;
+        }
+        stepCounts[s] = (stepCounts[s] ?? 0) + sum;
+      }
+    }
+
+    if (matchTimes.length === spec.steps.length) {
+      durationsHours.push((matchTimes[matchTimes.length - 1]! - entryMs) / 3_600_000);
+    }
+  }
+
+  durationsHours.sort((a, b) => a - b);
+  const medianTimeToConvertHours = durationsHours.length
+    ? round10(
+        durationsHours.length % 2 === 1
+          ? durationsHours[Math.floor(durationsHours.length / 2)]!
+          : (durationsHours[durationsHours.length / 2 - 1]! +
+              durationsHours[durationsHours.length / 2]!) /
+              2,
+      )
+    : null;
+
+  const steps: FunnelStepResult[] = spec.steps.map((step, i) => {
+    const count = stepCounts[i] ?? 0;
+    const prev = i > 0 ? (stepCounts[i - 1] ?? 0) : null;
+    const first = stepCounts[0] ?? 0;
+    return {
+      index: i,
+      key: step.key,
+      event: step.event,
+      count: round10(count),
+      conversionFromPrevious: i === 0 || prev === null || prev === 0 ? null : round10(count / prev),
+      conversionFromFirst: first === 0 ? null : round10(count / first),
+      dropOffFromPrevious:
+        i === 0 || prev === null || prev === 0 ? null : round10(1 - count / prev),
+    };
+  });
+
+  const enteredCount = stepCounts[0] ?? 0;
+  const convertedCount = steps.length ? (stepCounts[stepCounts.length - 1] ?? 0) : 0;
+  return {
+    countingMode: spec.countingMode,
+    conversionWindowDays: spec.conversionWindowDays,
+    enteredCount: round10(enteredCount),
+    convertedCount: round10(convertedCount),
+    overallConversion: enteredCount === 0 ? null : round10(convertedCount / enteredCount),
+    medianTimeToConvertHours,
+    steps,
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+  };
+}
+
 export interface MetricQueryTarget {
   aggregation: MetricAggregation;
   missingDataBehavior: MetricMissingData;
@@ -1564,11 +1920,24 @@ export function executeMetricQuery(
   const current = filtered.filter((r) => inWindow(r, fromMs, toMs));
   const compare = Boolean(spec.compareWithPreviousPeriod && fromMs !== null && toMs !== null);
   const prevRows = compare
-    ? filtered.filter((r) => {
-        const t = new Date(r.periodStart).getTime();
-        const len = toMs! - fromMs!;
-        return t >= fromMs! - len && t < fromMs!;
-      })
+    ? (() => {
+        // Preceding window with the same inclusive period count.
+        const count =
+          grainPeriodsBetween(
+            periodStartOf(new Date(fromMs!), grain),
+            periodStartOf(new Date(toMs!), grain),
+            grain,
+          ) + 1;
+        const prevStartMs = addGrainPeriods(
+          periodStartOf(new Date(fromMs!), grain),
+          grain,
+          -count,
+        ).getTime();
+        return filtered.filter((r) => {
+          const t = new Date(r.periodStart).getTime();
+          return t >= prevStartMs && t < fromMs!;
+        });
+      })()
     : [];
 
   const segmentOf = (r: CalcMeasurementShape): string | null =>

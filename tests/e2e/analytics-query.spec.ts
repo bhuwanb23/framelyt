@@ -174,18 +174,19 @@ test("query engine: segmentation, filters, spec rejection, saved run, authz, pan
   );
   expect((run.segments as unknown[]).length).toBe(2);
 
-  // Non-QUERY kinds are not executable yet.
+  // Kinds beyond the current slice are not executable yet (FUNNEL
+  // became executable in 3.14.11; ENGAGEMENT lands in 3.14.13).
   const funnel = await readJson(
     await request.post(`${API}/projects/${projectId}/analytics/analyses`, {
       headers: owner,
-      data: { title: "Future funnel", kind: "FUNNEL", spec: {} },
+      data: { title: "Future engagement", kind: "ENGAGEMENT", spec: {} },
     }),
   );
   const funnelRun = await request.post(
     `${API}/projects/${projectId}/analytics/analyses/${funnel.id as string}/run`,
     { headers: owner, data: {} },
   );
-  expect(funnelRun.status(), "FUNNEL not executable yet").toBe(409);
+  expect(funnelRun.status(), "ENGAGEMENT not executable yet").toBe(409);
 
   // Outsider denied.
   const denied = await request.post(`${API}/projects/${projectId}/metrics/query`, {

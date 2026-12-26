@@ -1,6 +1,8 @@
 import type {
   AnalysisDto,
   AnalyticsConnectorConfig,
+  DashboardDto,
+  DashboardWidget,
   DataImportDto,
   DataSourceDto,
   MeasurementDto,
@@ -331,5 +333,36 @@ export function toDataImportDto(row: DataImportRow): DataImportDto {
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
     completedAt: row.completedAt?.toISOString() ?? null,
+  };
+}
+
+export interface DashboardRow {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string | null;
+  widgetsJson: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export function toDashboardDto(row: DashboardRow): DashboardDto {
+  let widgets: DashboardWidget[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.widgetsJson);
+    if (Array.isArray(parsed)) widgets = parsed as DashboardWidget[];
+  } catch {
+    // keep []
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    title: row.title,
+    description: row.description,
+    widgets,
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }

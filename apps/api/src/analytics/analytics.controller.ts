@@ -13,7 +13,10 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   createAnalysisInputSchema,
+  createDashboardInputSchema,
   createDataSourceInputSchema,
+  funnelQueryInputSchema,
+  updateDashboardInputSchema,
   createMetricInputSchema,
   importMeasurementsInputSchema,
   measurementListQuerySchema,
@@ -26,7 +29,12 @@ import {
   type AnalysisDto,
   type ConnectionValidationDto,
   type CreateAnalysisInput,
+  type CreateDashboardInput,
   type CreateDataSourceInput,
+  type DashboardDto,
+  type FunnelQueryInput,
+  type FunnelResult,
+  type UpdateDashboardInput,
   type CreateMetricInput,
   type DataImportDto,
   type DataSourceDto,
@@ -203,6 +211,36 @@ export class AnalyticsController {
     return this.analytics.listImports(req.user?.id ?? "", projectId, metricId);
   }
 
+  @Post("projects/:id/analytics/dashboards")
+  @ApiOperation({ summary: "Create a dashboard (3.14.10)" })
+  createDashboard(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createDashboardInputSchema)) body: CreateDashboardInput,
+  ): Promise<DashboardDto> {
+    return this.analytics.createDashboard(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/dashboards")
+  @ApiOperation({ summary: "List dashboards (3.14.10)" })
+  listDashboards(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<DashboardDto[]> {
+    return this.analytics.listDashboards(req.user?.id ?? "", projectId);
+  }
+
+  @Patch("projects/:id/analytics/dashboards/:dashboardId")
+  @ApiOperation({ summary: "Update a dashboard, version-checked (3.14.10)" })
+  updateDashboard(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("dashboardId") dashboardId: string,
+    @Body(new ZodValidationPipe(updateDashboardInputSchema)) body: UpdateDashboardInput,
+  ): Promise<DashboardDto> {
+    return this.analytics.updateDashboard(req.user?.id ?? "", projectId, dashboardId, body);
+  }
+
   @Post("projects/:id/metrics/query")
   @ApiOperation({ summary: "Ad-hoc typed metric query (3.14.9)" })
   queryMetric(
@@ -230,13 +268,24 @@ export class AnalyticsController {
   }
 
   @Post("projects/:id/analytics/analyses/:analysisId/run")
-  @ApiOperation({ summary: "Run a saved QUERY analysis (3.14.9)" })
+  @ApiOperation({ summary: "Run a saved QUERY or FUNNEL analysis (3.14.9/3.14.11)" })
   runAnalysis(
     @Req() req: AuthedRequest,
     @Param("id") projectId: string,
     @Param("analysisId") analysisId: string,
-  ): Promise<MetricQueryResult> {
+  ): Promise<MetricQueryResult | FunnelResult> {
     return this.analytics.runAnalysis(req.user?.id ?? "", projectId, analysisId);
+  }
+
+  @Post("projects/:id/metrics/:metricId/funnel")
+  @ApiOperation({ summary: "Run an ordered funnel over event measurements (3.14.11)" })
+  runFunnel(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+    @Body(new ZodValidationPipe(funnelQueryInputSchema)) body: FunnelQueryInput,
+  ): Promise<FunnelResult> {
+    return this.analytics.runFunnel(req.user?.id ?? "", projectId, metricId, body);
   }
 
   @Post("projects/:id/analytics/data-sources/:sourceId/validate")
