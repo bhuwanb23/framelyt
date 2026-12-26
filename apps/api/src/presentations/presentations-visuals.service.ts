@@ -59,21 +59,24 @@ export class PresentationsVisualsService {
     if (!slideRow) throw new NotFoundException("Slide not found");
     const slide = slidePayloadOf(slideRow);
 
+    return { visuals: await this.resolveVisualsForSlide(deckRow.projectId, slide) };
+  }
+
+  /** Resolve every visual binding on a slide (also feeds the public share bundle). */
+  async resolveVisualsForSlide(
+    projectId: string,
+    slide: ReturnType<typeof slidePayloadOf>,
+  ): Promise<VisualResolution[]> {
     const visuals: VisualResolution[] = [];
     for (const element of slide.elements) {
       if (element.kind === "ROADMAP") {
         visuals.push(
-          await this.resolveRoadmap(
-            deckRow.projectId,
-            element.id,
-            element.roadmapId,
-            element.title,
-          ),
+          await this.resolveRoadmap(projectId, element.id, element.roadmapId, element.title),
         );
       } else if (element.kind === "METRIC") {
         visuals.push(
           await this.resolveMetric(
-            deckRow.projectId,
+            projectId,
             element.id,
             element.entityId,
             element.metricKey,
@@ -83,7 +86,7 @@ export class PresentationsVisualsService {
       } else if (element.kind === "PRODUCT_REFERENCE") {
         visuals.push(
           await this.resolveReference(
-            deckRow.projectId,
+            projectId,
             element.id,
             element.entityId,
             element.entityType,
@@ -92,7 +95,7 @@ export class PresentationsVisualsService {
         );
       }
     }
-    return { visuals };
+    return visuals;
   }
 
   private async resolveRoadmap(

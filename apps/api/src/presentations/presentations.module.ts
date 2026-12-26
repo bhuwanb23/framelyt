@@ -16,6 +16,8 @@ import { PresentationsLivingService } from "./presentations-living.service.js";
 import { PresentationsVersionsService } from "./presentations-versions.service.js";
 import { PresentationsCommentsService } from "./presentations-comments.service.js";
 import { PresentationsExportService } from "./presentations-export.service.js";
+import { PresentationsSharingService } from "./presentations-sharing.service.js";
+import { PresentationsPublicController } from "./presentations-public.controller.js";
 
 /**
  * Stage 3.13: AI Presentation Studio module.
@@ -24,7 +26,7 @@ import { PresentationsExportService } from "./presentations-export.service.js";
  */
 @Module({
   imports: [AuthModule, AiModule],
-  controllers: [PresentationsController],
+  controllers: [PresentationsController, PresentationsPublicController],
   providers: [
     PresentationsService,
     PresentationsNarrativeService,
@@ -40,6 +42,7 @@ import { PresentationsExportService } from "./presentations-export.service.js";
     PresentationsVersionsService,
     PresentationsCommentsService,
     PresentationsExportService,
+    PresentationsSharingService,
   ],
   exports: [
     PresentationsService,
@@ -56,6 +59,7 @@ import { PresentationsExportService } from "./presentations-export.service.js";
     PresentationsVersionsService,
     PresentationsCommentsService,
     PresentationsExportService,
+    PresentationsSharingService,
   ],
 })
 export class PresentationsModule {}

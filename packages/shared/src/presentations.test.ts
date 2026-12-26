@@ -38,7 +38,10 @@ import {
   applyRefreshInputSchema,
   createPresentationCommentInputSchema,
   diffPresentations,
+  createPresentationShareInputSchema,
   escapeXml,
+  presentationPublicBundleSchema,
+  presentationShareDtoSchema,
   renderDeckSvg,
   renderSlideSvg,
   presentationCommentSchema,
@@ -1458,5 +1461,58 @@ describe("export SVG serializer (3.13.20)", () => {
     expect(svg).toContain("Activation rate");
     expect(svg).toContain("Second slide");
     expect(svg).toContain('transform="translate(0,740)"');
+  });
+});
+
+describe("presentation sharing (3.13.21)", () => {
+  it("share inputs and DTOs are strict with status lifecycle", () => {
+    expect(createPresentationShareInputSchema.parse({})).toEqual({});
+    expect(createPresentationShareInputSchema.parse({ expiresInDays: 7 })).toEqual({
+      expiresInDays: 7,
+    });
+    expect(() => createPresentationShareInputSchema.parse({ expiresInDays: -1 })).toThrow();
+    const dto = presentationShareDtoSchema.parse({
+      id: "share-1",
+      presentationId: "deck-1",
+      status: "ACTIVE",
+      expiresAt: null,
+      revokedAt: null,
+      createdAt: "2026-12-26T00:00:00.000Z",
+      updatedAt: "2026-12-26T00:00:00.000Z",
+    });
+    expect(dto.status).toBe("ACTIVE");
+    expect(() => presentationShareDtoSchema.parse({ ...dto, token: "leak" })).toThrow();
+  });
+
+  it("public bundle carries deck facts and slides without notes fields", () => {
+    const bundle = presentationPublicBundleSchema.parse({
+      deck: {
+        id: "deck-1",
+        title: "Shared deck",
+        status: "IN_REVIEW",
+        themeId: null,
+        themeOverrides: null,
+      },
+      slides: [
+        {
+          id: "s-1",
+          order: 0,
+          layoutId: null,
+          elements: [
+            { id: "t-1", kind: "TEXT", text: "Hello", x: 0, y: 0, width: 100, height: 20 },
+          ],
+          visuals: [],
+        },
+      ],
+      generatedAt: "2026-12-26T00:00:00.000Z",
+    });
+    expect(bundle.slides).toHaveLength(1);
+    expect(bundle.deck.title).toBe("Shared deck");
+    expect(() =>
+      presentationPublicBundleSchema.parse({
+        ...bundle,
+        slides: [{ ...bundle.slides[0], speakerNotes: "secret" }],
+      }),
+    ).toThrow();
   });
 });

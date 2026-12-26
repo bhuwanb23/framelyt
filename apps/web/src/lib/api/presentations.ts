@@ -30,7 +30,11 @@ import type {
   CreatePresentationBranchInput,
   CreatePresentationCommentInput,
   CreatePresentationExportInput,
+  CreatePresentationShareInput,
   MergeSlidesInput,
+  PresentationPublicBundle,
+  PresentationShareCreated,
+  PresentationShareDto,
   PresentationExportJobDto,
   PresentationActivityEntry,
   PresentationComment,
@@ -314,6 +318,35 @@ export function downloadPresentationExport(
   exportId: string,
 ): Promise<{ blob: Blob; filename: string | null }> {
   return apiFetchBlob(`/presentations/${deckId}/exports/${exportId}/download`);
+}
+
+/** 3.13.21: create a share link (token returned exactly once). */
+export function createPresentationShare(
+  deckId: string,
+  input: CreatePresentationShareInput,
+): Promise<PresentationShareCreated> {
+  return apiFetch<PresentationShareCreated>(`/presentations/${deckId}/shares`, json(input));
+}
+
+/** 3.13.21: list shares of a deck (no tokens). */
+export function listPresentationShares(deckId: string): Promise<PresentationShareDto[]> {
+  return apiFetch<PresentationShareDto[]>(`/presentations/${deckId}/shares`);
+}
+
+/** 3.13.21: revoke a share link. */
+export function revokePresentationShare(
+  deckId: string,
+  shareId: string,
+): Promise<PresentationShareDto> {
+  return apiFetch<PresentationShareDto>(
+    `/presentations/${deckId}/shares/${shareId}/revoke`,
+    json({}),
+  );
+}
+
+/** 3.13.21: public bundle for a share token (no auth). */
+export function getPublicPresentationBundle(token: string): Promise<PresentationPublicBundle> {
+  return apiFetch<PresentationPublicBundle>(`/shared-presentations/${token}`);
 }
 
 /** 3.13.19: deck activity history from the audit trail. */

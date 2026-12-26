@@ -57,7 +57,11 @@ import {
   createPresentationBranchInputSchema,
   createPresentationCommentInputSchema,
   createPresentationExportInputSchema,
+  createPresentationShareInputSchema,
   mergeSlidesInputSchema,
+  type CreatePresentationShareInput,
+  type PresentationShareCreated,
+  type PresentationShareDto,
   type CreatePresentationExportInput,
   type PresentationExportJobDto,
   resolvePresentationCommentInputSchema,
@@ -116,6 +120,7 @@ import { PresentationsLivingService } from "./presentations-living.service.js";
 import { PresentationsVersionsService } from "./presentations-versions.service.js";
 import { PresentationsCommentsService } from "./presentations-comments.service.js";
 import { PresentationsExportService } from "./presentations-export.service.js";
+import { PresentationsSharingService } from "./presentations-sharing.service.js";
 
 /** Minimal structural slice of the Express response used for binary export. */
 interface BinaryResponse {
@@ -159,6 +164,8 @@ export class PresentationsController {
     private readonly comments: PresentationsCommentsService,
     @Inject(PresentationsExportService)
     private readonly exports: PresentationsExportService,
+    @Inject(PresentationsSharingService)
+    private readonly sharing: PresentationsSharingService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -439,6 +446,36 @@ export class PresentationsController {
     res.setHeader("Content-Disposition", `attachment; filename="${out.fileName}"`);
     res.setHeader("Content-Length", String(out.buffer.length));
     res.status(200).send(out.buffer);
+  }
+
+  @Post("presentations/:id/shares")
+  @ApiOperation({ summary: "Create a share link (token returned once) (3.13.21)" })
+  createShare(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(createPresentationShareInputSchema))
+    body: CreatePresentationShareInput,
+  ): Promise<PresentationShareCreated> {
+    return this.sharing.createShare(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/shares")
+  @ApiOperation({ summary: "List shares of a presentation (no tokens) (3.13.21)" })
+  listShares(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationShareDto[]> {
+    return this.sharing.listShares(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/shares/:shareId/revoke")
+  @ApiOperation({ summary: "Revoke a share link (3.13.21)" })
+  revokeShare(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("shareId") shareId: string,
+  ): Promise<PresentationShareDto> {
+    return this.sharing.revokeShare(req.user?.id ?? "", deckId, shareId);
   }
 
   @Post("presentations/:id/narrative-outline")

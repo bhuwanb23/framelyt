@@ -21,3 +21,4 @@ export * from "./presentations/living.js";
 export * from "./presentations/versions.js";
 export * from "./presentations/comments.js";
 export * from "./presentations/export-svg.js";
+export * from "./presentations/sharing.js";

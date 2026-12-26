@@ -38,6 +38,7 @@ model User {
   decisionComments DecisionComment[] @relation("DecisionCommentAuthor")
   presentationComments PresentationComment[] @relation("PresentationCommentAuthor")
   presentationExports PresentationExport[] @relation("PresentationExportCreator")
+  presentationShares PresentationShare[] @relation("PresentationShareCreator")
   resolvedComments DocumentComment[] @relation("CommentResolver")
   authoredCanvasComments CanvasComment[] @relation("CanvasCommentAuthor")
   resolvedCanvasComments CanvasComment[] @relation("CanvasCommentResolver")
@@ -204,6 +205,7 @@ model Project {
   presentationRevisions PresentationRevision[]
   presentationComments PresentationComment[]
   presentationExports PresentationExport[]
+  presentationShares PresentationShare[]
   decisionReviews DecisionReview[]
   decisionEvidence DecisionEvidence[]
   changeRequests ChangeRequest[]
@@ -262,6 +264,7 @@ model ProductEntity {
   presentationRevisions PresentationRevision[] @relation("PresentationRevisions")
   presentationComments PresentationComment[] @relation("PresentationComments")
   presentationExports PresentationExport[] @relation("PresentationExports")
+  presentationShares PresentationShare[] @relation("PresentationShares")
   decisionComments DecisionComment[] @relation("DecisionComments")
   decisionReviews DecisionReview[] @relation("DecisionReviews")
   decisionEvidence DecisionEvidence[] @relation("DecisionEvidence")
@@ -2042,6 +2045,27 @@ model PresentationExport {
   @@index([presentationId, createdAt])
   @@index([projectId])
   @@map("presentation_exports")
+}
+
+// Stage 3.13.21: presentation share links (hashed tokens, expiry/revoke).
+model PresentationShare {
+  id             String    @id @default(cuid())
+  presentationId String
+  projectId      String
+  tokenHash      String    @unique
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  presentation ProductEntity @relation("PresentationShares", fields: [presentationId], references: [id], onDelete: Cascade)
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator      User          @relation("PresentationShareCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([presentationId])
+  @@index([projectId])
+  @@map("presentation_shares")
 }
 
 model ChangeDetection {

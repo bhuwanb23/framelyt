@@ -55,6 +55,8 @@ import { LivingPanel } from "./living-panel";
 import { HistoryPanel } from "./history-panel";
 import { CommentsPanel } from "./comments-panel";
 import { ExportPanel } from "./export-panel";
+import { SharePanel } from "./share-panel";
+import { PresentationMode } from "./presentation-mode";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -106,6 +108,7 @@ export function PresentationsWorkspace(): JSX.Element {
   const [summaries, setSummaries] = useState<SlideSummaryDto[]>([]);
   const [fullSlides, setFullSlides] = useState<Record<string, PresentationSlide>>({});
   const [selectedSlideId, setSelectedSlideId] = useState<string>("");
+  const [presenting, setPresenting] = useState(false);
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
   const [draftElements, setDraftElements] = useState<SlideElement[]>([]);
   // Mirrors draftElements for drag-end reads: the renderer's window
@@ -1011,6 +1014,7 @@ export function PresentationsWorkspace(): JSX.Element {
             />
           ) : null}
           {deck ? <ExportPanel deckId={deck.id} /> : null}
+          {deck ? <SharePanel deckId={deck.id} /> : null}
         </div>
       </div>
 
@@ -1032,6 +1036,15 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             {history ? "Hide history" : "Show history"}
           </button>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null || !deck}
+            aria-label="Start presentation"
+            onClick={() => setPresenting(true)}
+          >
+            Present
+          </button>
           {busy ? <span className="text-xs">{busy}…</span> : null}
           {notice ? <span className="text-xs">{notice}</span> : null}
         </div>
@@ -1051,6 +1064,16 @@ export function PresentationsWorkspace(): JSX.Element {
           </ul>
         ) : null}
       </div>
+      {presenting && deck ? (
+        <PresentationMode
+          deckId={deck.id}
+          slideIds={deck.slideIds}
+          slidesById={fullSlides}
+          themeId={deck.themeId}
+          themeOverrides={deck.themeOverrides}
+          onClose={() => setPresenting(false)}
+        />
+      ) : null}
     </section>
   );
 }
