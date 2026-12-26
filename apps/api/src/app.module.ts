@@ -29,6 +29,7 @@ import { GraphModule } from "./graph/graph.module.js";
 import { RoadmapsModule } from "./roadmaps/roadmaps.module.js";
 import { PresentationsModule } from "./presentations/presentations.module.js";
 import { CollaborationModule } from "./collaboration/collaboration.module.js";
+import { AnalyticsModule } from "./analytics/analytics.module.js";
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { CollaborationModule } from "./collaboration/collaboration.module.js";
     DecisionsModule,
     PresentationsModule,
     CollaborationModule,
+    AnalyticsModule,
   ],
 })
 export class AppModule {}

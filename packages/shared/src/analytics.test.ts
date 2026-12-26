@@ -1,0 +1,637 @@
+import { describe, expect, it } from "vitest";
+import {
+  createDataSourceInputSchema,
+  createAnalyticsExperimentInputSchema,
+  createMetricInputSchema,
+  measurementDtoSchema,
+  metricDtoSchema,
+  recordMeasurementInputSchema,
+  updateMetricInputSchema,
+} from "./analytics.js";
+import { metricPayloadSchema } from "./product-brain.js";
+
+// Stage 3.14.1/3.14.2 contract tests: additive payload extension,
+// strict inputs, slug keys, bounded dimensions/variants.
+
+describe("metricPayloadSchema (additive 3.14.2 extension)", () => {
+  it("still parses the pre-3.14 payload shape", () => {
+    const parsed = metricPayloadSchema.parse({
+      metricName: "Weekly active teams",
+      definition: "Teams with at least one session in the trailing 7 days.",
+      baseline: 42,
+      target: 60,
+      unit: "teams",
+    });
+    expect(parsed.metricName).toBe("Weekly active teams");
+    expect(parsed.key).toBeUndefined();
+  });
+
+  it("parses the extended analytics fields", () => {
+    const parsed = metricPayloadSchema.parse({
+      metricName: "Activation rate",
+      definition: "Share of new workspaces completing onboarding.",
+      key: "activation_rate",
+      category: "ACTIVATION",
+      numeratorDefinition: "Workspaces completing onboarding.",
+      denominatorDefinition: "Workspaces created in the period.",
+      aggregation: "RATIO",
+      timeGrain: "WEEK",
+      timezone: "UTC",
+      missingDataBehavior: "EXCLUDE",
+      sourceKind: "IMPORT",
+      dependsOnMetricIds: ["metric-1"],
+      definitionVersion: 2,
+    });
+    expect(parsed.aggregation).toBe("RATIO");
+    expect(parsed.definitionVersion).toBe(2);
+  });
+
+  it("rejects non-slug keys and unknown fields", () => {
+    expect(
+      metricPayloadSchema.safeParse({
+        metricName: "X",
+        definition: "Y",
+        key: "ActivationRate",
+      }).success,
+    ).toBe(false);
+    expect(
+      metricPayloadSchema.safeParse({
+        metricName: "X",
+        definition: "Y",
+        notAField: 1,
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("createMetricInputSchema", () => {
+  it("applies grain/missing-data/source defaults", () => {
+    const parsed = createMetricInputSchema.parse({
+      key: "signups",
+      name: "Signups",
+      definition: "New workspace signups.",
+    });
+    expect(parsed.timeGrain).toBe("DAY");
+    expect(parsed.missingDataBehavior).toBe("EXCLUDE");
+    expect(parsed.sourceKind).toBe("MANUAL");
+  });
+
+  it("rejects invalid keys and too many dependencies", () => {
+    expect(
+      createMetricInputSchema.safeParse({ key: "123bad", name: "N", definition: "D" }).success,
+    ).toBe(false);
+    expect(
+      createMetricInputSchema.safeParse({
+        key: "ok_key",
+        name: "N",
+        definition: "D",
+        dependsOnMetricIds: Array.from({ length: 21 }, (_, i) => `m${i}`),
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("updateMetricInputSchema", () => {
+  it("requires expectedVersion and allows clearing baseline/target", () => {
+    expect(updateMetricInputSchema.safeParse({ definition: "New." }).success).toBe(false);
+    const parsed = updateMetricInputSchema.parse({ expectedVersion: 3, baseline: null });
+    expect(parsed.baseline).toBeNull();
+  });
+});
+
+describe("recordMeasurementInputSchema", () => {
+  const base = {
+    periodStart: "2026-01-01T00:00:00.000Z",
+    value: 12.5,
+    dimensions: { plan: "pro" },
+  };
+
+  it("parses a dimensional measurement", () => {
+    expect(recordMeasurementInputSchema.parse(base).value).toBe(12.5);
+  });
+
+  it("rejects more than 8 dimensions and non-finite values", () => {
+    const nine = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`d${i}`, "v"]));
+    expect(recordMeasurementInputSchema.safeParse({ ...base, dimensions: nine }).success).toBe(
+      false,
+    );
+    expect(recordMeasurementInputSchema.safeParse({ ...base, value: "lots" }).success).toBe(false);
+  });
+});
+
+describe("DTO schemas", () => {
+  it("parses a full metric DTO including nulls", () => {
+    const dto = metricDtoSchema.parse({
+      id: "m1",
+      projectId: "p1",
+      key: "signups",
+      name: "Signups",
+      description: null,
+      definition: "New signups.",
+      category: null,
+      numeratorDefinition: null,
+      denominatorDefinition: null,
+      aggregation: null,
+      timeGrain: "DAY",
+      timezone: null,
+      populationDefinition: null,
+      missingDataBehavior: "EXCLUDE",
+      sourceKind: "MANUAL",
+      unit: null,
+      baseline: null,
+      target: null,
+      dependsOnMetricIds: [],
+      definitionVersion: 1,
+      version: 1,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(dto.key).toBe("signups");
+  });
+
+  it("parses a measurement DTO", () => {
+    const dto = measurementDtoSchema.parse({
+      id: "meas1",
+      metricId: "m1",
+      projectId: "p1",
+      periodStart: "2026-01-01T00:00:00.000Z",
+      periodEnd: "2026-01-02T00:00:00.000Z",
+      timeGrain: "DAY",
+      value: 3,
+      numerator: null,
+      denominator: null,
+      dimensions: {},
+      source: "MANUAL",
+      dataSourceId: null,
+      createdById: "u1",
+      createdAt: "2026-01-02T00:00:00.000Z",
+    });
+    expect(dto.source).toBe("MANUAL");
+  });
+});
+
+describe("related inputs", () => {
+  it("data source input accepts connector config with env ref only", () => {
+    const parsed = createDataSourceInputSchema.parse({
+      kind: "POSTHOG",
+      name: "Product analytics",
+      config: { host: "https://app.posthog.com", credentialEnvRef: "POSTHOG_API_KEY" },
+    });
+    expect(parsed.config?.credentialEnvRef).toBe("POSTHOG_API_KEY");
+    expect(
+      createDataSourceInputSchema.safeParse({
+        kind: "POSTHOG",
+        name: "x",
+        config: { apiKey: "secret" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("experiment input requires 2-10 variants", () => {
+    const one = {
+      key: "onboarding_v2",
+      name: "Onboarding v2",
+      hypothesis: "Checklist increases activation.",
+      variants: [{ key: "control", name: "Control" }],
+    };
+    expect(createAnalyticsExperimentInputSchema.safeParse(one).success).toBe(false);
+    expect(
+      createAnalyticsExperimentInputSchema.safeParse({
+        ...one,
+        variants: [
+          { key: "control", name: "Control" },
+          { key: "treatment", name: "Treatment" },
+        ],
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("definition engine (3.14.4)", () => {
+  it("ships one template per category and instantiates valid inputs", async () => {
+    const { METRIC_TEMPLATES, instantiateMetricTemplate } = await import("./analytics.js");
+    expect(METRIC_TEMPLATES).toHaveLength(10);
+    const categories = new Set(METRIC_TEMPLATES.map((t) => t.category));
+    expect(categories.size).toBe(10);
+    for (const template of METRIC_TEMPLATES) {
+      const input = instantiateMetricTemplate(template.id);
+      expect(input, template.id).not.toBeNull();
+      expect(input!.category).toBe(template.category);
+    }
+    expect(instantiateMetricTemplate("does_not_exist")).toBeNull();
+  });
+
+  it("completeness scores a full definition 100 and flags RATIO gaps", async () => {
+    const { evaluateMetricDefinitionCompleteness } = await import("./analytics.js");
+    const full = evaluateMetricDefinitionCompleteness({
+      definition: "Activated eligible users divided by eligible users.",
+      category: "ACTIVATION",
+      numeratorDefinition: "Activated users",
+      denominatorDefinition: "Eligible users",
+      aggregation: "RATIO",
+      timezone: "UTC",
+      populationDefinition: "New accounts in the period.",
+      unit: "percent",
+    });
+    expect(full.complete).toBe(true);
+    expect(full.score).toBe(100);
+
+    const gappy = evaluateMetricDefinitionCompleteness({
+      definition: "Short.",
+      category: null,
+      numeratorDefinition: "Actives",
+      denominatorDefinition: null,
+      aggregation: "RATIO",
+      timezone: null,
+      populationDefinition: null,
+      unit: null,
+    });
+    expect(gappy.complete).toBe(false);
+    expect(gappy.missing).toContain("calculation");
+    expect(gappy.missing).toContain("timezone");
+    expect(gappy.missing).toContain("population");
+    expect(gappy.warnings.some((w) => w.includes("denominator"))).toBe(true);
+    expect(gappy.score).toBeLessThan(100);
+  });
+
+  it("finds dependency cycles and tolerates acyclic graphs", async () => {
+    const { findMetricDependencyCycle } = await import("./analytics.js");
+    expect(
+      findMetricDependencyCycle([
+        { id: "a", dependsOnMetricIds: ["b"] },
+        { id: "b", dependsOnMetricIds: ["a"] },
+      ]),
+    ).toEqual(["a", "b", "a"]);
+    expect(
+      findMetricDependencyCycle([
+        { id: "a", dependsOnMetricIds: ["b"] },
+        { id: "b", dependsOnMetricIds: [] },
+        { id: "c", dependsOnMetricIds: ["missing"] },
+      ]),
+    ).toBeNull();
+    expect(findMetricDependencyCycle([{ id: "a", dependsOnMetricIds: ["a"] }])).toEqual(["a", "a"]);
+  });
+});
+
+describe("measurement import parsers (3.14.5)", () => {
+  it("parses valid CSV rows with dim_ columns and numerics", async () => {
+    const { parseMeasurementCsv } = await import("./analytics.js");
+    const csv = [
+      "period_start,value,period_end,numerator,denominator,dim_plan",
+      "2026-01-01T00:00:00.000Z,42,2026-01-02T00:00:00.000Z,21,50,pro",
+      "2026-01-08T00:00:00.000Z,43,,, ,free",
+    ].join("\n");
+    const result = parseMeasurementCsv(csv);
+    expect(result.rowCount).toBe(2);
+    expect(result.accepted).toHaveLength(2);
+    expect(result.accepted[0]!.dimensions).toEqual({ plan: "pro" });
+    expect(result.accepted[0]!.numerator).toBe(21);
+    expect(result.rejected).toHaveLength(0);
+  });
+
+  it("rejects malformed CSV rows with actionable reasons and detects duplicates", async () => {
+    const { parseMeasurementCsv } = await import("./analytics.js");
+    const csv = [
+      "period_start,value",
+      "not-a-date,10",
+      "2026-01-01T00:00:00.000Z,abc",
+      "2026-01-01T00:00:00.000Z,10",
+      "2026-01-01T00:00:00.000Z,99",
+    ].join("\n");
+    const result = parseMeasurementCsv(csv);
+    expect(result.accepted).toHaveLength(1);
+    expect(result.accepted[0]!.value).toBe(10);
+    const reasons = result.rejected.map((r) => r.reason).join(" ");
+    expect(reasons).toContain("period_start");
+    expect(reasons).toContain("finite number");
+    expect(reasons).toContain("Duplicate");
+    expect(result.rejected.map((r) => r.row)).toEqual([2, 3, 5]);
+  });
+
+  it("rejects CSV without required columns", async () => {
+    const { parseMeasurementCsv } = await import("./analytics.js");
+    const result = parseMeasurementCsv("timestamp,amount\n2026-01-01T00:00:00.000Z,5");
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected[0]!.reason).toContain("period_start");
+  });
+
+  it("parses JSON rows (snake_case + camelCase) and rejects non-arrays/bad rows", async () => {
+    const { parseMeasurementJson } = await import("./analytics.js");
+    const good = parseMeasurementJson(
+      JSON.stringify([
+        { period_start: "2026-01-01T00:00:00.000Z", value: 7, dimensions: { plan: "pro" } },
+        { periodStart: "2026-01-02T00:00:00.000Z", value: "8" },
+        { value: 9 },
+        "oops",
+      ]),
+    );
+    expect(good.accepted).toHaveLength(2);
+    expect(good.accepted[1]!.value).toBe(8);
+    expect(good.rejected).toHaveLength(2);
+
+    expect(parseMeasurementJson('{"a":1}').accepted).toHaveLength(0);
+    expect(parseMeasurementJson("not json").rejected[0]!.reason).toContain("Invalid JSON");
+  });
+
+  it("enforces the 8-dimension bound", async () => {
+    const { parseMeasurementJson } = await import("./analytics.js");
+    const dims = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`d${i}`, "v"]));
+    const result = parseMeasurementJson(
+      JSON.stringify([{ periodStart: "2026-01-01T00:00:00.000Z", value: 1, dimensions: dims }]),
+    );
+    expect(result.accepted).toHaveLength(0);
+    expect(result.rejected[0]!.reason).toContain("8 dimensions");
+  });
+});
+
+describe("data quality evaluator (3.14.7)", () => {
+  const day = (iso: string) => ({
+    periodStart: `${iso}T00:00:00.000Z`,
+    periodEnd: `${iso}T00:00:00.000Z`,
+    value: 10,
+    dimensions: {},
+  });
+
+  it("detects gaps, duplicates, and staleness deterministically", async () => {
+    const { evaluateMetricDataQuality } = await import("./analytics.js");
+    const measurements = [
+      { ...day("2026-01-01"), periodEnd: "2026-01-02T00:00:00.000Z" },
+      { ...day("2026-01-01"), periodEnd: "2026-01-02T00:00:00.000Z" },
+      { ...day("2026-01-03"), periodEnd: "2026-01-04T00:00:00.000Z" },
+      { ...day("2026-01-04"), periodEnd: "2026-01-05T00:00:00.000Z" },
+    ];
+    const report = evaluateMetricDataQuality({
+      metricId: "m1",
+      timeGrain: "DAY",
+      measurements,
+      now: "2026-01-20T00:00:00.000Z",
+    });
+    expect(report.status).toBe("WARNINGS");
+    expect(report.expectedPeriods).toBe(4);
+    expect(report.presentPeriods).toBe(3);
+    expect(report.missingPeriodStarts).toEqual(["2026-01-02T00:00:00.000Z"]);
+    expect(report.largestGapPeriods).toBe(1);
+    expect(report.duplicateGroups).toBe(1);
+    expect(report.duplicateRows).toBe(1);
+    expect(report.freshness).toBe("STALE");
+    expect(report.agePeriods).toBe(15);
+    expect(report.score).toBeLessThan(100);
+  });
+
+  it("reports OK for a complete fresh series", async () => {
+    const { evaluateMetricDataQuality } = await import("./analytics.js");
+    const measurements = ["2026-01-01", "2026-01-02", "2026-01-03"].map((d, i) => ({
+      ...day(d),
+      periodEnd: `2026-01-0${i + 2}T00:00:00.000Z`,
+    }));
+    const report = evaluateMetricDataQuality({
+      metricId: "m1",
+      timeGrain: "DAY",
+      measurements,
+      now: "2026-01-04T12:00:00.000Z",
+    });
+    expect(report.status).toBe("OK");
+    expect(report.freshness).toBe("FRESH");
+    expect(report.score).toBe(100);
+    expect(report.missingPeriodStarts).toEqual([]);
+  });
+
+  it("reports EMPTY with no measurements and honors an explicit window", async () => {
+    const { evaluateMetricDataQuality } = await import("./analytics.js");
+    const empty = evaluateMetricDataQuality({
+      metricId: "m1",
+      timeGrain: "DAY",
+      measurements: [],
+      now: "2026-01-20T00:00:00.000Z",
+    });
+    expect(empty.status).toBe("EMPTY");
+    expect(empty.score).toBe(0);
+
+    const windowed = evaluateMetricDataQuality({
+      metricId: "m1",
+      timeGrain: "DAY",
+      measurements: [{ ...day("2026-01-02"), periodEnd: "2026-01-03T00:00:00.000Z" }],
+      now: "2026-01-03T00:00:00.000Z",
+      window: { from: "2026-01-01T00:00:00.000Z", to: "2026-01-04T00:00:00.000Z" },
+    });
+    expect(windowed.expectedPeriods).toBe(4);
+    expect(windowed.presentPeriods).toBe(1);
+    expect(windowed.missingPeriodStarts).toHaveLength(3);
+  });
+
+  it("period math floors and advances grains correctly", async () => {
+    const { periodStartOf, addGrainPeriods, grainPeriodsBetween } = await import("./analytics.js");
+    expect(periodStartOf(new Date("2026-01-15T10:30:00.000Z"), "MONTH").toISOString()).toBe(
+      "2026-01-01T00:00:00.000Z",
+    );
+    expect(periodStartOf(new Date("2026-02-15T00:00:00.000Z"), "QUARTER").toISOString()).toBe(
+      "2026-01-01T00:00:00.000Z",
+    );
+    // 2026-01-15 is a Thursday; week floor is Monday 2026-01-12.
+    expect(periodStartOf(new Date("2026-01-15T00:00:00.000Z"), "WEEK").toISOString()).toBe(
+      "2026-01-12T00:00:00.000Z",
+    );
+    const jan = periodStartOf(new Date("2026-01-01T00:00:00.000Z"), "MONTH");
+    expect(addGrainPeriods(jan, "MONTH", 2).toISOString()).toBe("2026-03-01T00:00:00.000Z");
+    expect(
+      grainPeriodsBetween(
+        jan,
+        periodStartOf(new Date("2026-04-01T00:00:00.000Z"), "MONTH"),
+        "MONTH",
+      ),
+    ).toBe(3);
+  });
+});
+
+describe("calculation engine (3.14.8)", () => {
+  const row = (
+    periodStart: string,
+    value: number,
+    extra: Partial<{ numerator: number; denominator: number }> = {},
+  ) => ({
+    periodStart: `${periodStart}T00:00:00.000Z`,
+    periodEnd: `${periodStart}T00:00:00.000Z`,
+    value,
+    dimensions: {},
+    ...extra,
+  });
+
+  it("reproduces the blueprint example: 320/1000 = 0.32", async () => {
+    const { calculateMetricValue } = await import("./analytics.js");
+    const calc = calculateMetricValue({ aggregation: "RATIO", missingDataBehavior: "EXCLUDE" }, [
+      row("2026-01-01", 0, { numerator: 320, denominator: 1000 }),
+    ]);
+    expect(calc.value).toBe(0.32);
+    expect(calc.calculationVersion).toBe(1);
+  });
+
+  it("computes SUM/COUNT/AVERAGE/MIN/MAX/LAST over a seeded fixture", async () => {
+    const { calculateMetricValue } = await import("./analytics.js");
+    const rows = [row("2026-01-01", 10), row("2026-01-02", 20), row("2026-01-03", 30)];
+    const opts = (aggregation: never) => ({ aggregation, missingDataBehavior: "EXCLUDE" as const });
+    expect(calculateMetricValue(opts("SUM" as never), rows).value).toBe(60);
+    expect(calculateMetricValue(opts("COUNT" as never), rows).value).toBe(3);
+    expect(calculateMetricValue(opts("AVERAGE" as never), rows).value).toBe(20);
+    expect(calculateMetricValue(opts("MIN" as never), rows).value).toBe(10);
+    expect(calculateMetricValue(opts("MAX" as never), rows).value).toBe(30);
+    expect(calculateMetricValue(opts("LAST" as never), rows).value).toBe(30);
+  });
+
+  it("handles empty datasets per aggregation policy", async () => {
+    const { calculateMetricValue } = await import("./analytics.js");
+    const opts = (aggregation: never) => ({ aggregation, missingDataBehavior: "EXCLUDE" as const });
+    expect(calculateMetricValue(opts("SUM" as never), []).value).toBe(0);
+    expect(calculateMetricValue(opts("COUNT" as never), []).value).toBe(0);
+    expect(calculateMetricValue(opts("AVERAGE" as never), []).value).toBeNull();
+    expect(calculateMetricValue(opts("MIN" as never), []).value).toBeNull();
+    expect(calculateMetricValue(opts("LAST" as never), []).value).toBeNull();
+    expect(calculateMetricValue(opts("PCT_CHANGE" as never), []).value).toBeNull();
+  });
+
+  it("handles zero denominators and stored-ratio fallback", async () => {
+    const { calculateMetricValue } = await import("./analytics.js");
+    const zeroDen = calculateMetricValue({ aggregation: "RATIO", missingDataBehavior: "EXCLUDE" }, [
+      row("2026-01-01", 0, { numerator: 5, denominator: 0 }),
+    ]);
+    expect(zeroDen.value).toBeNull();
+    expect(zeroDen.zeroDenominator).toBe(true);
+
+    const fallback = calculateMetricValue(
+      { aggregation: "RATIO", missingDataBehavior: "EXCLUDE" },
+      [row("2026-01-01", 0.2), row("2026-01-02", 0.4)],
+    );
+    expect(fallback.value).toBe(0.3);
+  });
+
+  it("computes PCT_CHANGE between the last two periods and guards prev=0", async () => {
+    const { calculateMetricValue } = await import("./analytics.js");
+    const opts = { aggregation: "PCT_CHANGE" as const, missingDataBehavior: "EXCLUDE" as const };
+    expect(calculateMetricValue(opts, [row("2026-01-01", 100), row("2026-01-02", 150)]).value).toBe(
+      0.5,
+    );
+    const zeroPrev = calculateMetricValue(opts, [row("2026-01-01", 0), row("2026-01-02", 5)]);
+    expect(zeroPrev.value).toBeNull();
+    expect(zeroPrev.zeroDenominator).toBe(true);
+  });
+
+  it("excludes non-finite rows and is order-independent (deterministic)", async () => {
+    const { calculateMetricValue } = await import("./analytics.js");
+    const rows = [
+      row("2026-01-02", 20),
+      row("2026-01-01", Number.NaN),
+      row("2026-01-03", 30),
+      row("2026-01-01", 10),
+    ];
+    const opts = { aggregation: "SUM" as const, missingDataBehavior: "EXCLUDE" as const };
+    const first = calculateMetricValue(opts, rows);
+    const second = calculateMetricValue(opts, [...rows].reverse());
+    expect(first.value).toBe(60);
+    expect(first.excludedCount).toBe(1);
+    expect(second).toEqual(first);
+  });
+
+  it("series applies ZERO / EXCLUDE / CARRY_FORWARD / NULL gap policies", async () => {
+    const { calculateMetricSeries } = await import("./analytics.js");
+    const rows = [row("2026-01-01", 10), row("2026-01-03", 30)];
+    const base = { aggregation: "SUM" as const, timeGrain: "DAY" as const };
+    const zero = calculateMetricSeries({ ...base, missingDataBehavior: "ZERO" }, rows);
+    expect(zero.map((p) => p.value)).toEqual([10, 0, 30]);
+    const excluded = calculateMetricSeries({ ...base, missingDataBehavior: "EXCLUDE" }, rows);
+    expect(excluded.map((p) => p.value)).toEqual([10, 30]);
+    const carried = calculateMetricSeries({ ...base, missingDataBehavior: "CARRY_FORWARD" }, rows);
+    expect(carried.map((p) => p.value)).toEqual([10, 10, 30]);
+    const nulled = calculateMetricSeries({ ...base, missingDataBehavior: "NULL" }, rows);
+    expect(nulled.map((p) => p.value)).toEqual([10, null, 30]);
+    expect(nulled[1]!.rowCount).toBe(0);
+  });
+
+  it("rolling average trails over non-null values", async () => {
+    const { calculateMetricSeries, calculateRollingAverage } = await import("./analytics.js");
+    const points = calculateMetricSeries(
+      { aggregation: "SUM", missingDataBehavior: "EXCLUDE", timeGrain: "DAY" },
+      [row("2026-01-01", 10), row("2026-01-02", 20), row("2026-01-03", 30)],
+    );
+    const rolled = calculateRollingAverage(points, 2);
+    expect(rolled.map((p) => p.rollingValue)).toEqual([10, 15, 25]);
+  });
+});
+
+describe("query executor (3.14.9)", () => {
+  const target = {
+    aggregation: "SUM" as const,
+    missingDataBehavior: "EXCLUDE" as const,
+    timeGrain: "DAY" as const,
+  };
+  const row = (day: string, value: number, dimensions: Record<string, string> = {}) => ({
+    periodStart: `${day}T00:00:00.000Z`,
+    periodEnd: `${day}T00:00:00.000Z`,
+    value,
+    dimensions,
+  });
+
+  it("segments by a dimension with per-segment series", async () => {
+    const { executeMetricQuery } = await import("./analytics.js");
+    const result = executeMetricQuery(
+      target,
+      [
+        row("2026-01-01", 10, { plan: "pro" }),
+        row("2026-01-02", 20, { plan: "pro" }),
+        row("2026-01-01", 5, { plan: "free" }),
+      ],
+      { metricId: "m1", segmentBy: "plan" },
+    );
+    expect(result.segments.map((s) => s.segment)).toEqual(["free", "pro"]);
+    const pro = result.segments.find((s) => s.segment === "pro")!;
+    expect(pro.points.map((p) => p.value)).toEqual([10, 20]);
+    expect(pro.rowCount).toBe(2);
+    expect(result.rowCount).toBe(3);
+  });
+
+  it("applies dimension filters and window bounds", async () => {
+    const { executeMetricQuery } = await import("./analytics.js");
+    const result = executeMetricQuery(
+      target,
+      [
+        row("2026-01-01", 10, { plan: "pro" }),
+        row("2026-01-02", 20, { plan: "pro" }),
+        row("2026-01-02", 7, { plan: "free" }),
+      ],
+      {
+        metricId: "m1",
+        from: "2026-01-02T00:00:00.000Z",
+        filters: [{ dimension: "plan", values: ["pro"] }],
+      },
+    );
+    expect(result.segments).toHaveLength(1);
+    expect(result.segments[0]!.segment).toBeNull();
+    expect(result.segments[0]!.points.map((p) => p.value)).toEqual([20]);
+    expect(result.rowCount).toBe(1);
+  });
+
+  it("compares against the preceding equal-length window", async () => {
+    const { executeMetricQuery } = await import("./analytics.js");
+    const result = executeMetricQuery(
+      target,
+      [row("2026-01-01", 10), row("2026-01-02", 20), row("2026-01-03", 30), row("2026-01-04", 40)],
+      {
+        metricId: "m1",
+        from: "2026-01-03T00:00:00.000Z",
+        to: "2026-01-04T00:00:00.000Z",
+        compareWithPreviousPeriod: true,
+      },
+    );
+    expect(result.segments[0]!.points.map((p) => p.value)).toEqual([30, 40]);
+    expect(result.segments[0]!.previousPoints?.map((p) => p.value)).toEqual([10, 20]);
+  });
+
+  it("rejects unsafe specs (unknown keys, bad dimensions)", async () => {
+    const { validateMetricQuerySpec } = await import("./analytics.js");
+    expect(validateMetricQuerySpec({ metricId: "m1", segmentBy: "plan" }).success).toBe(true);
+    expect(validateMetricQuerySpec({ metricId: "m1", segmentBy: "Bad Name!" }).success).toBe(false);
+    expect(validateMetricQuerySpec({ metricId: "m1", rawSql: "DROP TABLE x" }).success).toBe(false);
+    expect(
+      validateMetricQuerySpec({ metricId: "m1", filters: [{ dimension: "plan", values: [] }] })
+        .success,
+    ).toBe(false);
+  });
+});

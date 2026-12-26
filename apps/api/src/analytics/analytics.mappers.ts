@@ -1,5 +1,7 @@
 import type {
+  AnalysisDto,
   AnalyticsConnectorConfig,
+  DataImportDto,
   DataSourceDto,
   MeasurementDto,
   MetricDto,
@@ -252,5 +254,82 @@ export function toDataSourceDto(row: DataSourceRow): DataSourceDto {
     lastSyncAt: row.lastSyncAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface AnalysisRow {
+  id: string;
+  projectId: string;
+  title: string;
+  kind: string;
+  specJson: string;
+  createdById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ANALYSIS_KINDS = [
+  "QUERY",
+  "FUNNEL",
+  "RETENTION",
+  "ENGAGEMENT",
+  "COMPARISON",
+  "EXPERIMENT",
+  "OUTCOME",
+] as const;
+
+export function toAnalysisDto(row: AnalysisRow): AnalysisDto {
+  let spec: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(row.specJson);
+    if (parsed && typeof parsed === "object") spec = parsed as Record<string, unknown>;
+  } catch {
+    // keep {}
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    title: row.title,
+    kind: pick(row.kind, ANALYSIS_KINDS) ?? "QUERY",
+    spec,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface DataImportRow {
+  id: string;
+  projectId: string;
+  dataSourceId: string | null;
+  format: string;
+  status: string;
+  rowCount: number;
+  acceptedCount: number;
+  rejectedCount: number;
+  contentHash: string | null;
+  schemaVersion: number;
+  error: string | null;
+  createdById: string | null;
+  createdAt: Date;
+  completedAt: Date | null;
+}
+
+export function toDataImportDto(row: DataImportRow): DataImportDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    dataSourceId: row.dataSourceId,
+    format: row.format === "JSON" || row.format === "MANUAL_SYNC" ? row.format : "CSV",
+    status: row.status === "FAILED" || row.status === "PENDING" ? row.status : "COMPLETED",
+    rowCount: row.rowCount,
+    acceptedCount: row.acceptedCount,
+    rejectedCount: row.rejectedCount,
+    error: row.error,
+    contentHash: row.contentHash,
+    schemaVersion: row.schemaVersion ?? 1,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    completedAt: row.completedAt?.toISOString() ?? null,
   };
 }

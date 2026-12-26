@@ -1,0 +1,186 @@
+import type {
+  AnalysisDto,
+  ConnectionValidationDto,
+  CreateAnalysisInput,
+  CreateDataSourceInput,
+  CreateMetricInput,
+  DataImportDto,
+  DataSourceDto,
+  DatasetDescriptor,
+  ImportMeasurementsInput,
+  MeasurementDto,
+  MeasurementImportResult,
+  MetricCalculationResult,
+  MetricDefinitionReport,
+  MetricQueryResult,
+  MetricQuerySpec,
+  MetricSeriesResult,
+  MetricDto,
+  MetricQualityReport,
+  MetricVersionDto,
+  RecordMeasurementInput,
+  SyncMeasurementsInput,
+  SyncResultDto,
+  UpdateMetricInput,
+} from "@onesource/shared";
+import { apiFetch } from "../api-client";
+
+/** Stage 3.14 Product Analytics Studio client (3.14.1–3.14.3). */
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  body: JSON.stringify(body),
+});
+
+export function listMetrics(projectId: string): Promise<MetricDto[]> {
+  return apiFetch<MetricDto[]>(`/projects/${projectId}/metrics`);
+}
+
+export function createMetric(projectId: string, input: CreateMetricInput): Promise<MetricDto> {
+  return apiFetch<MetricDto>(`/projects/${projectId}/metrics`, json(input));
+}
+
+export function getMetric(projectId: string, metricId: string): Promise<MetricDto> {
+  return apiFetch<MetricDto>(`/projects/${projectId}/metrics/${metricId}`);
+}
+
+export function updateMetric(
+  projectId: string,
+  metricId: string,
+  input: UpdateMetricInput,
+): Promise<MetricDto> {
+  return apiFetch<MetricDto>(`/projects/${projectId}/metrics/${metricId}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getMetricDefinitionReport(
+  projectId: string,
+  metricId: string,
+): Promise<MetricDefinitionReport> {
+  return apiFetch<MetricDefinitionReport>(
+    `/projects/${projectId}/metrics/${metricId}/definition-report`,
+  );
+}
+
+export function calculateMetric(
+  projectId: string,
+  metricId: string,
+): Promise<MetricCalculationResult> {
+  return apiFetch<MetricCalculationResult>(
+    `/projects/${projectId}/metrics/${metricId}/calculate`,
+    json({}),
+  );
+}
+
+export function getMetricSeries(projectId: string, metricId: string): Promise<MetricSeriesResult> {
+  return apiFetch<MetricSeriesResult>(`/projects/${projectId}/metrics/${metricId}/series`);
+}
+
+export function getMetricQuality(
+  projectId: string,
+  metricId: string,
+): Promise<MetricQualityReport> {
+  return apiFetch<MetricQualityReport>(`/projects/${projectId}/metrics/${metricId}/quality`);
+}
+
+export function listMetricVersions(
+  projectId: string,
+  metricId: string,
+): Promise<MetricVersionDto[]> {
+  return apiFetch<MetricVersionDto[]>(`/projects/${projectId}/metrics/${metricId}/versions`);
+}
+
+export function listMeasurements(
+  projectId: string,
+  metricId: string,
+  limit = 100,
+): Promise<MeasurementDto[]> {
+  return apiFetch<MeasurementDto[]>(
+    `/projects/${projectId}/metrics/${metricId}/measurements?limit=${limit}`,
+  );
+}
+
+export function recordMeasurement(
+  projectId: string,
+  metricId: string,
+  input: RecordMeasurementInput,
+): Promise<MeasurementDto> {
+  return apiFetch<MeasurementDto>(
+    `/projects/${projectId}/metrics/${metricId}/measurements`,
+    json(input),
+  );
+}
+
+export function importMeasurements(
+  projectId: string,
+  metricId: string,
+  input: ImportMeasurementsInput,
+): Promise<MeasurementImportResult> {
+  return apiFetch<MeasurementImportResult>(
+    `/projects/${projectId}/metrics/${metricId}/import`,
+    json(input),
+  );
+}
+
+export function listImports(projectId: string, metricId?: string): Promise<DataImportDto[]> {
+  const suffix = metricId ? `?metricId=${metricId}` : "";
+  return apiFetch<DataImportDto[]>(`/projects/${projectId}/analytics/imports${suffix}`);
+}
+
+export function listDataSources(projectId: string): Promise<DataSourceDto[]> {
+  return apiFetch<DataSourceDto[]>(`/projects/${projectId}/analytics/data-sources`);
+}
+
+export function queryMetric(projectId: string, spec: MetricQuerySpec): Promise<MetricQueryResult> {
+  return apiFetch<MetricQueryResult>(`/projects/${projectId}/metrics/query`, json(spec));
+}
+
+export function createAnalysis(
+  projectId: string,
+  input: CreateAnalysisInput,
+): Promise<AnalysisDto> {
+  return apiFetch<AnalysisDto>(`/projects/${projectId}/analytics/analyses`, json(input));
+}
+
+export function listAnalyses(projectId: string): Promise<AnalysisDto[]> {
+  return apiFetch<AnalysisDto[]>(`/projects/${projectId}/analytics/analyses`);
+}
+
+export function runAnalysis(projectId: string, analysisId: string): Promise<MetricQueryResult> {
+  return apiFetch<MetricQueryResult>(
+    `/projects/${projectId}/analytics/analyses/${analysisId}/run`,
+    { method: "POST" },
+  );
+}
+
+export function validateDataSource(
+  projectId: string,
+  sourceId: string,
+): Promise<ConnectionValidationDto> {
+  return apiFetch<ConnectionValidationDto>(
+    `/projects/${projectId}/analytics/data-sources/${sourceId}/validate`,
+    { method: "POST" },
+  );
+}
+
+export function listDatasets(projectId: string, sourceId: string): Promise<DatasetDescriptor[]> {
+  return apiFetch<DatasetDescriptor[]>(
+    `/projects/${projectId}/analytics/data-sources/${sourceId}/datasets`,
+  );
+}
+
+export function syncMeasurements(
+  projectId: string,
+  metricId: string,
+  input: SyncMeasurementsInput,
+): Promise<SyncResultDto> {
+  return apiFetch<SyncResultDto>(`/projects/${projectId}/metrics/${metricId}/sync`, json(input));
+}
+
+export function createDataSource(
+  projectId: string,
+  input: CreateDataSourceInput,
+): Promise<DataSourceDto> {
+  return apiFetch<DataSourceDto>(`/projects/${projectId}/analytics/data-sources`, json(input));
+}

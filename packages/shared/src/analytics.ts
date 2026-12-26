@@ -6,6 +6,10 @@ import {
   metricMissingDataSchema,
   metricSourceKindSchema,
   metricTimeGrainSchema,
+  type MetricAggregation,
+  type MetricCategory,
+  type MetricMissingData,
+  type MetricTimeGrain,
 } from "./product-brain.js";
 
 /**
@@ -73,16 +77,16 @@ export const updateMetricInputSchema = z
     name: shortText(200).optional(),
     description: longText.optional(),
     definition: longText.optional(),
-    category: metricCategorySchema.optional(),
-    numeratorDefinition: longText.optional(),
-    denominatorDefinition: longText.optional(),
-    aggregation: metricAggregationSchema.optional(),
+    category: metricCategorySchema.nullable().optional(),
+    numeratorDefinition: longText.nullable().optional(),
+    denominatorDefinition: longText.nullable().optional(),
+    aggregation: metricAggregationSchema.nullable().optional(),
     timeGrain: metricTimeGrainSchema.optional(),
-    timezone: shortText(64).optional(),
-    populationDefinition: longText.optional(),
+    timezone: shortText(64).nullable().optional(),
+    populationDefinition: longText.nullable().optional(),
     missingDataBehavior: metricMissingDataSchema.optional(),
-    sourceKind: metricSourceKindSchema.optional(),
-    unit: shortText(64).optional(),
+    sourceKind: metricSourceKindSchema.nullable().optional(),
+    unit: shortText(64).nullable().optional(),
     baseline: z.number().finite().nullable().optional(),
     target: z.number().finite().nullable().optional(),
     dependsOnMetricIds: z.array(idSchema).max(20).optional(),
@@ -256,6 +260,8 @@ export const dataImportDtoSchema = z
     acceptedCount: z.number().int().min(0),
     rejectedCount: z.number().int().min(0),
     error: z.string().max(2000).nullable(),
+    contentHash: z.string().max(128).nullable(),
+    schemaVersion: z.number().int().min(1),
     createdById: idSchema.nullable(),
     createdAt: timestampSchema,
     completedAt: timestampSchema.nullable(),
@@ -314,10 +320,15 @@ export const experimentVariantSchema = z
   .strict();
 export type ExperimentVariant = z.infer<typeof experimentVariantSchema>;
 
-export const experimentStatusSchema = z.enum(["DRAFT", "RUNNING", "COMPLETED", "ARCHIVED"]);
-export type ExperimentStatus = z.infer<typeof experimentStatusSchema>;
+export const analyticsExperimentStatusSchema = z.enum([
+  "DRAFT",
+  "RUNNING",
+  "COMPLETED",
+  "ARCHIVED",
+]);
+export type AnalyticsExperimentStatus = z.infer<typeof analyticsExperimentStatusSchema>;
 
-export const createExperimentInputSchema = z
+export const createAnalyticsExperimentInputSchema = z
   .object({
     key: metricKeySchema,
     name: shortText(200),
@@ -328,7 +339,7 @@ export const createExperimentInputSchema = z
     endsAt: timestampSchema.optional(),
   })
   .strict();
-export type CreateExperimentInput = z.infer<typeof createExperimentInputSchema>;
+export type CreateAnalyticsExperimentInput = z.infer<typeof createAnalyticsExperimentInputSchema>;
 
 export const experimentDtoSchema = z
   .object({
@@ -338,7 +349,7 @@ export const experimentDtoSchema = z
     name: shortText(200),
     hypothesis: longText,
     metricId: idSchema.nullable(),
-    status: experimentStatusSchema,
+    status: analyticsExperimentStatusSchema,
     variants: z.array(experimentVariantSchema),
     startsAt: timestampSchema.nullable(),
     endsAt: timestampSchema.nullable(),
@@ -465,3 +476,1318 @@ export const alertRuleDtoSchema = z
   })
   .strict();
 export type AlertRuleDto = z.infer<typeof alertRuleDtoSchema>;
+
+// ── Definition engine (3.14.4): templates, completeness, cycles ──
+
+export const metricTemplateSchema = z
+  .object({
+    id: metricKeySchema,
+    category: metricCategorySchema,
+    name: shortText(200),
+    keySuggestion: metricKeySchema,
+    definition: longText,
+    numeratorDefinition: longText.optional(),
+    denominatorDefinition: longText.optional(),
+    populationDefinition: longText.optional(),
+    aggregation: metricAggregationSchema.optional(),
+    timeGrain: metricTimeGrainSchema.optional(),
+    unit: shortText(64).optional(),
+  })
+  .strict();
+export type MetricTemplate = z.infer<typeof metricTemplateSchema>;
+
+export const METRIC_TEMPLATES: MetricTemplate[] = [
+  {
+    id: "acquisition_signups",
+    category: "ACQUISITION",
+    name: "New signups",
+    keySuggestion: "new_signups",
+    definition: "Count of new workspace signups created in the period.",
+    populationDefinition: "All workspaces created in the period.",
+    aggregation: "COUNT",
+    timeGrain: "DAY",
+  },
+  {
+    id: "activation_rate",
+    category: "ACTIVATION",
+    name: "Activation rate",
+    keySuggestion: "activation_rate",
+    definition:
+      "Share of eligible new accounts that complete the activation event within the activation window (×100).",
+    numeratorDefinition: "Eligible new accounts completing the activation event in the window.",
+    denominatorDefinition: "Eligible new accounts created in the period.",
+    populationDefinition: "New accounts excluding staff/test accounts and bots.",
+    aggregation: "RATIO",
+    timeGrain: "WEEK",
+    unit: "percent",
+  },
+  {
+    id: "engagement_weekly_active",
+    category: "ENGAGEMENT",
+    name: "Weekly active users",
+    keySuggestion: "weekly_active_users",
+    definition: "Distinct users with at least one qualifying session in the trailing 7 days.",
+    populationDefinition: "All registered users excluding staff/test accounts.",
+    aggregation: "COUNT",
+    timeGrain: "WEEK",
+  },
+  {
+    id: "retention_rate",
+    category: "RETENTION",
+    name: "Period retention rate",
+    keySuggestion: "retention_rate",
+    definition:
+      "Share of users active in the previous period who are also active in this period (×100).",
+    numeratorDefinition: "Users active in both the previous and current period.",
+    denominatorDefinition: "Users active in the previous period.",
+    populationDefinition: "Users who were active at least once in the previous period.",
+    aggregation: "RATIO",
+    timeGrain: "MONTH",
+    unit: "percent",
+  },
+  {
+    id: "conversion_rate",
+    category: "CONVERSION",
+    name: "Trial-to-paid conversion",
+    keySuggestion: "trial_to_paid_rate",
+    definition: "Share of trials started in the period that convert to a paid plan (×100).",
+    numeratorDefinition: "Trials started in the period that converted to paid.",
+    denominatorDefinition: "Trials started in the period.",
+    populationDefinition: "Self-serve trials excluding staff/test accounts.",
+    aggregation: "RATIO",
+    timeGrain: "MONTH",
+    unit: "percent",
+  },
+  {
+    id: "revenue_mrr",
+    category: "REVENUE",
+    name: "Monthly recurring revenue",
+    keySuggestion: "mrr",
+    definition: "Sum of active subscription revenue recognized in the period.",
+    populationDefinition: "Active paid subscriptions at period end.",
+    aggregation: "SUM",
+    timeGrain: "MONTH",
+    unit: "currency",
+  },
+  {
+    id: "churn_rate",
+    category: "CHURN",
+    name: "Churn rate",
+    keySuggestion: "churn_rate",
+    definition:
+      "Share of subscriptions active at period start that cancel before period end (×100).",
+    numeratorDefinition: "Subscriptions cancelled during the period.",
+    denominatorDefinition: "Subscriptions active at period start.",
+    populationDefinition: "Paid subscriptions active at period start.",
+    aggregation: "RATIO",
+    timeGrain: "MONTH",
+    unit: "percent",
+  },
+  {
+    id: "feature_adoption",
+    category: "FEATURE_ADOPTION",
+    name: "Feature adoption rate",
+    keySuggestion: "feature_adoption_rate",
+    definition:
+      "Share of eligible workspaces using the feature at least once in the period (×100).",
+    numeratorDefinition: "Eligible workspaces using the feature in the period.",
+    denominatorDefinition: "Workspaces eligible for the feature in the period.",
+    populationDefinition: "Workspaces on plans that include the feature.",
+    aggregation: "RATIO",
+    timeGrain: "WEEK",
+    unit: "percent",
+  },
+  {
+    id: "satisfaction_score",
+    category: "SATISFACTION",
+    name: "Satisfaction score",
+    keySuggestion: "satisfaction_score",
+    definition: "Average satisfaction survey score collected in the period.",
+    populationDefinition: "Survey respondents in the period; excludes staff responses.",
+    aggregation: "AVERAGE",
+    timeGrain: "MONTH",
+    unit: "score",
+  },
+  {
+    id: "operational_error_rate",
+    category: "OPERATIONAL",
+    name: "Error rate",
+    keySuggestion: "error_rate",
+    definition: "Share of requests returning a 5xx error in the period (×100).",
+    numeratorDefinition: "Requests returning a 5xx response.",
+    denominatorDefinition: "All requests received in the period.",
+    populationDefinition: "Production API requests excluding health checks.",
+    aggregation: "RATIO",
+    timeGrain: "DAY",
+    unit: "percent",
+  },
+];
+
+/** Instantiate a template into a create-metric input (estimates only — review before saving). */
+export function instantiateMetricTemplate(templateId: string): CreateMetricInput | null {
+  const template = METRIC_TEMPLATES.find((t) => t.id === templateId);
+  if (!template) return null;
+  const parsed = createMetricInputSchema.safeParse({
+    key: template.keySuggestion,
+    name: template.name,
+    definition: template.definition,
+    category: template.category,
+    numeratorDefinition: template.numeratorDefinition,
+    denominatorDefinition: template.denominatorDefinition,
+    populationDefinition: template.populationDefinition,
+    aggregation: template.aggregation,
+    timeGrain: template.timeGrain ?? "DAY",
+    unit: template.unit,
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+export interface MetricDefinitionShape {
+  definition: string;
+  category: MetricCategory | null;
+  numeratorDefinition: string | null;
+  denominatorDefinition: string | null;
+  aggregation: MetricAggregation | null;
+  timezone: string | null;
+  populationDefinition: string | null;
+  unit: string | null;
+}
+
+export interface MetricDefinitionCompleteness {
+  score: number;
+  complete: boolean;
+  missing: string[];
+  warnings: string[];
+}
+
+/**
+ * Pure completeness evaluation (3.14.4 acceptance: same definition
+ * ⇒ same report; feeds the deterministic calculation gate in 3.14.8).
+ */
+export function evaluateMetricDefinitionCompleteness(
+  shape: MetricDefinitionShape,
+): MetricDefinitionCompleteness {
+  const checks: Array<[string, boolean]> = [
+    ["definition", shape.definition.trim().length >= 10],
+    ["category", shape.category !== null],
+    ["aggregation", shape.aggregation !== null],
+    [
+      "calculation",
+      shape.aggregation === "RATIO"
+        ? Boolean(shape.numeratorDefinition?.trim()) && Boolean(shape.denominatorDefinition?.trim())
+        : shape.definition.trim().length >= 10,
+    ],
+    ["population", Boolean(shape.populationDefinition?.trim())],
+    ["timezone", Boolean(shape.timezone?.trim())],
+    ["unit", Boolean(shape.unit?.trim())],
+  ];
+  const missing = checks.filter(([, ok]) => !ok).map(([name]) => name);
+  const warnings: string[] = [];
+  if (shape.aggregation === "RATIO") {
+    if (!shape.numeratorDefinition?.trim())
+      warnings.push("RATIO metric has no numerator definition.");
+    if (!shape.denominatorDefinition?.trim())
+      warnings.push("RATIO metric has no denominator definition.");
+  } else if (shape.aggregation && shape.denominatorDefinition?.trim()) {
+    warnings.push("Denominator definition is set but aggregation is not RATIO.");
+  }
+  if (shape.aggregation === "PCT_CHANGE") {
+    warnings.push("PCT_CHANGE compares against the previous period by construction.");
+  }
+  return {
+    score: Math.round((100 * (checks.length - missing.length)) / checks.length),
+    complete: missing.length === 0,
+    missing,
+    warnings,
+  };
+}
+
+/** Depth-first cycle search over a metric dependency graph; returns the cycle path or null. */
+export function findMetricDependencyCycle(
+  edges: Array<{ id: string; dependsOnMetricIds: string[] }>,
+): string[] | null {
+  const graph = new Map(edges.map((e) => [e.id, e.dependsOnMetricIds]));
+  const state = new Map<string, "visiting" | "done">();
+  const stack: string[] = [];
+  const visit = (id: string): string[] | null => {
+    state.set(id, "visiting");
+    stack.push(id);
+    for (const dep of graph.get(id) ?? []) {
+      if (!graph.has(dep)) continue;
+      if (state.get(dep) === "visiting") {
+        return [...stack.slice(stack.indexOf(dep)), dep];
+      }
+      if (!state.has(dep)) {
+        const found = visit(dep);
+        if (found) return found;
+      }
+    }
+    stack.pop();
+    state.set(id, "done");
+    return null;
+  };
+  for (const edge of edges) {
+    if (!state.has(edge.id)) {
+      const found = visit(edge.id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export const metricDefinitionReportSchema = z
+  .object({
+    metricId: idSchema,
+    score: z.number().int().min(0).max(100),
+    complete: z.boolean(),
+    missing: z.array(z.string().max(64)),
+    warnings: z.array(z.string().max(300)),
+    unknownDependencyIds: z.array(idSchema),
+    dependencyCycle: z.array(idSchema).nullable(),
+  })
+  .strict();
+export type MetricDefinitionReport = z.infer<typeof metricDefinitionReportSchema>;
+
+// ── Data import (3.14.5): pure CSV/JSON measurement parser ──────
+
+export const IMPORT_SCHEMA_VERSION = 1;
+export const MAX_IMPORT_ROWS = 10_000;
+export const MAX_IMPORT_CONTENT_CHARS = 1_000_000;
+
+export interface RawImportRow {
+  periodStart: string;
+  periodEnd?: string;
+  value: number;
+  numerator?: number;
+  denominator?: number;
+  dimensions: Record<string, string>;
+}
+
+export interface ImportRowRejection {
+  row: number;
+  reason: string;
+}
+
+export interface ImportParseResult {
+  accepted: RawImportRow[];
+  rejected: ImportRowRejection[];
+  rowCount: number;
+}
+
+function normalizeImportRow(
+  raw: {
+    periodStart?: unknown;
+    periodEnd?: unknown;
+    value?: unknown;
+    numerator?: unknown;
+    denominator?: unknown;
+    dimensions?: Record<string, unknown>;
+  },
+  rowNumber: number,
+  rejected: ImportRowRejection[],
+): RawImportRow | null {
+  const reject = (reason: string): null => {
+    rejected.push({ row: rowNumber, reason });
+    return null;
+  };
+  const startRaw = raw.periodStart;
+  if (typeof startRaw !== "string" || startRaw.trim() === "") {
+    return reject("Missing period_start timestamp.");
+  }
+  const start = new Date(startRaw.trim());
+  if (Number.isNaN(start.getTime())) {
+    return reject(`Invalid period_start timestamp: ${startRaw}.`);
+  }
+  let end: Date | undefined;
+  if (raw.periodEnd !== undefined && raw.periodEnd !== null && raw.periodEnd !== "") {
+    if (typeof raw.periodEnd !== "string")
+      return reject("period_end must be an ISO timestamp string.");
+    end = new Date(raw.periodEnd.trim());
+    if (Number.isNaN(end.getTime()))
+      return reject(`Invalid period_end timestamp: ${raw.periodEnd}.`);
+    if (end <= start) return reject("period_end must be after period_start.");
+  }
+  const value = typeof raw.value === "number" ? raw.value : Number(raw.value);
+  if (raw.value === undefined || raw.value === "" || !Number.isFinite(value)) {
+    return reject("value must be a finite number.");
+  }
+  const optionalNumber = (v: unknown, _name: string): number | undefined | "invalid" => {
+    if (v === undefined || v === null || v === "") return undefined;
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) ? n : "invalid";
+  };
+  const numerator = optionalNumber(raw.numerator, "numerator");
+  if (numerator === "invalid") return reject("numerator must be a finite number.");
+  const denominator = optionalNumber(raw.denominator, "denominator");
+  if (denominator === "invalid") return reject("denominator must be a finite number.");
+
+  const dimensions: Record<string, string> = {};
+  for (const [key, dimValue] of Object.entries(raw.dimensions ?? {})) {
+    if (dimValue === undefined || dimValue === null || dimValue === "") continue;
+    if (
+      typeof dimValue !== "string" &&
+      typeof dimValue !== "number" &&
+      typeof dimValue !== "boolean"
+    ) {
+      return reject(`Dimension "${key}" must be a scalar value.`);
+    }
+    dimensions[key] = String(dimValue);
+  }
+  if (Object.keys(dimensions).length > 8) {
+    return reject("At most 8 dimensions allowed per row.");
+  }
+  for (const [key, dimValue] of Object.entries(dimensions)) {
+    if (dimValue.length > 200) return reject(`Dimension "${key}" exceeds 200 characters.`);
+  }
+
+  return {
+    periodStart: start.toISOString(),
+    ...(end ? { periodEnd: end.toISOString() } : {}),
+    value,
+    ...(numerator !== undefined ? { numerator } : {}),
+    ...(denominator !== undefined ? { denominator } : {}),
+    dimensions,
+  };
+}
+
+function dedupeImportRows(
+  accepted: Array<{ row: RawImportRow; rowNumber: number }>,
+  rejected: ImportRowRejection[],
+): RawImportRow[] {
+  const seen = new Set<string>();
+  const kept: RawImportRow[] = [];
+  for (const { row, rowNumber } of accepted) {
+    const dims = Object.entries(row.dimensions)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(",");
+    const key = `${row.periodStart}|${row.periodEnd ?? ""}|${dims}`;
+    if (seen.has(key)) {
+      rejected.push({ row: rowNumber, reason: "Duplicate row (same period and dimensions)." });
+    } else {
+      seen.add(key);
+      kept.push(row);
+    }
+  }
+  return kept;
+}
+
+/**
+ * Pure CSV parser: header row required with `period_start` and
+ * `value` columns; optional `period_end`, `numerator`,
+ * `denominator`; any `dim_<name>` column becomes a dimension.
+ * Quoted commas inside cells are not supported (documented
+ * limitation — use JSON for values containing commas).
+ */
+export function parseMeasurementCsv(content: string): ImportParseResult {
+  const rejected: ImportRowRejection[] = [];
+  const lines = content.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length === 0) {
+    return { accepted: [], rejected: [{ row: 0, reason: "Empty CSV content." }], rowCount: 0 };
+  }
+  const header = lines[0]!.split(",").map((h) => h.trim().toLowerCase());
+  const required = ["period_start", "value"];
+  for (const column of required) {
+    if (!header.includes(column)) {
+      return {
+        accepted: [],
+        rejected: [{ row: 1, reason: `Missing required column: ${column}.` }],
+        rowCount: Math.max(0, lines.length - 1),
+      };
+    }
+  }
+  const dataLines = lines.slice(1);
+  if (dataLines.length > MAX_IMPORT_ROWS) {
+    rejected.push({ row: 0, reason: `Import exceeds maximum of ${MAX_IMPORT_ROWS} rows.` });
+  }
+  const accepted: Array<{ row: RawImportRow; rowNumber: number }> = [];
+  dataLines.slice(0, MAX_IMPORT_ROWS).forEach((line, index) => {
+    const rowNumber = index + 2;
+    const cells = line.split(",");
+    const get = (name: string): string | undefined => {
+      const i = header.indexOf(name);
+      return i >= 0 ? cells[i]?.trim() : undefined;
+    };
+    const dimensions: Record<string, unknown> = {};
+    header.forEach((name, i) => {
+      if (name.startsWith("dim_") && name.length > 4) {
+        dimensions[name.slice(4)] = cells[i]?.trim();
+      }
+    });
+    const normalized = normalizeImportRow(
+      {
+        periodStart: get("period_start"),
+        periodEnd: get("period_end"),
+        value: get("value"),
+        numerator: get("numerator"),
+        denominator: get("denominator"),
+        dimensions,
+      },
+      rowNumber,
+      rejected,
+    );
+    if (normalized) accepted.push({ row: normalized, rowNumber });
+  });
+  return {
+    accepted: dedupeImportRows(accepted, rejected),
+    rejected,
+    rowCount: dataLines.length,
+  };
+}
+
+/** Pure JSON parser: array of row objects (snake_case or camelCase keys). */
+export function parseMeasurementJson(content: string): ImportParseResult {
+  const rejected: ImportRowRejection[] = [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch (err) {
+    return {
+      accepted: [],
+      rejected: [
+        { row: 0, reason: `Invalid JSON: ${err instanceof Error ? err.message : "parse error"}.` },
+      ],
+      rowCount: 0,
+    };
+  }
+  if (!Array.isArray(parsed)) {
+    return {
+      accepted: [],
+      rejected: [{ row: 0, reason: "JSON content must be an array of rows." }],
+      rowCount: 0,
+    };
+  }
+  if (parsed.length > MAX_IMPORT_ROWS) {
+    rejected.push({ row: 0, reason: `Import exceeds maximum of ${MAX_IMPORT_ROWS} rows.` });
+  }
+  const accepted: Array<{ row: RawImportRow; rowNumber: number }> = [];
+  parsed.slice(0, MAX_IMPORT_ROWS).forEach((item, index) => {
+    const rowNumber = index + 1;
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      rejected.push({ row: rowNumber, reason: "Row must be an object." });
+      return;
+    }
+    const record = item as Record<string, unknown>;
+    const dimensionsRaw = record.dimensions;
+    const dimensions: Record<string, unknown> =
+      dimensionsRaw && typeof dimensionsRaw === "object" && !Array.isArray(dimensionsRaw)
+        ? (dimensionsRaw as Record<string, unknown>)
+        : {};
+    const normalized = normalizeImportRow(
+      {
+        periodStart: record.period_start ?? record.periodStart,
+        periodEnd: record.period_end ?? record.periodEnd,
+        value: record.value,
+        numerator: record.numerator,
+        denominator: record.denominator,
+        dimensions,
+      },
+      rowNumber,
+      rejected,
+    );
+    if (normalized) accepted.push({ row: normalized, rowNumber });
+  });
+  return { accepted: dedupeImportRows(accepted, rejected), rejected, rowCount: parsed.length };
+}
+
+export const importMeasurementsInputSchema = z
+  .object({
+    format: z.enum(["CSV", "JSON"]),
+    content: z.string().max(MAX_IMPORT_CONTENT_CHARS),
+    dataSourceId: idSchema.optional(),
+    dryRun: z.boolean().default(false),
+  })
+  .strict();
+export type ImportMeasurementsInput = z.infer<typeof importMeasurementsInputSchema>;
+
+export const importRowRejectionSchema = z
+  .object({
+    row: z.number().int().min(0),
+    reason: z.string().max(500),
+  })
+  .strict();
+export type ImportRowRejectionDto = z.infer<typeof importRowRejectionSchema>;
+
+export const measurementImportResultSchema = z
+  .object({
+    importId: idSchema,
+    format: z.enum(["CSV", "JSON"]),
+    status: dataImportStatusSchema,
+    rowCount: z.number().int().min(0),
+    acceptedCount: z.number().int().min(0),
+    rejectedCount: z.number().int().min(0),
+    rejections: z.array(importRowRejectionSchema).max(100),
+    contentHash: z.string().max(128),
+    schemaVersion: z.number().int().min(1),
+    dryRun: z.boolean(),
+  })
+  .strict();
+export type MeasurementImportResult = z.infer<typeof measurementImportResultSchema>;
+
+// ── Connector framework (3.14.6) ────────────────────────────────
+
+export const analyticsConnectionStatusSchema = z.enum([
+  "HEALTHY",
+  "UNCONFIGURED",
+  "UNAUTHORIZED",
+  "RATE_LIMITED",
+  "UNREACHABLE",
+]);
+export type AnalyticsConnectionStatus = z.infer<typeof analyticsConnectionStatusSchema>;
+
+export const connectorCapabilitiesSchema = z
+  .object({
+    kind: analyticsDataSourceKindSchema,
+    supportsSync: z.boolean(),
+    supportsDiscovery: z.boolean(),
+    supportsIncremental: z.boolean(),
+  })
+  .strict();
+export type ConnectorCapabilities = z.infer<typeof connectorCapabilitiesSchema>;
+
+export const datasetDescriptorSchema = z
+  .object({
+    id: shortText(64),
+    name: shortText(200),
+    description: longText.nullable(),
+  })
+  .strict();
+export type DatasetDescriptor = z.infer<typeof datasetDescriptorSchema>;
+
+export const connectionValidationDtoSchema = z
+  .object({
+    dataSourceId: idSchema,
+    kind: analyticsDataSourceKindSchema,
+    status: analyticsConnectionStatusSchema,
+    message: z.string().max(500).nullable(),
+    checkedAt: timestampSchema,
+  })
+  .strict();
+export type ConnectionValidationDto = z.infer<typeof connectionValidationDtoSchema>;
+
+export const syncMeasurementsInputSchema = z
+  .object({
+    dataSourceId: idSchema,
+    datasetId: shortText(64).default("events"),
+    from: timestampSchema,
+    to: timestampSchema,
+  })
+  .strict()
+  .refine((v) => new Date(v.to).getTime() > new Date(v.from).getTime(), {
+    message: "to must be after from",
+    path: ["to"],
+  });
+export type SyncMeasurementsInput = z.infer<typeof syncMeasurementsInputSchema>;
+
+export const syncResultDtoSchema = z
+  .object({
+    importId: idSchema,
+    dataSourceId: idSchema,
+    fetchedCount: z.number().int().min(0),
+    insertedCount: z.number().int().min(0),
+    skippedCount: z.number().int().min(0),
+    cursor: z.string().max(500).nullable(),
+    lastSyncAt: timestampSchema.nullable(),
+  })
+  .strict();
+export type SyncResultDto = z.infer<typeof syncResultDtoSchema>;
+
+// ── Data quality (3.14.7): period math + pure evaluator ─────────
+
+/** Floor a date to its UTC period start for the grain. */
+export function periodStartOf(date: Date, grain: MetricTimeGrain): Date {
+  const d = new Date(date);
+  d.setUTCMinutes(0, 0, 0);
+  switch (grain) {
+    case "HOUR":
+      break;
+    case "DAY":
+      d.setUTCHours(0);
+      break;
+    case "WEEK": {
+      d.setUTCHours(0);
+      const sinceMonday = (d.getUTCDay() + 6) % 7;
+      d.setUTCDate(d.getUTCDate() - sinceMonday);
+      break;
+    }
+    case "MONTH":
+      d.setUTCHours(0);
+      d.setUTCDate(1);
+      break;
+    case "QUARTER":
+      d.setUTCHours(0);
+      d.setUTCDate(1);
+      d.setUTCMonth(Math.floor(d.getUTCMonth() / 3) * 3);
+      break;
+  }
+  return d;
+}
+
+/** Advance a period-start date by n grains (input should be period-aligned). */
+export function addGrainPeriods(date: Date, grain: MetricTimeGrain, count: number): Date {
+  const d = new Date(date);
+  switch (grain) {
+    case "HOUR":
+      d.setUTCHours(d.getUTCHours() + count);
+      break;
+    case "DAY":
+      d.setUTCDate(d.getUTCDate() + count);
+      break;
+    case "WEEK":
+      d.setUTCDate(d.getUTCDate() + 7 * count);
+      break;
+    case "MONTH":
+      d.setUTCMonth(d.getUTCMonth() + count);
+      break;
+    case "QUARTER":
+      d.setUTCMonth(d.getUTCMonth() + 3 * count);
+      break;
+  }
+  return d;
+}
+
+/** Whole periods between two period-aligned dates (b - a). */
+export function grainPeriodsBetween(a: Date, b: Date, grain: MetricTimeGrain): number {
+  switch (grain) {
+    case "HOUR":
+      return Math.round((b.getTime() - a.getTime()) / 3_600_000);
+    case "DAY":
+      return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+    case "WEEK":
+      return Math.round((b.getTime() - a.getTime()) / (7 * 86_400_000));
+    case "MONTH":
+      return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
+    case "QUARTER":
+      return Math.round(
+        ((b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth())) / 3,
+      );
+  }
+}
+
+export interface QualityMeasurementShape {
+  periodStart: string;
+  periodEnd: string;
+  value: number;
+  dimensions: Record<string, string>;
+}
+
+export const metricQualityReportSchema = z
+  .object({
+    metricId: idSchema,
+    status: z.enum(["OK", "WARNINGS", "EMPTY"]),
+    score: z.number().int().min(0).max(100),
+    totalMeasurements: z.number().int().min(0),
+    expectedPeriods: z.number().int().min(0),
+    presentPeriods: z.number().int().min(0),
+    missingPeriodStarts: z.array(timestampSchema),
+    largestGapPeriods: z.number().int().min(0),
+    duplicateGroups: z.number().int().min(0),
+    duplicateRows: z.number().int().min(0),
+    invalidValueCount: z.number().int().min(0),
+    freshness: z.enum(["FRESH", "STALE", "EMPTY"]),
+    agePeriods: z.number().int().min(0).nullable(),
+    earliestPeriodStart: timestampSchema.nullable(),
+    latestPeriodEnd: timestampSchema.nullable(),
+    checkedAt: timestampSchema,
+  })
+  .strict();
+export type MetricQualityReport = z.infer<typeof metricQualityReportSchema>;
+
+export const metricQualityQuerySchema = z
+  .object({
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+  })
+  .strict();
+export type MetricQualityQuery = z.infer<typeof metricQualityQuerySchema>;
+
+// ── Calculation engine (3.14.8): pure deterministic aggregates ──
+
+export const CALCULATION_ENGINE_VERSION = 1;
+
+export interface CalcMeasurementShape {
+  periodStart: string;
+  periodEnd: string;
+  value: number;
+  numerator?: number | null;
+  denominator?: number | null;
+  dimensions: Record<string, string>;
+}
+
+export interface CalcOptions {
+  aggregation: MetricAggregation;
+  missingDataBehavior: MetricMissingData;
+}
+
+export interface MetricCalculation {
+  value: number | null;
+  rowCount: number;
+  excludedCount: number;
+  zeroDenominator: boolean;
+  aggregation: MetricAggregation;
+  calculationVersion: number;
+}
+
+function round10(n: number): number {
+  const rounded = Math.round(n * 1e10) / 1e10;
+  return rounded === 0 ? 0 : rounded;
+}
+
+function finiteRows(rows: CalcMeasurementShape[]): {
+  valid: CalcMeasurementShape[];
+  excludedCount: number;
+} {
+  const valid = rows.filter((r) => Number.isFinite(r.value));
+  return { valid, excludedCount: rows.length - valid.length };
+}
+
+/**
+ * Deterministic single-value calculation. Policies:
+ * - SUM/COUNT of an empty set are 0; AVERAGE/MIN/MAX/LAST/RATIO/
+ *   PCT_CHANGE of an empty set are null.
+ * - RATIO prefers explicit numerator/denominator columns
+ *   (Σnum/Σden; zero denominator ⇒ null + zeroDenominator).
+ *   With no denominator data at all it averages stored values
+ *   (metrics that persist precomputed ratios).
+ * - PCT_CHANGE compares the last two period totals.
+ * - Non-finite values are excluded and counted.
+ * Results are rounded to 10 decimal places for reproducibility.
+ */
+export function calculateMetricValue(
+  options: CalcOptions,
+  rows: CalcMeasurementShape[],
+): MetricCalculation {
+  const { valid, excludedCount } = finiteRows(rows);
+  const base = {
+    rowCount: valid.length,
+    excludedCount,
+    zeroDenominator: false,
+    aggregation: options.aggregation,
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+  };
+  const done = (
+    value: number | null,
+    extra: Partial<MetricCalculation> = {},
+  ): MetricCalculation => ({
+    ...base,
+    value: value === null ? null : round10(value),
+    ...extra,
+  });
+
+  switch (options.aggregation) {
+    case "SUM":
+      return done(valid.reduce((sum, r) => sum + r.value, 0));
+    case "COUNT":
+      return done(valid.length);
+    case "AVERAGE":
+      return done(valid.length ? valid.reduce((s, r) => s + r.value, 0) / valid.length : null);
+    case "MIN":
+      return done(valid.length ? Math.min(...valid.map((r) => r.value)) : null);
+    case "MAX":
+      return done(valid.length ? Math.max(...valid.map((r) => r.value)) : null);
+    case "LAST": {
+      if (!valid.length) return done(null);
+      const sorted = [...valid].sort(
+        (a, b) => a.periodStart.localeCompare(b.periodStart) || a.value - b.value,
+      );
+      return done(sorted[sorted.length - 1]!.value);
+    }
+    case "RATIO": {
+      const withDenominator = valid.filter(
+        (r) =>
+          r.denominator !== null && r.denominator !== undefined && Number.isFinite(r.denominator),
+      );
+      if (withDenominator.length === 0) {
+        return done(valid.length ? valid.reduce((s, r) => s + r.value, 0) / valid.length : null);
+      }
+      const numSum = withDenominator.reduce(
+        (s, r) =>
+          s +
+          (r.numerator !== null && r.numerator !== undefined && Number.isFinite(r.numerator)
+            ? r.numerator
+            : 0),
+        0,
+      );
+      const denSum = withDenominator.reduce((s, r) => s + (r.denominator as number), 0);
+      if (denSum === 0) return done(null, { zeroDenominator: true });
+      return done(numSum / denSum);
+    }
+    case "PCT_CHANGE": {
+      if (valid.length < 2) return done(null);
+      const byPeriod = new Map<string, number>();
+      for (const r of valid) {
+        byPeriod.set(r.periodStart, (byPeriod.get(r.periodStart) ?? 0) + r.value);
+      }
+      const totals = [...byPeriod.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([, v]) => v);
+      const prev = totals[totals.length - 2]!;
+      const last = totals[totals.length - 1]!;
+      if (prev === 0) return done(null, { zeroDenominator: true });
+      return done((last - prev) / Math.abs(prev));
+    }
+  }
+}
+
+export interface MetricSeriesPoint {
+  periodStart: string;
+  periodEnd: string;
+  value: number | null;
+  rowCount: number;
+}
+
+/**
+ * Per-period series: bucket rows by grain-aligned period start,
+ * aggregate each bucket with the metric aggregation, then apply
+ * the missing-data policy to gaps between first and last period.
+ */
+export function calculateMetricSeries(
+  options: CalcOptions & { timeGrain: MetricTimeGrain },
+  rows: CalcMeasurementShape[],
+): MetricSeriesPoint[] {
+  const { valid } = finiteRows(rows);
+  if (!valid.length) return [];
+  const buckets = new Map<string, CalcMeasurementShape[]>();
+  for (const r of valid) {
+    const key = periodStartOf(new Date(r.periodStart), options.timeGrain).toISOString();
+    const list = buckets.get(key) ?? [];
+    list.push(r);
+    buckets.set(key, list);
+  }
+  const starts = [...buckets.keys()].sort();
+  const first = new Date(starts[0]!);
+  const last = new Date(starts[starts.length - 1]!);
+
+  const points: MetricSeriesPoint[] = [];
+  let carried: number | null = null;
+  for (
+    let cursor = new Date(first);
+    cursor <= last;
+    cursor = addGrainPeriods(cursor, options.timeGrain, 1)
+  ) {
+    const iso = cursor.toISOString();
+    const bucketRows = buckets.get(iso);
+    if (bucketRows) {
+      const value = calculateMetricValue(options, bucketRows).value;
+      carried = value;
+      points.push({
+        periodStart: iso,
+        periodEnd: addGrainPeriods(cursor, options.timeGrain, 1).toISOString(),
+        value,
+        rowCount: bucketRows.length,
+      });
+    } else if (options.missingDataBehavior === "EXCLUDE") {
+      // Gap excluded from the series entirely (policy: EXCLUDE).
+    } else {
+      const value =
+        options.missingDataBehavior === "ZERO"
+          ? 0
+          : options.missingDataBehavior === "CARRY_FORWARD"
+            ? carried
+            : null;
+      points.push({
+        periodStart: iso,
+        periodEnd: addGrainPeriods(cursor, options.timeGrain, 1).toISOString(),
+        value,
+        rowCount: 0,
+      });
+    }
+    if (points.length > 10_000) break;
+  }
+  return points;
+}
+
+/** Trailing rolling average over non-null point values. */
+export function calculateRollingAverage(
+  points: MetricSeriesPoint[],
+  windowPeriods: number,
+): Array<MetricSeriesPoint & { rollingValue: number | null }> {
+  const window = Math.max(1, Math.floor(windowPeriods));
+  return points.map((point, index) => {
+    const slice = points.slice(Math.max(0, index - window + 1), index + 1);
+    const values = slice.map((p) => p.value).filter((v): v is number => v !== null);
+    return {
+      ...point,
+      rollingValue: values.length
+        ? round10(values.reduce((s, v) => s + v, 0) / values.length)
+        : null,
+    };
+  });
+}
+
+export const metricCalculationResultSchema = z
+  .object({
+    metricId: idSchema,
+    value: z.number().finite().nullable(),
+    rowCount: z.number().int().min(0),
+    excludedCount: z.number().int().min(0),
+    zeroDenominator: z.boolean(),
+    aggregation: metricAggregationSchema,
+    calculationVersion: z.number().int().min(1),
+  })
+  .strict();
+export type MetricCalculationResult = z.infer<typeof metricCalculationResultSchema>;
+
+export const metricSeriesPointSchema = z
+  .object({
+    periodStart: timestampSchema,
+    periodEnd: timestampSchema,
+    value: z.number().finite().nullable(),
+    rowCount: z.number().int().min(0),
+  })
+  .strict();
+export type MetricSeriesPointDto = z.infer<typeof metricSeriesPointSchema>;
+
+export const metricSeriesResultSchema = z
+  .object({
+    metricId: idSchema,
+    aggregation: metricAggregationSchema,
+    timeGrain: metricTimeGrainSchema,
+    calculationVersion: z.number().int().min(1),
+    points: z.array(metricSeriesPointSchema),
+    rowCount: z.number().int().min(0),
+    excludedCount: z.number().int().min(0),
+  })
+  .strict();
+export type MetricSeriesResult = z.infer<typeof metricSeriesResultSchema>;
+
+export const metricSeriesQuerySchema = z
+  .object({
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+  })
+  .strict()
+  .refine((v) => !v.from || !v.to || new Date(v.to).getTime() >= new Date(v.from).getTime(), {
+    message: "to must not be before from",
+    path: ["to"],
+  });
+export type MetricSeriesQuery = z.infer<typeof metricSeriesQuerySchema>;
+
+// ── Query engine (3.14.9): typed specs + pure executor ──────────
+
+export const MAX_QUERY_SEGMENTS = 50;
+
+export const metricQueryFilterSchema = z
+  .object({
+    dimension: metricKeySchema,
+    values: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+  })
+  .strict();
+export type MetricQueryFilter = z.infer<typeof metricQueryFilterSchema>;
+
+export const metricQuerySpecSchema = z
+  .object({
+    metricId: idSchema,
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+    groupBy: metricTimeGrainSchema.optional(),
+    segmentBy: metricKeySchema.optional(),
+    filters: z.array(metricQueryFilterSchema).max(8).optional(),
+    compareWithPreviousPeriod: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => !v.from || !v.to || new Date(v.to).getTime() >= new Date(v.from).getTime(), {
+    message: "to must not be before from",
+    path: ["to"],
+  });
+export type MetricQuerySpec = z.infer<typeof metricQuerySpecSchema>;
+
+/** Validate an untyped saved-analysis spec as a metric query (allowlist via strict schema). */
+export function validateMetricQuerySpec(
+  spec: unknown,
+): { success: true; data: MetricQuerySpec } | { success: false; issues: string[] } {
+  const parsed = metricQuerySpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
+
+export const metricQuerySegmentResultSchema = z
+  .object({
+    segment: z.string().max(200).nullable(),
+    points: z.array(metricSeriesPointSchema),
+    previousPoints: z.array(metricSeriesPointSchema).nullable(),
+    rowCount: z.number().int().min(0),
+  })
+  .strict();
+export type MetricQuerySegmentResult = z.infer<typeof metricQuerySegmentResultSchema>;
+
+export const metricQueryResultSchema = z
+  .object({
+    metricId: idSchema,
+    aggregation: metricAggregationSchema,
+    timeGrain: metricTimeGrainSchema,
+    calculationVersion: z.number().int().min(1),
+    segments: z.array(metricQuerySegmentResultSchema),
+    rowCount: z.number().int().min(0),
+  })
+  .strict();
+export type MetricQueryResult = z.infer<typeof metricQueryResultSchema>;
+
+export interface MetricQueryTarget {
+  aggregation: MetricAggregation;
+  missingDataBehavior: MetricMissingData;
+  timeGrain: MetricTimeGrain;
+}
+
+/**
+ * Pure typed query execution (3.14.9 security architecture: no
+ * SQL — strict allowlisted spec executed in-process over
+ * authorized rows). Segmentation groups by a dimension value
+ * (capped at MAX_QUERY_SEGMENTS with an "(other)" lump),
+ * filters keep rows whose dimension ∈ values, and period
+ * comparison re-runs the preceding equal-length window.
+ */
+export function executeMetricQuery(
+  target: MetricQueryTarget,
+  rows: CalcMeasurementShape[],
+  spec: MetricQuerySpec,
+): MetricQueryResult {
+  const grain = spec.groupBy ?? target.timeGrain;
+  const fromMs = spec.from ? new Date(spec.from).getTime() : null;
+  const toMs = spec.to ? new Date(spec.to).getTime() : null;
+
+  const applyFilters = (list: CalcMeasurementShape[]): CalcMeasurementShape[] => {
+    if (!spec.filters?.length) return list;
+    return list.filter((r) =>
+      spec.filters!.every((f) => f.values.includes(r.dimensions[f.dimension] ?? "")),
+    );
+  };
+  const inWindow = (r: CalcMeasurementShape, lo: number | null, hi: number | null): boolean => {
+    const t = new Date(r.periodStart).getTime();
+    return (lo === null || t >= lo) && (hi === null || t <= hi);
+  };
+
+  const filtered = applyFilters(rows);
+  const current = filtered.filter((r) => inWindow(r, fromMs, toMs));
+  const compare = Boolean(spec.compareWithPreviousPeriod && fromMs !== null && toMs !== null);
+  const prevRows = compare
+    ? filtered.filter((r) => {
+        const t = new Date(r.periodStart).getTime();
+        const len = toMs! - fromMs!;
+        return t >= fromMs! - len && t < fromMs!;
+      })
+    : [];
+
+  const segmentOf = (r: CalcMeasurementShape): string | null =>
+    spec.segmentBy ? (r.dimensions[spec.segmentBy] ?? null) : null;
+
+  const groups = new Map<string, CalcMeasurementShape[]>();
+  const labelOf = new Map<string, string | null>();
+  for (const r of current) {
+    const seg = segmentOf(r);
+    const key = seg ?? "";
+    labelOf.set(key, seg);
+    const list = groups.get(key) ?? [];
+    list.push(r);
+    groups.set(key, list);
+  }
+
+  const sortedKeys = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  const keptKeys = sortedKeys.slice(0, MAX_QUERY_SEGMENTS - 1);
+  const lumpedKeys = sortedKeys.slice(MAX_QUERY_SEGMENTS - 1);
+  const hasLump = lumpedKeys.length > 0 && spec.segmentBy !== undefined;
+
+  const seriesFor = (list: CalcMeasurementShape[]) =>
+    calculateMetricSeries(
+      {
+        aggregation: target.aggregation,
+        missingDataBehavior: target.missingDataBehavior,
+        timeGrain: grain,
+      },
+      list,
+    );
+
+  const segments: MetricQuerySegmentResult[] = keptKeys.map((key) => {
+    const segRows = groups.get(key)!;
+    const seg = labelOf.get(key) ?? null;
+    const prevForSeg = compare ? prevRows.filter((r) => segmentOf(r) === seg) : [];
+    return {
+      segment: seg,
+      points: seriesFor(segRows),
+      previousPoints: compare ? seriesFor(prevForSeg) : null,
+      rowCount: segRows.length,
+    };
+  });
+
+  if (hasLump) {
+    const lumpRows = lumpedKeys.flatMap((k) => groups.get(k)!);
+    const lumpSegs = new Set(lumpedKeys.map((k) => labelOf.get(k) ?? null));
+    const prevForLump = compare ? prevRows.filter((r) => lumpSegs.has(segmentOf(r))) : [];
+    segments.push({
+      segment: "(other)",
+      points: seriesFor(lumpRows),
+      previousPoints: compare ? seriesFor(prevForLump) : null,
+      rowCount: lumpRows.length,
+    });
+  } else if (lumpedKeys.length > 0) {
+    // No segmentation but >49 groups cannot happen (single "" group).
+  }
+
+  return {
+    metricId: spec.metricId,
+    aggregation: target.aggregation,
+    timeGrain: grain,
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+    segments,
+    rowCount: current.length,
+  };
+}
+
+/**
+ * Pure data-quality evaluation (deterministic for a given dataset
+ * and `now`). Score = coverage (60% weight) + freshness (40 when
+ * FRESH, 10 when STALE, 0 when EMPTY) − duplicate/invalid penalties,
+ * clamped to [0, 100]. Known defects surface in downstream UI
+ * instead of silently producing convincing numbers.
+ */
+export function evaluateMetricDataQuality(input: {
+  metricId: string;
+  timeGrain: MetricTimeGrain;
+  measurements: QualityMeasurementShape[];
+  now: string;
+  window?: { from: string; to: string };
+  staleAfterPeriods?: number;
+}): MetricQualityReport {
+  const { metricId, timeGrain, measurements, window } = input;
+  const now = new Date(input.now);
+  const staleAfter = input.staleAfterPeriods ?? 2;
+  const checkedAt = now.toISOString();
+
+  const base = {
+    metricId,
+    checkedAt,
+    totalMeasurements: measurements.length,
+    expectedPeriods: 0,
+    presentPeriods: 0,
+    missingPeriodStarts: [] as string[],
+    largestGapPeriods: 0,
+    duplicateGroups: 0,
+    duplicateRows: 0,
+    invalidValueCount: 0,
+    agePeriods: null as number | null,
+    earliestPeriodStart: null as string | null,
+    latestPeriodEnd: null as string | null,
+  };
+  if (measurements.length === 0 && !window) {
+    return {
+      ...base,
+      status: "EMPTY",
+      score: 0,
+      freshness: "EMPTY",
+    };
+  }
+
+  const invalidValueCount = measurements.filter((m) => !Number.isFinite(m.value)).length;
+
+  const keyOf = (m: QualityMeasurementShape): string =>
+    `${m.periodStart}|${m.periodEnd}|${Object.entries(m.dimensions)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(",")}`;
+  const counts = new Map<string, number>();
+  for (const m of measurements) counts.set(keyOf(m), (counts.get(keyOf(m)) ?? 0) + 1);
+  let duplicateGroups = 0;
+  let duplicateRows = 0;
+  for (const count of counts.values()) {
+    if (count > 1) {
+      duplicateGroups += 1;
+      duplicateRows += count - 1;
+    }
+  }
+
+  const present = new Set(
+    measurements.map((m) => periodStartOf(new Date(m.periodStart), timeGrain).toISOString()),
+  );
+  const sorted = [...measurements].sort((a, b) => a.periodStart.localeCompare(b.periodStart));
+  const rangeStart = window
+    ? periodStartOf(new Date(window.from), timeGrain)
+    : periodStartOf(new Date(sorted[0]!.periodStart), timeGrain);
+  const rangeEnd = window
+    ? periodStartOf(new Date(window.to), timeGrain)
+    : periodStartOf(new Date(sorted[sorted.length - 1]!.periodStart), timeGrain);
+
+  const expected: Date[] = [];
+  for (
+    let cursor = new Date(rangeStart);
+    cursor <= rangeEnd;
+    cursor = addGrainPeriods(cursor, timeGrain, 1)
+  ) {
+    expected.push(new Date(cursor));
+    if (expected.length > 10_000) break;
+  }
+  const missingPeriodStarts = expected
+    .map((d) => d.toISOString())
+    .filter((iso) => !present.has(iso));
+
+  let largestGapPeriods = 0;
+  let run = 0;
+  for (const iso of expected.map((d) => d.toISOString())) {
+    if (present.has(iso)) {
+      run = 0;
+    } else {
+      run += 1;
+      largestGapPeriods = Math.max(largestGapPeriods, run);
+    }
+  }
+
+  const latestPeriodEnd = sorted.length
+    ? sorted.reduce((max, m) => (m.periodEnd > max ? m.periodEnd : max), sorted[0]!.periodEnd)
+    : null;
+  const agePeriods = latestPeriodEnd
+    ? Math.max(
+        0,
+        grainPeriodsBetween(
+          periodStartOf(new Date(latestPeriodEnd), timeGrain),
+          periodStartOf(now, timeGrain),
+          timeGrain,
+        ),
+      )
+    : null;
+  const freshness: MetricQualityReport["freshness"] =
+    measurements.length === 0
+      ? "EMPTY"
+      : agePeriods !== null && agePeriods <= staleAfter
+        ? "FRESH"
+        : "STALE";
+
+  const coverage =
+    expected.length > 0 ? (expected.length - missingPeriodStarts.length) / expected.length : 0;
+  const rawScore =
+    coverage * 60 +
+    (freshness === "FRESH" ? 40 : freshness === "STALE" ? 10 : 0) -
+    Math.min(20, duplicateRows * 5) -
+    Math.min(20, invalidValueCount * 10);
+  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+
+  const status: MetricQualityReport["status"] =
+    measurements.length === 0
+      ? "EMPTY"
+      : missingPeriodStarts.length > 0 ||
+          duplicateRows > 0 ||
+          invalidValueCount > 0 ||
+          freshness === "STALE"
+        ? "WARNINGS"
+        : "OK";
+
+  return {
+    metricId,
+    status,
+    score,
+    totalMeasurements: measurements.length,
+    expectedPeriods: expected.length,
+    presentPeriods: expected.length - missingPeriodStarts.length,
+    missingPeriodStarts,
+    largestGapPeriods,
+    duplicateGroups,
+    duplicateRows,
+    invalidValueCount,
+    freshness,
+    agePeriods,
+    earliestPeriodStart: sorted[0]?.periodStart ?? null,
+    latestPeriodEnd,
+    checkedAt,
+  };
+}

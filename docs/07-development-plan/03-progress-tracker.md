@@ -407,6 +407,21 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 | 3.15.24 | End-to-End Validation: five-person journey spec steps 1–14 (team→invites→project→doc/canvas co-edit→requirement comment→mention→review→approve→AI summary→share→revoke link+member→reconnect recovery→audit), quality metrics unauthorized=0/lost edits=0 | Completed | E2E `collab-journey-315.spec.ts` green; doc 190 |
 | 3.15 Waves D–H final gate | Full validation: builds green (shared/api/web); units api 13/13 + shared 74/74; API solo-per-file 442 passed + 1 skipped of 443 its (= 435 Wave C baseline + 8 new); cold E2E batch 14/14 (all collab specs + journey + document-editor/canvas-freeform regressions); endpoint smoke ALL PASS exit 0; docs 185–190; Serena memory `stage-3.15-waves-d-h`. No Redis (in-process realtime), deterministic assistant only, loopback benchmark figures — limitations in doc 190 | Completed | Above runs; plan docs 185–190 |
 
+| 3.14.1 | Product Analytics Architecture: `AnalyticsService` contract surface (define/query/analyze/experiment/outcome/learning), blueprint audit-event names, shared analytics contracts (`packages/shared/src/analytics.ts`), additive METRIC payload enums | Completed | Shared units 12/12; typecheck 21/21; doc 210 |
+| 3.14.2 | Analytics Data Model: versioned metric definitions (immutable `AnalyticsMetricVersion` history, definition-bearing edits bump `definitionVersion`), `MetricMeasurement` side table, data sources/imports/analyses/experiments/outcomes/learnings/alerts tables (migration `20261226170000`), `AnalyticsModule` metric/measurement/data-source CRUD with 256KB payload cap | Completed | Typecheck 21/21; Serena diagnostics `{}`; doc 210 |
+
+| 3.14.3 | Analytics Studio UI: IDE Analytics section (explorer/workbench/assistant/data-activity regions per blueprint §7), metric explorer, create-metric + manual measurement entry, web client `lib/api/analytics.ts` | Completed | E2E `analytics-ui.spec.ts` green; builds green; doc 211 |
+
+| 3.14.4 | Metric Definition Engine: 10 category templates, pure completeness scoring (RATIO numerator/denominator rules) + dependency cycle detection, server-side dependency validation (unknown/self/cycle → 400), `definition-report` endpoint, builder panel with version compare | Completed | Shared units 15/15; typecheck 21/21; E2E `analytics-definition.spec.ts` green; doc 212 |
+
+| 3.14.5 | Data Import Foundation: pure CSV/JSON measurement parsers (per-row validation, duplicate detection, rejection reports), import endpoint with SHA-256 provenance + dry run, import panel UI | Completed | Shared units 20/20; typecheck 21/21; E2E `analytics-import.spec.ts` green; doc 213 |
+
+| 3.14.6 | Connector Framework: adapter contract (capabilities/validate/discover/query), PostHog HogQL adapter (Context7-verified API, env-resolved credentials only), validate/datasets/sync endpoints with idempotent sync + provenance, connector panel UI | Completed | Adapter units 9/9; typecheck 21/21; E2E `analytics-connectors.spec.ts` green; doc 214 |
+
+| 3.14.7 | Data Quality & Validation: pure deterministic quality evaluator (coverage/gaps/duplicates/invalid/staleness + score), UTC period-math helpers, `quality` endpoint, data-quality panel | Completed | Shared units 24/24; typecheck 21/21; E2E `analytics-quality.spec.ts` green; doc 215 |
+
+| 3.14.8 | Metrics Calculation Engine: pure deterministic aggregates (SUM/COUNT/AVERAGE/MIN/MAX/LAST/RATIO/PCT_CHANGE), missing-data policies, zero-denominator + non-finite handling, engine versioning, calculate/series endpoints, results panel | Completed | Shared units 32/32 (incl. blueprint 320/1000 fixture); typecheck 21/21; E2E `analytics-calculation.spec.ts` green; doc 216 |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

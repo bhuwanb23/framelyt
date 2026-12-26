@@ -1,31 +1,73 @@
+import { createHash } from "node:crypto";
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
 } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
+  CALCULATION_ENGINE_VERSION,
+  IMPORT_SCHEMA_VERSION,
+  calculateMetricSeries,
+  executeMetricQuery,
+  validateMetricQuerySpec,
+  calculateMetricValue,
+  evaluateMetricDataQuality,
+  evaluateMetricDefinitionCompleteness,
+  findMetricDependencyCycle,
   parseEntityPayload,
+  parseMeasurementCsv,
+  parseMeasurementJson,
+  type AnalysisDto,
+  type AnalyticsConnectorConfig,
+  type ConnectionValidationDto,
+  type CreateAnalysisInput,
+  type MetricQueryResult,
+  type MetricQuerySpec,
   type CreateDataSourceInput,
   type CreateMetricInput,
+  type DataImportDto,
   type DataSourceDto,
+  type DatasetDescriptor,
+  type ImportMeasurementsInput,
   type MeasurementDto,
+  type MeasurementImportResult,
   type MeasurementListQuery,
+  type MetricDefinitionReport,
+  type MetricCalculationResult,
   type MetricDto,
+  type MetricQualityQuery,
+  type MetricSeriesQuery,
+  type MetricSeriesResult,
+  type MetricQualityReport,
   type MetricTimeGrain,
   type MetricVersionDto,
   type RecordMeasurementInput,
+  type SyncMeasurementsInput,
+  type SyncResultDto,
   type UpdateMetricInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import {
+  ConnectorHttpError,
+  ConnectorNotConfiguredError,
+  getConnectorAdapter,
+  type AnalyticsConnectorAdapter,
+} from "./analytics-connector.js";
+import {
   parseMetricPayload,
+  toAnalysisDto,
+  toDataImportDto,
   toDataSourceDto,
   toMeasurementDto,
   toMetricDto,
   toMetricVersionDto,
+  type AnalysisRow,
+  type DataImportRow,
   type DataSourceRow,
   type MeasurementRow,
   type MetricEntityRow,
@@ -138,6 +180,50 @@ export class AnalyticsService {
     }
   }
 
+  /** Project metric dependency graph from payloads (3.14.4). */
+  private async dependencyGraph(
+    projectId: string,
+  ): Promise<Array<{ id: string; dependsOnMetricIds: string[] }>> {
+    const rows = await prisma.productEntity.findMany({
+      where: { projectId, type: "METRIC" },
+      select: { id: true, payloadJson: true },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      dependsOnMetricIds: parseMetricPayload(r.payloadJson).dependsOnMetricIds ?? [],
+    }));
+  }
+
+  /**
+   * 3.14.4: reject unknown/self dependencies and cycles. When
+   * `tentativeMetricId` is set, its outgoing edges are replaced
+   * by `deps` for the cycle check (update path).
+   */
+  private async assertDependenciesValid(
+    projectId: string,
+    deps: string[],
+    tentativeMetricId?: string,
+  ): Promise<void> {
+    const graph = await this.dependencyGraph(projectId);
+    const known = new Set(graph.map((g) => g.id));
+    if (tentativeMetricId && deps.includes(tentativeMetricId)) {
+      throw new BadRequestException("A metric cannot depend on itself.");
+    }
+    const unknown = deps.filter((d) => !known.has(d));
+    if (unknown.length > 0) {
+      throw new BadRequestException(`Unknown metric dependencies: ${unknown.join(", ")}.`);
+    }
+    if (tentativeMetricId) {
+      const tentative = graph.map((g) =>
+        g.id === tentativeMetricId ? { id: g.id, dependsOnMetricIds: deps } : g,
+      );
+      const cycle = findMetricDependencyCycle(tentative);
+      if (cycle) {
+        throw new BadRequestException(`Metric dependency cycle detected: ${cycle.join(" → ")}.`);
+      }
+    }
+  }
+
   private definitionSnapshot(payload: Record<string, unknown>): Record<string, unknown> {
     const snapshot: Record<string, unknown> = {};
     for (const field of DEFINITION_FIELDS) {
@@ -157,6 +243,9 @@ export class AnalyticsService {
       throw new ConflictException("This project is archived. Restore it before creating metrics.");
     }
     await this.assertKeyAvailable(projectId, input.key);
+    if (input.dependsOnMetricIds && input.dependsOnMetricIds.length > 0) {
+      await this.assertDependenciesValid(projectId, input.dependsOnMetricIds);
+    }
 
     const payload: Record<string, unknown> = {
       metricName: input.name,
@@ -271,6 +360,10 @@ export class AnalyticsService {
       next.definitionVersion = currentVersion + 1;
     }
     assertPayloadSize(next);
+    const nextDeps = Array.isArray(next.dependsOnMetricIds)
+      ? (next.dependsOnMetricIds as string[])
+      : [];
+    await this.assertDependenciesValid(projectId, nextDeps, metricId);
 
     const parsed = parseEntityPayload("METRIC", next);
     const updated = await prisma.productEntity.updateMany({
@@ -317,6 +410,38 @@ export class AnalyticsService {
       orderBy: { version: "asc" },
     });
     return (rows as unknown as MetricVersionRow[]).map(toMetricVersionDto);
+  }
+
+  /** 3.14.4: completeness + dependency health for one metric. */
+  async getDefinitionReport(
+    userId: string,
+    projectId: string,
+    metricId: string,
+  ): Promise<MetricDefinitionReport> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const dto = toMetricDto(await this.loadMetricRow(projectId, metricId));
+    const graph = await this.dependencyGraph(projectId);
+    const known = new Set(graph.map((g) => g.id));
+    const completeness = evaluateMetricDefinitionCompleteness({
+      definition: dto.definition,
+      category: dto.category,
+      numeratorDefinition: dto.numeratorDefinition,
+      denominatorDefinition: dto.denominatorDefinition,
+      aggregation: dto.aggregation,
+      timezone: dto.timezone,
+      populationDefinition: dto.populationDefinition,
+      unit: dto.unit,
+    });
+    const cycle = findMetricDependencyCycle(graph);
+    return {
+      metricId,
+      score: completeness.score,
+      complete: completeness.complete,
+      missing: completeness.missing,
+      warnings: completeness.warnings,
+      unknownDependencyIds: dto.dependsOnMetricIds.filter((d) => !known.has(d)),
+      dependencyCycle: cycle && cycle.includes(metricId) ? cycle : null,
+    };
   }
 
   async recordMeasurement(
@@ -380,6 +505,564 @@ export class AnalyticsService {
     return (rows as unknown as MeasurementRow[]).map(toMeasurementDto);
   }
 
+  /**
+   * 3.14.5: CSV/JSON import pipeline — pure parse/validate with
+   * per-row rejections, content-hash provenance, optional dry
+   * run. Malformed rows never partially corrupt existing data:
+   * accepted rows insert atomically via createMany after the
+   * whole file validates row-by-row.
+   */
+  /** 3.14.7: data-quality report over the metric's measurements. */
+  async getMetricQuality(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    query: MetricQualityQuery,
+  ): Promise<MetricQualityReport> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const dto = toMetricDto(await this.loadMetricRow(projectId, metricId));
+    const rows = await prisma.metricMeasurement.findMany({
+      where: { metricId },
+      orderBy: { periodStart: "asc" },
+      take: 5000,
+    });
+    const measurements = (rows as unknown as MeasurementRow[]).map((r) => {
+      const mapped = toMeasurementDto(r);
+      return {
+        periodStart: mapped.periodStart,
+        periodEnd: mapped.periodEnd,
+        value: mapped.value,
+        dimensions: mapped.dimensions,
+      };
+    });
+    return evaluateMetricDataQuality({
+      metricId,
+      timeGrain: dto.timeGrain,
+      measurements,
+      now: new Date().toISOString(),
+      ...(query.from && query.to ? { window: { from: query.from, to: query.to } } : {}),
+    });
+  }
+
+  private async fetchCalcRows(
+    metricId: string,
+    query: MetricSeriesQuery,
+  ): Promise<
+    Array<{
+      periodStart: string;
+      periodEnd: string;
+      value: number;
+      numerator: number | null;
+      denominator: number | null;
+      dimensions: Record<string, string>;
+    }>
+  > {
+    const rows = await prisma.metricMeasurement.findMany({
+      where: {
+        metricId,
+        ...(query.from ? { periodStart: { gte: new Date(query.from) } } : {}),
+        ...(query.to ? { periodStart: { lte: new Date(query.to) } } : {}),
+      },
+      orderBy: { periodStart: "asc" },
+      take: 10_000,
+    });
+    return (rows as unknown as MeasurementRow[]).map((r) => {
+      const mapped = toMeasurementDto(r);
+      return {
+        periodStart: mapped.periodStart,
+        periodEnd: mapped.periodEnd,
+        value: mapped.value,
+        numerator: mapped.numerator,
+        denominator: mapped.denominator,
+        dimensions: mapped.dimensions,
+      };
+    });
+  }
+
+  /** 3.14.8: deterministic single-value calculation over a window. */
+  async calculateMetric(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    query: MetricSeriesQuery,
+  ): Promise<MetricCalculationResult> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const dto = toMetricDto(await this.loadMetricRow(projectId, metricId));
+    const rows = await this.fetchCalcRows(metricId, query);
+    const calc = calculateMetricValue(
+      {
+        aggregation: dto.aggregation ?? "SUM",
+        missingDataBehavior: dto.missingDataBehavior,
+      },
+      rows,
+    );
+    return { metricId, ...calc };
+  }
+
+  /** 3.14.8: deterministic per-period series for a metric. */
+  async getMetricSeries(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    query: MetricSeriesQuery,
+  ): Promise<MetricSeriesResult> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const dto = toMetricDto(await this.loadMetricRow(projectId, metricId));
+    const rows = await this.fetchCalcRows(metricId, query);
+    const options = {
+      aggregation: dto.aggregation ?? "SUM",
+      missingDataBehavior: dto.missingDataBehavior,
+      timeGrain: dto.timeGrain,
+    };
+    const points = calculateMetricSeries(options, rows);
+    const excludedCount = rows.filter((r) => !Number.isFinite(r.value)).length;
+    return {
+      metricId,
+      aggregation: options.aggregation,
+      timeGrain: dto.timeGrain,
+      calculationVersion: CALCULATION_ENGINE_VERSION,
+      points,
+      rowCount: rows.length - excludedCount,
+      excludedCount,
+    };
+  }
+
+  async importMeasurements(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    input: ImportMeasurementsInput,
+  ): Promise<MeasurementImportResult> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "import measurements");
+    const metric = await this.loadMetricRow(projectId, metricId);
+    const dto = toMetricDto(metric);
+
+    if (input.dataSourceId) {
+      const source = await prisma.analyticsDataSource.findFirst({
+        where: { id: input.dataSourceId, projectId },
+        select: { id: true },
+      });
+      if (!source) throw new BadRequestException("Unknown data source for this project.");
+    }
+
+    const parsed =
+      input.format === "CSV"
+        ? parseMeasurementCsv(input.content)
+        : parseMeasurementJson(input.content);
+    const contentHash = createHash("sha256").update(input.content, "utf8").digest("hex");
+
+    const importRow = await prisma.analyticsDataImport.create({
+      data: {
+        projectId,
+        metricId,
+        dataSourceId: input.dataSourceId ?? null,
+        format: input.format,
+        status: "COMPLETED",
+        rowCount: parsed.rowCount,
+        acceptedCount: parsed.accepted.length,
+        rejectedCount: parsed.rejected.length,
+        contentHash,
+        schemaVersion: IMPORT_SCHEMA_VERSION,
+        validationJson: JSON.stringify(parsed.rejected.slice(0, 100)),
+        createdById: userId,
+        completedAt: new Date(),
+      },
+    });
+
+    if (!input.dryRun && parsed.accepted.length > 0) {
+      await prisma.metricMeasurement.createMany({
+        data: parsed.accepted.map((row) => {
+          const periodStart = new Date(row.periodStart);
+          return {
+            metricId,
+            projectId,
+            periodStart,
+            periodEnd: row.periodEnd
+              ? new Date(row.periodEnd)
+              : defaultPeriodEnd(periodStart, dto.timeGrain),
+            timeGrain: dto.timeGrain,
+            value: row.value,
+            numerator: row.numerator ?? null,
+            denominator: row.denominator ?? null,
+            dimensionsJson: JSON.stringify(row.dimensions),
+            source: "IMPORT",
+            dataSourceId: input.dataSourceId ?? null,
+            createdById: userId,
+          };
+        }),
+      });
+    }
+
+    await this.writeAudit(userId, "measurement.imported", importRow.id, project.workspaceId, {
+      metricId,
+      format: input.format,
+      accepted: parsed.accepted.length,
+      rejected: parsed.rejected.length,
+      dryRun: input.dryRun,
+      contentHash,
+    });
+
+    return {
+      importId: importRow.id,
+      format: input.format,
+      status: "COMPLETED",
+      rowCount: parsed.rowCount,
+      acceptedCount: parsed.accepted.length,
+      rejectedCount: parsed.rejected.length,
+      rejections: parsed.rejected.slice(0, 100),
+      contentHash,
+      schemaVersion: IMPORT_SCHEMA_VERSION,
+      dryRun: input.dryRun,
+    };
+  }
+
+  async listImports(
+    userId: string,
+    projectId: string,
+    metricId?: string,
+  ): Promise<DataImportDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsDataImport.findMany({
+      where: { projectId, ...(metricId ? { metricId } : {}) },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    return (rows as unknown as DataImportRow[]).map(toDataImportDto);
+  }
+
+  private async loadDataSourceRow(projectId: string, sourceId: string): Promise<DataSourceRow> {
+    const row = await prisma.analyticsDataSource.findFirst({
+      where: { id: sourceId, projectId },
+    });
+    if (!row) throw new NotFoundException("Data source not found in this project.");
+    return row as unknown as DataSourceRow;
+  }
+
+  private parseSourceConfig(row: DataSourceRow): AnalyticsConnectorConfig {
+    try {
+      const parsed: unknown = JSON.parse(row.configJson);
+      return parsed && typeof parsed === "object" ? (parsed as AnalyticsConnectorConfig) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private adapterFor(row: DataSourceRow): AnalyticsConnectorAdapter {
+    const adapter = getConnectorAdapter(row.kind as Parameters<typeof getConnectorAdapter>[0]);
+    if (!adapter) {
+      throw new ConflictException(
+        `Data sources of kind ${row.kind} are not live connectors; use CSV/JSON import instead.`,
+      );
+    }
+    return adapter;
+  }
+
+  private mapConnectorError(err: unknown): never {
+    if (err instanceof ConnectorNotConfiguredError) {
+      if (err.status === "RATE_LIMITED") throw new HttpException(err.message, 429);
+      throw new ConflictException(`Connector is ${err.status}: ${err.message}`);
+    }
+    if (err instanceof ConnectorHttpError) {
+      if (err.httpStatus === 429) throw new HttpException(err.message, 429);
+      if (err.httpStatus === 401 || err.httpStatus === 403) {
+        throw new ConflictException(`Connector is UNAUTHORIZED: ${err.message}`);
+      }
+      throw new BadGatewayException(err.message);
+    }
+    throw err;
+  }
+
+  /** 3.14.6: credential/connection health check (env-resolved, never stored). */
+  async validateDataSource(
+    userId: string,
+    projectId: string,
+    sourceId: string,
+  ): Promise<ConnectionValidationDto> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "validate data source connections");
+    const row = await this.loadDataSourceRow(projectId, sourceId);
+    const adapter = getConnectorAdapter(row.kind as Parameters<typeof getConnectorAdapter>[0]);
+    if (!adapter) {
+      return {
+        dataSourceId: row.id,
+        kind: row.kind as ConnectionValidationDto["kind"],
+        status: "UNCONFIGURED",
+        message: `Data sources of kind ${row.kind} are not live connectors.`,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+    const check = await adapter.validateConnection(this.parseSourceConfig(row), process.env);
+    return {
+      dataSourceId: row.id,
+      kind: row.kind as ConnectionValidationDto["kind"],
+      status: check.status,
+      message: check.message,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  /** 3.14.6: dataset discovery for a healthy connector. */
+  async listDatasets(
+    userId: string,
+    projectId: string,
+    sourceId: string,
+  ): Promise<DatasetDescriptor[]> {
+    const { role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "discover connector datasets");
+    const row = await this.loadDataSourceRow(projectId, sourceId);
+    const adapter = this.adapterFor(row);
+    try {
+      return await adapter.discoverDatasets(this.parseSourceConfig(row), process.env);
+    } catch (err) {
+      return this.mapConnectorError(err);
+    }
+  }
+
+  /**
+   * 3.14.6: sync a connector time window into measurements with
+   * source CONNECTOR + dataSourceId provenance. Repeat syncs of
+   * the same window skip already-stored periods (idempotent).
+   */
+  async syncMeasurements(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    input: SyncMeasurementsInput,
+  ): Promise<SyncResultDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "sync connector data");
+    const metric = await this.loadMetricRow(projectId, metricId);
+    const dto = toMetricDto(metric);
+    const source = await this.loadDataSourceRow(projectId, input.dataSourceId);
+    const adapter = this.adapterFor(source);
+    const config = this.parseSourceConfig(source);
+
+    const check = await adapter.validateConnection(config, process.env);
+    if (check.status === "RATE_LIMITED") {
+      throw new HttpException(check.message ?? "Connector rate limited.", 429);
+    }
+    if (check.status !== "HEALTHY") {
+      throw new ConflictException(`Connector is ${check.status}: ${check.message ?? ""}`);
+    }
+
+    let fetched;
+    try {
+      fetched = await adapter.fetchRows(config, process.env, {
+        datasetId: input.datasetId,
+        from: new Date(input.from).toISOString(),
+        to: new Date(input.to).toISOString(),
+        timeGrain: dto.timeGrain,
+      });
+    } catch (err) {
+      return this.mapConnectorError(err);
+    }
+
+    const from = new Date(input.from);
+    const to = new Date(input.to);
+    const existing = await prisma.metricMeasurement.findMany({
+      where: { metricId, periodStart: { gte: from, lte: to } },
+      select: { periodStart: true, dimensionsJson: true },
+    });
+    const existingKeys = new Set(
+      existing.map((e) => `${e.periodStart.toISOString()}|${e.dimensionsJson}`),
+    );
+
+    const fresh = fetched.rows.filter(
+      (r) => !existingKeys.has(`${r.periodStart}|${JSON.stringify(r.dimensions)}`),
+    );
+    const skippedExisting = fetched.rows.length - fresh.length;
+
+    if (fresh.length > 0) {
+      await prisma.metricMeasurement.createMany({
+        data: fresh.map((r) => {
+          const periodStart = new Date(r.periodStart);
+          return {
+            metricId,
+            projectId,
+            periodStart,
+            periodEnd: defaultPeriodEnd(periodStart, dto.timeGrain),
+            timeGrain: dto.timeGrain,
+            value: r.value,
+            dimensionsJson: JSON.stringify(r.dimensions),
+            source: "CONNECTOR",
+            dataSourceId: source.id,
+            createdById: userId,
+          };
+        }),
+      });
+    }
+
+    const importRow = await prisma.analyticsDataImport.create({
+      data: {
+        projectId,
+        metricId,
+        dataSourceId: source.id,
+        format: "MANUAL_SYNC",
+        status: "COMPLETED",
+        rowCount: fetched.rows.length + fetched.skippedCount,
+        acceptedCount: fresh.length,
+        rejectedCount: skippedExisting + fetched.skippedCount,
+        createdById: userId,
+        completedAt: new Date(),
+      },
+    });
+
+    const lastSyncAt = new Date();
+    await prisma.analyticsDataSource.update({
+      where: { id: source.id },
+      data: { lastSyncAt },
+    });
+
+    await this.writeAudit(userId, "measurement.imported", importRow.id, project.workspaceId, {
+      metricId,
+      dataSourceId: source.id,
+      connector: source.kind,
+      fetched: fetched.rows.length,
+      inserted: fresh.length,
+      skipped: skippedExisting + fetched.skippedCount,
+    });
+
+    return {
+      importId: importRow.id,
+      dataSourceId: source.id,
+      fetchedCount: fetched.rows.length + fetched.skippedCount,
+      insertedCount: fresh.length,
+      skippedCount: skippedExisting + fetched.skippedCount,
+      cursor: fetched.cursor,
+      lastSyncAt: lastSyncAt.toISOString(),
+    };
+  }
+
+  /**
+   * 3.14.9: execute a typed query spec in-process over authorized
+   * rows (no SQL surface). Comparison windows fetch the preceding
+   * equal-length window so previous-period series can be built.
+   */
+  private async executeQuerySpec(
+    projectId: string,
+    spec: MetricQuerySpec,
+  ): Promise<MetricQueryResult> {
+    const dto = toMetricDto(await this.loadMetricRow(projectId, spec.metricId));
+    let fetchFrom = spec.from;
+    if (spec.compareWithPreviousPeriod && spec.from && spec.to) {
+      const len = new Date(spec.to).getTime() - new Date(spec.from).getTime();
+      fetchFrom = new Date(new Date(spec.from).getTime() - len).toISOString();
+    }
+    const rows = await this.fetchCalcRows(spec.metricId, { from: fetchFrom, to: spec.to });
+    return executeMetricQuery(
+      {
+        aggregation: dto.aggregation ?? "SUM",
+        missingDataBehavior: dto.missingDataBehavior,
+        timeGrain: dto.timeGrain,
+      },
+      rows,
+      spec,
+    );
+  }
+
+  /** 3.14.9: ad-hoc typed metric query (analytics.query_metric). */
+  async queryMetric(
+    userId: string,
+    projectId: string,
+    spec: MetricQuerySpec,
+  ): Promise<MetricQueryResult> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const result = await this.executeQuerySpec(projectId, spec);
+    await this.writeAudit(userId, "analysis.completed", spec.metricId, project.workspaceId, {
+      segments: result.segments.length,
+      rowCount: result.rowCount,
+    });
+    return result;
+  }
+
+  /** 3.14.9: save an analysis; QUERY specs are validated against the typed allowlist. */
+  async createAnalysis(
+    userId: string,
+    projectId: string,
+    input: CreateAnalysisInput,
+  ): Promise<AnalysisDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create analyses");
+    if (input.kind === "QUERY") {
+      const validated = validateMetricQuerySpec(input.spec);
+      if (!validated.success) {
+        throw new BadRequestException(`Invalid query spec: ${validated.issues.join("; ")}`);
+      }
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: validated.data.metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException("Query spec references an unknown metric in this project.");
+      }
+    }
+    const row = await prisma.analyticsAnalysis.create({
+      data: {
+        projectId,
+        title: input.title,
+        kind: input.kind,
+        specJson: JSON.stringify(input.spec),
+        createdById: userId,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "analysis.completed",
+      row.id,
+      project.workspaceId,
+      { saved: true, kind: input.kind },
+      "analysis",
+    );
+    return toAnalysisDto(row as unknown as AnalysisRow);
+  }
+
+  async listAnalyses(userId: string, projectId: string): Promise<AnalysisDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsAnalysis.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return (rows as unknown as AnalysisRow[]).map(toAnalysisDto);
+  }
+
+  /** 3.14.9: run a saved QUERY analysis (other kinds land in later waves). */
+  async runAnalysis(
+    userId: string,
+    projectId: string,
+    analysisId: string,
+  ): Promise<MetricQueryResult> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const row = await prisma.analyticsAnalysis.findFirst({
+      where: { id: analysisId, projectId },
+    });
+    if (!row) throw new NotFoundException("Analysis not found in this project.");
+    if (row.kind !== "QUERY") {
+      throw new ConflictException(`Analysis kind ${row.kind} is not executable yet.`);
+    }
+    let specJson: unknown;
+    try {
+      specJson = JSON.parse(row.specJson);
+    } catch {
+      throw new BadRequestException("Saved analysis spec is corrupted.");
+    }
+    const validated = validateMetricQuerySpec(specJson);
+    if (!validated.success) {
+      throw new BadRequestException(`Invalid query spec: ${validated.issues.join("; ")}`);
+    }
+    const result = await this.executeQuerySpec(projectId, validated.data);
+    await this.writeAudit(
+      userId,
+      "analysis.completed",
+      row.id,
+      project.workspaceId,
+      { segments: result.segments.length, rowCount: result.rowCount },
+      "analysis",
+    );
+    return result;
+  }
+
   async createDataSource(
     userId: string,
     projectId: string,
@@ -400,10 +1083,14 @@ export class AnalyticsService {
         configJson: JSON.stringify(input.config ?? {}),
       },
     });
-    await this.writeAudit(userId, "metric.created", row.id, project.workspaceId, {
-      dataSource: true,
-      kind: input.kind,
-    });
+    await this.writeAudit(
+      userId,
+      "datasource.created",
+      row.id,
+      project.workspaceId,
+      { kind: input.kind },
+      "analytics_data_source",
+    );
     return toDataSourceDto(row as unknown as DataSourceRow);
   }
 
@@ -415,8 +1102,4 @@ export class AnalyticsService {
     });
     return (rows as unknown as DataSourceRow[]).map(toDataSourceDto);
   }
-}
-
-function metricToDto(row: MetricEntityRow): MetricDto {
-  return toMetricDto(row);
 }
