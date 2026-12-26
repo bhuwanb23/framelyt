@@ -50,6 +50,19 @@ import {
   removeSlideReferenceInputSchema,
   slideReferenceDtoSchema,
   slideReferencesResponseSchema,
+  convertDocumentInputSchema,
+  extractDocumentHeadings,
+  extractProseMirrorText,
+  SOURCE_KIND_DEFAULT_GOALS,
+  SOURCE_KIND_ENTITY_TYPES,
+  generateFromSourceInputSchema,
+  presentationSourceKindSchema,
+  estimateSlideNotesSeconds,
+  estimateTextSeconds,
+  findMissingNotesSlideIds,
+  findUnknownNotesSlideIds,
+  speakerNotesInputSchema,
+  speakerNotesOutputSchema,
   type SlideElement,
 } from "./presentations.js";
 
@@ -929,5 +942,125 @@ describe("evidence references (3.13.12)", () => {
     expect(() =>
       removeSlideReferenceInputSchema.parse({ entityId: "req-1", expectedVersion: 0 }),
     ).toThrow();
+  });
+});
+
+describe("document conversion (3.13.13)", () => {
+  const doc = JSON.stringify({
+    type: "doc",
+    content: [
+      {
+        type: "heading",
+        attrs: { level: 1, id: "h1" },
+        content: [{ type: "text", text: "Problem" }],
+      },
+      {
+        type: "paragraph",
+        attrs: { id: "p1" },
+        content: [{ type: "text", text: "Clinics lose bookings to phone tag." }],
+      },
+      {
+        type: "heading",
+        attrs: { level: 1, id: "h2" },
+        content: [{ type: "text", text: "Proposal" }],
+      },
+      {
+        type: "bulletList",
+        content: [
+          {
+            type: "listItem",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Online booking in under a minute." }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  it("extracts headings and plain text from ProseMirror JSON", () => {
+    expect(extractDocumentHeadings(doc)).toEqual(["Problem", "Proposal"]);
+    const text = extractProseMirrorText(doc);
+    expect(text).toContain("# Problem");
+    expect(text).toContain("Clinics lose bookings");
+    expect(text).toContain("Online booking");
+  });
+
+  it("tolerates malformed content", () => {
+    expect(extractProseMirrorText("not json")).toBe("");
+    expect(extractDocumentHeadings("{}")).toEqual([]);
+  });
+
+  it("conversion input is strict", () => {
+    expect(convertDocumentInputSchema.parse({ documentId: "doc-1" }).documentId).toBe("doc-1");
+    expect(() =>
+      convertDocumentInputSchema.parse({ documentId: "doc-1", slideCount: 99 }),
+    ).toThrow();
+    expect(() => convertDocumentInputSchema.parse({ documentId: "doc-1", nope: true })).toThrow();
+  });
+});
+
+describe("cross-studio sources (3.13.14)", () => {
+  it("every kind maps to a non-empty entity set without deck internals", () => {
+    for (const kind of presentationSourceKindSchema.options) {
+      const types = SOURCE_KIND_ENTITY_TYPES[kind];
+      expect(types.length).toBeGreaterThan(0);
+      expect(types).not.toContain("PRESENTATION");
+      expect(types).not.toContain("SLIDE");
+      expect(SOURCE_KIND_DEFAULT_GOALS[kind].length).toBeGreaterThanOrEqual(10);
+    }
+    expect(SOURCE_KIND_ENTITY_TYPES.ROADMAP).toContain("ROADMAP_ITEM");
+    expect(SOURCE_KIND_ENTITY_TYPES.TASKS).toEqual(["TASK"]);
+    expect(SOURCE_KIND_ENTITY_TYPES.DECISIONS).toEqual(["DECISION"]);
+  });
+
+  it("from-source input is strict; narrative accepts generic entityIds", () => {
+    expect(
+      generateFromSourceInputSchema.parse({ sourceKind: "GRAPH", sourceId: "req-1" }).sourceKind,
+    ).toBe("GRAPH");
+    expect(() => generateFromSourceInputSchema.parse({ sourceKind: "BLOG" as never })).toThrow();
+    expect(
+      narrativeOutlineInputSchema.parse({
+        goal: "Quarterly review for the leadership team",
+        entityIds: ["t-1", "i-1"],
+      }).entityIds,
+    ).toEqual(["t-1", "i-1"]);
+  });
+});
+
+describe("speaker notes (3.13.15)", () => {
+  const output = speakerNotesOutputSchema.parse({
+    slides: [
+      { slideId: "s-1", notes: "Open with the problem.", talkingPoints: ["One takeaway."] },
+      { slideId: "s-2", notes: "Evidence next." },
+    ],
+    executiveSummary: "Summary.",
+    qaPairs: [{ question: "Why now?", answer: "Because churn." }],
+    rehearsalChecklist: ["Time the opening."],
+  });
+
+  it("timing model converts words at 150wpm", () => {
+    expect(estimateTextSeconds("")).toBe(0);
+    expect(estimateTextSeconds(Array(150).fill("word").join(" "))).toBe(60);
+    expect(
+      estimateSlideNotesSeconds({ notes: "One two three", talkingPoints: ["four five"] }),
+    ).toBe(2);
+  });
+
+  it("grounding helpers split unknown vs missing slide ids", () => {
+    expect(findUnknownNotesSlideIds(output, ["s-1", "s-2"])).toEqual([]);
+    expect(findMissingNotesSlideIds(output, ["s-1", "s-2"])).toEqual([]);
+    expect(findUnknownNotesSlideIds(output, ["s-1"])).toEqual(["s-2"]);
+    expect(findMissingNotesSlideIds(output, ["s-1", "s-2", "s-3"])).toEqual(["s-3"]);
+  });
+
+  it("input schema bounds duration and stays strict", () => {
+    expect(speakerNotesInputSchema.parse({ durationMinutes: 5 }).durationMinutes).toBe(5);
+    expect(() => speakerNotesInputSchema.parse({ durationMinutes: 0 })).toThrow();
+    expect(() => speakerNotesInputSchema.parse({ durationMinutes: 999 })).toThrow();
+    expect(() => speakerNotesInputSchema.parse({ nope: true })).toThrow();
   });
 });

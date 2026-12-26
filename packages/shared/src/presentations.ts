@@ -13,3 +13,7 @@ export * from "./presentations/generation.js";
 export * from "./presentations/editing.js";
 export * from "./presentations/visuals.js";
 export * from "./presentations/evidence.js";
+export * from "./presentations/conversion.js";
+export * from "./presentations/source.js";
+export * from "./presentations/notes.js";
+export * from "./presentations/quality.js";

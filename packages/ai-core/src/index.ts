@@ -272,6 +272,107 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.13.13: deterministic fake document conversion. Slide titles
+    // come from the prompt's Heading: meta lines; FABRICATE_EVIDENCE
+    // forces a citation so the server validator can reject it.
+    if (source.includes("PRESENTATION_DOCUMENT_OUTLINE_JSON_REQUEST")) {
+      const rawCount = Number(source.match(/slideCount=(\d+)/)?.[1] ?? 6);
+      const slideCount = Math.min(12, Math.max(3, Number.isFinite(rawCount) ? rawCount : 6));
+      const headings: string[] = [];
+      for (const m of source.matchAll(/^Heading:\s*([^\n]+)$/gm)) {
+        const h = (m[1] ?? "").trim();
+        if (h) headings.push(h.slice(0, 120));
+        if (headings.length >= 12) break;
+      }
+      const docTitle = (source.match(/Deck:\s*([^\n]+)/)?.[1] ?? "Converted presentation")
+        .trim()
+        .slice(0, 80);
+      const audienceRaw = (source.match(/Audience:\s*([^\n]+)/)?.[1] ?? "").trim();
+      const fabricate = source.includes("FABRICATE_EVIDENCE");
+      const layoutsCycle = ["TITLE", "TITLE_CONTENT", "TWO_COLUMN", "METRICS", "CLOSING"];
+      const slides = Array.from({ length: slideCount }, (_, i) => {
+        const heading = headings.length > 0 ? headings[i % headings.length] : undefined;
+        const title = i === 0 ? docTitle || "Overview" : heading || `Key point ${i + 1}`;
+        return {
+          id: `slide-${i + 1}`,
+          title,
+          intent: `Converted from document section "${title}" (fake AI).`,
+          talkingPoints: [`Talking point for “${title}” (fake AI).`],
+          suggestedLayoutId: layoutsCycle[i % layoutsCycle.length],
+          evidenceEntityIds: fabricate && i === 1 ? ["fabricated-entity-1"] : [],
+        };
+      });
+      const splitAt = Math.max(1, Math.ceil(slideCount / 2));
+      payload = {
+        title: docTitle || "Converted Presentation",
+        goal: `Convert "${docTitle}" into a presentation`,
+        audience: audienceRaw && audienceRaw !== "(none)" ? audienceRaw.slice(0, 500) : null,
+        sections: [
+          { id: "section-1", title: "Overview", slides: slides.slice(0, splitAt) },
+          ...(splitAt < slideCount
+            ? [
+                {
+                  id: "section-2",
+                  title: "Details & Actions",
+                  slides: slides.slice(splitAt),
+                },
+              ]
+            : []),
+        ],
+      };
+    }
+    // 3.13.15: deterministic fake speaker notes. One entry per
+    // Slide: meta line; MISS_SLIDE forces an incomplete set so the
+    // server grounding validator has something real to reject.
+    if (source.includes("PRESENTATION_NOTES_JSON_REQUEST")) {
+      const slideIds: string[] = [];
+      for (const m of source.matchAll(/^Slide:\s*(\S+)\s*$/gm)) {
+        const id = m[1] ?? "";
+        if (id && !slideIds.includes(id)) slideIds.push(id);
+        if (slideIds.length >= 500) break;
+      }
+      const missSlide = source.includes("MISS_SLIDE");
+      const entries = slideIds.map((slideId, i) => ({
+        slideId,
+        notes: `Speaker notes for slide ${i + 1} (fake AI): walk the audience through this slide's key message and land the takeaway before moving on.`,
+        talkingPoints: [`Point ${i + 1}: state the takeaway in one sentence (fake AI).`],
+      }));
+      if (missSlide && entries.length > 1) entries.pop();
+      payload = {
+        slides: entries,
+        executiveSummary:
+          "Executive summary (fake AI): this deck walks the audience through the proposal, the evidence behind it, and the next step we are asking for.",
+        qaPairs: [
+          {
+            question: "What is the single most important takeaway? (fake AI)",
+            answer: "The takeaway is stated on the closing slide (fake AI).",
+          },
+        ],
+        rehearsalChecklist: [
+          "Rehearse the opening slide out loud (fake AI).",
+          "Time each slide against the target duration (fake AI).",
+        ],
+      };
+    }
+    // 3.13.16: deterministic fake quality critique. One advisory
+    // finding per Slide: meta line.
+    if (source.includes("PRESENTATION_QUALITY_JSON_REQUEST")) {
+      const slideIds: string[] = [];
+      for (const m of source.matchAll(/^Slide:\s*(\S+)\s*\|/gm)) {
+        const id = m[1] ?? "";
+        if (id && !slideIds.includes(id)) slideIds.push(id);
+        if (slideIds.length >= 100) break;
+      }
+      payload = {
+        findings: slideIds.map((slideId, i) => ({
+          slideId,
+          severity: "info",
+          category: "COMMUNICATION",
+          message: `Narrative flow check for slide ${i + 1} (fake AI): confirm the takeaway lands before advancing.`,
+          suggestion: "State the slide's takeaway in the first sentence of its notes (fake AI).",
+        })),
+      };
+    }
     // 3.13.9: deterministic fake slide generation. Elements are
     // derived from the prompt meta lines (slide id/title/intent);
     // FORCE_OUT_OF_BOUNDS in the slide title forces an off-canvas

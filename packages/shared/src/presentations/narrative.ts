@@ -21,6 +21,8 @@ export const narrativeOutlineInputSchema = z
     decisionIds: z.array(idSchema).max(10).optional(),
     requirementIds: z.array(idSchema).max(10).optional(),
     roadmapIds: z.array(idSchema).max(10).optional(),
+    /** 3.13.14: cross-studio sources — any product entity type except PRESENTATION/SLIDE. */
+    entityIds: z.array(idSchema).max(30).optional(),
   })
   .strict();
 

@@ -19,7 +19,14 @@ import type {
   SlideReference,
   SlideVisualsResponse,
   AddSlideReferenceInput,
+  ConvertDocumentInput,
+  ConvertDocumentResult,
   DeckSourceIndexResponse,
+  GenerateFromSourceInput,
+  GenerateFromSourceResult,
+  SpeakerNotesInput,
+  SpeakerNotesResult,
+  QualityReport,
   RemoveSlideReferenceInput,
   SlideReferencesResponse,
   SlideSummaryDto,
@@ -91,6 +98,36 @@ export function aiEditSlide(
     `/presentations/${deckId}/slides/${slideId}/ai-edit`,
     json(input),
   );
+}
+
+/** 3.13.13: convert a Document Studio document into a deck + outline. */
+export function convertDocumentToPresentation(
+  projectId: string,
+  input: ConvertDocumentInput,
+): Promise<ConvertDocumentResult> {
+  return apiFetch<ConvertDocumentResult>(
+    `/projects/${projectId}/presentations/from-document`,
+    json(input),
+  );
+}
+
+/** 3.13.14: generate a deck + outline from another studio's entities. */
+export function generatePresentationFromSource(
+  projectId: string,
+  input: GenerateFromSourceInput,
+): Promise<GenerateFromSourceResult> {
+  return apiFetch<GenerateFromSourceResult>(
+    `/projects/${projectId}/presentations/from-source`,
+    json(input),
+  );
+}
+
+/** 3.13.15: generate grounded speaker notes for every slide. */
+export function generateSpeakerNotes(
+  deckId: string,
+  input: SpeakerNotesInput,
+): Promise<SpeakerNotesResult> {
+  return apiFetch<SpeakerNotesResult>(`/presentations/${deckId}/speaker-notes`, json(input));
 }
 
 export function generatePresentationOutline(

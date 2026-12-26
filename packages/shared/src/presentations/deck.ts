@@ -8,6 +8,7 @@ import {
   slideReferenceSchema,
 } from "./core.js";
 import { presentationThemeOverridesSchema } from "./themes.js";
+import { speakerNotesPackSchema } from "./notes.js";
 
 /**
  * Stage 3.13.2 data model: hybrid PRESENTATION/SLIDE payloads.
@@ -183,7 +184,14 @@ export const presentationPayloadSchema = z
     templateId: idSchema.nullable().optional(),
     /** 3.13.9: idempotency keys of completed generation runs. */
     generationKeys: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
+    /** 3.13.13: Document Studio document this deck was converted from. */
+    sourceDocumentId: idSchema.nullable().optional(),
+    /** 3.13.14: cross-studio provenance (kind + anchor entity). */
+    sourceKind: z.string().trim().min(1).max(64).nullable().optional(),
+    sourceAnchorId: idSchema.nullable().optional(),
     slideIds: z.array(idSchema).max(500),
+    /** 3.13.15: deck-level speaker-notes pack (summary, Q&A, checklist). */
+    notesPack: speakerNotesPackSchema.nullable().optional(),
   })
   .strict();
 export type PresentationPayload = z.infer<typeof presentationPayloadSchema>;

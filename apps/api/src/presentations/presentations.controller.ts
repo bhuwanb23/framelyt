@@ -39,13 +39,23 @@ import {
   type NarrativeOutlineInput,
   type PresentationDto,
   type PresentationGenerationResult,
+  type QualityReport,
   type SlideVisualsResponse,
   type AddSlideReferenceInput,
   type DeckSourceIndexResponse,
   type RemoveSlideReferenceInput,
   type SlideReferencesResponse,
   addSlideReferenceInputSchema,
+  convertDocumentInputSchema,
   removeSlideReferenceInputSchema,
+  type ConvertDocumentInput,
+  type ConvertDocumentResult,
+  type GenerateFromSourceInput,
+  type GenerateFromSourceResult,
+  generateFromSourceInputSchema,
+  type SpeakerNotesInput,
+  type SpeakerNotesResult,
+  speakerNotesInputSchema,
   type PresentationOutline,
   type PresentationListQuery,
   type PresentationRevisionDto,
@@ -64,6 +74,14 @@ import { PresentationsNarrativeService } from "./presentations-narrative.service
 import { PresentationsService } from "./presentations.service.js";
 import { PresentationsVisualsService } from "./presentations-visuals.service.js";
 import { PresentationsEvidenceService } from "./presentations-evidence.service.js";
+import { PresentationsConversionService } from "./presentations-conversion.service.js";
+import { PresentationsSourceService } from "./presentations-source.service.js";
+import { PresentationsNotesService } from "./presentations-notes.service.js";
+import {
+  PresentationsQualityService,
+  qualityReviewInputSchema,
+  type QualityReviewInput,
+} from "./presentations-quality.service.js";
 import type { PresentationSlideDto } from "./presentations.mappers.js";
 
 @ApiTags("presentations")
@@ -84,6 +102,14 @@ export class PresentationsController {
     private readonly visuals: PresentationsVisualsService,
     @Inject(PresentationsEvidenceService)
     private readonly evidence: PresentationsEvidenceService,
+    @Inject(PresentationsConversionService)
+    private readonly conversion: PresentationsConversionService,
+    @Inject(PresentationsSourceService)
+    private readonly source: PresentationsSourceService,
+    @Inject(PresentationsNotesService)
+    private readonly notes: PresentationsNotesService,
+    @Inject(PresentationsQualityService)
+    private readonly quality: PresentationsQualityService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -106,6 +132,56 @@ export class PresentationsController {
     body: CreateFromTemplateInput,
   ): Promise<PresentationDto> {
     return this.presentations.createPresentationFromTemplate(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/presentations/from-document")
+  @ApiOperation({ summary: "Convert a Document Studio document into a deck + outline (3.13.13)" })
+  convertDocument(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(convertDocumentInputSchema))
+    body: ConvertDocumentInput,
+  ): Promise<ConvertDocumentResult> {
+    return this.conversion.convertDocument(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/presentations/from-source")
+  @ApiOperation({ summary: "Generate a presentation from another studio's entities (3.13.14)" })
+  generateFromSource(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(generateFromSourceInputSchema))
+    body: GenerateFromSourceInput,
+  ): Promise<GenerateFromSourceResult> {
+    return this.source.generateFromSource(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("presentations/:id/speaker-notes")
+  @ApiOperation({ summary: "Generate grounded speaker notes for every slide (3.13.15)" })
+  generateSpeakerNotes(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(speakerNotesInputSchema))
+    body: SpeakerNotesInput,
+  ): Promise<SpeakerNotesResult> {
+    return this.notes.generateSpeakerNotes(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/quality")
+  @ApiOperation({ summary: "Deterministic quality report for a deck (3.13.16)" })
+  getQuality(@Req() req: AuthedRequest, @Param("id") deckId: string): Promise<QualityReport> {
+    return this.quality.getQuality(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/quality-review")
+  @ApiOperation({ summary: "AI narrative critique merged with deterministic findings (3.13.16)" })
+  reviewQuality(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(qualityReviewInputSchema))
+    body: QualityReviewInput,
+  ): Promise<QualityReport> {
+    return this.quality.reviewQuality(req.user?.id ?? "", deckId, body);
   }
 
   @Post("presentations/:id/narrative-outline")

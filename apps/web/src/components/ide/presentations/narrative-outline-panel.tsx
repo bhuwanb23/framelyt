@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type JSX } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { applyLayout, flattenOutlineSlides, type PresentationOutline } from "@onesource/shared";
 import {
   addSlide,
@@ -41,12 +41,17 @@ interface NarrativeOutlinePanelProps {
   deckId: string;
   onChanged: () => Promise<void>;
   onNotice: (message: string) => void;
+  /** 3.13.13: outline produced by document conversion for this deck. */
+  externalOutline?: PresentationOutline | null;
+  externalDeckId?: string;
 }
 
 export function NarrativeOutlinePanel({
   deckId,
   onChanged,
   onNotice,
+  externalOutline,
+  externalDeckId,
 }: NarrativeOutlinePanelProps): JSX.Element {
   const [goal, setGoal] = useState("");
   const [audience, setAudience] = useState("");
@@ -54,6 +59,13 @@ export function NarrativeOutlinePanel({
   const [accepted, setAccepted] = useState(false);
   const [busyLocal, setBusyLocal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (externalOutline && externalDeckId === deckId) {
+      setOutline(externalOutline);
+      setAccepted(false);
+    }
+  }, [externalOutline, externalDeckId, deckId]);
 
   const onGenerate = async () => {
     setBusyLocal(true);

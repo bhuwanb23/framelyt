@@ -7,7 +7,10 @@ import {
   PRESENTATION_STATUS_TRANSITIONS,
   PRESENTATION_TRANSITION_TARGETS,
   applyLayout,
+  type DocumentSummaryDto,
   type PresentationDto,
+  type PresentationOutline,
+  type PresentationSourceKind,
   type PresentationRevisionDto,
   type PresentationStatus,
   type AiSlideEditPrevious,
@@ -20,11 +23,14 @@ import {
   type VisualResolution,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
+import { listDocuments } from "@/lib/api/documents";
 import {
   addSlide,
   aiEditSlide,
   addSlideElement,
+  convertDocumentToPresentation,
   createPresentation,
+  generatePresentationFromSource,
   createPresentationFromTemplate,
   deleteSlide,
   deleteSlideElement,
@@ -43,6 +49,7 @@ import {
 } from "@/lib/api/presentations";
 import { NarrativeOutlinePanel } from "./narrative-outline-panel";
 import { EvidencePanel } from "./evidence-panel";
+import { SpeakerNotesPanel } from "./speaker-notes-panel";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -102,6 +109,14 @@ export function PresentationsWorkspace(): JSX.Element {
   const draftElementsRef = useRef<SlideElement[]>([]);
   const [titleInput, setTitleInput] = useState("");
   const [templateIdInput, setTemplateIdInput] = useState<string>("");
+  const [documents, setDocuments] = useState<DocumentSummaryDto[]>([]);
+  const [convertDocumentId, setConvertDocumentId] = useState<string>("");
+  const [sourceKind, setSourceKind] = useState<PresentationSourceKind>("ROADMAP");
+  const [sourceAnchorId, setSourceAnchorId] = useState<string>("");
+  const [externalOutline, setExternalOutline] = useState<{
+    deckId: string;
+    outline: PresentationOutline;
+  } | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
   const [aiInstruction, setAiInstruction] = useState("");
   const [lastAiUndo, setLastAiUndo] = useState<{
@@ -254,6 +269,45 @@ export function PresentationsWorkspace(): JSX.Element {
       setDecks((rows) => [created, ...rows]);
       setDeckId(created.id);
       setNotice(`Created “${created.title}” from template`);
+    });
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    listDocuments(projectId)
+      .then((rows) => {
+        if (!cancelled) setDocuments(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  const onConvertDocument = () =>
+    guard("convert-document", async () => {
+      if (!projectId || !convertDocumentId) return;
+      const result = await convertDocumentToPresentation(projectId, {
+        documentId: convertDocumentId,
+      });
+      setDecks((rows) => [result.deck, ...rows]);
+      setDeckId(result.deck.id);
+      setExternalOutline({ deckId: result.deck.id, outline: result.outline });
+      setNotice(`Converted document into “${result.deck.title}” — review the outline`);
+    });
+
+  const onGenerateFromSource = () =>
+    guard("generate-from-source", async () => {
+      if (!projectId) return;
+      const anchor = sourceAnchorId.trim();
+      const result = await generatePresentationFromSource(projectId, {
+        sourceKind,
+        ...(anchor ? { sourceId: anchor } : {}),
+      });
+      setDecks((rows) => [result.deck, ...rows]);
+      setDeckId(result.deck.id);
+      setExternalOutline({ deckId: result.deck.id, outline: result.outline });
+      setNotice(`Generated “${result.deck.title}” from ${sourceKind} — review the outline`);
     });
 
   const onTransition = (action: PresentationTransitionAction) => {
@@ -584,6 +638,73 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             Create from template
           </button>
+          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+            Document
+            <select
+              aria-label="Conversion document"
+              style={inputStyle}
+              value={convertDocumentId}
+              onChange={(e) => setConvertDocumentId(e.target.value)}
+            >
+              <option value="">Select a document</option>
+              {documents.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.title} ({doc.documentType})
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null || !convertDocumentId}
+            onClick={() => void onConvertDocument()}
+          >
+            Convert document
+          </button>
+          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+            Source studio
+            <select
+              aria-label="Source studio"
+              style={inputStyle}
+              value={sourceKind}
+              onChange={(e) => setSourceKind(e.target.value as PresentationSourceKind)}
+            >
+              {(
+                [
+                  "RESEARCH",
+                  "IDEATION",
+                  "REQUIREMENTS",
+                  "ROADMAP",
+                  "TASKS",
+                  "DECISIONS",
+                  "GRAPH",
+                ] as const
+              ).map((kind) => (
+                <option key={kind} value={kind}>
+                  {kind}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+            Anchor entity id (optional)
+            <input
+              aria-label="Source entity id"
+              style={inputStyle}
+              value={sourceAnchorId}
+              onChange={(e) => setSourceAnchorId(e.target.value)}
+              placeholder="Leave blank for studio-wide generation"
+            />
+          </label>
+          <button
+            type="button"
+            style={btnStyle}
+            disabled={busy !== null}
+            onClick={() => void onGenerateFromSource()}
+          >
+            Generate from source
+          </button>
 
           <div className="mt-2 flex flex-col gap-2">
             {summaries.map((summary) => {
@@ -849,6 +970,15 @@ export function PresentationsWorkspace(): JSX.Element {
           </button>
           {deck ? (
             <NarrativeOutlinePanel
+              deckId={deck.id}
+              onChanged={() => reloadAll(deck.id)}
+              onNotice={setNotice}
+              externalOutline={externalOutline?.deckId === deck.id ? externalOutline.outline : null}
+              externalDeckId={externalOutline?.deckId}
+            />
+          ) : null}
+          {deck ? (
+            <SpeakerNotesPanel
               deckId={deck.id}
               onChanged={() => reloadAll(deck.id)}
               onNotice={setNotice}

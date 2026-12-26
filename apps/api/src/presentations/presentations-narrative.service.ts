@@ -124,17 +124,18 @@ export class PresentationsNarrativeService {
     projectId: string,
     input: NarrativeOutlineInput,
   ): Promise<NarrativeContextEntity[]> {
-    const requested: Array<{ id: string; type: string }> = [
+    const requested: Array<{ id: string; type: string | null }> = [
       ...(input.decisionIds ?? []).map((id) => ({ id, type: "DECISION" })),
       ...(input.requirementIds ?? []).map((id) => ({ id, type: "REQUIREMENT" })),
       ...(input.roadmapIds ?? []).map((id) => ({ id, type: "ROADMAP" })),
+      // 3.13.14: untyped cross-studio ids — any type except PRESENTATION/SLIDE.
+      ...(input.entityIds ?? []).map((id) => ({ id, type: null })),
     ];
     if (requested.length === 0) return [];
     const rows = await prisma.productEntity.findMany({
       where: {
         projectId,
         id: { in: requested.map((r) => r.id) },
-        type: { in: ["DECISION", "REQUIREMENT", "ROADMAP"] },
       },
       select: {
         id: true,
@@ -150,7 +151,9 @@ export class PresentationsNarrativeService {
     const entities: NarrativeContextEntity[] = [];
     for (const req of requested) {
       const row = byId.get(req.id);
-      if (!row || row.type !== req.type) continue;
+      if (!row) continue;
+      if (req.type !== null && row.type !== req.type) continue;
+      if (req.type === null && (row.type === "PRESENTATION" || row.type === "SLIDE")) continue;
       entities.push({
         id: row.id,
         type: row.type,
