@@ -15,6 +15,8 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import {
   createFromTemplateInputSchema,
+  generateSlidesInputSchema,
+  narrativeOutlineInputSchema,
   createPresentationInputSchema,
   createSlideInputSchema,
   deleteSlideElementInputSchema,
@@ -30,7 +32,9 @@ import {
   type CreateSlideInput,
   type DeleteSlideElementInput,
   type DeleteSlideInput,
+  type NarrativeOutlineInput,
   type PresentationDto,
+  type PresentationOutline,
   type PresentationListQuery,
   type PresentationRevisionDto,
   type PresentationTransitionInput,
@@ -42,6 +46,7 @@ import {
 } from "@onesource/shared";
 import { AuthGuard, type AuthedRequest } from "../auth/auth.guard.js";
 import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { PresentationsNarrativeService } from "./presentations-narrative.service.js";
 import { PresentationsService } from "./presentations.service.js";
 import type { PresentationSlideDto } from "./presentations.mappers.js";
 
@@ -53,6 +58,8 @@ export class PresentationsController {
   constructor(
     @Inject(PresentationsService)
     private readonly presentations: PresentationsService,
+    @Inject(PresentationsNarrativeService)
+    private readonly narrative: PresentationsNarrativeService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -75,6 +82,17 @@ export class PresentationsController {
     body: CreateFromTemplateInput,
   ): Promise<PresentationDto> {
     return this.presentations.createPresentationFromTemplate(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("presentations/:id/narrative-outline")
+  @ApiOperation({ summary: "Generate an AI narrative outline (3.13.8)" })
+  generateNarrativeOutline(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(narrativeOutlineInputSchema))
+    body: NarrativeOutlineInput,
+  ): Promise<PresentationOutline> {
+    return this.narrative.generateOutline(req.user?.id ?? "", deckId, body);
   }
 
   @Get("projects/:id/presentations")

@@ -37,6 +37,7 @@ import {
   updateSlideElement,
   type PresentationSlide,
 } from "@/lib/api/presentations";
+import { NarrativeOutlinePanel } from "./narrative-outline-panel";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -724,6 +725,13 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             Save notes
           </button>
+          {deck ? (
+            <NarrativeOutlinePanel
+              deckId={deck.id}
+              onChanged={() => reloadAll(deck.id)}
+              onNotice={setNotice}
+            />
+          ) : null}
         </div>
       </div>
 

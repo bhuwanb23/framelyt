@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
+import { AiModule } from "../ai/ai.module.js";
 import { AuthModule } from "../auth/auth.module.js";
 import { PresentationsController } from "./presentations.controller.js";
+import { PresentationsNarrativeService } from "./presentations-narrative.service.js";
 import { PresentationsService } from "./presentations.service.js";
 
 /**
@@ -9,9 +11,9 @@ import { PresentationsService } from "./presentations.service.js";
  * editing/evidence services join in Waves 8–12.
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, AiModule],
   controllers: [PresentationsController],
-  providers: [PresentationsService],
-  exports: [PresentationsService],
+  providers: [PresentationsService, PresentationsNarrativeService],
+  exports: [PresentationsService, PresentationsNarrativeService],
 })
 export class PresentationsModule {}

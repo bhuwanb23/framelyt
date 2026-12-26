@@ -1,4 +1,6 @@
 import type {
+  NarrativeOutlineInput,
+  PresentationOutline,
   CreateFromTemplateInput,
   CreatePresentationInput,
   CreateSlideInput,
@@ -59,6 +61,13 @@ export function createPresentationFromTemplate(
     `/projects/${projectId}/presentations/from-template`,
     json(input),
   );
+}
+
+export function generatePresentationOutline(
+  deckId: string,
+  input: NarrativeOutlineInput,
+): Promise<PresentationOutline> {
+  return apiFetch<PresentationOutline>(`/presentations/${deckId}/narrative-outline`, json(input));
 }
 
 export function listPresentations(

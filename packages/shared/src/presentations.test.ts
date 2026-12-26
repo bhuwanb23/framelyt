@@ -26,7 +26,11 @@ import {
   PRESENTATION_THEMES,
   applyLayout,
   createFromTemplateInputSchema,
+  findUnknownOutlineEvidenceIds,
+  flattenOutlineSlides,
   instantiatePresentationTemplate,
+  narrativeOutlineInputSchema,
+  presentationOutlineSchema,
   presentationTemplateSchema,
   presentationThemeOverridesSchema,
   presentationThemeSchema,
@@ -491,6 +495,88 @@ describe("presentation templates (3.13.7)", () => {
     ).toThrow();
     expect(() =>
       createFromTemplateInputSchema.parse({ templateId: "PITCH", title: "Go", extra: 1 }),
+    ).toThrow();
+  });
+});
+
+describe("presentation narrative outline (3.13.8)", () => {
+  const outline = {
+    title: "Q3 Review",
+    goal: "Review the quarter for leadership",
+    audience: "Exec team",
+    sections: [
+      {
+        id: "section-1",
+        title: "Overview",
+        slides: [
+          {
+            id: "slide-1",
+            title: "Opening",
+            intent: "Frame the quarter",
+            talkingPoints: ["Headline number"],
+            suggestedLayoutId: "TITLE",
+            evidenceEntityIds: [],
+          },
+        ],
+      },
+      {
+        id: "section-2",
+        title: "Evidence",
+        slides: [
+          {
+            id: "slide-2",
+            title: "Booking requirement",
+            intent: "Ground the roadmap in demand",
+            talkingPoints: ["REQ-001 scope"],
+            suggestedLayoutId: "TITLE_CONTENT",
+            evidenceEntityIds: ["req-1"],
+          },
+        ],
+      },
+    ],
+    sourceEntityIds: ["req-1"],
+  };
+
+  it("outline schema parses and flattens slides in order", () => {
+    const parsed = presentationOutlineSchema.parse(outline);
+    expect(flattenOutlineSlides(parsed).map((s) => s.id)).toEqual(["slide-1", "slide-2"]);
+  });
+
+  it("grounding validator passes known ids and flags fabricated ones", () => {
+    const parsed = presentationOutlineSchema.parse(outline);
+    expect(findUnknownOutlineEvidenceIds(parsed, ["req-1"])).toEqual([]);
+    expect(findUnknownOutlineEvidenceIds(parsed, [])).toEqual(["req-1"]);
+    const evidenceSection = outline.sections[1] as (typeof outline.sections)[number];
+    const evidenceSlide = evidenceSection.slides[0] as (typeof evidenceSection.slides)[number];
+    const fabricated = presentationOutlineSchema.parse({
+      ...outline,
+      sections: [
+        {
+          ...evidenceSection,
+          slides: [{ ...evidenceSlide, evidenceEntityIds: ["req-1", "fabricated-9"] }],
+        },
+      ],
+    });
+    expect(findUnknownOutlineEvidenceIds(fabricated, ["req-1"])).toEqual(["fabricated-9"]);
+  });
+
+  it("narrative input is strict and bounded", () => {
+    expect(
+      narrativeOutlineInputSchema.parse({ goal: "A sufficiently long goal", slideCount: 8 })
+        .slideCount,
+    ).toBe(8);
+    expect(() => narrativeOutlineInputSchema.parse({ goal: "short" })).toThrow();
+    expect(() =>
+      narrativeOutlineInputSchema.parse({ goal: "A sufficiently long goal", slideCount: 99 }),
+    ).toThrow();
+    expect(() =>
+      narrativeOutlineInputSchema.parse({ goal: "A sufficiently long goal", nope: true }),
+    ).toThrow();
+    expect(() =>
+      narrativeOutlineInputSchema.parse({
+        goal: "A sufficiently long goal",
+        decisionIds: Array.from({ length: 11 }, (_, i) => `d-${i}`),
+      }),
     ).toThrow();
   });
 });

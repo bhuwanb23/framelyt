@@ -181,6 +181,8 @@ export const presentationPayloadSchema = z
     themeId: idSchema.nullable().optional(),
     themeOverrides: presentationThemeOverridesSchema.nullable().optional(),
     templateId: idSchema.nullable().optional(),
+    /** 3.13.9: idempotency keys of completed generation runs. */
+    generationKeys: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
     slideIds: z.array(idSchema).max(500),
   })
   .strict();
@@ -192,6 +194,8 @@ export const slidePayloadSchema = z
     presentationId: idSchema,
     order: z.number().int().min(0),
     layoutId: idSchema.nullable().optional(),
+    /** 3.13.9: outline slide this slide was generated from, when known. */
+    outlineSlideId: idSchema.nullable().optional(),
     elements: z.array(slideElementSchema).max(200),
     speakerNotes: z.string().trim().max(10000).nullable().optional(),
     references: z.array(slideReferenceSchema).max(100).optional(),

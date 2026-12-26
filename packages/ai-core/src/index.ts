@@ -210,6 +210,104 @@ export class TestAiProvider implements AiProvider {
         ],
       };
     }
+    // 3.13.8: deterministic fake presentation outline. Cites only
+    // ids listed in the prompt's entity lines; the FABRICATE_EVIDENCE
+    // token in the goal forces a fabricated citation so the server
+    // grounding validator has something real to reject.
+    if (source.includes("PRESENTATION_OUTLINE_JSON_REQUEST")) {
+      const rawCount = Number(source.match(/slideCount=(\d+)/)?.[1] ?? 6);
+      const slideCount = Math.min(12, Math.max(3, Number.isFinite(rawCount) ? rawCount : 6));
+      const seen = new Set<string>();
+      const entities: Array<{ id: string; title: string }> = [];
+      for (const m of source.matchAll(/\[([^\]]+)\] \((\w+)\) ([^\n]+)/g)) {
+        const id = m[1] ?? "";
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        entities.push({ id, title: (m[3] ?? "").trim().slice(0, 80) });
+        if (entities.length >= 12) break;
+      }
+      const goalShort = (source.match(/Goal:\s*([^\n]+)/)?.[1] ?? "Presentation")
+        .trim()
+        .slice(0, 80);
+      const audienceRaw = (source.match(/Audience:\s*([^\n]+)/)?.[1] ?? "").trim();
+      const fabricate = source.includes("FABRICATE_EVIDENCE");
+      const layoutsCycle = [
+        "TITLE",
+        "TITLE_CONTENT",
+        "METRICS",
+        "TWO_COLUMN",
+        "ROADMAP",
+        "CLOSING",
+      ];
+      const slides = Array.from({ length: slideCount }, (_, i) => {
+        const entity = entities.length > 0 ? entities[i % entities.length] : undefined;
+        const title =
+          i === 0 ? goalShort || "Presentation Overview" : entity?.title || `Key point ${i + 1}`;
+        return {
+          id: `slide-${i + 1}`,
+          title,
+          intent: `Slide ${i + 1} intent (fake AI): ${title}`,
+          talkingPoints: [`Talking point for “${title}” (fake AI).`],
+          suggestedLayoutId: layoutsCycle[i % layoutsCycle.length],
+          evidenceEntityIds:
+            fabricate && i === 1 ? ["fabricated-entity-1"] : entity && i > 0 ? [entity.id] : [],
+        };
+      });
+      const splitAt = Math.max(1, Math.ceil(slideCount / 2));
+      payload = {
+        title: goalShort || "Presentation Outline",
+        goal: goalShort,
+        audience: audienceRaw && audienceRaw !== "(none)" ? audienceRaw.slice(0, 500) : null,
+        sections: [
+          { id: "section-1", title: "Overview", slides: slides.slice(0, splitAt) },
+          ...(splitAt < slideCount
+            ? [
+                {
+                  id: "section-2",
+                  title: "Evidence & Actions",
+                  slides: slides.slice(splitAt),
+                },
+              ]
+            : []),
+        ],
+      };
+    }
+    // 3.13.9: deterministic fake slide generation. Elements are
+    // derived from the prompt meta lines (slide id/title/intent);
+    // FORCE_OUT_OF_BOUNDS in the slide title forces an off-canvas
+    // element so server-side bounds validation has something to reject.
+    if (source.includes("PRESENTATION_GENERATE_JSON_REQUEST")) {
+      const slideId = source.match(/Outline slide:\s*(\S+)/)?.[1] ?? "slide-1";
+      const title = (source.match(/Title:\s*([^\n]+)/)?.[1] ?? "Untitled slide")
+        .trim()
+        .slice(0, 200);
+      const intent = (source.match(/Intent:\s*([^\n]+)/)?.[1] ?? title).trim().slice(0, 1000);
+      const outOfBounds = source.includes("FORCE_OUT_OF_BOUNDS");
+      payload = {
+        elements: [
+          {
+            id: `gen-${slideId}-title`,
+            kind: "TEXT",
+            text: title,
+            fontSize: 44,
+            x: 64,
+            y: 48,
+            width: 1152,
+            height: 110,
+          },
+          {
+            id: `gen-${slideId}-body`,
+            kind: "TEXT",
+            text: intent,
+            x: outOfBounds ? 1200 : 64,
+            y: 190,
+            width: outOfBounds ? 400 : 1152,
+            height: 460,
+          },
+        ],
+        speakerNotes: `Fake speaker notes for “${title}”.`,
+      };
+    }
     // 3.6.8–3.6.14: deterministic fake canvas AI (same marker pattern).
     // Generation returns keyed nodes/edges; editing echoes real element
     // ids parsed from the prompt summary; refresh targets the named
