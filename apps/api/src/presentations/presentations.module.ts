@@ -12,6 +12,7 @@ import { PresentationsConversionService } from "./presentations-conversion.servi
 import { PresentationsSourceService } from "./presentations-source.service.js";
 import { PresentationsNotesService } from "./presentations-notes.service.js";
 import { PresentationsQualityService } from "./presentations-quality.service.js";
+import { PresentationsLivingService } from "./presentations-living.service.js";
 
 /**
  * Stage 3.13: AI Presentation Studio module.
@@ -32,6 +33,7 @@ import { PresentationsQualityService } from "./presentations-quality.service.js"
     PresentationsSourceService,
     PresentationsNotesService,
     PresentationsQualityService,
+    PresentationsLivingService,
   ],
   exports: [
     PresentationsService,
@@ -44,6 +46,7 @@ import { PresentationsQualityService } from "./presentations-quality.service.js"
     PresentationsSourceService,
     PresentationsNotesService,
     PresentationsQualityService,
+    PresentationsLivingService,
   ],
 })
 export class PresentationsModule {}

@@ -39,7 +39,14 @@ import {
   type NarrativeOutlineInput,
   type PresentationDto,
   type PresentationGenerationResult,
-  type QualityReport,
+  type PresentationQualityReport,
+  type PresentationStaleReport,
+  type RefreshProposalsResult,
+  type ApplyRefreshInput,
+  type ApplyRefreshResult,
+  applyRefreshInputSchema,
+  requestRefreshProposalsInputSchema,
+  type RequestRefreshProposalsInput,
   type SlideVisualsResponse,
   type AddSlideReferenceInput,
   type DeckSourceIndexResponse,
@@ -82,6 +89,7 @@ import {
   qualityReviewInputSchema,
   type QualityReviewInput,
 } from "./presentations-quality.service.js";
+import { PresentationsLivingService } from "./presentations-living.service.js";
 import type { PresentationSlideDto } from "./presentations.mappers.js";
 
 @ApiTags("presentations")
@@ -110,6 +118,8 @@ export class PresentationsController {
     private readonly notes: PresentationsNotesService,
     @Inject(PresentationsQualityService)
     private readonly quality: PresentationsQualityService,
+    @Inject(PresentationsLivingService)
+    private readonly living: PresentationsLivingService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -169,7 +179,10 @@ export class PresentationsController {
 
   @Get("presentations/:id/quality")
   @ApiOperation({ summary: "Deterministic quality report for a deck (3.13.16)" })
-  getQuality(@Req() req: AuthedRequest, @Param("id") deckId: string): Promise<QualityReport> {
+  getQuality(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationQualityReport> {
     return this.quality.getQuality(req.user?.id ?? "", deckId);
   }
 
@@ -180,8 +193,41 @@ export class PresentationsController {
     @Param("id") deckId: string,
     @Body(new ZodValidationPipe(qualityReviewInputSchema))
     body: QualityReviewInput,
-  ): Promise<QualityReport> {
+  ): Promise<PresentationQualityReport> {
     return this.quality.reviewQuality(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/stale")
+  @ApiOperation({ summary: "Living Presentations stale sweep (3.13.17)" })
+  getStaleReport(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationStaleReport> {
+    return this.living.getStaleReport(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/refresh-proposals")
+  @ApiOperation({
+    summary: "Propose refreshed elements for stale slides — never auto-applied (3.13.17)",
+  })
+  requestRefreshProposals(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(requestRefreshProposalsInputSchema))
+    _body: RequestRefreshProposalsInput,
+  ): Promise<RefreshProposalsResult> {
+    return this.living.requestRefreshProposals(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/apply-refresh")
+  @ApiOperation({ summary: "Apply accepted refresh proposals (3.13.17)" })
+  applyRefresh(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(applyRefreshInputSchema))
+    body: ApplyRefreshInput,
+  ): Promise<ApplyRefreshResult> {
+    return this.living.applyRefresh(req.user?.id ?? "", deckId, body);
   }
 
   @Post("presentations/:id/narrative-outline")

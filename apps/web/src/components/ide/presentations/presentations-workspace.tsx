@@ -50,6 +50,8 @@ import {
 import { NarrativeOutlinePanel } from "./narrative-outline-panel";
 import { EvidencePanel } from "./evidence-panel";
 import { SpeakerNotesPanel } from "./speaker-notes-panel";
+import { QualityPanel } from "./quality-panel";
+import { LivingPanel } from "./living-panel";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -984,6 +986,8 @@ export function PresentationsWorkspace(): JSX.Element {
               onNotice={setNotice}
             />
           ) : null}
+          {deck ? <QualityPanel deckId={deck.id} onSelectSlide={setSelectedSlideId} /> : null}
+          {deck ? <LivingPanel deckId={deck.id} onChanged={() => reloadAll(deck.id)} /> : null}
         </div>
       </div>
 

@@ -35,6 +35,9 @@ import {
   validateGeneratedSlideElements,
   instantiatePresentationTemplate,
   narrativeOutlineInputSchema,
+  applyRefreshInputSchema,
+  presentationStaleReportSchema,
+  refreshProposalsResultSchema,
   presentationOutlineSchema,
   presentationTemplateSchema,
   presentationThemeOverridesSchema,
@@ -63,6 +66,8 @@ import {
   findUnknownNotesSlideIds,
   speakerNotesInputSchema,
   speakerNotesOutputSchema,
+  contrastRatio,
+  evaluatePresentationQuality,
   type SlideElement,
 } from "./presentations.js";
 
@@ -1062,5 +1067,178 @@ describe("speaker notes (3.13.15)", () => {
     expect(() => speakerNotesInputSchema.parse({ durationMinutes: 0 })).toThrow();
     expect(() => speakerNotesInputSchema.parse({ durationMinutes: 999 })).toThrow();
     expect(() => speakerNotesInputSchema.parse({ nope: true })).toThrow();
+  });
+});
+
+describe("quality engine (3.13.16)", () => {
+  const text = (id: string, body: string, x = 64, y = 64, extra: Record<string, unknown> = {}) => ({
+    id,
+    kind: "TEXT" as const,
+    text: body,
+    x,
+    y,
+    width: 600,
+    height: 80,
+    ...extra,
+  });
+
+  it("contrast ratio: white on white fails, black on white passes", () => {
+    expect(contrastRatio("#ffffff", "#ffffff")).toBeCloseTo(1, 1);
+    expect(contrastRatio("#000000", "#ffffff")!).toBeGreaterThan(15);
+    expect(contrastRatio("not-a-color", "#ffffff")).toBeNull();
+  });
+
+  it("seeded defects are each detected with slide addressing", () => {
+    const report = evaluatePresentationQuality({
+      slides: [
+        {
+          id: "s-1",
+          elements: [
+            text("title-1", "Quarterly review of booking growth", 64, 48, { fontSize: 48 }),
+            text("body-1", "Bookings increased 18% this quarter across all clinics.", 64, 160),
+            // white-on-white low contrast
+            text("ghost-1", "barely visible footnote text here", 64, 600, { color: "#ffffff" }),
+            // out of bounds
+            text("oob-1", "clipped at the edge", 1200, 48, { width: 400 }),
+            // overlapping pair
+            text("ov-a", "first overlapping block of text", 64, 300, { width: 500, height: 140 }),
+            text("ov-b", "second overlapping block of text", 64, 340, { width: 500, height: 140 }),
+          ],
+          references: [],
+        },
+        {
+          id: "s-2",
+          elements: [text("dup-1", "Bookings increased 18% this quarter across all clinics.")],
+          references: [],
+        },
+        { id: "s-3", elements: [], references: [] },
+      ],
+    });
+    const codes = report.findings.map((f) => f.code);
+    expect(codes).toContain("LOW_CONTRAST");
+    expect(codes).toContain("OUT_OF_BOUNDS");
+    expect(codes).toContain("OVERLAP");
+    expect(codes).toContain("UNSUPPORTED_CLAIM");
+    expect(codes).toContain("EMPTY_SLIDE");
+    expect(report.summary.errors).toBeGreaterThanOrEqual(2);
+    expect(report.summary.slidesChecked).toBe(3);
+    const claim = report.findings.find((f) => f.code === "UNSUPPORTED_CLAIM");
+    expect(claim?.slideId).toBe("s-1");
+  });
+
+  it("duplicate detection flags the later slide only", () => {
+    const shared = "the quick brown fox jumps over the lazy dog repeatedly today";
+    const report = evaluatePresentationQuality({
+      slides: [
+        { id: "a-1", elements: [text("t-1", shared)], references: [{ entityId: "e-1" }] },
+        { id: "a-2", elements: [text("t-2", shared)], references: [{ entityId: "e-1" }] },
+      ],
+    });
+    const dups = report.findings.filter((f) => f.code === "DUPLICATE_SLIDE");
+    expect(dups).toHaveLength(1);
+    expect(dups[0]?.slideId).toBe("a-2");
+  });
+
+  it("clean deck yields only deck-level infos, no errors", () => {
+    const report = evaluatePresentationQuality({
+      slides: [
+        {
+          id: "c-1",
+          layoutId: "TITLE",
+          elements: [text("ct-1", "A clear title for the review", 64, 48, { fontSize: 48 })],
+          references: [{ entityId: "e-1" }],
+        },
+        {
+          id: "c-2",
+          elements: [
+            text("ct-2", "Evidence shows steady progress on the roadmap milestones this quarter."),
+            text("ct-3", "Next step: approve the pilot for two clinics.", 64, 300),
+          ],
+          references: [{ entityId: "e-2" }],
+        },
+      ],
+    });
+    expect(report.summary.errors).toBe(0);
+    expect(report.summary.warnings).toBe(0);
+  });
+});
+
+describe("living presentations (3.13.17)", () => {
+  const el = {
+    id: "t-1",
+    kind: "TEXT" as const,
+    text: "old wording",
+    x: 10,
+    y: 10,
+    width: 300,
+    height: 40,
+  };
+  const staleRef = {
+    entityId: "req-1",
+    entityType: "REQUIREMENT",
+    capturedVersion: 1,
+    title: "Patient can book visits",
+    currentVersion: 2,
+    stale: true,
+  };
+
+  it("stale report parses and is strict", () => {
+    const report = presentationStaleReportSchema.parse({
+      presentationId: "deck-1",
+      staleSlides: [{ slideId: "s-1", staleReferences: [staleRef] }],
+      staleSlideCount: 1,
+    });
+    expect(report.staleSlideCount).toBe(1);
+    expect(() =>
+      presentationStaleReportSchema.parse({
+        presentationId: "deck-1",
+        staleSlides: [{ slideId: "s-1", staleReferences: [] }],
+        staleSlideCount: 0,
+      }),
+    ).toThrow();
+  });
+
+  it("proposal carries server before-image and element-validated after", () => {
+    const result = refreshProposalsResultSchema.parse({
+      proposals: [
+        {
+          slideId: "s-1",
+          reason: "source moved to v2",
+          before: [el],
+          after: [{ ...el, text: "new wording" }],
+          staleReferences: [staleRef],
+        },
+      ],
+    });
+    expect(result.proposals[0]?.after[0]).toMatchObject({ text: "new wording" });
+    expect(() =>
+      refreshProposalsResultSchema.parse({
+        proposals: [
+          {
+            slideId: "s-1",
+            reason: "r",
+            before: [el],
+            after: [{ id: "x" }],
+            staleReferences: [staleRef],
+          },
+        ],
+      }),
+    ).toThrow();
+  });
+
+  it("apply input requires before+after per slide and is strict", () => {
+    const input = applyRefreshInputSchema.parse({
+      accepted: [{ slideId: "s-1", elements: [{ ...el, text: "new" }], before: [el] }],
+    });
+    expect(input.accepted).toHaveLength(1);
+    expect(() =>
+      applyRefreshInputSchema.parse({ accepted: [{ slideId: "s-1", elements: [el] }] }),
+    ).toThrow();
+    expect(() => applyRefreshInputSchema.parse({ accepted: [] })).toThrow();
+    expect(() =>
+      applyRefreshInputSchema.parse({
+        accepted: [{ slideId: "s-1", elements: [el], before: [el], force: true }],
+      }),
+    ).toThrow();
   });
 });

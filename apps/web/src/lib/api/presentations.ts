@@ -26,7 +26,11 @@ import type {
   GenerateFromSourceResult,
   SpeakerNotesInput,
   SpeakerNotesResult,
-  QualityReport,
+  PresentationQualityReport,
+  ApplyRefreshInput,
+  ApplyRefreshResult,
+  PresentationStaleReport,
+  RefreshProposalsResult,
   RemoveSlideReferenceInput,
   SlideReferencesResponse,
   SlideSummaryDto,
@@ -128,6 +132,40 @@ export function generateSpeakerNotes(
   input: SpeakerNotesInput,
 ): Promise<SpeakerNotesResult> {
   return apiFetch<SpeakerNotesResult>(`/presentations/${deckId}/speaker-notes`, json(input));
+}
+
+/** 3.13.16: deterministic quality report for a deck. */
+export function getPresentationQuality(deckId: string): Promise<PresentationQualityReport> {
+  return apiFetch<PresentationQualityReport>(`/presentations/${deckId}/quality`);
+}
+
+/** 3.13.16: AI narrative critique merged over deterministic findings. */
+export function runQualityReview(
+  deckId: string,
+  audience?: string,
+): Promise<PresentationQualityReport> {
+  return apiFetch<PresentationQualityReport>(
+    `/presentations/${deckId}/quality-review`,
+    json({ audience }),
+  );
+}
+
+/** 3.13.17: stale sweep — slides whose references moved upstream. */
+export function getPresentationStale(deckId: string): Promise<PresentationStaleReport> {
+  return apiFetch<PresentationStaleReport>(`/presentations/${deckId}/stale`);
+}
+
+/** 3.13.17: AI refresh proposals (advisory — nothing is written). */
+export function requestRefreshProposals(deckId: string): Promise<RefreshProposalsResult> {
+  return apiFetch<RefreshProposalsResult>(`/presentations/${deckId}/refresh-proposals`, json({}));
+}
+
+/** 3.13.17: apply accepted refresh proposals (version-checked). */
+export function applyPresentationRefresh(
+  deckId: string,
+  input: ApplyRefreshInput,
+): Promise<ApplyRefreshResult> {
+  return apiFetch<ApplyRefreshResult>(`/presentations/${deckId}/apply-refresh`, json(input));
 }
 
 export function generatePresentationOutline(

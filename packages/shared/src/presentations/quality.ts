@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { SLIDE_HEIGHT, SLIDE_WIDTH, type SlideElement, type SlideReference } from "./core.js";
-import { findOutOfBoundsElementIds, type ChartSlideElement } from "./deck.js";
+import type { SlideReference } from "./core.js";
+import { findOutOfBoundsElementIds, type ChartSlideElement, type SlideElement } from "./deck.js";
 import { resolvePresentationTheme, type PresentationThemeTokens } from "./themes.js";
 
 /**
@@ -14,16 +14,18 @@ import { resolvePresentationTheme, type PresentationThemeTokens } from "./themes
  * exact, testable floor.
  */
 
-export const qualitySeveritySchema = z.enum(["error", "warning", "info"]);
-export type QualitySeverity = z.infer<typeof qualitySeveritySchema>;
+export const presentationPresentationQualitySeveritySchema = z.enum(["error", "warning", "info"]);
+export type PresentationQualitySeverity = z.infer<
+  typeof presentationPresentationQualitySeveritySchema
+>;
 
 export const qualityCategorySchema = z.enum(["CONTENT", "VISUAL", "COMMUNICATION"]);
 export type QualityCategory = z.infer<typeof qualityCategorySchema>;
 
-export const qualityFindingSchema = z
+export const presentationPresentationQualityFindingSchema = z
   .object({
     id: z.string().trim().min(1).max(300),
-    severity: qualitySeveritySchema,
+    severity: presentationPresentationQualitySeveritySchema,
     category: qualityCategorySchema,
     code: z.string().trim().min(1).max(64),
     slideId: z.string().trim().min(1).max(200).nullable(),
@@ -32,11 +34,13 @@ export const qualityFindingSchema = z
     suggestion: z.string().trim().min(1).max(1000),
   })
   .strict();
-export type QualityFinding = z.infer<typeof qualityFindingSchema>;
+export type PresentationQualityFinding = z.infer<
+  typeof presentationPresentationQualityFindingSchema
+>;
 
-export const qualityReportSchema = z
+export const presentationPresentationQualityReportSchema = z
   .object({
-    findings: z.array(qualityFindingSchema).max(1000),
+    findings: z.array(presentationPresentationQualityFindingSchema).max(1000),
     summary: z
       .object({
         errors: z.number().int().min(0),
@@ -47,7 +51,7 @@ export const qualityReportSchema = z
       .strict(),
   })
   .strict();
-export type QualityReport = z.infer<typeof qualityReportSchema>;
+export type PresentationQualityReport = z.infer<typeof presentationPresentationQualityReportSchema>;
 
 export interface QualitySlideInput {
   id: string;
@@ -140,10 +144,10 @@ function chartFinding(element: ChartSlideElement): boolean {
   return values.every((v) => v === 0);
 }
 
-export function evaluatePresentationQuality(input: QualityInput): QualityReport {
+export function evaluatePresentationQuality(input: QualityInput): PresentationQualityReport {
   const tokens = input.tokens ?? resolvePresentationTheme().tokens;
-  const findings: QualityFinding[] = [];
-  const add = (finding: Omit<QualityFinding, "id"> & { idSuffix?: string }) => {
+  const findings: PresentationQualityFinding[] = [];
+  const add = (finding: Omit<PresentationQualityFinding, "id"> & { idSuffix?: string }) => {
     const { idSuffix, ...rest } = finding;
     findings.push({
       ...rest,

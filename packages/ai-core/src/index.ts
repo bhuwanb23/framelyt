@@ -373,6 +373,52 @@ export class TestAiProvider implements AiProvider {
         })),
       };
     }
+    // 3.13.17: deterministic fake living refresh. Sections are
+    // anchored by "Slide: <id> |" lines; each section carries the
+    // current elements as JSON. Suffix text/title values with the
+    // max current version named in the section so tests can prove
+    // the server attached the real before-image and applied the
+    // accepted after-image only.
+    if (source.includes("PRESENTATION_REFRESH_JSON_REQUEST")) {
+      const parts = source.split(/^Slide:\s*(\S+)\s*\|/gm);
+      const proposals: Array<{
+        slideId: string;
+        reason: string;
+        elements: Array<Record<string, unknown>>;
+      }> = [];
+      for (let i = 1; i + 1 < parts.length; i += 2) {
+        const slideId = parts[i] ?? "";
+        const body = parts[i + 1] ?? "";
+        const elementsMatch = body.match(/Current elements \(JSON\): (\[.*\])/);
+        if (!slideId || !elementsMatch) continue;
+        let elements: Array<Record<string, unknown>> = [];
+        try {
+          elements = JSON.parse(elementsMatch[1] ?? "[]") as Array<Record<string, unknown>>;
+        } catch {
+          continue;
+        }
+        const versions = [...body.matchAll(/current v(\d+)/g)].map((m) => Number(m[1] ?? 0));
+        const v = versions.length > 0 ? Math.max(...versions) : 0;
+        const after = elements.map((el) => {
+          const copy: Record<string, unknown> = { ...el };
+          for (const key of ["text", "title"]) {
+            const val = copy[key];
+            if (typeof val === "string" && val.trim() && !val.includes("(updated to v")) {
+              copy[key] = `${val} (updated to v${v})`;
+            }
+          }
+          return copy;
+        });
+        if (after.length === 0) continue;
+        proposals.push({
+          slideId,
+          reason: `Source moved; refreshed stale reference(s) to current version v${v} (fake AI).`,
+          elements: after,
+        });
+        if (proposals.length >= 100) break;
+      }
+      payload = { proposals };
+    }
     // 3.13.9: deterministic fake slide generation. Elements are
     // derived from the prompt meta lines (slide id/title/intent);
     // FORCE_OUT_OF_BOUNDS in the slide title forces an off-canvas
@@ -1407,7 +1453,8 @@ export class TestAiProvider implements AiProvider {
     // and must not be overwritten by the document-critique shape.
     if (
       source.includes("QUALITY_JSON_REQUEST") &&
-      !source.includes("REQUIREMENT_QUALITY_JSON_REQUEST")
+      !source.includes("REQUIREMENT_QUALITY_JSON_REQUEST") &&
+      !source.includes("PRESENTATION_QUALITY_JSON_REQUEST")
     ) {
       const ids = [...source.matchAll(/block\s+([A-Za-z0-9_-]+):/g)].map((m) => m[1] ?? "");
       const unique = [...new Set(ids)].filter(Boolean).slice(0, 2);

@@ -17,3 +17,4 @@ export * from "./presentations/conversion.js";
 export * from "./presentations/source.js";
 export * from "./presentations/notes.js";
 export * from "./presentations/quality.js";
+export * from "./presentations/living.js";

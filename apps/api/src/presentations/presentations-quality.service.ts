@@ -5,7 +5,7 @@ import {
   evaluatePresentationQuality,
   resolvePresentationTheme,
   type PresentationQualityFinding,
-  type QualityReport,
+  type PresentationQualityReport,
   type QualitySlideInput,
 } from "@onesource/shared";
 import { AiGatewayService } from "../ai/ai.service.js";
@@ -88,7 +88,10 @@ export class PresentationsQualityService {
     });
   }
 
-  private evaluate(deckRow: PresentationEntityRow, slides: QualitySlideInput[]): QualityReport {
+  private evaluate(
+    deckRow: PresentationEntityRow,
+    slides: QualitySlideInput[],
+  ): PresentationQualityReport {
     const deckPayload = presentationPayloadOf(deckRow);
     const tokens = resolvePresentationTheme(
       deckPayload.themeId ?? undefined,
@@ -97,7 +100,7 @@ export class PresentationsQualityService {
     return evaluatePresentationQuality({ slides, tokens });
   }
 
-  async getQuality(userId: string, deckId: string): Promise<QualityReport> {
+  async getQuality(userId: string, deckId: string): Promise<PresentationQualityReport> {
     const deckRow = await this.loadDeck(deckId);
     await this.authz.assertProjectAccess(userId, deckRow.projectId);
     const slides = await this.loadSlides(deckRow);
@@ -154,7 +157,7 @@ export class PresentationsQualityService {
     userId: string,
     deckId: string,
     input: QualityReviewInput,
-  ): Promise<QualityReport> {
+  ): Promise<PresentationQualityReport> {
     const deckRow = await this.loadDeck(deckId);
     const { role } = await this.authz.assertProjectAccess(userId, deckRow.projectId);
     this.authz.assertRole(role, "member", "run AI quality review");
