@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { prisma } from "@onesource/database";
 import {
@@ -16,6 +17,7 @@ import {
   type WorkspaceSettings,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service";
+import { RealtimeService } from "../collaboration/realtime.service.js";
 
 function toDto(
   row: {
@@ -67,7 +69,12 @@ async function writeAudit(
  */
 @Injectable()
 export class WorkspacesService {
-  constructor(@Inject(AuthorizationService) private readonly authz: AuthorizationService) {}
+  constructor(
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
+    // Stage 3.15.23: revoking membership must also drop live realtime
+    // sessions (spec step 12 / revocation-during-session guarantee).
+    @Optional() @Inject(RealtimeService) private readonly realtime?: RealtimeService,
+  ) {}
 
   async listForUser(userId: string, includeArchived = false): Promise<WorkspaceDto[]> {
     const memberships = await prisma.membership.findMany({
@@ -255,6 +262,7 @@ export class WorkspacesService {
       throw new BadRequestException("The workspace owner cannot be removed");
     }
     await prisma.membership.delete({ where: { id: target.id } });
+    this.realtime?.disconnectUser(targetUserId);
     await writeAudit(actorId, "workspace.member_removed", "workspace", workspaceId, {
       userId: targetUserId,
     });

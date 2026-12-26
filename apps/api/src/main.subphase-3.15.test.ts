@@ -2234,4 +2234,217 @@ describe("API integration", () => {
     expect(review.body.baseVersion).toBe(requirement.version);
     expect(review.body.stale).toBe(false);
   });
+
+  it("Subphase 3.15.23: hardening — outsider sweep 404, notification dedupe on resubmit, perf medians, oversized ws frame closed, member removal disconnects live ws", async () => {
+    const stamp = Date.now();
+    const password = "TestPass123!";
+    const api = () => request(app.getHttpServer());
+    async function register(email: string, name: string): Promise<string> {
+      const res = await api()
+        .post("/api/v1/auth/sign-up/email")
+        .set("Origin", "http://localhost:4000")
+        .send({ name, email, password })
+        .expect(200);
+      const setCookie = res.headers["set-cookie"];
+      const first = Array.isArray(setCookie) ? (setCookie[0] ?? "") : (setCookie ?? "");
+      return first.split(";")[0] ?? "";
+    }
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const ownerEmail = `hard315-owner-${stamp}@example.com`;
+    const memberEmail = `hard315-member-${stamp}@example.com`;
+    const outsiderEmail = `hard315-outsider-${stamp}@example.com`;
+    const ownerCookie = await register(ownerEmail, "Hard Owner");
+    const memberCookie = await register(memberEmail, "Hard Member");
+    const outsiderCookie = await register(outsiderEmail, "Hard Outsider");
+    const ownerUser = await prisma.user.findUnique({ where: { email: ownerEmail } });
+    const memberUser = await prisma.user.findUnique({ where: { email: memberEmail } });
+    const wsRes = await api()
+      .post("/api/v1/workspaces")
+      .set("Cookie", ownerCookie)
+      .send({ name: `Hardening WS ${stamp}` })
+      .expect(201);
+    const workspaceId = wsRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/members`)
+      .set("Cookie", ownerCookie)
+      .send({ email: memberEmail, role: "member" })
+      .expect(201);
+    const projRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/projects`)
+      .set("Cookie", ownerCookie)
+      .send({ name: "Hardening Project" })
+      .expect(201);
+    const projectId = projRes.body.id as string;
+    const artifact = await prisma.artifact.create({
+      data: {
+        projectId,
+        type: "DOCUMENT",
+        title: "Hardening Doc",
+        createdBy: ownerUser!.id,
+        updatedBy: ownerUser!.id,
+      },
+    });
+
+    // --- Outsider sweep: every workspace-scoped collaboration surface 404s ---
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/shares`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/guests`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/dashboards/summary`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/assistant/summarize`)
+      .set("Cookie", outsiderCookie)
+      .send({ kind: "pending-approvals" })
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/agent/runs`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/activity`)
+      .set("Cookie", outsiderCookie)
+      .expect(404);
+
+    // --- Notification dedupe: submit → changes requested → resubmit = 1 requested notification ---
+    const reviewRes = await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", ownerCookie)
+      .send({
+        targetType: "ARTIFACT",
+        targetId: artifact.id,
+        title: "Hardening review",
+        reviewerIds: [memberUser!.id],
+      })
+      .expect(201);
+    const reviewId = reviewRes.body.id as string;
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", ownerCookie)
+      .send({ action: "submit" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", memberCookie)
+      .send({ action: "request_changes", note: "Needs work" })
+      .expect(201);
+    await api()
+      .post(`/api/v1/workspaces/${workspaceId}/reviews/${reviewId}/actions`)
+      .set("Cookie", ownerCookie)
+      .send({ action: "submit" })
+      .expect(201);
+    const requestedCount = await prisma.notification.count({
+      where: { userId: memberUser!.id, kind: "review.requested", entityId: reviewId },
+    });
+    expect(requestedCount).toBe(1);
+
+    // --- Perf: median of 5 samples per endpoint, generous local bound ---
+    async function medianMs(run: () => Promise<{ status: number }>): Promise<number> {
+      const samples: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const t0 = Date.now();
+        const res = await run();
+        expect(res.status).toBe(200);
+        samples.push(Date.now() - t0);
+      }
+      samples.sort((a, b) => a - b);
+      return samples[2] ?? 0;
+    }
+    const medians: Record<string, number> = {
+      members: await medianMs(() =>
+        api().get(`/api/v1/workspaces/${workspaceId}/members`).set("Cookie", ownerCookie),
+      ),
+      reviews: await medianMs(() =>
+        api().get(`/api/v1/workspaces/${workspaceId}/reviews`).set("Cookie", ownerCookie),
+      ),
+      activity: await medianMs(() =>
+        api().get(`/api/v1/workspaces/${workspaceId}/activity`).set("Cookie", ownerCookie),
+      ),
+      dashboards: await medianMs(() =>
+        api()
+          .get(`/api/v1/workspaces/${workspaceId}/dashboards/summary`)
+          .set("Cookie", ownerCookie),
+      ),
+      inbox: await medianMs(() =>
+        api().get("/api/v1/notifications/inbox").set("Cookie", ownerCookie),
+      ),
+    };
+    for (const [name, ms] of Object.entries(medians)) {
+      expect(ms, `${name} median ${ms}ms`).toBeLessThan(1000);
+    }
+
+    // --- WebSocket: oversized frame + revocation during live session ---
+    const server = app.getHttpServer() as import("node:net").Server;
+    if (!server.listening) {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    }
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    const wsUrl = `ws://127.0.0.1:${port}/api/v1/collab/ws`;
+    function connect(c: string): Promise<WebSocket> {
+      return new Promise((resolve, reject) => {
+        const socket = new WebSocket(wsUrl, { headers: { Cookie: c } });
+        socket.once("open", () => resolve(socket));
+        socket.once("error", reject);
+      });
+    }
+
+    const sockOwner = await connect(ownerCookie);
+    try {
+      const ownerClosed = new Promise<number>((resolve) =>
+        sockOwner.once("close", (code: number) => resolve(code)),
+      );
+      sockOwner.send(
+        JSON.stringify({
+          kind: "join",
+          room: `artifact:${artifact.id}`,
+          payload: "x".repeat(600 * 1024),
+        }),
+      );
+      const code = await Promise.race([ownerClosed, sleep(3000).then(() => -1)]);
+      expect(code).not.toBe(-1);
+    } finally {
+      try {
+        sockOwner.close();
+      } catch {
+        /* already closed */
+      }
+    }
+
+    const sockMember = await connect(memberCookie);
+    try {
+      sockMember.send(JSON.stringify({ kind: "join", room: `artifact:${artifact.id}` }));
+      await sleep(300);
+      expect(sockMember.readyState).toBe(1);
+      const memberClosed = new Promise<number>((resolve) =>
+        sockMember.once("close", (code: number) => resolve(code)),
+      );
+      await api()
+        .delete(`/api/v1/workspaces/${workspaceId}/members/${memberUser!.id}`)
+        .set("Cookie", ownerCookie)
+        .expect(200);
+      const code = await Promise.race([memberClosed, sleep(3000).then(() => -1)]);
+      expect(code).not.toBe(-1);
+    } finally {
+      try {
+        sockMember.close();
+      } catch {
+        /* already closed */
+      }
+    }
+    await api()
+      .get(`/api/v1/workspaces/${workspaceId}/reviews`)
+      .set("Cookie", memberCookie)
+      .expect(404);
+  });
 });
