@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f6f5f4;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f0ee;
+  --bg-hover: #eae8e5;
+  --border-subtle: #e5e3df;
+  --border-strong: #d4d1cc;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #8a8a93;
+  --accent-rose: #f4d8dc;
+  --accent-violet: #6366f1;
+  --accent-emerald: #10b981;
+  --shadow-card: 0 2px 12px -2px rgba(24, 24, 27, 0.05), 0 1px 3px rgba(24, 24, 27, 0.04);
+  --shadow-float: 0 14px 36px -8px rgba(24, 24, 27, 0.12), 0 4px 12px -2px rgba(24, 24, 27, 0.06);
+}
+
+html.dark {
+  --bg-canvas: #0f1014;
+  --bg-surface: #17181e;
+  --bg-subtle: #1f2028;
+  --bg-hover: #282a34;
+  --border-subtle: #2a2c36;
+  --border-strong: #3b3e4c;
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --accent-rose: #4c2330;
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-float: 0 20px 44px rgba(0, 0, 0, 0.55);
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.framelyt-gradient-text {
+  background: linear-gradient(95deg, #6366f1 0%, #3b82f6 42%, #10b981 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.teton-gradient-text {
+  background: linear-gradient(95deg, #7c5268 0%, #27272a 55%, #52525b 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+html.dark .teton-gradient-text {
+  background: linear-gradient(95deg, #f5b6c8 0%, #f4f4f5 60%, #a1a1aa 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.float-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-float);
+}
+
+/* Crisp custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 130, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 130, 0.45);
+}
