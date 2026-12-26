@@ -192,6 +192,10 @@ export const presentationPayloadSchema = z
     slideIds: z.array(idSchema).max(500),
     /** 3.13.15: deck-level speaker-notes pack (summary, Q&A, checklist). */
     notesPack: speakerNotesPackSchema.nullable().optional(),
+    /** 3.13.18: branch lineage (clone-based branches share a group root). */
+    branchGroupId: idSchema.nullable().optional(),
+    branchOfId: idSchema.nullable().optional(),
+    branchName: shortText(200).nullable().optional(),
   })
   .strict();
 export type PresentationPayload = z.infer<typeof presentationPayloadSchema>;

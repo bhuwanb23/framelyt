@@ -141,11 +141,7 @@ test("living: stale sweep, proposals, guarded apply, panel flow", async ({ page,
     }),
   );
   const slideBBefore = JSON.stringify(
-    (
-      await readJson(
-        await request.get(`${API}/presentations/${deckId}/slides/${slideBId}`, { headers }),
-      )
-    ).elements,
+    (await readJson(await request.get(`${API}/slides/${slideBId}`, { headers }))).elements,
   );
 
   const moved = await readJson(
@@ -246,18 +242,12 @@ test("living: stale sweep, proposals, guarded apply, panel flow", async ({ page,
   expect(refList[0]?.capturedVersion).toBe(requirementVersion + 1);
   expect(refList[0]?.stale).toBe(false);
 
-  const slideAAfter = await readJson(
-    await request.get(`${API}/presentations/${deckId}/slides/${slideAId}`, { headers }),
-  );
+  const slideAAfter = await readJson(await request.get(`${API}/slides/${slideAId}`, { headers }));
   const aElements = slideAAfter.elements as Array<{ text?: string }>;
   expect(aElements[0]?.text).toContain("(updated to v2)");
 
   const slideBAfter = JSON.stringify(
-    (
-      await readJson(
-        await request.get(`${API}/presentations/${deckId}/slides/${slideBId}`, { headers }),
-      )
-    ).elements,
+    (await readJson(await request.get(`${API}/slides/${slideBId}`, { headers }))).elements,
   );
   expect(slideBAfter).toBe(slideBBefore);
 });

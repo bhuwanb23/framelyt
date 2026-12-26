@@ -158,9 +158,7 @@ export class PresentationsLivingService {
     return dtos.filter((d) => d.stale);
   }
 
-  private async sweep(
-    deckRow: PresentationEntityRow,
-  ): Promise<{
+  private async sweep(deckRow: PresentationEntityRow): Promise<{
     entries: SlideEntry[];
     liveById: Map<string, LiveSource>;
     stale: Map<string, SlideReferenceDto[]>;
@@ -345,7 +343,7 @@ export class PresentationsLivingService {
         presentationId: finalDeck.id,
         projectId: finalDeck.projectId,
         version: finalDeck.version,
-        snapshotJson: JSON.stringify(snapshotOf(finalDeck)),
+        snapshotJson: JSON.stringify(await snapshotOf(finalDeck)),
         changeReason: "living-refresh",
         actorId: userId,
       },

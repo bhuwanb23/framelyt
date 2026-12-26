@@ -36,7 +36,18 @@ import {
   instantiatePresentationTemplate,
   narrativeOutlineInputSchema,
   applyRefreshInputSchema,
+  createPresentationCommentInputSchema,
+  diffPresentations,
+  escapeXml,
+  renderDeckSvg,
+  renderSlideSvg,
+  presentationCommentSchema,
+  resolvePresentationCommentInputSchema,
+  mergeSlidesInputSchema,
+  parsePresentationSnapshot,
+  presentationSnapshotV2Schema,
   presentationStaleReportSchema,
+  restorePresentationInputSchema,
   refreshProposalsResultSchema,
   presentationOutlineSchema,
   presentationTemplateSchema,
@@ -1240,5 +1251,212 @@ describe("living presentations (3.13.17)", () => {
         accepted: [{ slideId: "s-1", elements: [el], before: [el], force: true }],
       }),
     ).toThrow();
+  });
+});
+
+describe("presentation versions & diff (3.13.18)", () => {
+  const deckPayload = (slideIds: string[]) => ({
+    lifecycleStatus: "DRAFT" as const,
+    slideIds,
+  });
+  const slidePayload = (order: number, elements: unknown[]) => ({
+    presentationId: "deck-1",
+    order,
+    elements: elements as never,
+  });
+  const txt = (id: string, text: string) => ({
+    id,
+    kind: "TEXT" as const,
+    text,
+    x: 10,
+    y: 10,
+    width: 300,
+    height: 40,
+  });
+
+  it("parses v2 snapshots and tolerates legacy v1", () => {
+    const v2 = parsePresentationSnapshot(
+      JSON.stringify(
+        presentationSnapshotV2Schema.parse({
+          v: 2,
+          title: "Deck",
+          version: 3,
+          deck: deckPayload(["s-1"]),
+          slides: [{ id: "s-1", version: 1, payload: slidePayload(0, [txt("t-1", "hi")]) }],
+        }),
+      ),
+    );
+    expect(v2.format).toBe(2);
+    expect(v2.slides).toHaveLength(1);
+
+    const v1 = parsePresentationSnapshot(
+      JSON.stringify({ title: "Old", version: 2, payload: deckPayload(["s-9"]) }),
+    );
+    expect(v1.format).toBe(1);
+    expect(v1.slides).toBeNull();
+    expect(v1.deck.slideIds).toEqual(["s-9"]);
+  });
+
+  it("diff reports deck, slide, and element changes", () => {
+    const diff = diffPresentations({
+      fromVersion: 1,
+      toVersion: 2,
+      incomplete: false,
+      from: {
+        title: "Deck",
+        deck: deckPayload(["s-1", "s-2"]),
+        slides: [
+          { id: "s-1", payload: slidePayload(0, [txt("t-1", "alpha")]) as never },
+          { id: "s-2", payload: slidePayload(1, [txt("t-2", "beta")]) as never },
+        ],
+      },
+      to: {
+        title: "Deck renamed",
+        deck: deckPayload(["s-1", "s-3"]),
+        slides: [
+          {
+            id: "s-1",
+            payload: slidePayload(0, [txt("t-1", "alpha edited"), txt("t-9", "extra")]) as never,
+          },
+          { id: "s-3", payload: slidePayload(1, [txt("t-3", "gamma")]) as never },
+        ],
+      },
+    });
+    expect(diff.deckChanges).toContainEqual({ field: "title", from: "Deck", to: "Deck renamed" });
+    expect(diff.addedSlideIds).toEqual(["s-3"]);
+    expect(diff.removedSlideIds).toEqual(["s-2"]);
+    expect(diff.changedSlides).toHaveLength(1);
+    expect(diff.changedSlides[0]?.changedElementIds).toEqual(["t-1"]);
+    expect(diff.changedSlides[0]?.addedElementIds).toEqual(["t-9"]);
+  });
+
+  it("restore/merge inputs are strict and grounded", () => {
+    expect(restorePresentationInputSchema.parse({ version: 2, expectedVersion: 5 })).toEqual({
+      version: 2,
+      expectedVersion: 5,
+    });
+    expect(() => restorePresentationInputSchema.parse({ version: 2 })).toThrow();
+    expect(() =>
+      mergeSlidesInputSchema.parse({ fromVersion: 1, expectedVersion: 2, slideIds: [] }),
+    ).toThrow();
+    expect(() =>
+      mergeSlidesInputSchema.parse({
+        fromVersion: 1,
+        expectedVersion: 2,
+        slideIds: ["s-1"],
+        force: true,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("presentation review comments (3.13.19)", () => {
+  const comment = {
+    id: "c-1",
+    presentationId: "deck-1",
+    slideId: "s-1",
+    elementId: "t-1",
+    authorId: "user-1",
+    body: "Tighten this claim @reviewer",
+    mentions: ["user-2"],
+    parentId: null,
+    resolvedAt: null,
+    resolvedById: null,
+    createdAt: "2026-12-26T00:00:00.000Z",
+    updatedAt: "2026-12-26T00:00:00.000Z",
+  };
+
+  it("comment DTO parses with anchors, mentions and resolve state", () => {
+    expect(presentationCommentSchema.parse(comment).mentions).toEqual(["user-2"]);
+    expect(() => presentationCommentSchema.parse({ ...comment, parent: "x" })).toThrow();
+  });
+
+  it("create input anchors optionally and stays strict", () => {
+    expect(
+      createPresentationCommentInputSchema.parse({
+        body: "hi",
+        slideId: "s-1",
+        elementId: "t-1",
+      }).elementId,
+    ).toBe("t-1");
+    expect(
+      createPresentationCommentInputSchema.parse({ body: "deck-level" }).slideId,
+    ).toBeUndefined();
+    expect(() => createPresentationCommentInputSchema.parse({ body: "" })).toThrow();
+    expect(resolvePresentationCommentInputSchema.parse({ resolved: true })).toEqual({
+      resolved: true,
+    });
+  });
+});
+
+describe("export SVG serializer (3.13.20)", () => {
+  const tokens = resolvePresentationTheme().tokens;
+  const txt = (id: string, text: string) => ({
+    id,
+    kind: "TEXT" as const,
+    text,
+    x: 10,
+    y: 10,
+    width: 600,
+    height: 60,
+  });
+
+  it("escapes XML in text content", () => {
+    expect(escapeXml(`a <b> & "c" 'd'`)).toBe("a &lt;b&gt; &amp; &quot;c&quot; &apos;d&apos;");
+    const svg = renderSlideSvg({ elements: [txt("t-1", "Fish & Chips <Deluxe>")], tokens });
+    expect(svg).toContain("Fish &amp; Chips &lt;Deluxe&gt;");
+    expect(svg).not.toContain("<Deluxe>");
+  });
+
+  it("stacks slides with gaps and renders chart/table/labels", () => {
+    const svg = renderDeckSvg({
+      tokens,
+      labels: new Map([["m-1", "Activation rate"]]),
+      slides: [
+        {
+          elements: [
+            txt("t-1", "Quarterly export"),
+            {
+              id: "c-1",
+              kind: "CHART" as const,
+              chartType: "BAR" as const,
+              title: "Bookings",
+              x: 10,
+              y: 100,
+              width: 400,
+              height: 200,
+              data: { labels: ["Q1"], values: [12] },
+            },
+            {
+              id: "tb-1",
+              kind: "TABLE" as const,
+              headers: ["Region"],
+              rows: [["North"]],
+              x: 10,
+              y: 320,
+              width: 300,
+              height: 80,
+            },
+            {
+              id: "m-1-el",
+              kind: "METRIC" as const,
+              entityId: "m-1",
+              metricKey: "activation",
+              x: 10,
+              y: 420,
+              width: 300,
+              height: 60,
+            },
+          ],
+        },
+        { elements: [txt("t-2", "Second slide")] },
+      ],
+    });
+    expect(svg).toContain('height="1460"');
+    expect(svg).toContain("Bookings");
+    expect(svg).toContain("North");
+    expect(svg).toContain("Activation rate");
+    expect(svg).toContain("Second slide");
+    expect(svg).toContain('transform="translate(0,740)"');
   });
 });

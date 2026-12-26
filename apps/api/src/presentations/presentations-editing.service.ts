@@ -202,7 +202,7 @@ export class PresentationsEditingService {
         presentationId: freshDeck.id,
         projectId: freshDeck.projectId,
         version: freshDeck.version,
-        snapshotJson: JSON.stringify(snapshotOf(freshDeck)),
+        snapshotJson: JSON.stringify(await snapshotOf(freshDeck)),
         changeReason: "ai-edited",
         actorId: userId,
       },

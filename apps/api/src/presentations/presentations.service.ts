@@ -93,7 +93,7 @@ export class PresentationsService {
         presentationId: deckRow.id,
         projectId: deckRow.projectId,
         version: deckRow.version,
-        snapshotJson: JSON.stringify(snapshotOf(deckRow)),
+        snapshotJson: JSON.stringify(await snapshotOf(deckRow)),
         changeReason,
         actorId,
       },
@@ -418,6 +418,8 @@ export class PresentationsService {
       version: r.version,
       summary: r.changeReason,
       createdAt: r.createdAt.toISOString(),
+      label: r.label ?? null,
+      branchId: r.branchId ?? null,
     }));
   }
 

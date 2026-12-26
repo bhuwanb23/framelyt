@@ -245,7 +245,7 @@ export class PresentationsNotesService {
         presentationId: fresh.id,
         projectId: fresh.projectId,
         version: fresh.version,
-        snapshotJson: JSON.stringify(snapshotOf(fresh)),
+        snapshotJson: JSON.stringify(await snapshotOf(fresh)),
         changeReason: "notes-generated",
         actorId: userId,
       },

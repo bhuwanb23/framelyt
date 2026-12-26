@@ -10,6 +10,7 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
@@ -47,6 +48,28 @@ import {
   applyRefreshInputSchema,
   requestRefreshProposalsInputSchema,
   type RequestRefreshProposalsInput,
+  type CreatePresentationBranchInput,
+  type MergeSlidesInput,
+  type NameRevisionInput,
+  type PresentationDiff,
+  type PresentationDiffQuery,
+  type RestorePresentationInput,
+  createPresentationBranchInputSchema,
+  createPresentationCommentInputSchema,
+  createPresentationExportInputSchema,
+  mergeSlidesInputSchema,
+  type CreatePresentationExportInput,
+  type PresentationExportJobDto,
+  resolvePresentationCommentInputSchema,
+  updatePresentationCommentInputSchema,
+  type CreatePresentationCommentInput,
+  type PresentationActivityEntry,
+  type PresentationComment,
+  type ResolvePresentationCommentInput,
+  type UpdatePresentationCommentInput,
+  nameRevisionInputSchema,
+  presentationDiffQuerySchema,
+  restorePresentationInputSchema,
   type SlideVisualsResponse,
   type AddSlideReferenceInput,
   type DeckSourceIndexResponse,
@@ -90,6 +113,16 @@ import {
   type QualityReviewInput,
 } from "./presentations-quality.service.js";
 import { PresentationsLivingService } from "./presentations-living.service.js";
+import { PresentationsVersionsService } from "./presentations-versions.service.js";
+import { PresentationsCommentsService } from "./presentations-comments.service.js";
+import { PresentationsExportService } from "./presentations-export.service.js";
+
+/** Minimal structural slice of the Express response used for binary export. */
+interface BinaryResponse {
+  setHeader(name: string, value: string): void;
+  status(code: number): BinaryResponse;
+  send(body: Buffer): void;
+}
 import type { PresentationSlideDto } from "./presentations.mappers.js";
 
 @ApiTags("presentations")
@@ -120,6 +153,12 @@ export class PresentationsController {
     private readonly quality: PresentationsQualityService,
     @Inject(PresentationsLivingService)
     private readonly living: PresentationsLivingService,
+    @Inject(PresentationsVersionsService)
+    private readonly versions: PresentationsVersionsService,
+    @Inject(PresentationsCommentsService)
+    private readonly comments: PresentationsCommentsService,
+    @Inject(PresentationsExportService)
+    private readonly exports: PresentationsExportService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -228,6 +267,178 @@ export class PresentationsController {
     body: ApplyRefreshInput,
   ): Promise<ApplyRefreshResult> {
     return this.living.applyRefresh(req.user?.id ?? "", deckId, body);
+  }
+
+  @Patch("presentations/:id/history/:version")
+  @ApiOperation({ summary: "Name (or clear) a version (3.13.18)" })
+  nameRevision(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("version") version: string,
+    @Body(new ZodValidationPipe(nameRevisionInputSchema))
+    body: NameRevisionInput,
+  ): Promise<PresentationRevisionDto> {
+    return this.versions.nameRevision(req.user?.id ?? "", deckId, version, body);
+  }
+
+  @Post("presentations/:id/restore")
+  @ApiOperation({ summary: "Restore the deck to a revision snapshot (3.13.18)" })
+  restorePresentation(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(restorePresentationInputSchema))
+    body: RestorePresentationInput,
+  ): Promise<PresentationDto> {
+    return this.versions.restorePresentation(req.user?.id ?? "", deckId, body);
+  }
+
+  @Post("presentations/:id/branches")
+  @ApiOperation({ summary: "Clone-based branch of this deck (3.13.18)" })
+  createBranch(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(createPresentationBranchInputSchema))
+    body: CreatePresentationBranchInput,
+  ): Promise<PresentationDto> {
+    return this.versions.createBranch(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/branches")
+  @ApiOperation({ summary: "List this deck's branch group (3.13.18)" })
+  listBranches(@Req() req: AuthedRequest, @Param("id") deckId: string): Promise<PresentationDto[]> {
+    return this.versions.listBranches(req.user?.id ?? "", deckId);
+  }
+
+  @Get("presentations/:id/diff")
+  @ApiOperation({ summary: "Diff two revision snapshots (3.13.18)" })
+  getDiff(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Query(new ZodValidationPipe(presentationDiffQuerySchema))
+    query: PresentationDiffQuery,
+  ): Promise<PresentationDiff> {
+    return this.versions.getDiff(req.user?.id ?? "", deckId, query);
+  }
+
+  @Post("presentations/:id/merge-slides")
+  @ApiOperation({ summary: "Selectively merge slides from a revision (3.13.18)" })
+  mergeSlides(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(mergeSlidesInputSchema))
+    body: MergeSlidesInput,
+  ): Promise<PresentationDto> {
+    return this.versions.mergeSlides(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/comments")
+  @ApiOperation({ summary: "List review comments (3.13.19)" })
+  listComments(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationComment[]> {
+    return this.comments.listComments(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/comments")
+  @ApiOperation({
+    summary: "Add a review comment (slide/element anchored, @mentions resolved) (3.13.19)",
+  })
+  createComment(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(createPresentationCommentInputSchema))
+    body: CreatePresentationCommentInput,
+  ): Promise<PresentationComment> {
+    return this.comments.createComment(req.user?.id ?? "", deckId, body);
+  }
+
+  @Patch("presentations/:id/comments/:commentId")
+  @ApiOperation({ summary: "Edit own comment (author only) (3.13.19)" })
+  updateComment(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("commentId") commentId: string,
+    @Body(new ZodValidationPipe(updatePresentationCommentInputSchema))
+    body: UpdatePresentationCommentInput,
+  ): Promise<PresentationComment> {
+    return this.comments.updateComment(req.user?.id ?? "", deckId, commentId, body);
+  }
+
+  @Post("presentations/:id/comments/:commentId/resolve")
+  @ApiOperation({ summary: "Resolve/reopen a comment (3.13.19)" })
+  resolveComment(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("commentId") commentId: string,
+    @Body(new ZodValidationPipe(resolvePresentationCommentInputSchema))
+    body: ResolvePresentationCommentInput,
+  ): Promise<PresentationComment> {
+    return this.comments.resolveComment(req.user?.id ?? "", deckId, commentId, body);
+  }
+
+  @Delete("presentations/:id/comments/:commentId")
+  @ApiOperation({ summary: "Delete own comment (author only) (3.13.19)" })
+  deleteComment(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("commentId") commentId: string,
+  ): Promise<{ deleted: true }> {
+    return this.comments.deleteComment(req.user?.id ?? "", deckId, commentId);
+  }
+
+  @Get("presentations/:id/activity")
+  @ApiOperation({ summary: "Deck activity history from the audit trail (3.13.19)" })
+  getActivity(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationActivityEntry[]> {
+    return this.comments.getActivity(req.user?.id ?? "", deckId);
+  }
+
+  @Post("presentations/:id/exports")
+  @ApiOperation({ summary: "Start (or reuse) an idempotent export job (3.13.20)" })
+  createExport(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Body(new ZodValidationPipe(createPresentationExportInputSchema))
+    body: CreatePresentationExportInput,
+  ): Promise<PresentationExportJobDto> {
+    return this.exports.createExport(req.user?.id ?? "", deckId, body);
+  }
+
+  @Get("presentations/:id/exports")
+  @ApiOperation({ summary: "List export jobs for a deck (3.13.20)" })
+  listExports(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<PresentationExportJobDto[]> {
+    return this.exports.listExports(req.user?.id ?? "", deckId);
+  }
+
+  @Get("presentations/:id/exports/:exportId")
+  @ApiOperation({ summary: "Export job status (3.13.20)" })
+  getExport(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("exportId") exportId: string,
+  ): Promise<PresentationExportJobDto> {
+    return this.exports.getExport(req.user?.id ?? "", deckId, exportId);
+  }
+
+  @Get("presentations/:id/exports/:exportId/download")
+  @ApiOperation({ summary: "Download a completed export artifact (3.13.20)" })
+  async downloadExport(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("exportId") exportId: string,
+    @Res() res: BinaryResponse,
+  ): Promise<void> {
+    const out = await this.exports.downloadExport(req.user?.id ?? "", deckId, exportId);
+    res.setHeader("Content-Type", out.contentType);
+    res.setHeader("Content-Disposition", `attachment; filename="${out.fileName}"`);
+    res.setHeader("Content-Length", String(out.buffer.length));
+    res.status(200).send(out.buffer);
   }
 
   @Post("presentations/:id/narrative-outline")

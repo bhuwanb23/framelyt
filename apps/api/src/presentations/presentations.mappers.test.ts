@@ -93,11 +93,13 @@ describe("presentation mappers (3.13.2)", () => {
     expect(dto.speakerNotes).toBe("open strong");
   });
 
-  it("snapshotOf records title/version/payload", () => {
-    const snap = snapshotOf(deckRow());
+  it("snapshotOf records the v2 title/version/deck capture (3.13.18)", async () => {
+    const snap = await snapshotOf(deckRow());
+    expect(snap.v).toBe(2);
     expect(snap.title).toBe("Launch Deck");
     expect(snap.version).toBe(3);
-    expect((snap.payload as { lifecycleStatus: string }).lifecycleStatus).toBe("IN_REVIEW");
+    expect(snap.deck.lifecycleStatus).toBe("IN_REVIEW");
+    expect(Array.isArray(snap.slides)).toBe(true);
   });
 
   it("revision DTO nulls a missing change reason", () => {

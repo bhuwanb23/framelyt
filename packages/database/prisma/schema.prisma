@@ -36,6 +36,8 @@ model User {
   qualityReports DocumentQualityReport[] @relation("QualityReportCreator")
   authoredComments DocumentComment[] @relation("CommentAuthor")
   decisionComments DecisionComment[] @relation("DecisionCommentAuthor")
+  presentationComments PresentationComment[] @relation("PresentationCommentAuthor")
+  presentationExports PresentationExport[] @relation("PresentationExportCreator")
   resolvedComments DocumentComment[] @relation("CommentResolver")
   authoredCanvasComments CanvasComment[] @relation("CanvasCommentAuthor")
   resolvedCanvasComments CanvasComment[] @relation("CanvasCommentResolver")
@@ -200,6 +202,8 @@ model Project {
   roadmapComments RoadmapComment[]
   decisionRevisions DecisionRevision[]
   presentationRevisions PresentationRevision[]
+  presentationComments PresentationComment[]
+  presentationExports PresentationExport[]
   decisionReviews DecisionReview[]
   decisionEvidence DecisionEvidence[]
   changeRequests ChangeRequest[]
@@ -256,6 +260,8 @@ model ProductEntity {
   roadmapComments RoadmapComment[] @relation("RoadmapComments")
   decisionRevisions DecisionRevision[] @relation("DecisionRevisions")
   presentationRevisions PresentationRevision[] @relation("PresentationRevisions")
+  presentationComments PresentationComment[] @relation("PresentationComments")
+  presentationExports PresentationExport[] @relation("PresentationExports")
   decisionComments DecisionComment[] @relation("DecisionComments")
   decisionReviews DecisionReview[] @relation("DecisionReviews")
   decisionEvidence DecisionEvidence[] @relation("DecisionEvidence")
@@ -1971,6 +1977,9 @@ model PresentationRevision {
   snapshotJson   String
   changeReason   String?
   actorId        String
+  // Stage 3.13.18: named versions + branch lineage (additive).
+  label          String?
+  branchId       String?
   createdAt      DateTime  @default(now())
 
   presentation ProductEntity @relation("PresentationRevisions", fields: [presentationId], references: [id], onDelete: Cascade)
@@ -1979,6 +1988,60 @@ model PresentationRevision {
   @@unique([presentationId, version])
   @@index([projectId])
   @@map("presentation_revisions")
+}
+
+// Stage 3.13.19: presentation review comments (slide/element anchored,
+// one-level threads, @mention resolution against workspace membership).
+model PresentationComment {
+  id             String    @id @default(cuid())
+  presentationId String
+  projectId      String
+  slideId        String?
+  elementId      String?
+  authorId       String
+  body           String
+  mentionsJson   String    @default("[]")
+  parentId       String?
+  resolvedAt     DateTime?
+  resolvedById   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  presentation ProductEntity @relation("PresentationComments", fields: [presentationId], references: [id], onDelete: Cascade)
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author       User          @relation("PresentationCommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([presentationId, createdAt])
+  @@index([projectId])
+  @@map("presentation_comments")
+}
+
+// Stage 3.13.20: presentation export jobs (rendered artifacts on disk,
+// idempotent per deck+version+format).
+model PresentationExport {
+  id             String    @id @default(cuid())
+  presentationId String
+  projectId      String
+  format         String
+  status         String    @default("QUEUED")
+  deckVersion    Int
+  idempotencyKey String    @unique
+  fileName       String?
+  filePath       String?
+  sizeBytes      Int?
+  error          String?
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  completedAt    DateTime?
+
+  presentation ProductEntity @relation("PresentationExports", fields: [presentationId], references: [id], onDelete: Cascade)
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator      User          @relation("PresentationExportCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+
+  @@index([presentationId, createdAt])
+  @@index([projectId])
+  @@map("presentation_exports")
 }
 
 model ChangeDetection {

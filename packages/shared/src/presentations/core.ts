@@ -67,8 +67,8 @@ export const presentationEventKindSchema = z.enum([
 ]);
 export type PresentationEventKind = z.infer<typeof presentationEventKindSchema>;
 
-/** Export formats are produced in 3.13.20; stubbed here for contracts. */
-export const presentationExportFormatSchema = z.enum(["PPTX", "PDF"]);
+/** Export formats (execution lands in 3.13.20). */
+export const presentationExportFormatSchema = z.enum(["PPTX", "PDF", "PNG", "SVG", "JSON"]);
 export type PresentationExportFormat = z.infer<typeof presentationExportFormatSchema>;
 
 export const exportJobStatusSchema = z.enum(["QUEUED", "COMPLETED", "FAILED"]);
@@ -185,6 +185,10 @@ export const presentationDtoSchema = z
     version: z.number().int().min(1),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
+    /** 3.13.18: branch lineage (null on group roots / pre-branch decks). */
+    branchGroupId: idSchema.nullable().optional(),
+    branchOfId: idSchema.nullable().optional(),
+    branchName: shortText(200).nullable().optional(),
   })
   .strict();
 export type PresentationDto = z.infer<typeof presentationDtoSchema>;
@@ -213,11 +217,15 @@ export const presentationRevisionDtoSchema = z
     version: z.number().int().min(1),
     summary: shortText(500).nullable(),
     createdAt: timestampSchema,
+    /** 3.13.18: human-given version name (named versions). */
+    label: shortText(200).nullable().optional(),
+    /** 3.13.18: branch this revision belongs to, when known. */
+    branchId: idSchema.nullable().optional(),
   })
   .strict();
 export type PresentationRevisionDto = z.infer<typeof presentationRevisionDtoSchema>;
 
-/** Export job DTO (contract stub; execution lands in 3.13.20). */
+/** Export job DTO (execution lands in 3.13.20). */
 export const presentationExportJobDtoSchema = z
   .object({
     id: idSchema,
@@ -225,6 +233,12 @@ export const presentationExportJobDtoSchema = z
     format: presentationExportFormatSchema,
     status: exportJobStatusSchema,
     createdAt: timestampSchema,
+    /** 3.13.20: deck version the export was rendered from. */
+    deckVersion: z.number().int().min(1).optional(),
+    fileName: z.string().trim().min(1).max(500).nullable().optional(),
+    sizeBytes: z.number().int().min(0).nullable().optional(),
+    error: z.string().trim().max(2000).nullable().optional(),
+    completedAt: timestampSchema.nullable().optional(),
   })
   .strict();
 export type PresentationExportJobDto = z.infer<typeof presentationExportJobDtoSchema>;

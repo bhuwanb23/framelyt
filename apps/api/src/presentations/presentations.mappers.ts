@@ -1,9 +1,12 @@
+import { prisma } from "@onesource/database";
 import {
   presentationPayloadSchema,
+  presentationSnapshotV2Schema,
   slidePayloadSchema,
   type PresentationDto,
   type PresentationPayload,
   type PresentationRevisionDto,
+  type PresentationSnapshotV2,
   type SlideElement,
   type SlideReference,
   type SlideSummaryDto,
@@ -70,13 +73,33 @@ export function slidePayloadOf(row: PresentationEntityRow) {
   return slidePayloadSchema.parse(parsePayload(row.payloadJson));
 }
 
-/** Recorded snapshot shape: {title, version, payload} like decisions. */
-export function snapshotOf(row: PresentationEntityRow): Record<string, unknown> {
-  return {
+/**
+ * Recorded snapshot shape (3.13.18, v2): full deck+slides capture
+ * `{v:2, title, version, deck, slides:[{id, version, payload}]}`.
+ * Legacy v1 rows (`{title, version, payload}`) stay readable via
+ * `parsePresentationSnapshot` in shared.
+ */
+export async function snapshotOf(row: PresentationEntityRow): Promise<PresentationSnapshotV2> {
+  const deck = presentationPayloadOf(row);
+  const slideRows = (deck.slideIds.length > 0
+    ? await prisma.productEntity.findMany({
+        where: { id: { in: deck.slideIds }, type: "SLIDE" },
+      })
+    : []) as unknown as PresentationEntityRow[];
+  const byId = new Map(slideRows.map((r) => [r.id, r]));
+  const slides = deck.slideIds.flatMap((id) => {
+    const slideRow = byId.get(id);
+    return slideRow
+      ? [{ id: slideRow.id, version: slideRow.version, payload: slidePayloadOf(slideRow) }]
+      : [];
+  });
+  return presentationSnapshotV2Schema.parse({
+    v: 2,
     title: row.title,
     version: row.version,
-    payload: parsePayload(row.payloadJson),
-  };
+    deck,
+    slides,
+  });
 }
 
 export function toPresentationDto(row: PresentationEntityRow): PresentationDto {
@@ -93,6 +116,9 @@ export function toPresentationDto(row: PresentationEntityRow): PresentationDto {
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    branchGroupId: payload.branchGroupId ?? null,
+    branchOfId: payload.branchOfId ?? null,
+    branchName: payload.branchName ?? null,
   };
 }
 

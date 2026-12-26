@@ -52,6 +52,9 @@ import { EvidencePanel } from "./evidence-panel";
 import { SpeakerNotesPanel } from "./speaker-notes-panel";
 import { QualityPanel } from "./quality-panel";
 import { LivingPanel } from "./living-panel";
+import { HistoryPanel } from "./history-panel";
+import { CommentsPanel } from "./comments-panel";
+import { ExportPanel } from "./export-panel";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -988,6 +991,26 @@ export function PresentationsWorkspace(): JSX.Element {
           ) : null}
           {deck ? <QualityPanel deckId={deck.id} onSelectSlide={setSelectedSlideId} /> : null}
           {deck ? <LivingPanel deckId={deck.id} onChanged={() => reloadAll(deck.id)} /> : null}
+          {deck ? (
+            <HistoryPanel
+              deckId={deck.id}
+              deckVersion={deck.version}
+              onChanged={() => reloadAll(deck.id)}
+              onNotice={setNotice}
+            />
+          ) : null}
+          {deck ? (
+            <CommentsPanel
+              deckId={deck.id}
+              deckVersion={deck.version}
+              deckStatus={deck.status}
+              selectedSlideId={selectedSlideId}
+              onSelectSlide={setSelectedSlideId}
+              onChanged={() => reloadAll(deck.id)}
+              onNotice={setNotice}
+            />
+          ) : null}
+          {deck ? <ExportPanel deckId={deck.id} /> : null}
         </div>
       </div>
 

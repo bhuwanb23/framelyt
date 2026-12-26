@@ -27,6 +27,18 @@ import type {
   SpeakerNotesInput,
   SpeakerNotesResult,
   PresentationQualityReport,
+  CreatePresentationBranchInput,
+  CreatePresentationCommentInput,
+  CreatePresentationExportInput,
+  MergeSlidesInput,
+  PresentationExportJobDto,
+  PresentationActivityEntry,
+  PresentationComment,
+  ResolvePresentationCommentInput,
+  NameRevisionInput,
+  PresentationDiff,
+  PresentationDiffQuery,
+  RestorePresentationInput,
   ApplyRefreshInput,
   ApplyRefreshResult,
   PresentationStaleReport,
@@ -38,7 +50,7 @@ import type {
   UpdateSlideInput,
   UpsertSlideElementInput,
 } from "@onesource/shared";
-import { apiFetch } from "../api-client";
+import { apiFetch, apiFetchBlob } from "../api-client";
 
 /** Stage 3.13 Presentation Studio client. */
 const json = (body: unknown): RequestInit => ({
@@ -207,6 +219,114 @@ export function transitionPresentation(
 
 export function getPresentationHistory(deckId: string): Promise<PresentationRevisionDto[]> {
   return apiFetch<PresentationRevisionDto[]>(`/presentations/${deckId}/history`);
+}
+
+/** 3.13.18: name (or clear, label=null) a revision version. */
+export function namePresentationRevision(
+  deckId: string,
+  version: number,
+  input: NameRevisionInput,
+): Promise<PresentationRevisionDto> {
+  return apiFetch<PresentationRevisionDto>(`/presentations/${deckId}/history/${version}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** 3.13.18: restore the deck to a revision snapshot. */
+export function restorePresentation(
+  deckId: string,
+  input: RestorePresentationInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}/restore`, json(input));
+}
+
+/** 3.13.18: create a clone-based branch of the deck. */
+export function createPresentationBranch(
+  deckId: string,
+  input: CreatePresentationBranchInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}/branches`, json(input));
+}
+
+/** 3.13.18: list the deck's branch group (root + branches). */
+export function listPresentationBranches(deckId: string): Promise<PresentationDto[]> {
+  return apiFetch<PresentationDto[]>(`/presentations/${deckId}/branches`);
+}
+
+/** 3.13.18: diff two revision snapshots. */
+export function getPresentationDiff(
+  deckId: string,
+  query: PresentationDiffQuery,
+): Promise<PresentationDiff> {
+  const params = new URLSearchParams({
+    fromVersion: String(query.fromVersion),
+    toVersion: String(query.toVersion),
+  });
+  return apiFetch<PresentationDiff>(`/presentations/${deckId}/diff?${params.toString()}`);
+}
+
+/** 3.13.19: list review comments for a deck. */
+export function listPresentationComments(deckId: string): Promise<PresentationComment[]> {
+  return apiFetch<PresentationComment[]>(`/presentations/${deckId}/comments`);
+}
+
+/** 3.13.19: add a review comment (slide/element anchored, @mentions). */
+export function createPresentationComment(
+  deckId: string,
+  input: CreatePresentationCommentInput,
+): Promise<PresentationComment> {
+  return apiFetch<PresentationComment>(`/presentations/${deckId}/comments`, json(input));
+}
+
+/** 3.13.19: resolve/reopen a comment. */
+export function resolvePresentationComment(
+  deckId: string,
+  commentId: string,
+  input: ResolvePresentationCommentInput,
+): Promise<PresentationComment> {
+  return apiFetch<PresentationComment>(
+    `/presentations/${deckId}/comments/${commentId}/resolve`,
+    json(input),
+  );
+}
+
+/** 3.13.20: start (or reuse) an idempotent export job. */
+export function createPresentationExport(
+  deckId: string,
+  input: CreatePresentationExportInput,
+): Promise<PresentationExportJobDto> {
+  return apiFetch<PresentationExportJobDto>(`/presentations/${deckId}/exports`, json(input));
+}
+
+/** 3.13.20: export job status (poll while QUEUED). */
+export function getPresentationExport(
+  deckId: string,
+  exportId: string,
+): Promise<PresentationExportJobDto> {
+  return apiFetch<PresentationExportJobDto>(`/presentations/${deckId}/exports/${exportId}`);
+}
+
+/** 3.13.20: download a completed export artifact as a blob. */
+export function downloadPresentationExport(
+  deckId: string,
+  exportId: string,
+): Promise<{ blob: Blob; filename: string | null }> {
+  return apiFetchBlob(`/presentations/${deckId}/exports/${exportId}/download`);
+}
+
+/** 3.13.19: deck activity history from the audit trail. */
+export function getPresentationActivity(deckId: string): Promise<PresentationActivityEntry[]> {
+  return apiFetch<PresentationActivityEntry[]>(`/presentations/${deckId}/activity`);
+}
+
+/** 3.13.18: selectively merge slides from a revision into the live deck. */
+export function mergePresentationSlides(
+  deckId: string,
+  input: MergeSlidesInput,
+): Promise<PresentationDto> {
+  return apiFetch<PresentationDto>(`/presentations/${deckId}/merge-slides`, json(input));
 }
 
 export function listSlides(deckId: string): Promise<SlideSummaryDto[]> {
