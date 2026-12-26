@@ -50,6 +50,8 @@ export function FunnelPanel({ projectId, metric }: Props): JSX.Element {
         })),
         countingMode: countingMode as "UNIQUE_SUBJECT" | "EVENT_COUNT",
         conversionWindowDays: Number(windowDays) || 30,
+        subjectDimension: "subject",
+        eventDimension: "event",
       });
       setResult(outcome);
     } catch (err) {

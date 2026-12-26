@@ -19,6 +19,7 @@ import { CalcPanel } from "./calc-panel";
 import { QueryPanel } from "./query-panel";
 import { DashboardPanel } from "./dashboard-panel";
 import { FunnelPanel } from "./funnel-panel";
+import { RetentionPanel } from "./retention-panel";
 import {
   createDataSource,
   createMetric,
@@ -537,6 +538,8 @@ export function AnalyticsWorkspace(): JSX.Element {
       <DashboardPanel projectId={projectId} />
 
       <FunnelPanel projectId={projectId} metric={selected} />
+
+      <RetentionPanel projectId={projectId} metric={selected} />
 
       <section aria-label="Data activity" className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">Data connections</h3>

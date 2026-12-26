@@ -15,7 +15,9 @@ import {
   calculateMetricSeries,
   executeFunnel,
   executeMetricQuery,
+  executeRetention,
   validateFunnelAnalysisSpec,
+  validateRetentionAnalysisSpec,
   validateMetricQuerySpec,
   calculateMetricValue,
   evaluateMetricDataQuality,
@@ -37,6 +39,8 @@ import {
   type UpdateDashboardInput,
   type FunnelQueryInput,
   type FunnelResult,
+  type RetentionQueryInput,
+  type RetentionResult,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -1033,6 +1037,23 @@ export class AnalyticsService {
         throw new BadRequestException("Funnel spec references an unknown metric in this project.");
       }
     }
+    if (input.kind === "RETENTION") {
+      const validatedRetention = validateRetentionAnalysisSpec(input.spec);
+      if (!validatedRetention.success) {
+        throw new BadRequestException(
+          `Invalid retention spec: ${validatedRetention.issues.join("; ")}`,
+        );
+      }
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: validatedRetention.data.metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException(
+          "Retention spec references an unknown metric in this project.",
+        );
+      }
+    }
     const row = await prisma.analyticsAnalysis.create({
       data: {
         projectId,
@@ -1101,18 +1122,59 @@ export class AnalyticsService {
     return result;
   }
 
+  /** 3.14.12: execute retention/cohorts over a metric's activity rows. */
+  private async executeRetentionForProject(
+    projectId: string,
+    metricId: string,
+    spec: RetentionQueryInput,
+  ): Promise<RetentionResult> {
+    const row = await this.loadMetricRow(projectId, metricId);
+    const grain = spec.grain ?? toMetricDto(row).timeGrain;
+    const rows = await this.fetchCalcRows(metricId, { from: spec.from, to: spec.to });
+    const activity = rows.flatMap((r) => {
+      const subjectId = r.dimensions[spec.subjectDimension];
+      if (!subjectId) return [];
+      return [
+        {
+          timestamp: r.periodStart,
+          event: r.dimensions[spec.eventDimension] ?? "",
+          subjectId,
+        },
+      ];
+    });
+    return executeRetention(activity, { ...spec, grain });
+  }
+
+  /** 3.14.12: ad-hoc retention run. */
+  async runRetention(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    input: RetentionQueryInput,
+  ): Promise<RetentionResult> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const result = await this.executeRetentionForProject(projectId, metricId, input);
+    await this.writeAudit(userId, "analysis.completed", metricId, project.workspaceId, {
+      retention: true,
+      mode: result.mode,
+      subjects: result.subjectCount,
+      cohorts: result.cohortCount,
+    });
+    return result;
+  }
+
   /** 3.14.9/3.14.11: run a saved QUERY or FUNNEL analysis (RETENTION lands in 3.14.12). */
   async runAnalysis(
     userId: string,
     projectId: string,
     analysisId: string,
-  ): Promise<MetricQueryResult | FunnelResult> {
+  ): Promise<MetricQueryResult | FunnelResult | RetentionResult> {
     const { project } = await this.authz.assertProjectAccess(userId, projectId);
     const row = await prisma.analyticsAnalysis.findFirst({
       where: { id: analysisId, projectId },
     });
     if (!row) throw new NotFoundException("Analysis not found in this project.");
-    if (row.kind !== "QUERY" && row.kind !== "FUNNEL") {
+    if (row.kind !== "QUERY" && row.kind !== "FUNNEL" && row.kind !== "RETENTION") {
       throw new ConflictException(`Analysis kind ${row.kind} is not executable yet.`);
     }
     let specJson: unknown;
@@ -1134,6 +1196,25 @@ export class AnalyticsService {
         row.id,
         project.workspaceId,
         { funnel: true, entered: result.enteredCount, converted: result.convertedCount },
+        "analysis",
+      );
+      return result;
+    }
+    if (row.kind === "RETENTION") {
+      const validatedRetention = validateRetentionAnalysisSpec(specJson);
+      if (!validatedRetention.success) {
+        throw new BadRequestException(
+          `Invalid retention spec: ${validatedRetention.issues.join("; ")}`,
+        );
+      }
+      const { metricId, ...retentionSpec } = validatedRetention.data;
+      const result = await this.executeRetentionForProject(projectId, metricId, retentionSpec);
+      await this.writeAudit(
+        userId,
+        "analysis.completed",
+        row.id,
+        project.workspaceId,
+        { retention: true, mode: result.mode, subjects: result.subjectCount },
         "analysis",
       );
       return result;

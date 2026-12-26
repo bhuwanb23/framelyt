@@ -146,3 +146,27 @@ repair: presentation-studio spec notes selector rebuilt with
 exact label match (substring matched the AI-notes region).
 No metered A/B exists for either tool; savings claim remains the
 mechanism (no whole-file/whole-log ingestion), never a percentage.
+
+**Stage 3.14 slice 1–12 close-out (2026-12-26, Waves 1–11 + slice
+gate, docs 210–221):** Serena LIVE under `user-serena` throughout —
+symbol overviews before reads, targeted symbol-body reads,
+`get_diagnostics_for_file` clean `{}` on touched files per wave.
+Headroom LIVE under `user-headroom` (`headroom_stats` at wave
+boundaries + gate): 0 compressions / 0 saved this slice —
+structured payloads stayed small enough to carry directly; raw
+logs stayed on bounded detached slices
+(`brag-output\work\req314-w1-*` → `req314-final-*`). RTK
+explicit-prefix: `rtk gain` = 135 commands, 156.4K tokens saved /
+99.3% (global counter across stages; "No hook installed" warning
+expected under explicit-prefix setup). Final suites: units shared
+225/225, ai-core 16/16, API 485 passed (+1 skip, serial
+`DATABASE_URL=file:./dev.db`); typecheck 21/21; E2E analytics-*
+10/10 + spot goldens (smoke/presentation-golden/decision-golden)
+11/11, `--workers=1` env-pinned fake provider. Operational note:
+under memory pressure from accumulated node processes, parallel
+turbo typecheck aborted (exit 134); remedy = kill stale
+turbo/next/tsc node processes (never MCP ones), then retry —
+recorded in doc 220. Slice paused for review before 3.14.13–24;
+no commits made. No metered A/B exists for either tool; savings
+claim remains the mechanism (no whole-file/whole-log ingestion),
+never a percentage.

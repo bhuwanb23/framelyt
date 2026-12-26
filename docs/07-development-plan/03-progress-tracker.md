@@ -426,6 +426,12 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.14.10 | Product Analytics Dashboards: saved dashboards (version-checked widgets KPI/line/bar/table), Context7-verified Recharts rendering from typed query results, dashboard templates by metric key, builder UI | Completed | Shared units 38/38; typecheck 21/21; E2E `analytics-dashboards.spec.ts` green; doc 218 |
 
+| 3.14.11 | Product Analytics Funnels & Conversion: pure ordered-step funnel executor (UNIQUE_SUBJECT/EVENT_COUNT, conversion window, median time-to-convert), funnel endpoint + saved FUNNEL analyses, funnel panel UI | Completed | Shared units 42/42; typecheck 21/21; E2E `analytics-funnels.spec.ts` + `analytics-query.spec.ts` green; doc 219 |
+
+| 3.14.12 | Product Analytics Retention & Cohorts: pure cohort executor (classic vs rolling kept distinct per blueprint §16, cohort-entry event gating, returning users, incomplete-period flags), retention endpoint + saved RETENTION analyses, retention panel UI | Completed | Shared units 47/47; typecheck 21/21; E2E `analytics-retention.spec.ts` green; doc 220 |
+
+| 3.14 slice 1–12 | Product Analytics Foundation Slice (3.14.1–3.14.12): metric definitions+versions, measurements, CSV/JSON import, env-credentialed connectors, data quality, calculation/query engines, Recharts dashboards, funnels, retention/cohorts, Analytics Studio UI — slice gate passed, PAUSED for review before 3.14.13–24 | Completed | Units shared 225/225, ai-core 16/16, API 485 passed (+1 skip) serial; typecheck 21/21; E2E analytics-* 10/10 + spot goldens 11/11; docs 210–221 |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

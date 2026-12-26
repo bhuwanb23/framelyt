@@ -201,7 +201,7 @@ test("query engine: segmentation, filters, spec rejection, saved run, authz, pan
     .getByRole("button", { name: "Analytics", exact: true })
     .click({ timeout: 20_000 });
   await expect(page.getByLabel("Query engine")).toBeVisible({ timeout: 20_000 });
-  await fillSettled(page.getByLabel("Segment by"), "plan");
+  await fillSettled(page.getByLabel("Segment by", { exact: true }), "plan");
   await page.getByRole("button", { name: "Run query", exact: true }).click({ timeout: 20_000 });
   await expect(page.getByLabel("Query result")).toContainText("pro", { timeout: 20_000 });
   await expect(page.getByLabel("Query result")).toContainText("free");

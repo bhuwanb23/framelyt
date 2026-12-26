@@ -16,6 +16,7 @@ import {
   createDashboardInputSchema,
   createDataSourceInputSchema,
   funnelQueryInputSchema,
+  retentionQueryInputSchema,
   updateDashboardInputSchema,
   createMetricInputSchema,
   importMeasurementsInputSchema,
@@ -34,6 +35,8 @@ import {
   type DashboardDto,
   type FunnelQueryInput,
   type FunnelResult,
+  type RetentionQueryInput,
+  type RetentionResult,
   type UpdateDashboardInput,
   type CreateMetricInput,
   type DataImportDto,
@@ -268,13 +271,24 @@ export class AnalyticsController {
   }
 
   @Post("projects/:id/analytics/analyses/:analysisId/run")
-  @ApiOperation({ summary: "Run a saved QUERY or FUNNEL analysis (3.14.9/3.14.11)" })
+  @ApiOperation({ summary: "Run a saved QUERY, FUNNEL or RETENTION analysis (3.14.9/11/12)" })
   runAnalysis(
     @Req() req: AuthedRequest,
     @Param("id") projectId: string,
     @Param("analysisId") analysisId: string,
-  ): Promise<MetricQueryResult | FunnelResult> {
+  ): Promise<MetricQueryResult | FunnelResult | RetentionResult> {
     return this.analytics.runAnalysis(req.user?.id ?? "", projectId, analysisId);
+  }
+
+  @Post("projects/:id/metrics/:metricId/retention")
+  @ApiOperation({ summary: "Run cohort retention over activity measurements (3.14.12)" })
+  runRetention(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+    @Body(new ZodValidationPipe(retentionQueryInputSchema)) body: RetentionQueryInput,
+  ): Promise<RetentionResult> {
+    return this.analytics.runRetention(req.user?.id ?? "", projectId, metricId, body);
   }
 
   @Post("projects/:id/metrics/:metricId/funnel")

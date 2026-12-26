@@ -7,6 +7,8 @@ import type {
   DashboardDto,
   FunnelQueryInput,
   FunnelResult,
+  RetentionQueryInput,
+  RetentionResult,
   UpdateDashboardInput,
   CreateMetricInput,
   DataImportDto,
@@ -177,10 +179,21 @@ export function listAnalyses(projectId: string): Promise<AnalysisDto[]> {
 export function runAnalysis(
   projectId: string,
   analysisId: string,
-): Promise<MetricQueryResult | FunnelResult> {
-  return apiFetch<MetricQueryResult | FunnelResult>(
+): Promise<MetricQueryResult | FunnelResult | RetentionResult> {
+  return apiFetch<MetricQueryResult | FunnelResult | RetentionResult>(
     `/projects/${projectId}/analytics/analyses/${analysisId}/run`,
     { method: "POST" },
+  );
+}
+
+export function runRetention(
+  projectId: string,
+  metricId: string,
+  input: RetentionQueryInput,
+): Promise<RetentionResult> {
+  return apiFetch<RetentionResult>(
+    `/projects/${projectId}/metrics/${metricId}/retention`,
+    json(input),
   );
 }
 

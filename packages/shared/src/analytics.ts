@@ -1882,6 +1882,199 @@ export function executeFunnel(
   };
 }
 
+/**
+ * 3.14.12 retention modes — deliberately distinct definitions
+ * (blueprint §16: classic and rolling retention must not be
+ * combined without explicitly defining the calculation).
+ * CLASSIC: % of cohort active in exactly cohort+age period.
+ * ROLLING: % of cohort active in cohort+age period or later.
+ */
+export const retentionModeSchema = z.enum(["CLASSIC", "ROLLING"]);
+export type RetentionMode = z.infer<typeof retentionModeSchema>;
+
+const retentionFields = {
+  mode: retentionModeSchema.default("CLASSIC"),
+  grain: metricTimeGrainSchema.optional(),
+  subjectDimension: metricKeySchema.default("subject"),
+  eventDimension: metricKeySchema.default("event"),
+  /** When set, cohort entry is the first period with this event. */
+  cohortEvent: shortText(200).optional(),
+  maxPeriods: z.number().int().min(1).max(104).default(12),
+  from: timestampSchema.optional(),
+  to: timestampSchema.optional(),
+};
+
+export const retentionQueryInputSchema = z.object(retentionFields).strict();
+export type RetentionQueryInput = z.infer<typeof retentionQueryInputSchema>;
+
+export const retentionAnalysisSpecSchema = z
+  .object({ metricId: idSchema, ...retentionFields })
+  .strict();
+export type RetentionAnalysisSpec = z.infer<typeof retentionAnalysisSpecSchema>;
+
+export function validateRetentionAnalysisSpec(
+  spec: unknown,
+): { success: true; data: RetentionAnalysisSpec } | { success: false; issues: string[] } {
+  const parsed = retentionAnalysisSpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
+
+export interface RetentionActivityRow {
+  timestamp: string;
+  event: string;
+  subjectId: string;
+}
+
+export const retentionCellSchema = z
+  .object({
+    age: z.number().int().min(0),
+    periodStart: timestampSchema,
+    retained: z.number().int().min(0),
+    rate: z.number().finite().nullable(),
+    complete: z.boolean(),
+  })
+  .strict();
+export type RetentionCell = z.infer<typeof retentionCellSchema>;
+
+export const retentionCohortSchema = z
+  .object({
+    cohortStart: timestampSchema,
+    size: z.number().int().min(0),
+    cells: z.array(retentionCellSchema),
+  })
+  .strict();
+export type RetentionCohort = z.infer<typeof retentionCohortSchema>;
+
+export const retentionResultSchema = z
+  .object({
+    mode: retentionModeSchema,
+    grain: metricTimeGrainSchema,
+    subjectCount: z.number().int().min(0),
+    cohortCount: z.number().int().min(0),
+    cohorts: z.array(retentionCohortSchema),
+    calculationVersion: z.number().int().min(1),
+  })
+  .strict();
+export type RetentionResult = z.infer<typeof retentionResultSchema>;
+
+/**
+ * Pure cohort retention over activity rows (acceptance gate:
+ * cohort entry dates, incomplete periods, returning users).
+ * - cohort entry = subject's first period (of `cohortEvent`
+ *   when set, else any event) at the chosen grain;
+ * - activity in a later period counts even after gaps
+ *   (returning users), per the explicit CLASSIC/ROLLING mode;
+ * - cells past the last observed period (e.g. when `to`
+ *   extends beyond the data) are flagged incomplete with a
+ *   null rate rather than a fabricated 0.
+ */
+export function executeRetention(
+  rows: RetentionActivityRow[],
+  spec: Omit<RetentionAnalysisSpec, "metricId" | "grain"> & { grain: MetricTimeGrain },
+): RetentionResult {
+  const grain = spec.grain;
+  const fromMs = spec.from ? new Date(spec.from).getTime() : null;
+  const toMs = spec.to ? new Date(spec.to).getTime() : null;
+
+  const activityBySubject = new Map<string, Set<number>>();
+  const cohortPeriodBySubject = new Map<string, number>();
+  let lastObservedMs: number | null = null;
+
+  for (const row of rows) {
+    const t = new Date(row.timestamp).getTime();
+    if (Number.isNaN(t)) continue;
+    if (fromMs !== null && t < fromMs) continue;
+    if (toMs !== null && t > toMs) continue;
+    const periodMs = periodStartOf(new Date(t), grain).getTime();
+    if (lastObservedMs === null || periodMs > lastObservedMs) lastObservedMs = periodMs;
+    const periods = activityBySubject.get(row.subjectId) ?? new Set<number>();
+    periods.add(periodMs);
+    activityBySubject.set(row.subjectId, periods);
+    if (!spec.cohortEvent || row.event === spec.cohortEvent) {
+      const current = cohortPeriodBySubject.get(row.subjectId);
+      if (current === undefined || periodMs < current) {
+        cohortPeriodBySubject.set(row.subjectId, periodMs);
+      }
+    }
+  }
+
+  if (lastObservedMs === null || cohortPeriodBySubject.size === 0) {
+    return {
+      mode: spec.mode,
+      grain,
+      subjectCount: 0,
+      cohortCount: 0,
+      cohorts: [],
+      calculationVersion: CALCULATION_ENGINE_VERSION,
+    };
+  }
+
+  const horizonMs = spec.to
+    ? Math.min(periodStartOf(new Date(spec.to), grain).getTime(), lastObservedMs)
+    : lastObservedMs;
+  // When `to` extends beyond observed data we still emit the
+  // trailing cells (flagged incomplete) up to `to`'s period.
+  const emitThroughMs = spec.to
+    ? Math.max(horizonMs, periodStartOf(new Date(spec.to), grain).getTime())
+    : lastObservedMs;
+
+  const subjectsByCohort = new Map<number, string[]>();
+  for (const [subjectId, cohortMs] of cohortPeriodBySubject) {
+    const list = subjectsByCohort.get(cohortMs) ?? [];
+    list.push(subjectId);
+    subjectsByCohort.set(cohortMs, list);
+  }
+
+  const cohorts: RetentionCohort[] = [...subjectsByCohort.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([cohortMs, subjectIds]) => {
+      const maxAge = Math.min(
+        grainPeriodsBetween(new Date(cohortMs), new Date(emitThroughMs), grain),
+        spec.maxPeriods - 1,
+      );
+      const cells: RetentionCell[] = [];
+      for (let age = 0; age <= maxAge; age++) {
+        const period = addGrainPeriods(new Date(cohortMs), grain, age);
+        const periodMs = period.getTime();
+        const complete = periodMs <= lastObservedMs;
+        let retained = 0;
+        for (const subjectId of subjectIds) {
+          const periods = activityBySubject.get(subjectId)!;
+          const hit =
+            spec.mode === "CLASSIC"
+              ? periods.has(periodMs)
+              : [...periods].some((p) => p >= periodMs);
+          if (hit) retained++;
+        }
+        cells.push({
+          age,
+          periodStart: period.toISOString(),
+          retained,
+          rate: complete ? round10(retained / subjectIds.length) : null,
+          complete,
+        });
+      }
+      return {
+        cohortStart: new Date(cohortMs).toISOString(),
+        size: subjectIds.length,
+        cells,
+      };
+    });
+
+  return {
+    mode: spec.mode,
+    grain,
+    subjectCount: cohortPeriodBySubject.size,
+    cohortCount: cohorts.length,
+    cohorts,
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+  };
+}
+
 export interface MetricQueryTarget {
   aggregation: MetricAggregation;
   missingDataBehavior: MetricMissingData;

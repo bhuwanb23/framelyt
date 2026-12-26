@@ -760,3 +760,96 @@ describe("funnel executor (3.14.11)", () => {
     expect(validateFunnelAnalysisSpec({ metricId: "m1", steps: spec.steps }).success).toBe(true);
   });
 });
+
+describe("retention executor (3.14.12)", () => {
+  // Controlled dataset (monthly grain, independently verified):
+  // Jan cohort: u1 (Jan,Feb,Apr — returning after a Mar gap),
+  // u2 (Jan,Feb), u3 (Jan only). Feb cohort: u4 (Feb,Mar), u5 (Feb).
+  const act = (subjectId: string, month: string) => ({
+    timestamp: `${month}-15T00:00:00.000Z`,
+    event: "active",
+    subjectId,
+  });
+  const rows = [
+    act("u1", "2026-01"),
+    act("u1", "2026-02"),
+    act("u1", "2026-04"),
+    act("u2", "2026-01"),
+    act("u2", "2026-02"),
+    act("u3", "2026-01"),
+    act("u4", "2026-02"),
+    act("u4", "2026-03"),
+    act("u5", "2026-02"),
+  ];
+  const base = {
+    subjectDimension: "subject",
+    eventDimension: "event",
+    maxPeriods: 12,
+    grain: "MONTH" as const,
+  };
+
+  it("classic: exact-period rates, cohort entry, returning users", async () => {
+    const { executeRetention } = await import("./analytics.js");
+    const result = executeRetention(rows, { ...base, mode: "CLASSIC" as const });
+    expect(result.subjectCount).toBe(5);
+    expect(result.cohortCount).toBe(2);
+    const jan = result.cohorts[0]!;
+    expect(jan.cohortStart).toBe("2026-01-01T00:00:00.000Z");
+    expect(jan.size).toBe(3);
+    expect(jan.cells.map((c) => c.retained)).toEqual([3, 2, 0, 1]);
+    expect(jan.cells.map((c) => c.rate)).toEqual([1, 0.6666666667, 0, 0.3333333333]);
+    expect(jan.cells.every((c) => c.complete)).toBe(true);
+    const feb = result.cohorts[1]!;
+    expect(feb.size).toBe(2);
+    expect(feb.cells.map((c) => c.retained)).toEqual([2, 1, 0]);
+  });
+
+  it("rolling: cumulative-from-period rates differ from classic", async () => {
+    const { executeRetention } = await import("./analytics.js");
+    const result = executeRetention(rows, { ...base, mode: "ROLLING" as const });
+    const jan = result.cohorts[0]!;
+    expect(jan.cells.map((c) => c.retained)).toEqual([3, 2, 1, 1]);
+    expect(jan.cells.map((c) => c.rate)).toEqual([1, 0.6666666667, 0.3333333333, 0.3333333333]);
+  });
+
+  it("incomplete trailing periods are flagged with null rate", async () => {
+    const { executeRetention } = await import("./analytics.js");
+    const result = executeRetention(rows, {
+      ...base,
+      mode: "CLASSIC" as const,
+      to: "2026-06-15T00:00:00.000Z",
+    });
+    const jan = result.cohorts[0]!;
+    const jun = jan.cells[jan.cells.length - 1]!;
+    expect(jun.periodStart).toBe("2026-06-01T00:00:00.000Z");
+    expect(jun.complete).toBe(false);
+    expect(jun.rate).toBeNull();
+    expect(jan.cells[jan.cells.length - 2]!.complete).toBe(false);
+  });
+
+  it("cohortEvent gates entry to subjects with that first event", async () => {
+    const { executeRetention } = await import("./analytics.js");
+    const mixed = [
+      { timestamp: "2026-01-15T00:00:00.000Z", event: "visited", subjectId: "u9" },
+      { timestamp: "2026-03-15T00:00:00.000Z", event: "signed_up", subjectId: "u9" },
+      { timestamp: "2026-04-15T00:00:00.000Z", event: "active", subjectId: "u9" },
+    ];
+    const result = executeRetention(mixed, {
+      ...base,
+      mode: "CLASSIC" as const,
+      cohortEvent: "signed_up",
+    });
+    expect(result.subjectCount).toBe(1);
+    expect(result.cohorts[0]!.cohortStart).toBe("2026-03-01T00:00:00.000Z");
+    expect(result.cohorts[0]!.cells.map((c) => c.retained)).toEqual([1, 1]);
+  });
+
+  it("spec validation: strict shape, mode enum", async () => {
+    const { retentionQueryInputSchema, validateRetentionAnalysisSpec } =
+      await import("./analytics.js");
+    expect(retentionQueryInputSchema.safeParse({ mode: "CLASSIC" }).success).toBe(true);
+    expect(retentionQueryInputSchema.safeParse({ mode: "WEEKLY" }).success).toBe(false);
+    expect(retentionQueryInputSchema.safeParse({ grain: "MONTH", extra: 1 }).success).toBe(false);
+    expect(validateRetentionAnalysisSpec({ metricId: "m1", mode: "ROLLING" }).success).toBe(true);
+  });
+});

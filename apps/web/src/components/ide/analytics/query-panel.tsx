@@ -92,7 +92,7 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
       if ("segments" in outcome) {
         setResult(outcome);
       } else {
-        setError("Saved funnel results render in the Funnel panel below.");
+        setError("Saved funnel/retention results render in their dedicated panels below.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Run failed.");
