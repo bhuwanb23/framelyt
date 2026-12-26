@@ -1,0 +1,256 @@
+import type {
+  AnalyticsConnectorConfig,
+  DataSourceDto,
+  MeasurementDto,
+  MetricDto,
+  MetricTimeGrain,
+  MetricVersionDto,
+} from "@onesource/shared";
+
+/**
+ * Stage 3.14.1/3.14.2: row → DTO mappers. Canonical metric
+ * definitions live on METRIC ProductEntity rows; everything else
+ * is an analytics side table with loose ids.
+ */
+
+export interface MetricEntityRow {
+  id: string;
+  projectId: string;
+  title: string;
+  payloadJson: string;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface MetricPayloadShape {
+  metricName?: string;
+  definition?: string;
+  baseline?: number;
+  target?: number;
+  unit?: string;
+  description?: string;
+  key?: string;
+  category?: string;
+  numeratorDefinition?: string;
+  denominatorDefinition?: string;
+  aggregation?: string;
+  timeGrain?: string;
+  timezone?: string;
+  populationDefinition?: string;
+  missingDataBehavior?: string;
+  sourceKind?: string;
+  dependsOnMetricIds?: string[];
+  definitionVersion?: number;
+}
+
+export function parseMetricPayload(payloadJson: string): MetricPayloadShape {
+  try {
+    const parsed: unknown = JSON.parse(payloadJson);
+    return parsed && typeof parsed === "object" ? (parsed as MetricPayloadShape) : {};
+  } catch {
+    return {};
+  }
+}
+
+const TIME_GRAINS = ["HOUR", "DAY", "WEEK", "MONTH", "QUARTER"] as const;
+const MISSING_BEHAVIORS = ["EXCLUDE", "ZERO", "CARRY_FORWARD", "NULL"] as const;
+const SOURCE_KINDS = ["MANUAL", "IMPORT", "CONNECTOR", "COMPUTED"] as const;
+const CATEGORIES = [
+  "ACQUISITION",
+  "ACTIVATION",
+  "ENGAGEMENT",
+  "RETENTION",
+  "CONVERSION",
+  "REVENUE",
+  "CHURN",
+  "FEATURE_ADOPTION",
+  "SATISFACTION",
+  "OPERATIONAL",
+] as const;
+const AGGREGATIONS = [
+  "SUM",
+  "AVERAGE",
+  "MIN",
+  "MAX",
+  "COUNT",
+  "RATIO",
+  "LAST",
+  "PCT_CHANGE",
+] as const;
+
+function pick<T extends string>(value: string | undefined, allowed: readonly T[]): T | null {
+  return value !== undefined && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : null;
+}
+
+export function toMetricDto(row: MetricEntityRow): MetricDto {
+  const p = parseMetricPayload(row.payloadJson);
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    key: p.key ?? null,
+    name: p.metricName ?? row.title,
+    description: p.description ?? null,
+    definition: p.definition ?? "",
+    category: pick(p.category, CATEGORIES),
+    numeratorDefinition: p.numeratorDefinition ?? null,
+    denominatorDefinition: p.denominatorDefinition ?? null,
+    aggregation: pick(p.aggregation, AGGREGATIONS),
+    timeGrain: (pick(p.timeGrain, TIME_GRAINS) ?? "DAY") as MetricTimeGrain,
+    timezone: p.timezone ?? null,
+    populationDefinition: p.populationDefinition ?? null,
+    missingDataBehavior: pick(p.missingDataBehavior, MISSING_BEHAVIORS) ?? "EXCLUDE",
+    sourceKind: pick(p.sourceKind, SOURCE_KINDS) ?? "MANUAL",
+    unit: p.unit ?? null,
+    baseline: typeof p.baseline === "number" ? p.baseline : null,
+    target: typeof p.target === "number" ? p.target : null,
+    dependsOnMetricIds: Array.isArray(p.dependsOnMetricIds) ? p.dependsOnMetricIds : [],
+    definitionVersion: typeof p.definitionVersion === "number" ? p.definitionVersion : 1,
+    version: row.version,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface MetricVersionRow {
+  id: string;
+  metricId: string;
+  version: number;
+  definitionJson: string;
+  createdById: string | null;
+  createdAt: Date;
+}
+
+export function toMetricVersionDto(row: MetricVersionRow): MetricVersionDto {
+  let definition: MetricVersionDto["definition"] = {
+    definition: "",
+    numeratorDefinition: null,
+    denominatorDefinition: null,
+    aggregation: null,
+    timeGrain: null,
+    timezone: null,
+    populationDefinition: null,
+    missingDataBehavior: null,
+  };
+  try {
+    const parsed = JSON.parse(row.definitionJson) as Partial<MetricVersionDto["definition"]>;
+    definition = {
+      definition: parsed.definition ?? "",
+      numeratorDefinition: parsed.numeratorDefinition ?? null,
+      denominatorDefinition: parsed.denominatorDefinition ?? null,
+      aggregation: pick(parsed.aggregation ?? undefined, AGGREGATIONS),
+      timeGrain: pick(parsed.timeGrain ?? undefined, TIME_GRAINS),
+      timezone: parsed.timezone ?? null,
+      populationDefinition: parsed.populationDefinition ?? null,
+      missingDataBehavior: pick(parsed.missingDataBehavior ?? undefined, MISSING_BEHAVIORS),
+    };
+  } catch {
+    // keep defaults
+  }
+  return {
+    id: row.id,
+    metricId: row.metricId,
+    version: row.version,
+    definition,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export interface MeasurementRow {
+  id: string;
+  metricId: string;
+  projectId: string;
+  periodStart: Date;
+  periodEnd: Date;
+  timeGrain: string;
+  value: number;
+  numerator: number | null;
+  denominator: number | null;
+  dimensionsJson: string;
+  source: string;
+  dataSourceId: string | null;
+  createdById: string | null;
+  createdAt: Date;
+}
+
+export function toMeasurementDto(row: MeasurementRow): MeasurementDto {
+  let dimensions: Record<string, string> = {};
+  try {
+    const parsed: unknown = JSON.parse(row.dimensionsJson);
+    if (parsed && typeof parsed === "object") dimensions = parsed as Record<string, string>;
+  } catch {
+    // keep {}
+  }
+  return {
+    id: row.id,
+    metricId: row.metricId,
+    projectId: row.projectId,
+    periodStart: row.periodStart.toISOString(),
+    periodEnd: row.periodEnd.toISOString(),
+    timeGrain: (pick(row.timeGrain, TIME_GRAINS) ?? "DAY") as MetricTimeGrain,
+    value: row.value,
+    numerator: row.numerator,
+    denominator: row.denominator,
+    dimensions,
+    source: (["MANUAL", "IMPORT", "CONNECTOR", "COMPUTED"] as const).includes(
+      row.source as MeasurementDto["source"],
+    )
+      ? (row.source as MeasurementDto["source"])
+      : "MANUAL",
+    dataSourceId: row.dataSourceId,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export interface DataSourceRow {
+  id: string;
+  projectId: string;
+  kind: string;
+  name: string;
+  status: string;
+  configJson: string;
+  lastSyncAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const DATA_SOURCE_KINDS = [
+  "MANUAL",
+  "CSV_IMPORT",
+  "POSTHOG",
+  "MIXPANEL",
+  "AMPLITUDE",
+  "GA4",
+  "CLARITY",
+] as const;
+
+export function toDataSourceDto(row: DataSourceRow): DataSourceDto {
+  let config: AnalyticsConnectorConfig = {};
+  try {
+    const parsed: unknown = JSON.parse(row.configJson);
+    if (parsed && typeof parsed === "object") config = parsed as AnalyticsConnectorConfig;
+  } catch {
+    // keep {}
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    kind: pick(row.kind, DATA_SOURCE_KINDS) ?? "MANUAL",
+    name: row.name,
+    status: row.status === "DISABLED" ? "DISABLED" : "ACTIVE",
+    config: {
+      ...(config.host !== undefined ? { host: config.host } : {}),
+      ...(config.projectRef !== undefined ? { projectRef: config.projectRef } : {}),
+      ...(config.credentialEnvRef !== undefined
+        ? { credentialEnvRef: config.credentialEnvRef }
+        : {}),
+    },
+    lastSyncAt: row.lastSyncAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}

@@ -159,6 +159,43 @@ export const taskPayloadSchema = z
 export const milestonePayloadSchema = z
   .object({ targetDate: timestampSchema, exitCriteria: optionalText })
   .strict();
+// Stage 3.14.1/3.14.2: analytics domain enums (additive; the
+// analytics contracts in analytics.ts re-export these).
+export const metricCategorySchema = z.enum([
+  "ACQUISITION",
+  "ACTIVATION",
+  "ENGAGEMENT",
+  "RETENTION",
+  "CONVERSION",
+  "REVENUE",
+  "CHURN",
+  "FEATURE_ADOPTION",
+  "SATISFACTION",
+  "OPERATIONAL",
+]);
+export type MetricCategory = z.infer<typeof metricCategorySchema>;
+
+export const metricAggregationSchema = z.enum([
+  "SUM",
+  "AVERAGE",
+  "MIN",
+  "MAX",
+  "COUNT",
+  "RATIO",
+  "LAST",
+  "PCT_CHANGE",
+]);
+export type MetricAggregation = z.infer<typeof metricAggregationSchema>;
+
+export const metricTimeGrainSchema = z.enum(["HOUR", "DAY", "WEEK", "MONTH", "QUARTER"]);
+export type MetricTimeGrain = z.infer<typeof metricTimeGrainSchema>;
+
+export const metricMissingDataSchema = z.enum(["EXCLUDE", "ZERO", "CARRY_FORWARD", "NULL"]);
+export type MetricMissingData = z.infer<typeof metricMissingDataSchema>;
+
+export const metricSourceKindSchema = z.enum(["MANUAL", "IMPORT", "CONNECTOR", "COMPUTED"]);
+export type MetricSourceKind = z.infer<typeof metricSourceKindSchema>;
+
 export const metricPayloadSchema = z
   .object({
     metricName: shortText,
@@ -166,6 +203,25 @@ export const metricPayloadSchema = z
     baseline: z.number().optional(),
     target: z.number().optional(),
     unit: shortText.optional(),
+    // Stage 3.14.2: analytics definition extensions (additive).
+    description: longText.optional(),
+    key: z
+      .string()
+      .trim()
+      .regex(/^[a-z][a-z0-9_]*$/, "metric key must be a lowercase snake_case slug")
+      .max(64)
+      .optional(),
+    category: metricCategorySchema.optional(),
+    numeratorDefinition: longText.optional(),
+    denominatorDefinition: longText.optional(),
+    aggregation: metricAggregationSchema.optional(),
+    timeGrain: metricTimeGrainSchema.optional(),
+    timezone: z.string().trim().min(1).max(64).optional(),
+    populationDefinition: longText.optional(),
+    missingDataBehavior: metricMissingDataSchema.optional(),
+    sourceKind: metricSourceKindSchema.optional(),
+    dependsOnMetricIds: z.array(idSchema).max(20).optional(),
+    definitionVersion: z.number().int().min(1).optional(),
   })
   .strict();
 export const assumptionPayloadSchema = z
