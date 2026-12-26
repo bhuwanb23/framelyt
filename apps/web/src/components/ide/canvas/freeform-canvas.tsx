@@ -51,10 +51,13 @@ export function FreeformCanvas({
   selectedConnectionId,
   onSelectConnection,
   onPlaceAt,
+  peerSelectedIds,
 }: {
   document: CanvasDocument;
   tool: CanvasTool;
   selectedIds: string[];
+  // Stage 3.15.9: elements collaborators currently have selected.
+  peerSelectedIds?: string[];
   onSelect: (ids: string[]) => void;
   onChange: (mutate: (doc: CanvasDocument) => void) => void;
   onUndo: () => void;
@@ -73,6 +76,32 @@ export function FreeformCanvas({
     null,
   );
   const [drawPoints, setDrawPoints] = useState<Array<{ x: number; y: number }> | null>(null);
+  // Ref mirror for the window-level pointerup commit (below): the SVG
+  // onPointerUp alone misses releases that land outside the element
+  // (or are not retargeted to it), leaving strokes uncommitted.
+  const drawPointsRef = useRef<Array<{ x: number; y: number }> | null>(null);
+  drawPointsRef.current = drawPoints;
+  const commitDraw = useCallback(() => {
+    const pts = drawPointsRef.current;
+    drawPointsRef.current = null;
+    setDrawPoints(null);
+    if (!pts || pts.length < 2) return;
+    const first = pts[0]!;
+    const origin = { x: first.x, y: first.y };
+    const points = pts.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }));
+    onChange((doc) => {
+      doc.elements.push({
+        id: crypto.randomUUID(),
+        type: "draw",
+        position: origin,
+        content: { points, strokeWidth: 3 },
+      });
+    });
+  }, [onChange]);
+  useEffect(() => {
+    window.addEventListener("pointerup", commitDraw);
+    return () => window.removeEventListener("pointerup", commitDraw);
+  }, [commitDraw]);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [cursorWorld, setCursorWorld] = useState<{ x: number; y: number } | null>(null);
   const clipboardRef = useRef<CanvasElement[]>([]);
@@ -215,17 +244,7 @@ export function FreeformCanvas({
       onSelect(hit);
     }
     if (drawPoints && drawPoints.length >= 2) {
-      const first = drawPoints[0]!;
-      const origin = { x: first.x, y: first.y };
-      const points = drawPoints.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }));
-      onChange((doc) => {
-        doc.elements.push({
-          id: crypto.randomUUID(),
-          type: "draw",
-          position: origin,
-          content: { points, strokeWidth: 3 },
-        });
-      });
+      commitDraw();
     }
     setPan(null);
     setDrag(null);
@@ -287,6 +306,7 @@ export function FreeformCanvas({
               key={el.id}
               element={el}
               selected={selectedIds.includes(el.id)}
+              peerSelected={peerSelectedIds?.includes(el.id) ?? false}
               dragOffset={drag && drag.ids.includes(el.id) ? drag.offset : undefined}
               onPointerDown={onElementPointerDown}
             />

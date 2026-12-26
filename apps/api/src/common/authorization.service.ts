@@ -1,6 +1,13 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { prisma } from "@onesource/database";
-import type { WorkspaceRole } from "@onesource/shared";
+import {
+  collaborationRoleForWorkspaceRole,
+  collaborationRoleRank,
+  roleHasPermission,
+  type CollaborationPermission,
+  type CollaborationRole,
+  type WorkspaceRole,
+} from "@onesource/shared";
 
 /**
  * Phase 2.1.3: centralized authorization. Deny by default.
@@ -67,5 +74,67 @@ export class AuthorizationService {
   async assertEntityAccess(userId: string, entity: { workspaceId: string }) {
     const role = await this.assertWorkspaceAccess(userId, entity.workspaceId);
     return role;
+  }
+
+  /** Stage 3.15.3: effective collaboration role for a workspace member.
+   * Raises the workspace-mapped role with any ACTIVE team membership
+   * (max by rank) when a teamId is supplied. Deny-by-default: unknown
+   * roles map to guest (read-only floor is enforced per permission). */
+  async effectiveCollaborationRole(
+    userId: string,
+    workspaceId: string,
+    teamId?: string,
+  ): Promise<CollaborationRole> {
+    const workspaceRole = await this.assertWorkspaceAccess(userId, workspaceId);
+    let effective = collaborationRoleForWorkspaceRole(workspaceRole);
+    if (teamId) {
+      const teamMembership = await prisma.teamMembership.findUnique({
+        where: { userId_teamId: { userId, teamId } },
+      });
+      if (teamMembership && teamMembership.status === "ACTIVE") {
+        const teamRole = teamMembership.role as CollaborationRole;
+        if (collaborationRoleRank(teamRole) > collaborationRoleRank(effective)) {
+          effective = teamRole;
+        }
+      }
+    }
+    return effective;
+  }
+
+  /** Synchronous catalog check against an already-resolved role. */
+  hasPermission(role: CollaborationRole, permission: CollaborationPermission): boolean {
+    return roleHasPermission(role, permission);
+  }
+
+  /**
+   * Stage 3.15.3: deny-by-default permission gate. Non-members get 404
+   * (existence hidden); members lacking the permission get 403.
+   * Permission *changes* are audited by the mutating services
+   * (team.member_*, invitation.*); denials are not logged (noise).
+   */
+  async assertPermission(
+    userId: string,
+    workspaceId: string,
+    permission: CollaborationPermission,
+    action: string,
+    teamId?: string,
+  ): Promise<CollaborationRole> {
+    const role = await this.effectiveCollaborationRole(userId, workspaceId, teamId);
+    if (!roleHasPermission(role, permission)) {
+      throw new ForbiddenException(`You do not have permission to ${action}`);
+    }
+    return role;
+  }
+
+  /** Project-scoped permission gate: access resolves through the workspace. */
+  async assertProjectPermission(
+    userId: string,
+    projectId: string,
+    permission: CollaborationPermission,
+    action: string,
+  ): Promise<{ role: CollaborationRole; workspaceId: string }> {
+    const { project } = await this.assertProjectAccess(userId, projectId);
+    const role = await this.assertPermission(userId, project.workspaceId, permission, action);
+    return { role, workspaceId: project.workspaceId };
   }
 }

@@ -57,7 +57,7 @@ import {
   rejectGraphSuggestion,
   simulateGraphImpact,
 } from "@/lib/api/graph";
-import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
   GRAPH_KIND_ACCENTS,
@@ -88,7 +88,15 @@ import {
   type GraphSavedView,
 } from "./graph-lenses";
 import { layoutFlowNodes } from "./graph-layout";
-import { GRAPH_NODE_TYPES } from "./graph-node-types";
+import { GraphCanvas } from "./graph-canvas";
+import { GraphTracePanel } from "./graph-panel-trace";
+import { GraphHistoryPanel } from "./graph-panel-history";
+import { GraphComparePanel } from "./graph-panel-compare";
+import { GraphScenarioPanel } from "./graph-panel-scenario";
+import { GraphAnalyzePanel } from "./graph-panel-analyze";
+import { GraphProposalsPanel } from "./graph-panel-proposals";
+import { GraphAssistantPanel } from "./graph-panel-assistant";
+import { GraphInspector } from "./graph-inspector";
 import { GRAPH_FOCUS_EVENT, takePendingGraphFocus } from "./open-in-graph";
 
 type GraphMode = "EXPLORE" | "TRACE" | "ANALYZE" | "SCENARIO" | "COMPARE" | "PROPOSALS" | "HISTORY";
@@ -128,52 +136,6 @@ const GRAPH_FILTER_KINDS = [
  * stubbed here. Deep-links from editors arrive via GRAPH_FOCUS_EVENT and
  * center the neighborhood on the target entity.
  */
-
-function GraphCanvas({
-  nodes,
-  edges,
-  centerId,
-  onSelect,
-  onFocus,
-  onNodeContextMenu,
-  onPaneClick,
-}: {
-  nodes: GraphFlowNode[];
-  edges: GraphFlowEdge[];
-  centerId: string | null;
-  onSelect: (id: string) => void;
-  onFocus: (id: string) => void;
-  onNodeContextMenu?: (event: { clientX: number; clientY: number }, nodeId: string) => void;
-  onPaneClick?: () => void;
-}): JSX.Element {
-  const rf = useReactFlow();
-  const signature = `${centerId ?? "project"}:${nodes.map((n) => n.id).join(",")}`;
-  const lastSignature = useRef("");
-  useEffect(() => {
-    if (signature === lastSignature.current || nodes.length === 0) return;
-    lastSignature.current = signature;
-    const t = setTimeout(() => rf.fitView({ padding: 0.2 }), 60);
-    return () => clearTimeout(t);
-  }, [signature, nodes.length, rf]);
-  return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={GRAPH_NODE_TYPES}
-      onNodeClick={(_, node) => onSelect(node.id)}
-      onNodeDoubleClick={(_, node) => onFocus(node.id)}
-      onNodeContextMenu={(event, node) => {
-        event.preventDefault();
-        onNodeContextMenu?.(event, node.id);
-      }}
-      onPaneClick={() => onPaneClick?.()}
-      minZoom={0.2}
-    >
-      <Controls position="bottom-left" />
-      <MiniMap position="bottom-right" pannable zoomable />
-    </ReactFlow>
-  );
-}
 
 export function GraphExplorer(): JSX.Element {
   const ide = useIde();
@@ -1523,870 +1485,110 @@ export function GraphExplorer(): JSX.Element {
         </>
       ) : null}
       {askOpen ? (
-        <div
-          data-testid="graph-assistant-panel"
-          className="flex flex-col gap-2 rounded border p-3 text-sm"
-        >
-          <div className="flex flex-wrap items-center gap-1">
-            {selected ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="graph-assistant-starter-why"
-                  onClick={() =>
-                    void askQuestion(`Why is ${selected.title} connected in this graph?`)
-                  }
-                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                >
-                  Why is this connected?
-                </button>
-                <button
-                  type="button"
-                  data-testid="graph-assistant-starter-dependents"
-                  onClick={() => void askQuestion(`What depends on ${selected.title}?`)}
-                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                >
-                  What depends on this?
-                </button>
-              </>
-            ) : null}
-            <button
-              type="button"
-              data-testid="graph-assistant-starter-evidence"
-              onClick={() => void askQuestion("Which entities are lacking evidence?")}
-              className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-            >
-              Lacking evidence
-            </button>
-          </div>
-          <div className="flex items-center gap-1">
-            <input
-              data-testid="graph-assistant-input"
-              value={askText}
-              onChange={(e) => setAskText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void askQuestion(askText);
-              }}
-              placeholder="Ask about this graph…"
-              className="flex-1 rounded border px-2 py-1"
-            />
-            <button
-              type="button"
-              data-testid="graph-assistant-run"
-              disabled={askBusy || !askText.trim()}
-              onClick={() => void askQuestion(askText)}
-              className="rounded border px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-            >
-              Ask
-            </button>
-          </div>
-          {askError ? (
-            <p data-testid="graph-assistant-error" className="text-red-600 dark:text-red-400">
-              {askError}
-            </p>
-          ) : null}
-          {askAnswer ? (
-            <div data-testid="graph-assistant-answer">
-              <p>{askAnswer.answer}</p>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {askAnswer.nodeIds.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    data-testid="graph-assistant-citation"
-                    data-node-id={id}
-                    onClick={() => setSelectedId(id)}
-                    className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                  >
-                    {nodesById.get(id)?.title ?? id}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
+        <GraphAssistantPanel
+          selectedTitle={selected?.title ?? null}
+          onAskQuestion={askQuestion}
+          askText={askText}
+          onAskTextChange={setAskText}
+          askBusy={askBusy}
+          askError={askError}
+          askAnswer={askAnswer}
+          onSelect={setSelectedId}
+          nodesById={nodesById}
+        />
       ) : null}
       {mode === "TRACE" ? (
-        <div data-testid="graph-trace-panel" className="flex flex-col gap-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1">
-              From
-              <select
-                data-testid="graph-trace-from"
-                value={traceFromId}
-                onChange={(e) => setTraceFromId(e.target.value)}
-                className="rounded border px-1 py-0.5"
-              >
-                <option value="">Select source</option>
-                {(projection?.nodes ?? []).map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.title} ({n.kind})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-1">
-              To
-              <select
-                data-testid="graph-trace-to"
-                value={traceToId}
-                onChange={(e) => setTraceToId(e.target.value)}
-                className="rounded border px-1 py-0.5"
-              >
-                <option value="">Select target</option>
-                {(projection?.nodes ?? []).map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.title} ({n.kind})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              data-testid="graph-trace-run"
-              disabled={!traceFromId || !traceToId || traceBusy}
-              onClick={() => void runTrace()}
-              className="rounded border px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-            >
-              Find path
-            </button>
-          </div>
-          {traceError ? (
-            <p data-testid="graph-trace-error" className="text-red-600 dark:text-red-400">
-              {traceError}
-            </p>
-          ) : null}
-          {traceResult && !traceResult.found ? (
-            <p data-testid="graph-trace-none" style={{ color: "var(--muted)" }}>
-              No recorded path connects the selected entities — traceability is incomplete here.
-            </p>
-          ) : null}
-          {traceResult?.found ? (
-            <ol className="flex flex-col gap-1">
-              {traceResult.hops.map((hop) => (
-                <li key={hop.entityId} data-testid="graph-trace-hop" className="rounded border p-2">
-                  <button
-                    type="button"
-                    className="font-medium hover:underline"
-                    onClick={() => setSelectedId(hop.entityId)}
-                  >
-                    {hop.title} <span style={{ color: "var(--muted)" }}>({hop.kind})</span>
-                  </button>
-                  {hop.via ? (
-                    <span style={{ color: "var(--muted)" }}>
-                      {" "}
-                      via {hop.via} ({hop.direction === "IN" ? "upstream" : "downstream"})
-                    </span>
-                  ) : null}
-                  {hop.missingEvidence ? (
-                    <span
-                      data-testid="graph-trace-missing"
-                      className="ml-2 text-amber-600 dark:text-amber-400"
-                    >
-                      no evidence attached
-                    </span>
-                  ) : (
-                    <ul className="ml-4 list-disc">
-                      {hop.evidence.map((ev) => (
-                        <li key={ev.id} data-testid="graph-trace-evidence">
-                          <span>{ev.sourceLocation}</span>
-                          {ev.excerpt ? (
-                            <span style={{ color: "var(--muted)" }}> — {ev.excerpt}</span>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ol>
-          ) : null}
-        </div>
+        <GraphTracePanel
+          projection={projection}
+          traceFromId={traceFromId}
+          onTraceFromChange={setTraceFromId}
+          traceToId={traceToId}
+          onTraceToChange={setTraceToId}
+          traceBusy={traceBusy}
+          onRunTrace={runTrace}
+          traceError={traceError}
+          traceResult={traceResult}
+          onSelect={setSelectedId}
+        />
       ) : null}
       {mode === "COMPARE" ? (
-        <div data-testid="graph-compare-panel" className="flex flex-col gap-2 text-sm">
-          <p style={{ color: "var(--muted)" }}>
-            Compare two graph states (current vs scenario; historical refs arrive with time travel).
-          </p>
-          <label className="flex flex-col gap-1">
-            State A
-            <select
-              data-testid="graph-compare-a"
-              value={cmpA}
-              onChange={(e) => setCmpA(e.target.value as "CURRENT" | "SCENARIO" | "HISTORY")}
-              className="rounded border px-2 py-1"
-            >
-              <option value="CURRENT">Current</option>
-              <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
-              <option value="HISTORY">History (as-of, from History mode)</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            State B
-            <select
-              data-testid="graph-compare-b"
-              value={cmpB}
-              onChange={(e) => setCmpB(e.target.value as "CURRENT" | "SCENARIO" | "HISTORY")}
-              className="rounded border px-2 py-1"
-            >
-              <option value="CURRENT">Current</option>
-              <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
-              <option value="HISTORY">History (as-of, from History mode)</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            data-testid="graph-compare-run"
-            onClick={() => void runCompare()}
-            disabled={cmpBusy}
-            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-          >
-            Compare states
-          </button>
-          {cmpError ? (
-            <p data-testid="graph-compare-error" className="text-red-600 dark:text-red-400">
-              {cmpError}
-            </p>
-          ) : null}
-          {cmpResult ? (
-            <div className="flex flex-col gap-2">
-              <p data-testid="graph-compare-summary">
-                {cmpResult.aLabel} → {cmpResult.bLabel}: +{cmpResult.diff.summary.addedNodes} −
-                {cmpResult.diff.summary.removedNodes} ~{cmpResult.diff.summary.modifiedNodes} nodes;
-                +{cmpResult.diff.summary.addedEdges} −{cmpResult.diff.summary.removedEdges} ~
-                {cmpResult.diff.summary.modifiedEdges} relationships;{" "}
-                {cmpResult.diff.summary.statusChanges} status change(s)
-              </p>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  data-testid="graph-compare-overlay"
-                  checked={cmpOverlay}
-                  onChange={(e) => applyCompareOverlay(e.target.checked)}
-                />
-                Overlay highlight on canvas
-              </label>
-              <ul className="flex flex-col gap-1">
-                {cmpResult.diff.addedNodes.map((n) => (
-                  <li
-                    key={n.id}
-                    data-testid="graph-compare-added-node"
-                    className="rounded border p-2"
-                  >
-                    + {n.kind} {n.title}
-                  </li>
-                ))}
-                {cmpResult.diff.removedNodes.map((n) => (
-                  <li
-                    key={n.id}
-                    data-testid="graph-compare-removed-node"
-                    className="rounded border p-2"
-                  >
-                    − {n.kind} {n.title}
-                  </li>
-                ))}
-                {cmpResult.diff.modifiedNodes.map((m) => (
-                  <li
-                    key={m.id}
-                    data-testid="graph-compare-modified-node"
-                    className="rounded border p-2"
-                  >
-                    ~ {m.title} ({m.changedFields.join(", ")})
-                  </li>
-                ))}
-                {cmpResult.diff.statusChanges.map((s) => (
-                  <li
-                    key={s.entityId}
-                    data-testid="graph-compare-status-change"
-                    className="rounded border p-2"
-                  >
-                    {s.entityId}: {s.from} → {s.to}
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                data-testid="graph-compare-clear"
-                onClick={() => {
-                  setCmpResult(null);
-                  applyCompareOverlay(false);
-                }}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              >
-                Clear comparison
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <GraphComparePanel
+          cmpA={cmpA}
+          onCmpAChange={setCmpA}
+          cmpB={cmpB}
+          onCmpBChange={setCmpB}
+          onRunCompare={runCompare}
+          cmpBusy={cmpBusy}
+          cmpError={cmpError}
+          cmpResult={cmpResult}
+          cmpOverlay={cmpOverlay}
+          onApplyOverlay={applyCompareOverlay}
+          onClearResult={() => setCmpResult(null)}
+        />
       ) : null}
       {mode === "PROPOSALS" ? (
-        <div data-testid="graph-proposals-panel" className="flex flex-col gap-2 text-sm">
-          <p style={{ color: "var(--muted)" }}>
-            Graph change proposals: a member prepares updates, an owner/admin approves (the proposer
-            cannot approve their own), and applying executes each approved operation through the
-            owning product-brain/relationship services. Nothing changes in the canonical graph until
-            approval + apply.
-          </p>
-          {propError ? (
-            <p data-testid="graph-proposals-error" className="text-red-600 dark:text-red-400">
-              {propError}
-            </p>
-          ) : null}
-          {propList.length === 0 ? (
-            <p data-testid="graph-proposals-empty" style={{ color: "var(--muted)" }}>
-              No proposals yet. Select a node and use “Prepare updates for related artifacts”.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {propList.map((p, i) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    data-testid={`graph-proposal-item-${i}`}
-                    onClick={() => setPropSelectedId(p.id)}
-                    className={`w-full rounded border px-2 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
-                      p.id === propSelectedId ? "border-blue-400" : ""
-                    }`}
-                  >
-                    {p.title} · {p.status} · {p.ops.length} op(s) · {p.affected.length} affected
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {propSelected ? (
-            <div data-testid="graph-proposal-detail" className="flex flex-col gap-2">
-              <p className="text-xs">
-                <strong>{propSelected.title}</strong> · status {propSelected.status} · proposed by{" "}
-                {propSelected.proposedBy.slice(0, 8)}
-                {propSelected.decidedBy
-                  ? ` · decided by ${propSelected.decidedBy.slice(0, 8)}`
-                  : ""}
-              </p>
-              <ul className="flex flex-col gap-1">
-                {propSelected.ops.map((op, i) => {
-                  const label =
-                    op.type === "UPDATE_ENTITY"
-                      ? `Update ${op.entityId.slice(0, 8)}${op.title ? `: title "${op.title}"` : ""}${op.status ? `: status ${op.status}` : ""}`
-                      : op.type === "ARCHIVE_ENTITY"
-                        ? `Archive ${op.entityId.slice(0, 8)}`
-                        : op.type === "ADD_RELATIONSHIP"
-                          ? `Link ${op.sourceId.slice(0, 8)} → ${op.targetId.slice(0, 8)} (${op.relationshipType})`
-                          : `Unlink relationship ${op.edgeId.slice(0, 8)}`;
-                  return (
-                    <li key={i} className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        data-testid={`graph-proposal-op-${i}`}
-                        checked={propApprovedOps.includes(i)}
-                        disabled={propSelected.status !== "PENDING" || propBusy}
-                        onChange={(e) =>
-                          setPropApprovedOps((prev) =>
-                            e.target.checked
-                              ? [...prev, i].sort((a, b) => a - b)
-                              : prev.filter((x) => x !== i),
-                          )
-                        }
-                      />
-                      <span>{label}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="flex flex-wrap gap-1">
-                <button
-                  type="button"
-                  data-testid="graph-proposal-preview"
-                  onClick={() => void previewProposal()}
-                  disabled={propBusy}
-                  className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                >
-                  Preview diff
-                </button>
-                {propSelected.status === "DRAFT" ? (
-                  <button
-                    type="button"
-                    data-testid="graph-proposal-submit"
-                    onClick={() => void runProposalAction("submit")}
-                    disabled={propBusy}
-                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                  >
-                    Submit for review
-                  </button>
-                ) : null}
-                {propSelected.status === "PENDING" ? (
-                  <>
-                    <button
-                      type="button"
-                      data-testid="graph-proposal-approve"
-                      onClick={() => void runProposalAction("approve")}
-                      disabled={propBusy}
-                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                    >
-                      Approve selected
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="graph-proposal-reject"
-                      onClick={() => void runProposalAction("reject")}
-                      disabled={propBusy}
-                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                    >
-                      Reject
-                    </button>
-                  </>
-                ) : null}
-                {propSelected.status === "DRAFT" || propSelected.status === "PENDING" ? (
-                  <button
-                    type="button"
-                    data-testid="graph-proposal-cancel"
-                    onClick={() => void runProposalAction("cancel")}
-                    disabled={propBusy}
-                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                  >
-                    Cancel
-                  </button>
-                ) : null}
-                {propSelected.status === "APPROVED" ||
-                propSelected.status === "PARTIALLY_APPLIED" ? (
-                  <button
-                    type="button"
-                    data-testid="graph-proposal-apply"
-                    onClick={() => void runProposalAction("apply")}
-                    disabled={propBusy}
-                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                  >
-                    {propSelected.status === "PARTIALLY_APPLIED"
-                      ? "Retry failed operations"
-                      : "Apply approved operations"}
-                  </button>
-                ) : null}
-              </div>
-              {propPreview ? (
-                <p data-testid="graph-proposal-preview-summary" className="text-xs">
-                  Preview vs current: +{propPreview.diff.summary.addedNodes} −
-                  {propPreview.diff.summary.removedNodes} ~{propPreview.diff.summary.modifiedNodes}{" "}
-                  nodes · +{propPreview.diff.summary.addedEdges} −
-                  {propPreview.diff.summary.removedEdges} ~{propPreview.diff.summary.modifiedEdges}{" "}
-                  relationships · {propPreview.diff.summary.statusChanges} status change(s)
-                </p>
-              ) : null}
-              {propSelected.applyReport && propSelected.applyReport.results.length > 0 ? (
-                <ul data-testid="graph-proposal-results" className="flex flex-col gap-1 text-xs">
-                  {propSelected.applyReport.results.map((r) => (
-                    <li key={r.index} className={r.ok ? "" : "text-red-600 dark:text-red-400"}>
-                      #{r.index} {r.type}:{" "}
-                      {r.ok
-                        ? r.skipped
-                          ? "skipped (already in desired state)"
-                          : "applied"
-                        : "failed"}
-                      {r.error ? ` — ${r.error}` : ""}
-                      {r.skipped && !r.ok ? " (not approved)" : ""}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
+        <GraphProposalsPanel
+          propError={propError}
+          propList={propList}
+          propSelectedId={propSelectedId}
+          onSelectProposal={setPropSelectedId}
+          propSelected={propSelected}
+          propApprovedOps={propApprovedOps}
+          onToggleOp={(i, checked) =>
+            setPropApprovedOps((prev) =>
+              checked ? [...prev, i].sort((a, b) => a - b) : prev.filter((x) => x !== i),
+            )
+          }
+          propBusy={propBusy}
+          onPreviewProposal={previewProposal}
+          onRunProposalAction={runProposalAction}
+          propPreview={propPreview}
+        />
       ) : null}
       {mode === "HISTORY" ? (
-        <div data-testid="graph-history-panel" className="flex flex-col gap-2 text-sm">
-          <p style={{ color: "var(--muted)" }}>
-            Time travel: reconstructs the graph as it was at the chosen moment by replaying the
-            change audit backwards. Nodes carry an “as-of” badge; nodes changed later are marked
-            “superseded”. Canonical data is never modified — exit to return.
-          </p>
-          <label className="flex flex-col gap-1">
-            As of
-            <input
-              type="datetime-local"
-              data-testid="graph-history-at"
-              value={histAtInput}
-              onChange={(e) => setHistAtInput(e.target.value)}
-              className="rounded border px-2 py-1 text-xs dark:bg-neutral-900"
-            />
-          </label>
-          <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              data-testid="graph-history-load"
-              onClick={() => void loadHistory()}
-              disabled={histBusy}
-              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-            >
-              Load as-of graph
-            </button>
-            {histResult ? (
-              <button
-                type="button"
-                data-testid="graph-history-exit"
-                onClick={exitHistory}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              >
-                Back to current graph
-              </button>
-            ) : null}
-          </div>
-          {histError ? (
-            <p data-testid="graph-history-error" className="text-red-600 dark:text-red-400">
-              {histError}
-            </p>
-          ) : null}
-          {histResult ? (
-            <>
-              <p data-testid="graph-history-summary" className="text-xs">
-                As of {histResult.at}: {histResult.projection.nodes.length} node(s),{" "}
-                {histResult.projection.edges.length} relationship(s),{" "}
-                {histResult.supersededEntityIds.length} superseded entit{" "}
-                {histResult.supersededEntityIds.length === 1 ? "y" : "ies"}.
-              </p>
-              <div data-testid="graph-history-completeness" className="text-xs">
-                <p>
-                  Reconstruction: entities{" "}
-                  {histResult.completeness.entitiesExact ? "exact" : "best-effort"}
-                  {" · "}relationships{" "}
-                  {histResult.completeness.relationshipsExact ? "exact" : "best-effort"}
-                </p>
-                <ul className="list-disc pl-4" style={{ color: "var(--muted)" }}>
-                  {histResult.completeness.notes.map((n, i) => (
-                    <li key={i}>{n}</li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          ) : null}
-          {timeline ? (
-            <div data-testid="graph-timeline-panel" className="flex flex-col gap-1">
-              <p className="text-xs font-medium">Timeline — selected node</p>
-              <ul className="flex flex-col gap-1">
-                {timeline.entries.map((e, i) => (
-                  <li key={i} data-testid="graph-timeline-entry" className="text-xs">
-                    <span style={{ color: "var(--muted)" }}>{e.at}</span> {e.kind}
-                    {e.versionFrom !== null && e.versionTo !== null
-                      ? ` (v${e.versionFrom} → v${e.versionTo})`
-                      : ""}
-                    {e.fields.length > 0
-                      ? `: ${e.fields
-                          .map(
-                            (f) =>
-                              `${f.path} ${JSON.stringify(f.before)} → ${JSON.stringify(f.after)}`,
-                          )
-                          .join("; ")}`
-                      : ""}
-                    {e.reason ? ` — ${e.reason}` : ""}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : histResult ? (
-            <p className="text-xs" style={{ color: "var(--muted)" }}>
-              Select a node to see its change timeline.
-            </p>
-          ) : null}
-        </div>
+        <GraphHistoryPanel
+          histAtInput={histAtInput}
+          onHistAtChange={setHistAtInput}
+          onLoadHistory={loadHistory}
+          histBusy={histBusy}
+          histResult={histResult}
+          onExitHistory={exitHistory}
+          histError={histError}
+          timeline={timeline}
+        />
       ) : null}
       {mode === "SCENARIO" ? (
-        <div data-testid="graph-scenario-panel" className="flex flex-col gap-2 text-sm">
-          <p style={{ color: "var(--muted)" }}>
-            Hypothetical operations on a cloned graph. Canonical product data is never modified;
-            discard to return.
-          </p>
-          <label className="flex flex-col gap-1">
-            Operation
-            <select
-              data-testid="graph-scenario-op-type"
-              value={scenOpType}
-              onChange={(e) => setScenOpType(e.target.value)}
-              className="rounded border px-2 py-1"
-            >
-              <option value="REMOVE_ENTITY">Remove selected entity</option>
-              <option value="REVERSE_DECISION">Reverse selected decision</option>
-              <option value="DELAY_MILESTONE">Delay selected milestone</option>
-              <option value="REPLACE_APPROACH">Replace approach (title below)</option>
-              <option value="MODIFY_SCOPE">Modify scope (title below)</option>
-              <option value="ADD_ENTITY">Add hypothetical requirement (title below)</option>
-              <option value="REMOVE_RELATIONSHIP">
-                Remove first outgoing relationship of selected
-              </option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            Title / scope text
-            <input
-              data-testid="graph-scenario-title"
-              value={scenTitle}
-              onChange={(e) => setScenTitle(e.target.value)}
-              className="rounded border px-2 py-1"
-              placeholder="For replace / modify / add"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            Delay (days)
-            <input
-              data-testid="graph-scenario-days"
-              value={scenDays}
-              onChange={(e) => setScenDays(e.target.value)}
-              inputMode="numeric"
-              className="rounded border px-2 py-1"
-            />
-          </label>
-          <button
-            type="button"
-            data-testid="graph-scenario-add-op"
-            onClick={addScenarioOp}
-            disabled={!selectedId}
-            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-          >
-            Add operation for selected node
-          </button>
-          <ul className="flex flex-col gap-1">
-            {scenarioOps.map((op, i) => (
-              <li
-                key={i}
-                data-testid="graph-scenario-op"
-                className="flex items-center justify-between rounded border p-2"
-              >
-                <span>{describeScenarioOp(op)}</span>
-                <button
-                  type="button"
-                  data-testid="graph-scenario-remove-op"
-                  onClick={() => setScenarioOps((cur) => cur.filter((_, j) => j !== i))}
-                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            data-testid="graph-scenario-run"
-            onClick={() => void runScenario()}
-            disabled={scenarioBusy || scenarioOps.length === 0}
-            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-          >
-            Run scenario
-          </button>
-          {scenarioError ? (
-            <p data-testid="graph-scenario-error" className="text-red-600 dark:text-red-400">
-              {scenarioError}
-            </p>
-          ) : null}
-          {scenarioResult ? (
-            <div data-testid="graph-scenario-result" className="flex flex-col gap-1">
-              <p>Applied {scenarioResult.appliedOps.length} operation(s)</p>
-              <ul className="flex flex-col gap-1">
-                {scenarioResult.appliedOps.map((a) => (
-                  <li
-                    key={a.index}
-                    data-testid="graph-scenario-applied"
-                    className="rounded border p-2"
-                  >
-                    {a.summary}
-                  </li>
-                ))}
-              </ul>
-              <ul className="flex flex-col gap-1">
-                {scenarioResult.impacts.map((r) => (
-                  <li
-                    key={r.entityId}
-                    data-testid="graph-scenario-impact"
-                    className="rounded border p-2"
-                  >
-                    {r.entityId}: {r.summary.total} affected ({r.summary.direct} direct)
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                data-testid="graph-scenario-discard"
-                onClick={discardScenario}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              >
-                Discard scenario
-              </button>
-            </div>
-          ) : null}
-        </div>
+        <GraphScenarioPanel
+          scenOpType={scenOpType}
+          onScenOpTypeChange={setScenOpType}
+          scenTitle={scenTitle}
+          onScenTitleChange={setScenTitle}
+          scenDays={scenDays}
+          onScenDaysChange={setScenDays}
+          onAddScenarioOp={addScenarioOp}
+          hasSelection={!!selectedId}
+          scenarioOps={scenarioOps}
+          onRemoveScenarioOp={(i) => setScenarioOps((cur) => cur.filter((_, j) => j !== i))}
+          describeOp={describeScenarioOp}
+          onRunScenario={runScenario}
+          scenarioBusy={scenarioBusy}
+          scenarioError={scenarioError}
+          scenarioResult={scenarioResult}
+          onDiscardScenario={discardScenario}
+        />
       ) : null}
       {mode === "ANALYZE" ? (
-        <div data-testid="graph-analyze-panel" className="flex flex-col gap-2 text-sm">
-          {analyzeError ? (
-            <p data-testid="graph-analyze-error" className="text-red-600 dark:text-red-400">
-              {analyzeError}
-            </p>
-          ) : null}
-          {analysis && analysis.findings.length === 0 ? (
-            <p data-testid="graph-analyze-empty" style={{ color: "var(--muted)" }}>
-              No dependency findings — chains, cycles, hubs, orphans, stale links, and coverage gaps
-              are clear.
-            </p>
-          ) : null}
-          <ul className="flex flex-col gap-1">
-            {(analysis?.findings ?? []).map((f, i) => (
-              <li
-                key={`${f.kind}-${f.entityIds.join(",")}-${i}`}
-                data-testid="graph-analyze-finding"
-                data-finding-kind={f.kind}
-                className="rounded border p-2"
-              >
-                <button
-                  type="button"
-                  className="text-left hover:underline"
-                  onClick={() => focusFinding(f)}
-                >
-                  <span className="font-medium">{f.kind.replaceAll("_", " ")}</span>{" "}
-                  <span style={{ color: "var(--muted)" }}>({f.severity})</span> — {f.message}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {health ? (
-            <div
-              data-testid="graph-health-dashboard"
-              className="mt-2 flex flex-col gap-2 border-t pt-2"
-            >
-              <p className="font-medium">Graph health</p>
-              <p data-testid="graph-health-coverage" className="text-xs">
-                Evidence coverage {Math.round(health.coverage.evidenceCoverageRatio * 100)}% ·
-                linked {Math.round(health.coverage.linkedRatio * 100)}% · traceability{" "}
-                {Math.round(health.coverage.traceabilityRatio * 100)}% ·{" "}
-                {health.coverage.totalNodes} node(s), {health.coverage.totalEdges} relationship(s),{" "}
-                {health.coverage.orphanCount} orphan(s)
-              </p>
-              <p
-                data-testid="graph-health-statistics"
-                className="text-xs"
-                style={{ color: "var(--muted)" }}
-              >
-                {health.statistics.staleLinks} stale link(s) · {health.statistics.brokenReferences}{" "}
-                broken reference(s) · {health.statistics.inferredUnverified} unreviewed inferred ·{" "}
-                {health.statistics.hubCount} hub(s)
-              </p>
-              <ul className="flex flex-col gap-1">
-                {health.findings
-                  .filter((f) =>
-                    [
-                      "TASK_WITHOUT_REQUIREMENT",
-                      "DECISION_WITHOUT_RATIONALE",
-                      "ROADMAP_ITEM_WITHOUT_GOAL",
-                      "BROKEN_REFERENCE",
-                      "BOTTLENECK",
-                      "UNREVIEWED_INFERRED",
-                    ].includes(f.kind),
-                  )
-                  .map((f, i) => (
-                    <li
-                      key={`health-${f.kind}-${f.entityIds.join(",")}-${i}`}
-                      data-testid="graph-health-finding"
-                      data-finding-kind={f.kind}
-                      className="rounded border p-2"
-                    >
-                      <button
-                        type="button"
-                        className="text-left hover:underline"
-                        onClick={() => focusFinding(f)}
-                      >
-                        <span className="font-medium">{f.kind.replaceAll("_", " ")}</span>{" "}
-                        <span style={{ color: "var(--muted)" }}>({f.severity})</span> — {f.message}
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-              <button
-                type="button"
-                data-testid="graph-health-suggestions-link"
-                onClick={() => {
-                  void loadSuggestions();
-                  document
-                    .querySelector('[data-testid="graph-suggestions"]')
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-                className="self-start rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              >
-                Review relationship suggestions
-              </button>
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
-                Completeness is not product quality: a highly connected graph can still contain
-                incorrect or irrelevant relationships. Coverage describes structure, not
-                correctness.
-              </p>
-            </div>
-          ) : null}
-          <div data-testid="graph-suggestions" className="mt-2 border-t pt-2">
-            <div className="flex items-center gap-2">
-              <p className="font-medium">Relationship suggestions</p>
-              <button
-                type="button"
-                data-testid="graph-suggestions-refresh"
-                onClick={() => void loadSuggestions()}
-                className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              >
-                Refresh
-              </button>
-            </div>
-            {suggError ? (
-              <p
-                data-testid="graph-suggestions-error"
-                className="mt-1 text-red-600 dark:text-red-400"
-              >
-                {suggError}
-              </p>
-            ) : null}
-            {suggestions && suggestions.length === 0 ? (
-              <p
-                data-testid="graph-suggestions-empty"
-                className="mt-1"
-                style={{ color: "var(--muted)" }}
-              >
-                No missing links found — traceability coverage looks complete.
-              </p>
-            ) : null}
-            <ul className="mt-1 flex flex-col gap-1">
-              {(suggestions ?? []).map((s) => (
-                <li
-                  key={s.key}
-                  data-testid="graph-suggestion"
-                  data-suggestion-kind={s.kind}
-                  className="rounded border p-2"
-                >
-                  <p>
-                    <span className="font-medium">
-                      {s.sourceTitle} {s.type} {s.targetTitle}
-                    </span>{" "}
-                    <span style={{ color: "var(--muted)" }}>
-                      ({s.kind.replaceAll("_", " ")} · {Math.round(s.confidence * 100)}%)
-                    </span>
-                  </p>
-                  <p style={{ color: "var(--muted)" }}>{s.evidence.join(" ")}</p>
-                  {s.narration ? <p>{s.narration}</p> : null}
-                  <div className="mt-1 flex gap-1">
-                    <button
-                      type="button"
-                      data-testid="graph-suggestion-accept"
-                      disabled={suggBusyKey === s.key}
-                      onClick={() => void decideSuggestion(s, true)}
-                      className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="graph-suggestion-reject"
-                      disabled={suggBusyKey === s.key}
-                      onClick={() => void decideSuggestion(s, false)}
-                      className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <GraphAnalyzePanel
+          analyzeError={analyzeError}
+          analysis={analysis}
+          health={health}
+          onFocusFinding={focusFinding}
+          onLoadSuggestions={loadSuggestions}
+          suggestions={suggestions}
+          suggError={suggError}
+          suggBusyKey={suggBusyKey}
+          onDecideSuggestion={decideSuggestion}
+        />
       ) : null}
       {loading ? (
         <p data-testid="graph-loading" className="text-sm" style={{ color: "var(--muted)" }}>
@@ -2543,183 +1745,31 @@ export function GraphExplorer(): JSX.Element {
             </ul>
           </div>
 
-          <aside data-testid="graph-inspector" className="w-64 shrink-0 rounded border p-3 text-sm">
-            {selected ? (
-              <div>
-                <p data-testid="graph-inspector-title" className="font-semibold">
-                  {selected.title}
-                </p>
-                <p className="mt-1" style={{ color: "var(--muted)" }}>
-                  {selected.kind} · {selected.status}
-                </p>
-                <p className="mt-1" style={{ color: "var(--muted)" }}>
-                  Depth {selected.depth} · Evidence {selected.evidenceCount}
-                  {selected.stale ? " · Stale" : ""}
-                </p>
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    data-testid="graph-inspector-expand"
-                    onClick={() => void focusEntity(selected.id)}
-                    className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                  >
-                    Expand around
-                  </button>
-                </div>
-                <div className="mt-3 border-t pt-2" data-testid="graph-inspector-simulate">
-                  <p className="font-medium">Simulate change</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-1">
-                    <select
-                      data-testid="graph-inspector-simulate-type"
-                      value={simChangeType}
-                      onChange={(e) => setSimChangeType(e.target.value as GraphImpactChangeType)}
-                      className="rounded border px-1 py-0.5 text-xs"
-                    >
-                      <option value="REMOVE">Remove</option>
-                      <option value="UPDATE">Update</option>
-                      <option value="ARCHIVE">Archive</option>
-                    </select>
-                    <button
-                      type="button"
-                      data-testid="graph-inspector-simulate-run"
-                      disabled={simBusy}
-                      onClick={() => void runSimulation()}
-                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                    >
-                      Simulate
-                    </button>
-                    {simReport ? (
-                      <button
-                        type="button"
-                        data-testid="graph-impact-clear"
-                        onClick={clearSimulation}
-                        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                      >
-                        Clear simulation
-                      </button>
-                    ) : null}
-                  </div>
-                  {simError ? (
-                    <p
-                      data-testid="graph-impact-error"
-                      className="mt-1 text-red-600 dark:text-red-400"
-                    >
-                      {simError}
-                    </p>
-                  ) : null}
-                  <div data-testid="graph-prepare-panel" className="mt-2 flex flex-col gap-1">
-                    <p style={{ color: "var(--muted)" }}>Prepare updates for related artifacts</p>
-                    <input
-                      data-testid="graph-prepare-title"
-                      value={prepTitle}
-                      onChange={(e) => setPrepTitle(e.target.value)}
-                      placeholder="New title (optional)"
-                      className="rounded border px-2 py-1 text-xs"
-                    />
-                    <select
-                      data-testid="graph-prepare-status"
-                      value={prepStatus}
-                      onChange={(e) => setPrepStatus(e.target.value)}
-                      className="rounded border px-2 py-1 text-xs"
-                    >
-                      <option value="">No status change</option>
-                      <option value="DRAFT">DRAFT</option>
-                      <option value="ACTIVE">ACTIVE</option>
-                    </select>
-                    <label className="flex items-center gap-2 text-xs">
-                      <input
-                        type="checkbox"
-                        data-testid="graph-prepare-archive"
-                        checked={prepArchive}
-                        onChange={(e) => setPrepArchive(e.target.checked)}
-                      />
-                      Archive entity
-                    </label>
-                    <button
-                      type="button"
-                      data-testid="graph-prepare-run"
-                      onClick={() => void prepareProposal()}
-                      disabled={prepBusy}
-                      className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
-                    >
-                      Prepare change proposal
-                    </button>
-                    {prepError ? (
-                      <p
-                        data-testid="graph-prepare-error"
-                        className="text-red-600 dark:text-red-400"
-                      >
-                        {prepError}
-                      </p>
-                    ) : null}
-                    {prepProposal ? (
-                      <p data-testid="graph-proposal-card" className="rounded border p-2">
-                        Proposal {prepProposal.id.slice(0, 8)} · {prepProposal.status} ·{" "}
-                        {prepProposal.ops.length} op(s) · {prepProposal.affected.length} affected —
-                        review and approval happen in the proposal panel; nothing is applied yet.
-                      </p>
-                    ) : null}
-                  </div>
-                  {simReport && simReport.entityId === selected.id ? (
-                    <div data-testid="graph-impact-panel" className="mt-2">
-                      <p style={{ color: "var(--muted)" }}>
-                        {simReport.summary.total} affected ({simReport.summary.direct} direct,{" "}
-                        {simReport.summary.transitive} transitive)
-                      </p>
-                      {simReport.affectedNodes.length === 0 ? (
-                        <p data-testid="graph-impact-empty" style={{ color: "var(--muted)" }}>
-                          Nothing else is affected.
-                        </p>
-                      ) : (
-                        <ul className="mt-1 flex flex-col gap-1">
-                          {simReport.affectedNodes.map((n) => (
-                            <li
-                              key={n.entityId}
-                              data-testid="graph-impact-node"
-                              className="rounded border p-1.5"
-                            >
-                              <button
-                                type="button"
-                                className="hover:underline"
-                                onClick={() => setSelectedId(n.entityId)}
-                              >
-                                {n.title}
-                              </button>{" "}
-                              <span style={{ color: "var(--muted)" }}>
-                                ({n.kind} · depth {n.depth} · {n.direct ? "direct" : "transitive"} ·{" "}
-                                {n.certainty})
-                              </span>
-                              <span className="block" style={{ color: "var(--muted)" }}>
-                                {n.reason}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-                <p className="mt-2 font-medium">Depends on / leads to ({outgoing.length})</p>
-                <ul className="mt-1 flex flex-col gap-1">
-                  {outgoing.map((e) => (
-                    <li key={e.id} data-testid="graph-inspector-outgoing" className="text-xs">
-                      {e.type} → {nodesById.get(e.targetId)?.title ?? e.targetId}
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-2 font-medium">Linked from ({incoming.length})</p>
-                <ul className="mt-1 flex flex-col gap-1">
-                  {incoming.map((e) => (
-                    <li key={e.id} data-testid="graph-inspector-incoming" className="text-xs">
-                      {nodesById.get(e.sourceId)?.title ?? e.sourceId} —{e.type}→ {selected.title}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <p style={{ color: "var(--muted)" }}>Select a node to inspect it.</p>
-            )}
-          </aside>
+          <GraphInspector
+            selected={selected}
+            onFocusEntity={focusEntity}
+            simChangeType={simChangeType}
+            onSimChangeTypeChange={setSimChangeType}
+            onRunSimulation={runSimulation}
+            simBusy={simBusy}
+            simReport={simReport}
+            onClearSimulation={clearSimulation}
+            simError={simError}
+            prepTitle={prepTitle}
+            onPrepTitleChange={setPrepTitle}
+            prepStatus={prepStatus}
+            onPrepStatusChange={setPrepStatus}
+            prepArchive={prepArchive}
+            onPrepArchiveChange={setPrepArchive}
+            onPrepareProposal={prepareProposal}
+            prepBusy={prepBusy}
+            prepError={prepError}
+            prepProposal={prepProposal}
+            onSelect={setSelectedId}
+            outgoing={outgoing}
+            incoming={incoming}
+            nodesById={nodesById}
+          />
         </div>
       ) : null}
     </div>

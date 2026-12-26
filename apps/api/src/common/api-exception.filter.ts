@@ -36,6 +36,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
       if (typeof res === "object" && typeof (res as { code?: unknown }).code === "string") {
         code = (res as { code: string }).code;
       }
+      // 3.15.10: structured details (e.g. VERSION_CONFLICT body) ride
+      // through HttpException response objects into error.details.
+      if (
+        typeof res === "object" &&
+        res !== null &&
+        (res as { details?: unknown }).details !== undefined
+      ) {
+        details = (res as { details?: unknown }).details;
+      }
     } else if (
       exception instanceof Error &&
       (exception.name === "PayloadTooLargeError" ||

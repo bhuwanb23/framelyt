@@ -146,11 +146,14 @@ function ImageElement({
 export function CanvasElementView({
   element,
   selected,
+  peerSelected,
   dragOffset,
   onPointerDown,
 }: {
   element: CanvasElement;
   selected: boolean;
+  // Stage 3.15.9: a collaborator has this element selected (amber ring).
+  peerSelected?: boolean;
   dragOffset?: { dx: number; dy: number };
   onPointerDown: (el: CanvasElement, event: PointerEvent<SVGGElement>) => void;
 }): JSX.Element {
@@ -352,6 +355,23 @@ export function CanvasElementView({
           strokeWidth={2}
           strokeDasharray="6 4"
           pointerEvents="none"
+        />
+      ) : null}
+      {/* Peer ring renders independently (wider offset) so overlapping
+          selections stay visible when this user also selected it. */}
+      {peerSelected ? (
+        <rect
+          x={-8}
+          y={-8}
+          width={width + 16}
+          height={height + 16}
+          rx={8}
+          fill="none"
+          stroke="#d97706"
+          strokeWidth={2}
+          strokeDasharray="2 4"
+          pointerEvents="none"
+          data-peer-selected="true"
         />
       ) : null}
       {body}

@@ -96,8 +96,51 @@ test("freeform canvas: create, edit, autosave, reload persistence", async ({ pag
     .first()
     .boundingBox();
   expect(stickyNow).not.toBeNull();
-  await page.mouse.click(stickyNow!.x + stickyNow!.width / 2, stickyNow!.y + stickyNow!.height / 2);
-  await page.mouse.click(shapeBox!.x + shapeBox!.width / 2, shapeBox!.y + shapeBox!.height / 2);
+  // Click a point that actually hits the element: overlay controls
+  // (zoom cluster/minimap) can cover an element's center depending on
+  // the fitted viewport, so probe candidate points first.
+  const clickElementHit = async (
+    box: { x: number; y: number; width: number; height: number },
+    elementId: string,
+  ) => {
+    const fractions: Array<[number, number]> = [
+      [0.5, 0.5],
+      [0.25, 0.5],
+      [0.75, 0.5],
+      [0.5, 0.25],
+      [0.5, 0.75],
+      [0.15, 0.15],
+      [0.85, 0.15],
+      [0.15, 0.85],
+      [0.85, 0.85],
+    ];
+    for (const [fx, fy] of fractions) {
+      const x = box.x + box.width * fx;
+      const y = box.y + box.height * fy;
+      const hitId = await page.evaluate(
+        ({ x, y }) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest?.("[data-element-id]")
+            ?.getAttribute("data-element-id") ?? null,
+        { x, y },
+      );
+      if (hitId === elementId) {
+        await page.mouse.click(x, y);
+        return;
+      }
+    }
+    throw new Error(`no hit point found for element ${elementId}`);
+  };
+  const stickyId = await page
+    .getByLabel(/Element sticky/)
+    .first()
+    .getAttribute("data-element-id");
+  const shapeId = await shape.getAttribute("data-element-id");
+  expect(stickyId).toBeTruthy();
+  expect(shapeId).toBeTruthy();
+  await clickElementHit(stickyNow!, stickyId!);
+  await clickElementHit(shapeBox!, shapeId!);
   await expect(page.getByLabel(/Connection/)).toBeVisible();
 
   // Autosave converges on a saved revision.
