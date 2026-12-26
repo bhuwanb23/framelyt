@@ -138,7 +138,8 @@ describe("graph traversal budgets", () => {
 describe("graph node kinds reuse Product Brain kinds", () => {
   it("graphNodeKindSchema options equal productEntityTypeSchema options", () => {
     expect([...graphNodeKindSchema.options]).toEqual([...productEntityTypeSchema.options]);
-    expect(graphNodeKindSchema.options).toHaveLength(15);
+    // 17 since Stage 3.13.2 added PRESENTATION + SLIDE entity types.
+    expect(graphNodeKindSchema.options).toHaveLength(17);
   });
 });
 

@@ -7,6 +7,7 @@ import { PresentationsGenerationService } from "./presentations-generation.servi
 import { PresentationsNarrativeService } from "./presentations-narrative.service.js";
 import { PresentationsService } from "./presentations.service.js";
 import { PresentationsVisualsService } from "./presentations-visuals.service.js";
+import { PresentationsEvidenceService } from "./presentations-evidence.service.js";
 
 /**
  * Stage 3.13: AI Presentation Studio module.
@@ -22,6 +23,7 @@ import { PresentationsVisualsService } from "./presentations-visuals.service.js"
     PresentationsGenerationService,
     PresentationsEditingService,
     PresentationsVisualsService,
+    PresentationsEvidenceService,
   ],
   exports: [
     PresentationsService,
@@ -29,6 +31,7 @@ import { PresentationsVisualsService } from "./presentations-visuals.service.js"
     PresentationsGenerationService,
     PresentationsEditingService,
     PresentationsVisualsService,
+    PresentationsEvidenceService,
   ],
 })
 export class PresentationsModule {}

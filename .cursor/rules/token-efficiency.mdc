@@ -96,3 +96,28 @@ the hook only in a host whose approval UI can answer it. Post-restart
 token proof: Headroom MCP saved 150/425 (35.3%, smart_crusher) on a
 structured JSON blob in-session (small inputs no-op by `router:noop`);
 RTK per-command gain stands at 7.8K saved / 99.9% on `rtk vitest run`.
+
+**Stage 3.13 close-out (2026-12-26, Waves 1–12 + final regression, plans
+185–197):** Serena LIVE under `user-serena` throughout — symbol overviews
+before reads, `find_symbol` references before edits, `get_diagnostics_for_file`
+clean `{}` on every touched file per wave (one exhaustive-switch `never`
+narrowing in `slide-renderer.tsx` caught and cast-fixed in Wave 11).
+Headroom LIVE under `user-headroom` (`headroom_stats` checked at wave
+boundaries): 0 compressions / 0 saved this stage — structured payloads
+(deck snapshots, visuals resolutions, evidence lists) stayed small enough
+to carry directly; raw logs stayed on bounded detached slices
+(`brag-output\work\req313-*` → `req313-final-*`). RTK explicit-prefix:
+`rtk gain` = 75 commands, 36.5K tokens saved / 99.2% (global counter;
+"No hook installed" warning expected under explicit-prefix setup).
+Final suites: units shared 149/149 (presentations 45), ai-core 16/16,
+API 432/432 (+1 pre-existing skip); typecheck 21/21; E2E 26/26
+(11 presentation-* specs + smoke/decision-golden/decision-studio/
+impact-graph/requirements-workspace/roadmap-workspace/roadmap-golden,
+`--workers=1` env-pinned fake provider). Two final-regression repairs:
+graph-contracts kind-length expectation 15→17 (PRESENTATION/SLIDE added
+Wave 2; enums mirror by construction) and hand-written migration
+`20261226120000_stage312_graph_change_proposals` (origin-merge gap — the
+3.12.15 model shipped without SQL and its table was absent from dev.db,
+500-ing three main.test.ts graph cases). No metered A/B exists for either
+tool; savings claim remains the mechanism (no whole-file/whole-log
+ingestion), never a percentage.

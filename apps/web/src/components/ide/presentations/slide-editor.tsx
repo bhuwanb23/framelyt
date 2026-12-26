@@ -8,6 +8,7 @@ import {
   type PresentationLayoutId,
   type PresentationThemeOverrides,
   type SlideElement,
+  type VisualResolution,
 } from "@onesource/shared";
 import type { PresentationSlide } from "@/lib/api/presentations";
 import { SlideRenderer } from "./slide-renderer";
@@ -71,6 +72,7 @@ export function SlideEditorStage({
   onApplyLayout,
   themeId,
   themeOverrides,
+  visuals,
 }: SlideEditorStageProps): JSX.Element {
   const guides =
     slide.layoutId && isPresentationLayoutId(slide.layoutId)
@@ -115,6 +117,7 @@ export function SlideEditorStage({
         guides={guides}
         themeId={themeId}
         themeOverrides={themeOverrides}
+        visuals={visuals}
         selectedElementId={selectedElementId}
         onSelectElement={onSelectElement}
         onMoveElement={onMoveElement}

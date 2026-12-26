@@ -40,6 +40,12 @@ import {
   type PresentationDto,
   type PresentationGenerationResult,
   type SlideVisualsResponse,
+  type AddSlideReferenceInput,
+  type DeckSourceIndexResponse,
+  type RemoveSlideReferenceInput,
+  type SlideReferencesResponse,
+  addSlideReferenceInputSchema,
+  removeSlideReferenceInputSchema,
   type PresentationOutline,
   type PresentationListQuery,
   type PresentationRevisionDto,
@@ -57,6 +63,7 @@ import { PresentationsGenerationService } from "./presentations-generation.servi
 import { PresentationsNarrativeService } from "./presentations-narrative.service.js";
 import { PresentationsService } from "./presentations.service.js";
 import { PresentationsVisualsService } from "./presentations-visuals.service.js";
+import { PresentationsEvidenceService } from "./presentations-evidence.service.js";
 import type { PresentationSlideDto } from "./presentations.mappers.js";
 
 @ApiTags("presentations")
@@ -75,6 +82,8 @@ export class PresentationsController {
     private readonly editing: PresentationsEditingService,
     @Inject(PresentationsVisualsService)
     private readonly visuals: PresentationsVisualsService,
+    @Inject(PresentationsEvidenceService)
+    private readonly evidence: PresentationsEvidenceService,
   ) {}
 
   @Post("projects/:id/presentations")
@@ -141,6 +150,49 @@ export class PresentationsController {
     @Param("slideId") slideId: string,
   ): Promise<SlideVisualsResponse> {
     return this.visuals.getSlideVisuals(req.user?.id ?? "", deckId, slideId);
+  }
+
+  @Get("presentations/:id/slides/:slideId/references")
+  @ApiOperation({ summary: "List resolved evidence references for one slide (3.13.12)" })
+  listSlideReferences(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("slideId") slideId: string,
+  ): Promise<SlideReferencesResponse> {
+    return this.evidence.listSlideReferences(req.user?.id ?? "", deckId, slideId);
+  }
+
+  @Post("presentations/:id/slides/:slideId/references")
+  @ApiOperation({ summary: "Attach an evidence reference, stamped at the live version (3.13.12)" })
+  addSlideReference(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("slideId") slideId: string,
+    @Body(new ZodValidationPipe(addSlideReferenceInputSchema))
+    body: AddSlideReferenceInput,
+  ): Promise<SlideReferencesResponse> {
+    return this.evidence.addSlideReference(req.user?.id ?? "", deckId, slideId, body);
+  }
+
+  @Delete("presentations/:id/slides/:slideId/references")
+  @ApiOperation({ summary: "Detach an evidence reference from a slide (3.13.12)" })
+  removeSlideReference(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+    @Param("slideId") slideId: string,
+    @Body(new ZodValidationPipe(removeSlideReferenceInputSchema))
+    body: RemoveSlideReferenceInput,
+  ): Promise<SlideReferencesResponse> {
+    return this.evidence.removeSlideReference(req.user?.id ?? "", deckId, slideId, body);
+  }
+
+  @Get("presentations/:id/references")
+  @ApiOperation({ summary: "Deck-level evidence source index (3.13.12)" })
+  getDeckSourceIndex(
+    @Req() req: AuthedRequest,
+    @Param("id") deckId: string,
+  ): Promise<DeckSourceIndexResponse> {
+    return this.evidence.getDeckSourceIndex(req.user?.id ?? "", deckId);
   }
 
   @Get("projects/:id/presentations")

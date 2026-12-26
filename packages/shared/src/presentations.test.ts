@@ -45,6 +45,11 @@ import {
   presentationLayoutSchema,
   slideVisualsResponseSchema,
   visualResolutionSchema,
+  addSlideReferenceInputSchema,
+  isSlideReferenceStale,
+  removeSlideReferenceInputSchema,
+  slideReferenceDtoSchema,
+  slideReferencesResponseSchema,
   type SlideElement,
 } from "./presentations.js";
 
@@ -874,6 +879,55 @@ describe("visual bindings (3.13.11)", () => {
         status: "ok",
         bogus: true,
       }),
+    ).toThrow();
+  });
+});
+
+describe("evidence references (3.13.12)", () => {
+  it("reference DTO resolves title, live version and staleness", () => {
+    const dto = slideReferenceDtoSchema.parse({
+      entityId: "req-1",
+      entityType: "REQUIREMENT",
+      capturedVersion: 2,
+      title: "Book appointments",
+      currentVersion: 2,
+      stale: false,
+    });
+    expect(dto.stale).toBe(false);
+    const unresolvable = slideReferencesResponseSchema.parse({
+      references: [
+        {
+          entityId: "gone-1",
+          entityType: "DECISION",
+          capturedVersion: 1,
+          title: null,
+          currentVersion: null,
+          stale: false,
+        },
+      ],
+    });
+    expect(unresolvable.references).toHaveLength(1);
+  });
+
+  it("freshness rule: stale only when live version moved past capture", () => {
+    expect(isSlideReferenceStale(2, 2)).toBe(false);
+    expect(isSlideReferenceStale(2, 3)).toBe(true);
+    expect(isSlideReferenceStale(undefined, 3)).toBe(true);
+    expect(isSlideReferenceStale(null, 3)).toBe(true);
+    expect(isSlideReferenceStale(2, null)).toBe(false);
+    expect(isSlideReferenceStale(2, undefined)).toBe(false);
+  });
+
+  it("add/remove inputs are strict and version-checked", () => {
+    expect(
+      addSlideReferenceInputSchema.parse({ entityId: "req-1", expectedVersion: 1 }).entityId,
+    ).toBe("req-1");
+    expect(() =>
+      addSlideReferenceInputSchema.parse({ entityId: "req-1", expectedVersion: 1, nope: true }),
+    ).toThrow();
+    expect(() => addSlideReferenceInputSchema.parse({ entityId: "req-1" })).toThrow();
+    expect(() =>
+      removeSlideReferenceInputSchema.parse({ entityId: "req-1", expectedVersion: 0 }),
     ).toThrow();
   });
 });

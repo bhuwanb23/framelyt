@@ -12,3 +12,4 @@ export * from "./presentations/narrative.js";
 export * from "./presentations/generation.js";
 export * from "./presentations/editing.js";
 export * from "./presentations/visuals.js";
+export * from "./presentations/evidence.js";

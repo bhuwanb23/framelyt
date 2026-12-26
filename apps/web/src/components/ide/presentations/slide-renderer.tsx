@@ -300,11 +300,14 @@ export function SlideRenderer({
             />
           </div>
         );
-      default:
+      default: {
+        // Exhaustive: every kind above has a renderer; this guards
+        // future kinds added to the union before their case lands.
+        const fallback = element as unknown as SlideElement;
         return (
           <div
-            key={element.id}
-            data-element-id={element.id}
+            key={fallback.id}
+            data-element-id={fallback.id}
             style={{
               ...style,
               position: "absolute",
@@ -317,11 +320,12 @@ export function SlideRenderer({
               color: tokens.muted,
               overflow: "hidden",
             }}
-            {...pick(element)}
+            {...pick(fallback)}
           >
-            {element.kind}
+            {fallback.kind}
           </div>
         );
+      }
     }
   };
 

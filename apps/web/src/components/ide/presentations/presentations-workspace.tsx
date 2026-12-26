@@ -17,6 +17,7 @@ import {
   type PresentationTransitionAction,
   type SlideElement,
   type SlideSummaryDto,
+  type VisualResolution,
 } from "@onesource/shared";
 import { useIde } from "@/features/ide/state/ide-context";
 import {
@@ -30,6 +31,7 @@ import {
   getPresentation,
   getPresentationHistory,
   getSlide,
+  getSlideVisuals,
   listPresentations,
   listSlides,
   reorderSlides,
@@ -40,6 +42,7 @@ import {
   type PresentationSlide,
 } from "@/lib/api/presentations";
 import { NarrativeOutlinePanel } from "./narrative-outline-panel";
+import { EvidencePanel } from "./evidence-panel";
 import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
@@ -106,6 +109,8 @@ export function PresentationsWorkspace(): JSX.Element {
     previous: AiSlideEditPrevious;
   } | null>(null);
   const [history, setHistory] = useState<PresentationRevisionDto[] | null>(null);
+  // 3.13.11: live visual bindings for the selected slide's stage.
+  const [visuals, setVisuals] = useState<Record<string, VisualResolution>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -154,6 +159,29 @@ export function PresentationsWorkspace(): JSX.Element {
   }, [deckId, loadDeck]);
 
   const selectedSlide = selectedSlideId ? (fullSlides[selectedSlideId] ?? null) : null;
+
+  const selectedSlideVersion = selectedSlide?.version ?? 0;
+  useEffect(() => {
+    if (!deckId || !selectedSlideId) {
+      setVisuals({});
+      return;
+    }
+    let cancelled = false;
+    setVisuals({});
+    getSlideVisuals(deckId, selectedSlideId)
+      .then((res) => {
+        if (cancelled) return;
+        const byId: Record<string, VisualResolution> = {};
+        for (const visual of res.visuals) byId[visual.elementId] = visual;
+        setVisuals(byId);
+      })
+      .catch(() => {
+        if (!cancelled) setVisuals({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deckId, selectedSlideId, selectedSlideVersion]);
 
   useEffect(() => {
     setNotesDraft(selectedSlide?.speakerNotes ?? "");
@@ -675,6 +703,7 @@ export function PresentationsWorkspace(): JSX.Element {
                   onApplyLayout={onApplyLayout}
                   themeId={deck.themeId}
                   themeOverrides={deck.themeOverrides}
+                  visuals={visuals}
                 />
               ) : (
                 <p className="text-sm" style={{ color: "var(--muted)" }}>
@@ -749,6 +778,17 @@ export function PresentationsWorkspace(): JSX.Element {
               </p>
             )}
           </div>
+          {deck && selectedSlide ? (
+            <div className="border-t pt-2">
+              <EvidencePanel
+                deckId={deckId}
+                slideId={selectedSlide.id}
+                slideVersion={selectedSlide.version}
+                disabled={busy !== null}
+                onChanged={() => void loadDeck(deckId).catch(() => undefined)}
+              />
+            </div>
+          ) : null}
           <div className="flex flex-col gap-2 border-t pt-2">
             <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
               AI EDIT

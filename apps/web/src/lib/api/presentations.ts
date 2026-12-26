@@ -18,6 +18,10 @@ import type {
   SlideElement,
   SlideReference,
   SlideVisualsResponse,
+  AddSlideReferenceInput,
+  DeckSourceIndexResponse,
+  RemoveSlideReferenceInput,
+  SlideReferencesResponse,
   SlideSummaryDto,
   UpdatePresentationInput,
   UpdateSlideInput,
@@ -149,6 +153,41 @@ export function getSlide(slideId: string): Promise<PresentationSlide> {
 /** 3.13.11: resolve live ROADMAP/METRIC/PRODUCT_REFERENCE bindings. */
 export function getSlideVisuals(deckId: string, slideId: string): Promise<SlideVisualsResponse> {
   return apiFetch<SlideVisualsResponse>(`/presentations/${deckId}/slides/${slideId}/visuals`);
+}
+
+/** 3.13.12: evidence references for one slide, resolved + freshness-flagged. */
+export function listSlideReferences(
+  deckId: string,
+  slideId: string,
+): Promise<SlideReferencesResponse> {
+  return apiFetch<SlideReferencesResponse>(`/presentations/${deckId}/slides/${slideId}/references`);
+}
+
+export function addSlideReference(
+  deckId: string,
+  slideId: string,
+  input: AddSlideReferenceInput,
+): Promise<SlideReferencesResponse> {
+  return apiFetch<SlideReferencesResponse>(
+    `/presentations/${deckId}/slides/${slideId}/references`,
+    json(input),
+  );
+}
+
+export function removeSlideReference(
+  deckId: string,
+  slideId: string,
+  input: RemoveSlideReferenceInput,
+): Promise<SlideReferencesResponse> {
+  return apiFetch<SlideReferencesResponse>(
+    `/presentations/${deckId}/slides/${slideId}/references`,
+    { ...json(input), method: "DELETE" },
+  );
+}
+
+/** 3.13.12: deck-level source index across all slides. */
+export function getDeckSourceIndex(deckId: string): Promise<DeckSourceIndexResponse> {
+  return apiFetch<DeckSourceIndexResponse>(`/presentations/${deckId}/references`);
 }
 
 export function updateSlide(slideId: string, input: UpdateSlideInput): Promise<PresentationSlide> {
