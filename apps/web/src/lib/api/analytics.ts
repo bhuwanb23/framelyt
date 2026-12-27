@@ -9,6 +9,17 @@ import type {
   FunnelResult,
   RetentionQueryInput,
   RetentionResult,
+  FeatureAdoptionQueryInput,
+  FeatureAdoptionResult,
+  CreateSegmentInput,
+  SegmentDto,
+  SegmentComparisonQueryInput,
+  SegmentComparisonResult,
+  CreateAnalyticsExperimentInput,
+  ExperimentDto,
+  ExperimentResultDto,
+  TransitionExperimentInput,
+  CreateExperimentResultInput,
   UpdateDashboardInput,
   CreateMetricInput,
   DataImportDto,
@@ -179,11 +190,20 @@ export function listAnalyses(projectId: string): Promise<AnalysisDto[]> {
 export function runAnalysis(
   projectId: string,
   analysisId: string,
-): Promise<MetricQueryResult | FunnelResult | RetentionResult> {
-  return apiFetch<MetricQueryResult | FunnelResult | RetentionResult>(
-    `/projects/${projectId}/analytics/analyses/${analysisId}/run`,
-    { method: "POST" },
-  );
+): Promise<
+  | MetricQueryResult
+  | FunnelResult
+  | RetentionResult
+  | FeatureAdoptionResult
+  | SegmentComparisonResult
+> {
+  return apiFetch<
+    | MetricQueryResult
+    | FunnelResult
+    | RetentionResult
+    | FeatureAdoptionResult
+    | SegmentComparisonResult
+  >(`/projects/${projectId}/analytics/analyses/${analysisId}/run`, { method: "POST" });
 }
 
 export function runRetention(
@@ -193,6 +213,78 @@ export function runRetention(
 ): Promise<RetentionResult> {
   return apiFetch<RetentionResult>(
     `/projects/${projectId}/metrics/${metricId}/retention`,
+    json(input),
+  );
+}
+
+export function createSegment(projectId: string, input: CreateSegmentInput): Promise<SegmentDto> {
+  return apiFetch<SegmentDto>(`/projects/${projectId}/analytics/segments`, json(input));
+}
+
+export function listSegments(projectId: string): Promise<SegmentDto[]> {
+  return apiFetch<SegmentDto[]>(`/projects/${projectId}/analytics/segments`);
+}
+
+export function compareSegments(
+  projectId: string,
+  metricId: string,
+  input: SegmentComparisonQueryInput,
+): Promise<SegmentComparisonResult> {
+  return apiFetch<SegmentComparisonResult>(
+    `/projects/${projectId}/metrics/${metricId}/segments/compare`,
+    json(input),
+  );
+}
+
+export function createExperiment(
+  projectId: string,
+  input: CreateAnalyticsExperimentInput,
+): Promise<ExperimentDto> {
+  return apiFetch<ExperimentDto>(`/projects/${projectId}/analytics/experiments`, json(input));
+}
+
+export function listExperiments(projectId: string): Promise<ExperimentDto[]> {
+  return apiFetch<ExperimentDto[]>(`/projects/${projectId}/analytics/experiments`);
+}
+
+export function transitionExperiment(
+  projectId: string,
+  experimentId: string,
+  input: TransitionExperimentInput,
+): Promise<ExperimentDto> {
+  return apiFetch<ExperimentDto>(
+    `/projects/${projectId}/analytics/experiments/${experimentId}/transition`,
+    json(input),
+  );
+}
+
+export function createExperimentResult(
+  projectId: string,
+  experimentId: string,
+  input: CreateExperimentResultInput,
+): Promise<ExperimentResultDto> {
+  return apiFetch<ExperimentResultDto>(
+    `/projects/${projectId}/analytics/experiments/${experimentId}/results`,
+    json(input),
+  );
+}
+
+export function listExperimentResults(
+  projectId: string,
+  experimentId: string,
+): Promise<ExperimentResultDto[]> {
+  return apiFetch<ExperimentResultDto[]>(
+    `/projects/${projectId}/analytics/experiments/${experimentId}/results`,
+  );
+}
+
+export function runAdoption(
+  projectId: string,
+  metricId: string,
+  input: FeatureAdoptionQueryInput,
+): Promise<FeatureAdoptionResult> {
+  return apiFetch<FeatureAdoptionResult>(
+    `/projects/${projectId}/metrics/${metricId}/adoption`,
     json(input),
   );
 }

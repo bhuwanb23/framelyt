@@ -175,18 +175,19 @@ test("query engine: segmentation, filters, spec rejection, saved run, authz, pan
   expect((run.segments as unknown[]).length).toBe(2);
 
   // Kinds beyond the current slice are not executable yet (FUNNEL
-  // became executable in 3.14.11; ENGAGEMENT lands in 3.14.13).
+  // became executable in 3.14.11; ENGAGEMENT in 3.14.13; COMPARISON
+  // in 3.14.14; EXPERIMENT analyses land via runAnalysis in 3.14.16).
   const funnel = await readJson(
     await request.post(`${API}/projects/${projectId}/analytics/analyses`, {
       headers: owner,
-      data: { title: "Future engagement", kind: "ENGAGEMENT", spec: {} },
+      data: { title: "Future experiment", kind: "EXPERIMENT", spec: {} },
     }),
   );
   const funnelRun = await request.post(
     `${API}/projects/${projectId}/analytics/analyses/${funnel.id as string}/run`,
     { headers: owner, data: {} },
   );
-  expect(funnelRun.status(), "ENGAGEMENT not executable yet").toBe(409);
+  expect(funnelRun.status(), "EXPERIMENT not executable yet").toBe(409);
 
   // Outsider denied.
   const denied = await request.post(`${API}/projects/${projectId}/metrics/query`, {

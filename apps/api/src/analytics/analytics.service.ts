@@ -16,8 +16,13 @@ import {
   executeFunnel,
   executeMetricQuery,
   executeRetention,
+  executeFeatureAdoption,
+  executeSegmentComparison,
   validateFunnelAnalysisSpec,
   validateRetentionAnalysisSpec,
+  validateFeatureAdoptionAnalysisSpec,
+  validateSegmentComparisonAnalysisSpec,
+  canTransitionExperiment,
   validateMetricQuerySpec,
   calculateMetricValue,
   evaluateMetricDataQuality,
@@ -41,6 +46,17 @@ import {
   type FunnelResult,
   type RetentionQueryInput,
   type RetentionResult,
+  type FeatureAdoptionQueryInput,
+  type FeatureAdoptionResult,
+  type CreateSegmentInput,
+  type SegmentDto,
+  type SegmentComparisonQueryInput,
+  type SegmentComparisonResult,
+  type CreateAnalyticsExperimentInput,
+  type ExperimentDto,
+  type ExperimentResultDto,
+  type TransitionExperimentInput,
+  type CreateExperimentResultInput,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -82,6 +98,9 @@ import {
   toMeasurementDto,
   toMetricDto,
   toMetricVersionDto,
+  toSegmentDto,
+  toExperimentDto,
+  toExperimentResultDto,
   type AnalysisRow,
   type DashboardRow,
   type DataImportRow,
@@ -89,6 +108,9 @@ import {
   type MeasurementRow,
   type MetricEntityRow,
   type MetricVersionRow,
+  type SegmentRow,
+  type ExperimentRow,
+  type ExperimentResultRow,
 } from "./analytics.mappers.js";
 
 /**
@@ -1054,6 +1076,49 @@ export class AnalyticsService {
         );
       }
     }
+    if (input.kind === "ENGAGEMENT") {
+      const validatedAdoption = validateFeatureAdoptionAnalysisSpec(input.spec);
+      if (!validatedAdoption.success) {
+        throw new BadRequestException(
+          `Invalid adoption spec: ${validatedAdoption.issues.join("; ")}`,
+        );
+      }
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: validatedAdoption.data.metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException(
+          "Adoption spec references an unknown metric in this project.",
+        );
+      }
+    }
+    if (input.kind === "COMPARISON") {
+      const validatedComparison = validateSegmentComparisonAnalysisSpec(input.spec);
+      if (!validatedComparison.success) {
+        throw new BadRequestException(
+          `Invalid comparison spec: ${validatedComparison.issues.join("; ")}`,
+        );
+      }
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: validatedComparison.data.metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException(
+          "Comparison spec references an unknown metric in this project.",
+        );
+      }
+      if (validatedComparison.data.segmentId) {
+        const segment = await prisma.analyticsSegment.findFirst({
+          where: { id: validatedComparison.data.segmentId, projectId },
+          select: { id: true },
+        });
+        if (!segment) {
+          throw new BadRequestException("Comparison spec references an unknown segment.");
+        }
+      }
+    }
     const row = await prisma.analyticsAnalysis.create({
       data: {
         projectId,
@@ -1163,18 +1228,350 @@ export class AnalyticsService {
     return result;
   }
 
+  /** 3.14.13: execute feature adoption over a metric's event rows. */
+  private async executeAdoptionForProject(
+    projectId: string,
+    metricId: string,
+    spec: FeatureAdoptionQueryInput,
+  ): Promise<FeatureAdoptionResult> {
+    const row = await this.loadMetricRow(projectId, metricId);
+    const grain = spec.grain ?? toMetricDto(row).timeGrain;
+    const rows = await this.fetchCalcRows(metricId, { from: spec.from, to: spec.to });
+    const events = rows.flatMap((r) => {
+      const subjectId = r.dimensions[spec.subjectDimension];
+      if (!subjectId) return [];
+      return [
+        {
+          timestamp: r.periodStart,
+          event: r.dimensions[spec.eventDimension] ?? "",
+          subjectId,
+          feature: r.dimensions[spec.featureDimension] ?? "",
+        },
+      ];
+    });
+    return executeFeatureAdoption(events, { ...spec, grain });
+  }
+
+  /** 3.14.13: ad-hoc adoption run. */
+  async runAdoption(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    input: FeatureAdoptionQueryInput,
+  ): Promise<FeatureAdoptionResult> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const result = await this.executeAdoptionForProject(projectId, metricId, input);
+    await this.writeAudit(userId, "analysis.completed", metricId, project.workspaceId, {
+      adoption: true,
+      eligible: result.eligibleCount,
+      features: result.features.length,
+    });
+    return result;
+  }
+
+  /** 3.14.14: saved segments CRUD. */
+  async createSegment(
+    userId: string,
+    projectId: string,
+    input: CreateSegmentInput,
+  ): Promise<SegmentDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create segments");
+    const existing = await prisma.analyticsSegment.findFirst({
+      where: { projectId, key: input.key },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException("A segment with this key already exists.");
+    const row = await prisma.analyticsSegment.create({
+      data: {
+        projectId,
+        key: input.key,
+        name: input.name,
+        definitionJson: JSON.stringify(input.definition),
+        createdById: userId,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "segment.created",
+      row.id,
+      project.workspaceId,
+      { key: input.key },
+      "segment",
+    );
+    return toSegmentDto(row as unknown as SegmentRow);
+  }
+
+  async listSegments(userId: string, projectId: string): Promise<SegmentDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsSegment.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "asc" },
+    });
+    return (rows as unknown as SegmentRow[]).map(toSegmentDto);
+  }
+
+  /** 3.14.14: execute segment comparison over a metric's rows. */
+  private async executeSegmentComparisonForProject(
+    projectId: string,
+    metricId: string,
+    spec: SegmentComparisonQueryInput,
+  ): Promise<SegmentComparisonResult> {
+    const row = await this.loadMetricRow(projectId, metricId);
+    const dto = toMetricDto(row);
+    const fetchFrom = spec.population === "NEW_VS_RETURNING" ? undefined : spec.from;
+    let rows = await this.fetchCalcRows(metricId, { from: fetchFrom, to: spec.to });
+    if (spec.segmentId) {
+      const segment = await prisma.analyticsSegment.findFirst({
+        where: { id: spec.segmentId, projectId },
+      });
+      if (!segment) throw new NotFoundException("Segment not found in this project.");
+      let filters: Array<{ dimension: string; values: string[] }> = [];
+      try {
+        const parsed: unknown = JSON.parse(segment.definitionJson);
+        if (parsed && typeof parsed === "object" && "filters" in parsed) {
+          filters = (parsed as { filters: typeof filters }).filters ?? [];
+        }
+      } catch {
+        filters = [];
+      }
+      if (filters.length) {
+        rows = rows.filter((r) =>
+          filters.every((f) => f.values.includes(r.dimensions[f.dimension] ?? "")),
+        );
+      }
+    }
+    return executeSegmentComparison(
+      {
+        aggregation: dto.aggregation ?? "SUM",
+        missingDataBehavior: dto.missingDataBehavior ?? "EXCLUDE",
+        timeGrain: dto.timeGrain,
+      },
+      rows,
+      spec,
+    );
+  }
+
+  /** 3.14.14: ad-hoc segment comparison run. */
+  async runSegmentComparison(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    input: SegmentComparisonQueryInput,
+  ): Promise<SegmentComparisonResult> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const result = await this.executeSegmentComparisonForProject(projectId, metricId, input);
+    await this.writeAudit(userId, "analysis.completed", metricId, project.workspaceId, {
+      segmentation: true,
+      population: result.population,
+      groups: result.groups.length,
+      suppressed: result.groups.filter((g) => g.suppressed).length,
+    });
+    return result;
+  }
+
+  /** 3.14.15: experiments — planning CRUD, guarded lifecycle
+   * transitions (optimistic on expected status), variant
+   * result import. No generic update: the predefined plan is
+   * frozen once created. */
+  private async assertMetricsExist(
+    projectId: string,
+    metricIds: Array<string | undefined>,
+  ): Promise<void> {
+    for (const metricId of metricIds) {
+      if (!metricId) continue;
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException("Experiment references an unknown metric in this project.");
+      }
+    }
+  }
+
+  async createExperiment(
+    userId: string,
+    projectId: string,
+    input: CreateAnalyticsExperimentInput,
+  ): Promise<ExperimentDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create experiments");
+    const existing = await prisma.analyticsExperiment.findFirst({
+      where: { projectId, key: input.key },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException("An experiment with this key already exists.");
+    await this.assertMetricsExist(projectId, [
+      input.metricId,
+      input.primaryMetricId,
+      ...(input.guardrailMetricIds ?? []),
+    ]);
+    const row = await prisma.analyticsExperiment.create({
+      data: {
+        projectId,
+        key: input.key,
+        name: input.name,
+        hypothesis: input.hypothesis,
+        metricId: input.metricId ?? null,
+        variantsJson: JSON.stringify(input.variants),
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        targetPopulation: input.targetPopulation ?? null,
+        controlKey: input.controlKey ?? null,
+        primaryMetricId: input.primaryMetricId ?? null,
+        guardrailMetricIdsJson: JSON.stringify(input.guardrailMetricIds ?? []),
+        assignmentMethod: input.assignmentMethod ?? null,
+        plannedSampleSize: input.plannedSampleSize ?? null,
+        successCriteria: input.successCriteria ?? null,
+        decisionEntityId: input.decisionEntityId ?? null,
+        createdById: userId,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "experiment.created",
+      row.id,
+      project.workspaceId,
+      { key: input.key, variants: input.variants.length },
+      "experiment",
+    );
+    return toExperimentDto(row as unknown as ExperimentRow);
+  }
+
+  async listExperiments(userId: string, projectId: string): Promise<ExperimentDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsExperiment.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "asc" },
+    });
+    return (rows as unknown as ExperimentRow[]).map(toExperimentDto);
+  }
+
+  private async loadExperimentRow(projectId: string, experimentId: string): Promise<ExperimentRow> {
+    const row = await prisma.analyticsExperiment.findFirst({
+      where: { id: experimentId, projectId },
+    });
+    if (!row) throw new NotFoundException("Experiment not found in this project.");
+    return row as unknown as ExperimentRow;
+  }
+
+  async getExperiment(
+    userId: string,
+    projectId: string,
+    experimentId: string,
+  ): Promise<ExperimentDto> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    return toExperimentDto(await this.loadExperimentRow(projectId, experimentId));
+  }
+
+  async transitionExperiment(
+    userId: string,
+    projectId: string,
+    experimentId: string,
+    input: TransitionExperimentInput,
+  ): Promise<ExperimentDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "transition experiments");
+    const current = await this.loadExperimentRow(projectId, experimentId);
+    const from = current.status as ExperimentDto["status"];
+    if (!canTransitionExperiment(from, input.toStatus)) {
+      throw new ConflictException(
+        `Experiment cannot transition from ${from} to ${input.toStatus}.`,
+      );
+    }
+    const updated = await prisma.analyticsExperiment.updateMany({
+      where: { id: experimentId, projectId, status: input.expectedStatus },
+      data: { status: input.toStatus },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException("Experiment status changed concurrently; reload and retry.");
+    }
+    await this.writeAudit(
+      userId,
+      "experiment.transitioned",
+      experimentId,
+      project.workspaceId,
+      { from, to: input.toStatus },
+      "experiment",
+    );
+    return toExperimentDto(await this.loadExperimentRow(projectId, experimentId));
+  }
+
+  async createExperimentResult(
+    userId: string,
+    projectId: string,
+    experimentId: string,
+    input: CreateExperimentResultInput,
+  ): Promise<ExperimentResultDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "record experiment results");
+    const experiment = await this.loadExperimentRow(projectId, experimentId);
+    const dto = toExperimentDto(experiment);
+    if (!dto.variants.some((v) => v.key === input.variantKey)) {
+      throw new BadRequestException("Result variantKey is not one of the experiment variants.");
+    }
+    await this.assertMetricsExist(projectId, [input.metricId]);
+    const row = await prisma.analyticsExperimentResult.create({
+      data: {
+        experimentId,
+        variantKey: input.variantKey,
+        metricId: input.metricId ?? null,
+        sampleSize: input.sampleSize,
+        numerator: input.numerator ?? null,
+        denominator: input.denominator ?? null,
+        value: input.value,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "experiment.result_recorded",
+      experimentId,
+      project.workspaceId,
+      { variantKey: input.variantKey, sampleSize: input.sampleSize },
+      "experiment",
+    );
+    return toExperimentResultDto(row as unknown as ExperimentResultRow);
+  }
+
+  async listExperimentResults(
+    userId: string,
+    projectId: string,
+    experimentId: string,
+  ): Promise<ExperimentResultDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    await this.loadExperimentRow(projectId, experimentId);
+    const rows = await prisma.analyticsExperimentResult.findMany({
+      where: { experimentId },
+      orderBy: { computedAt: "asc" },
+    });
+    return (rows as unknown as ExperimentResultRow[]).map(toExperimentResultDto);
+  }
+
   /** 3.14.9/3.14.11: run a saved QUERY or FUNNEL analysis (RETENTION lands in 3.14.12). */
   async runAnalysis(
     userId: string,
     projectId: string,
     analysisId: string,
-  ): Promise<MetricQueryResult | FunnelResult | RetentionResult> {
+  ): Promise<
+    | MetricQueryResult
+    | FunnelResult
+    | RetentionResult
+    | FeatureAdoptionResult
+    | SegmentComparisonResult
+  > {
     const { project } = await this.authz.assertProjectAccess(userId, projectId);
     const row = await prisma.analyticsAnalysis.findFirst({
       where: { id: analysisId, projectId },
     });
     if (!row) throw new NotFoundException("Analysis not found in this project.");
-    if (row.kind !== "QUERY" && row.kind !== "FUNNEL" && row.kind !== "RETENTION") {
+    if (
+      row.kind !== "QUERY" &&
+      row.kind !== "FUNNEL" &&
+      row.kind !== "RETENTION" &&
+      row.kind !== "ENGAGEMENT" &&
+      row.kind !== "COMPARISON"
+    ) {
       throw new ConflictException(`Analysis kind ${row.kind} is not executable yet.`);
     }
     let specJson: unknown;
@@ -1215,6 +1612,48 @@ export class AnalyticsService {
         row.id,
         project.workspaceId,
         { retention: true, mode: result.mode, subjects: result.subjectCount },
+        "analysis",
+      );
+      return result;
+    }
+    if (row.kind === "ENGAGEMENT") {
+      const validatedAdoption = validateFeatureAdoptionAnalysisSpec(specJson);
+      if (!validatedAdoption.success) {
+        throw new BadRequestException(
+          `Invalid adoption spec: ${validatedAdoption.issues.join("; ")}`,
+        );
+      }
+      const { metricId, ...adoptionSpec } = validatedAdoption.data;
+      const result = await this.executeAdoptionForProject(projectId, metricId, adoptionSpec);
+      await this.writeAudit(
+        userId,
+        "analysis.completed",
+        row.id,
+        project.workspaceId,
+        { adoption: true, eligible: result.eligibleCount },
+        "analysis",
+      );
+      return result;
+    }
+    if (row.kind === "COMPARISON") {
+      const validatedComparison = validateSegmentComparisonAnalysisSpec(specJson);
+      if (!validatedComparison.success) {
+        throw new BadRequestException(
+          `Invalid comparison spec: ${validatedComparison.issues.join("; ")}`,
+        );
+      }
+      const { metricId, ...comparisonSpec } = validatedComparison.data;
+      const result = await this.executeSegmentComparisonForProject(
+        projectId,
+        metricId,
+        comparisonSpec,
+      );
+      await this.writeAudit(
+        userId,
+        "analysis.completed",
+        row.id,
+        project.workspaceId,
+        { segmentation: true, population: result.population, groups: result.groups.length },
         "analysis",
       );
       return result;

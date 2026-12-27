@@ -9,6 +9,11 @@ import type {
   MetricDto,
   MetricTimeGrain,
   MetricVersionDto,
+  SegmentDefinition,
+  SegmentDto,
+  ExperimentDto,
+  ExperimentResultDto,
+  ExperimentVariant,
 } from "@onesource/shared";
 
 /**
@@ -364,5 +369,137 @@ export function toDashboardDto(row: DashboardRow): DashboardDto {
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface SegmentRow {
+  id: string;
+  projectId: string;
+  key: string;
+  name: string;
+  definitionJson: string;
+  createdById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export function toSegmentDto(row: SegmentRow): SegmentDto {
+  let definition: SegmentDefinition = { filters: [] };
+  try {
+    const parsed: unknown = JSON.parse(row.definitionJson);
+    if (parsed && typeof parsed === "object") definition = parsed as SegmentDefinition;
+  } catch {
+    // keep empty definition
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    key: row.key,
+    name: row.name,
+    definition,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface ExperimentRow {
+  id: string;
+  projectId: string;
+  key: string;
+  name: string;
+  hypothesis: string;
+  metricId: string | null;
+  status: string;
+  variantsJson: string;
+  startsAt: Date | null;
+  endsAt: Date | null;
+  targetPopulation: string | null;
+  controlKey: string | null;
+  primaryMetricId: string | null;
+  guardrailMetricIdsJson: string | null;
+  assignmentMethod: string | null;
+  plannedSampleSize: number | null;
+  successCriteria: string | null;
+  decisionEntityId: string | null;
+  createdById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export function toExperimentDto(row: ExperimentRow): ExperimentDto {
+  let variants: ExperimentVariant[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.variantsJson);
+    if (Array.isArray(parsed)) variants = parsed as ExperimentVariant[];
+  } catch {
+    // keep []
+  }
+  let guardrailMetricIds: string[] = [];
+  try {
+    const parsed: unknown = row.guardrailMetricIdsJson
+      ? JSON.parse(row.guardrailMetricIdsJson)
+      : [];
+    if (Array.isArray(parsed)) guardrailMetricIds = parsed as string[];
+  } catch {
+    // keep []
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    key: row.key,
+    name: row.name,
+    hypothesis: row.hypothesis,
+    metricId: row.metricId,
+    status: row.status as ExperimentDto["status"],
+    variants,
+    startsAt: row.startsAt?.toISOString() ?? null,
+    endsAt: row.endsAt?.toISOString() ?? null,
+    targetPopulation: row.targetPopulation,
+    controlKey: row.controlKey,
+    primaryMetricId: row.primaryMetricId,
+    guardrailMetricIds,
+    assignmentMethod: row.assignmentMethod as ExperimentDto["assignmentMethod"],
+    plannedSampleSize: row.plannedSampleSize,
+    successCriteria: row.successCriteria,
+    decisionEntityId: row.decisionEntityId,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface ExperimentResultRow {
+  id: string;
+  experimentId: string;
+  variantKey: string;
+  metricId: string | null;
+  sampleSize: number;
+  numerator: number | null;
+  denominator: number | null;
+  value: number;
+  statsJson: string | null;
+  computedAt: Date;
+}
+
+export function toExperimentResultDto(row: ExperimentResultRow): ExperimentResultDto {
+  let stats: Record<string, unknown> | null = null;
+  try {
+    const parsed: unknown = row.statsJson ? JSON.parse(row.statsJson) : null;
+    if (parsed && typeof parsed === "object") stats = parsed as Record<string, unknown>;
+  } catch {
+    // keep null
+  }
+  return {
+    id: row.id,
+    experimentId: row.experimentId,
+    variantKey: row.variantKey,
+    metricId: row.metricId,
+    sampleSize: row.sampleSize,
+    numerator: row.numerator,
+    denominator: row.denominator,
+    value: row.value,
+    stats,
+    computedAt: row.computedAt.toISOString(),
   };
 }

@@ -322,11 +322,46 @@ export type ExperimentVariant = z.infer<typeof experimentVariantSchema>;
 
 export const analyticsExperimentStatusSchema = z.enum([
   "DRAFT",
+  "PLANNED",
   "RUNNING",
   "COMPLETED",
+  "ANALYZED",
+  "REVIEWED",
   "ARCHIVED",
 ]);
 export type AnalyticsExperimentStatus = z.infer<typeof analyticsExperimentStatusSchema>;
+
+/** 3.14.15 lifecycle: forward-only transitions (archive from
+ * any non-terminal state). Predefined hypothesis, metrics and
+ * analysis plan are frozen once an experiment leaves DRAFT —
+ * there is intentionally no generic update endpoint. */
+export const EXPERIMENT_TRANSITIONS: Record<
+  AnalyticsExperimentStatus,
+  AnalyticsExperimentStatus[]
+> = {
+  DRAFT: ["PLANNED", "ARCHIVED"],
+  PLANNED: ["RUNNING", "DRAFT", "ARCHIVED"],
+  RUNNING: ["COMPLETED", "ARCHIVED"],
+  COMPLETED: ["ANALYZED", "ARCHIVED"],
+  ANALYZED: ["REVIEWED", "ARCHIVED"],
+  REVIEWED: ["ARCHIVED"],
+  ARCHIVED: [],
+};
+
+export function canTransitionExperiment(
+  from: AnalyticsExperimentStatus,
+  to: AnalyticsExperimentStatus,
+): boolean {
+  return EXPERIMENT_TRANSITIONS[from].includes(to);
+}
+
+export const experimentAssignmentMethodSchema = z.enum([
+  "RANDOM_USER",
+  "RANDOM_ACCOUNT",
+  "MANUAL",
+  "OTHER",
+]);
+export type ExperimentAssignmentMethod = z.infer<typeof experimentAssignmentMethodSchema>;
 
 export const createAnalyticsExperimentInputSchema = z
   .object({
@@ -337,8 +372,20 @@ export const createAnalyticsExperimentInputSchema = z
     variants: z.array(experimentVariantSchema).min(2).max(10),
     startsAt: timestampSchema.optional(),
     endsAt: timestampSchema.optional(),
+    targetPopulation: longText.optional(),
+    controlKey: shortText(64).optional(),
+    primaryMetricId: idSchema.optional(),
+    guardrailMetricIds: z.array(idSchema).max(8).optional(),
+    assignmentMethod: experimentAssignmentMethodSchema.optional(),
+    plannedSampleSize: z.number().int().min(1).max(100_000_000).optional(),
+    successCriteria: longText.optional(),
+    decisionEntityId: idSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !v.controlKey || v.variants.some((variant) => variant.key === v.controlKey), {
+    message: "controlKey must be one of the variants",
+    path: ["controlKey"],
+  });
 export type CreateAnalyticsExperimentInput = z.infer<typeof createAnalyticsExperimentInputSchema>;
 
 export const experimentDtoSchema = z
@@ -353,12 +400,114 @@ export const experimentDtoSchema = z
     variants: z.array(experimentVariantSchema),
     startsAt: timestampSchema.nullable(),
     endsAt: timestampSchema.nullable(),
+    targetPopulation: longText.nullable(),
+    controlKey: shortText(64).nullable(),
+    primaryMetricId: idSchema.nullable(),
+    guardrailMetricIds: z.array(idSchema),
+    assignmentMethod: experimentAssignmentMethodSchema.nullable(),
+    plannedSampleSize: z.number().int().min(1).max(100_000_000).nullable(),
+    successCriteria: longText.nullable(),
+    decisionEntityId: idSchema.nullable(),
     createdById: idSchema.nullable(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
   })
   .strict();
 export type ExperimentDto = z.infer<typeof experimentDtoSchema>;
+
+export const transitionExperimentInputSchema = z
+  .object({
+    toStatus: analyticsExperimentStatusSchema,
+    expectedStatus: analyticsExperimentStatusSchema,
+  })
+  .strict();
+export type TransitionExperimentInput = z.infer<typeof transitionExperimentInputSchema>;
+
+export const createExperimentResultInputSchema = z
+  .object({
+    variantKey: shortText(64),
+    metricId: idSchema.optional(),
+    sampleSize: z.number().int().min(0).max(1_000_000_000),
+    numerator: z.number().finite().min(0).optional(),
+    denominator: z.number().finite().min(0).optional(),
+    value: z.number().finite(),
+  })
+  .strict();
+export type CreateExperimentResultInput = z.infer<typeof createExperimentResultInputSchema>;
+
+/** Acklam's rational approximation of the inverse normal CDF —
+ * deterministic, dependency-free; shared by sample-size
+ * planning (3.14.15) and statistics (3.14.16). */
+export function normalQuantile(p: number): number {
+  if (!(p > 0 && p < 1)) return Number.NaN;
+  const a = [
+    -3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.38357751867269e2,
+    -3.066479806614716e1, 2.506628277459239,
+  ];
+  const b = [
+    -5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2, 6.680131188771972e1,
+    -1.328068155288572e1,
+  ];
+  const c = [
+    -7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838, -2.549732539343734,
+    4.374664141464968, 2.938163982698783,
+  ];
+  const d = [7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996, 3.754408661907416];
+  const plow = 0.02425;
+  const phigh = 1 - plow;
+  let q: number;
+  let r: number;
+  if (p < plow) {
+    q = Math.sqrt(-2 * Math.log(p));
+    return (
+      (((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!) /
+      ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1)
+    );
+  }
+  if (p > phigh) {
+    q = Math.sqrt(-2 * Math.log(1 - p));
+    return (
+      -(((((c[0]! * q + c[1]!) * q + c[2]!) * q + c[3]!) * q + c[4]!) * q + c[5]!) /
+      ((((d[0]! * q + d[1]!) * q + d[2]!) * q + d[3]!) * q + 1)
+    );
+  }
+  q = p - 0.5;
+  r = q * q;
+  return (
+    ((((((a[0]! * r + a[1]!) * r + a[2]!) * r + a[3]!) * r + a[4]!) * r + a[5]!) * q) /
+    (((((b[0]! * r + b[1]!) * r + b[2]!) * r + b[3]!) * r + b[4]!) * r + 1)
+  );
+}
+
+export interface SampleSizePlanInput {
+  baselineRate: number;
+  minDetectableEffectAbs: number;
+  alpha?: number;
+  power?: number;
+}
+
+/** Per-group sample size for a two-proportion comparison
+ * (normal approximation): n = (zα/2 + zβ)² · (p₁q₁ + p₂q₂) / δ². */
+export function planExperimentSampleSize(input: SampleSizePlanInput): number | null {
+  const p1 = input.baselineRate;
+  const delta = input.minDetectableEffectAbs;
+  const alpha = input.alpha ?? 0.05;
+  const power = input.power ?? 0.8;
+  const p2 = p1 + delta;
+  if (
+    !(p1 > 0 && p1 < 1) ||
+    !(delta > 0) ||
+    !(p2 > 0 && p2 < 1) ||
+    !(alpha > 0 && alpha < 0.5) ||
+    !(power > 0.5 && power < 1)
+  ) {
+    return null;
+  }
+  const zAlpha = normalQuantile(1 - alpha / 2);
+  const zBeta = normalQuantile(power);
+  const numerator = (zAlpha + zBeta) ** 2 * (p1 * (1 - p1) + p2 * (1 - p2));
+  return Math.ceil(numerator / delta ** 2);
+}
 
 export const experimentResultDtoSchema = z
   .object({
@@ -2071,6 +2220,475 @@ export function executeRetention(
     subjectCount: cohortPeriodBySubject.size,
     cohortCount: cohorts.length,
     cohorts,
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+  };
+}
+
+/**
+ * 3.14.13 feature adoption & engagement: per-feature unique
+ * users against an explicit eligible population (subjects with
+ * the `eligibleEvent` when set, else every observed subject),
+ * frequency, repeat usage, period trend, and low-adoption
+ * flagging. Product-Brain linkage ids are echoed as lineage —
+ * the executor never invents relationships.
+ */
+export const featureAdoptionQueryInputSchema = z
+  .object({
+    featureDimension: metricKeySchema.default("feature"),
+    subjectDimension: metricKeySchema.default("subject"),
+    eventDimension: metricKeySchema.default("event"),
+    eligibleEvent: shortText(200).optional(),
+    feature: shortText(200).optional(),
+    grain: metricTimeGrainSchema.optional(),
+    lowAdoptionThreshold: z.number().finite().min(0).max(1).default(0.1),
+    canonicalFeatureId: idSchema.optional(),
+    releaseEntityId: idSchema.optional(),
+    requirementEntityId: idSchema.optional(),
+    decisionEntityId: idSchema.optional(),
+    launchedAt: timestampSchema.optional(),
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+  })
+  .strict();
+export type FeatureAdoptionQueryInput = z.infer<typeof featureAdoptionQueryInputSchema>;
+
+export const featureAdoptionAnalysisSpecSchema = z
+  .object({
+    metricId: idSchema,
+    featureDimension: metricKeySchema.default("feature"),
+    subjectDimension: metricKeySchema.default("subject"),
+    eventDimension: metricKeySchema.default("event"),
+    eligibleEvent: shortText(200).optional(),
+    feature: shortText(200).optional(),
+    grain: metricTimeGrainSchema.optional(),
+    lowAdoptionThreshold: z.number().finite().min(0).max(1).default(0.1),
+    canonicalFeatureId: idSchema.optional(),
+    releaseEntityId: idSchema.optional(),
+    requirementEntityId: idSchema.optional(),
+    decisionEntityId: idSchema.optional(),
+    launchedAt: timestampSchema.optional(),
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+  })
+  .strict();
+export type FeatureAdoptionAnalysisSpec = z.infer<typeof featureAdoptionAnalysisSpecSchema>;
+
+export function validateFeatureAdoptionAnalysisSpec(
+  spec: unknown,
+): { success: true; data: FeatureAdoptionAnalysisSpec } | { success: false; issues: string[] } {
+  const parsed = featureAdoptionAnalysisSpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
+
+export interface AdoptionEventRow {
+  timestamp: string;
+  event: string;
+  subjectId: string;
+  feature: string;
+}
+
+export const adoptionTrendPointSchema = z
+  .object({
+    periodStart: timestampSchema,
+    uniqueUsers: z.number().int().min(0),
+  })
+  .strict();
+
+export const featureAdoptionFeatureSchema = z
+  .object({
+    feature: shortText(200),
+    uniqueUsers: z.number().int().min(0),
+    eventCount: z.number().int().min(0),
+    adoptionRate: z.number().finite().nullable(),
+    frequencyPerUser: z.number().finite().nullable(),
+    repeatRate: z.number().finite().nullable(),
+    firstSeen: timestampSchema.nullable(),
+    lastSeen: timestampSchema.nullable(),
+    lowAdoption: z.boolean(),
+    trend: z.array(adoptionTrendPointSchema),
+  })
+  .strict();
+export type FeatureAdoptionFeature = z.infer<typeof featureAdoptionFeatureSchema>;
+
+export const featureAdoptionResultSchema = z
+  .object({
+    eligibleCount: z.number().int().min(0),
+    subjectCount: z.number().int().min(0),
+    grain: metricTimeGrainSchema,
+    lowAdoptionThreshold: z.number().finite().min(0).max(1),
+    canonicalFeatureId: idSchema.nullable(),
+    releaseEntityId: idSchema.nullable(),
+    requirementEntityId: idSchema.nullable(),
+    decisionEntityId: idSchema.nullable(),
+    launchedAt: timestampSchema.nullable(),
+    features: z.array(featureAdoptionFeatureSchema),
+    calculationVersion: z.number().int().min(1),
+  })
+  .strict();
+export type FeatureAdoptionResult = z.infer<typeof featureAdoptionResultSchema>;
+
+/** Pure feature-adoption execution (blueprint §17 gate: verified
+ * event definitions, correct eligible populations). */
+export function executeFeatureAdoption(
+  rows: AdoptionEventRow[],
+  spec: Omit<FeatureAdoptionAnalysisSpec, "metricId" | "grain"> & { grain: MetricTimeGrain },
+): FeatureAdoptionResult {
+  const grain = spec.grain;
+  const fromMs = spec.from ? new Date(spec.from).getTime() : null;
+  const toMs = spec.to ? new Date(spec.to).getTime() : null;
+  const inWindow = rows.filter((r) => {
+    const t = new Date(r.timestamp).getTime();
+    if (Number.isNaN(t)) return false;
+    if (fromMs !== null && t < fromMs) return false;
+    if (toMs !== null && t > toMs) return false;
+    return true;
+  });
+
+  const allSubjects = new Set(inWindow.map((r) => r.subjectId));
+  const eligible = spec.eligibleEvent
+    ? new Set(inWindow.filter((r) => r.event === spec.eligibleEvent).map((r) => r.subjectId))
+    : allSubjects;
+
+  const byFeature = new Map<string, AdoptionEventRow[]>();
+  for (const row of inWindow) {
+    if (!row.feature) continue;
+    if (spec.feature && row.feature !== spec.feature) continue;
+    // With an explicit eligible population, adoption counts
+    // only eligible subjects — ineligible usage never inflates
+    // the numerator against an eligible denominator.
+    if (spec.eligibleEvent && !eligible.has(row.subjectId)) continue;
+    const list = byFeature.get(row.feature) ?? [];
+    list.push(row);
+    byFeature.set(row.feature, list);
+  }
+
+  const features: FeatureAdoptionFeature[] = [...byFeature.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([feature, featureRows]) => {
+      const users = new Set(featureRows.map((r) => r.subjectId));
+      const perUser = new Map<string, number>();
+      const perPeriod = new Map<number, Set<string>>();
+      let firstMs: number | null = null;
+      let lastMs: number | null = null;
+      for (const r of featureRows) {
+        perUser.set(r.subjectId, (perUser.get(r.subjectId) ?? 0) + 1);
+        const t = new Date(r.timestamp).getTime();
+        if (firstMs === null || t < firstMs) firstMs = t;
+        if (lastMs === null || t > lastMs) lastMs = t;
+        const periodMs = periodStartOf(new Date(t), grain).getTime();
+        const set = perPeriod.get(periodMs) ?? new Set<string>();
+        set.add(r.subjectId);
+        perPeriod.set(periodMs, set);
+      }
+      const repeatUsers = [...perUser.values()].filter((c) => c >= 2).length;
+      const adoptionRate = eligible.size === 0 ? null : round10(users.size / eligible.size);
+      return {
+        feature,
+        uniqueUsers: users.size,
+        eventCount: featureRows.length,
+        adoptionRate,
+        frequencyPerUser: users.size === 0 ? null : round10(featureRows.length / users.size),
+        repeatRate: users.size === 0 ? null : round10(repeatUsers / users.size),
+        firstSeen: firstMs === null ? null : new Date(firstMs).toISOString(),
+        lastSeen: lastMs === null ? null : new Date(lastMs).toISOString(),
+        lowAdoption: adoptionRate !== null && adoptionRate < spec.lowAdoptionThreshold,
+        trend: [...perPeriod.entries()]
+          .sort((a, b) => a[0] - b[0])
+          .map(([periodMs, set]) => ({
+            periodStart: new Date(periodMs).toISOString(),
+            uniqueUsers: set.size,
+          })),
+      };
+    });
+
+  return {
+    eligibleCount: eligible.size,
+    subjectCount: allSubjects.size,
+    grain,
+    lowAdoptionThreshold: spec.lowAdoptionThreshold,
+    canonicalFeatureId: spec.canonicalFeatureId ?? null,
+    releaseEntityId: spec.releaseEntityId ?? null,
+    requirementEntityId: spec.requirementEntityId ?? null,
+    decisionEntityId: spec.decisionEntityId ?? null,
+    launchedAt: spec.launchedAt ?? null,
+    features,
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+  };
+}
+
+/**
+ * 3.14.14 segmentation & comparative analysis: grouped values
+ * over an explicit population definition (a dimension's values,
+ * or new-vs-returning subjects derived from first activity
+ * before the window), with a server-enforced privacy floor —
+ * groups whose distinct-subject count falls below
+ * `minGroupSize` are suppressed (value withheld), never merely
+ * hidden in the UI. Subject overlap across groups and small
+ * samples surface as warnings, not silent numbers.
+ */
+export const segmentPopulationSchema = z.enum(["DIMENSION", "NEW_VS_RETURNING"]);
+export type SegmentPopulation = z.infer<typeof segmentPopulationSchema>;
+
+export const segmentFilterSchema = z
+  .object({
+    dimension: metricKeySchema,
+    values: z.array(shortText(200)).min(1).max(20),
+  })
+  .strict();
+export type SegmentFilter = z.infer<typeof segmentFilterSchema>;
+
+export const segmentDefinitionSchema = z
+  .object({
+    filters: z.array(segmentFilterSchema).max(8).default([]),
+  })
+  .strict();
+export type SegmentDefinition = z.infer<typeof segmentDefinitionSchema>;
+
+export const createSegmentInputSchema = z
+  .object({
+    key: metricKeySchema,
+    name: shortText(200),
+    definition: segmentDefinitionSchema,
+  })
+  .strict();
+export type CreateSegmentInput = z.infer<typeof createSegmentInputSchema>;
+
+export const segmentDtoSchema = z
+  .object({
+    id: idSchema,
+    projectId: idSchema,
+    key: metricKeySchema,
+    name: shortText(200),
+    definition: segmentDefinitionSchema,
+    createdById: idSchema.nullable(),
+    createdAt: timestampSchema,
+    updatedAt: timestampSchema,
+  })
+  .strict();
+export type SegmentDto = z.infer<typeof segmentDtoSchema>;
+
+const segmentComparisonFields = {
+  segmentBy: metricKeySchema.optional(),
+  population: segmentPopulationSchema.default("DIMENSION"),
+  subjectDimension: metricKeySchema.default("subject"),
+  minGroupSize: z.number().int().min(1).max(10_000).default(10),
+  compareWithPreviousPeriod: z.boolean().default(false),
+  segmentId: idSchema.optional(),
+  from: timestampSchema.optional(),
+  to: timestampSchema.optional(),
+};
+
+function segmentComparisonRefine(v: {
+  population: SegmentPopulation;
+  segmentBy?: string;
+}): boolean {
+  return v.population !== "DIMENSION" || Boolean(v.segmentBy);
+}
+
+export const segmentComparisonQueryInputSchema = z
+  .object(segmentComparisonFields)
+  .strict()
+  .refine(segmentComparisonRefine, {
+    message: "segmentBy is required for DIMENSION population",
+    path: ["segmentBy"],
+  });
+export type SegmentComparisonQueryInput = z.infer<typeof segmentComparisonQueryInputSchema>;
+
+export const segmentComparisonAnalysisSpecSchema = z
+  .object({ metricId: idSchema, ...segmentComparisonFields })
+  .strict()
+  .refine(segmentComparisonRefine, {
+    message: "segmentBy is required for DIMENSION population",
+    path: ["segmentBy"],
+  });
+export type SegmentComparisonAnalysisSpec = z.infer<typeof segmentComparisonAnalysisSpecSchema>;
+
+export function validateSegmentComparisonAnalysisSpec(
+  spec: unknown,
+): { success: true; data: SegmentComparisonAnalysisSpec } | { success: false; issues: string[] } {
+  const parsed = segmentComparisonAnalysisSpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
+
+export const segmentComparisonGroupSchema = z
+  .object({
+    segment: shortText(200),
+    subjectCount: z.number().int().min(0),
+    rowCount: z.number().int().min(0),
+    value: z.number().finite().nullable(),
+    suppressed: z.boolean(),
+    previousValue: z.number().finite().nullable(),
+    deltaPct: z.number().finite().nullable(),
+  })
+  .strict();
+export type SegmentComparisonGroup = z.infer<typeof segmentComparisonGroupSchema>;
+
+export const segmentComparisonResultSchema = z
+  .object({
+    population: segmentPopulationSchema,
+    segmentBy: metricKeySchema.nullable(),
+    minGroupSize: z.number().int().min(1),
+    totalSubjects: z.number().int().min(0),
+    overlapSubjects: z.number().int().min(0),
+    warnings: z.array(shortText(300)),
+    groups: z.array(segmentComparisonGroupSchema),
+    calculationVersion: z.number().int().min(1),
+  })
+  .strict();
+export type SegmentComparisonResult = z.infer<typeof segmentComparisonResultSchema>;
+
+/** Pure segment comparison over measurement rows. For
+ * NEW_VS_RETURNING the caller passes full history rows and
+ * `from` marks the window: subjects first active before
+ * `from` are RETURNING, the rest NEW. Values come from the
+ * shared calculation engine; previous-period windows mirror
+ * the query executor's equal-period-count rule. */
+export function executeSegmentComparison(
+  target: CalcOptions & { timeGrain: MetricTimeGrain },
+  rows: CalcMeasurementShape[],
+  spec: Omit<SegmentComparisonAnalysisSpec, "metricId">,
+): SegmentComparisonResult {
+  const grain = target.timeGrain;
+  const fromMs = spec.from ? new Date(spec.from).getTime() : null;
+  const toMs = spec.to ? new Date(spec.to).getTime() : null;
+  const inWindow = (r: CalcMeasurementShape, lo: number | null, hi: number | null): boolean => {
+    const t = new Date(r.periodStart).getTime();
+    return (lo === null || t >= lo) && (hi === null || t <= hi);
+  };
+  const subjectOf = (r: CalcMeasurementShape): string | null =>
+    r.dimensions[spec.subjectDimension] ?? null;
+
+  // Population assignment.
+  const labelOf = (r: CalcMeasurementShape): string | null => {
+    if (spec.population === "NEW_VS_RETURNING") {
+      const subject = subjectOf(r);
+      if (!subject) return null;
+      return "NEW";
+    }
+    return spec.segmentBy ? (r.dimensions[spec.segmentBy] ?? null) : null;
+  };
+  let returningSubjects = new Set<string>();
+  if (spec.population === "NEW_VS_RETURNING" && fromMs !== null) {
+    returningSubjects = new Set(
+      rows
+        .filter((r) => new Date(r.periodStart).getTime() < fromMs)
+        .flatMap((r) => {
+          const s = subjectOf(r);
+          return s ? [s] : [];
+        }),
+    );
+  }
+  const labelFor = (r: CalcMeasurementShape): string | null => {
+    if (spec.population === "NEW_VS_RETURNING") {
+      const subject = subjectOf(r);
+      if (!subject) return null;
+      return returningSubjects.has(subject) ? "RETURNING" : "NEW";
+    }
+    return labelOf(r);
+  };
+
+  const current = rows.filter((r) => inWindow(r, fromMs, toMs));
+  const compare = Boolean(spec.compareWithPreviousPeriod && fromMs !== null && toMs !== null);
+  const prevRows = compare
+    ? (() => {
+        const count =
+          grainPeriodsBetween(
+            periodStartOf(new Date(fromMs!), grain),
+            periodStartOf(new Date(toMs!), grain),
+            grain,
+          ) + 1;
+        const prevStartMs = addGrainPeriods(
+          periodStartOf(new Date(fromMs!), grain),
+          grain,
+          -count,
+        ).getTime();
+        return rows.filter((r) => {
+          const t = new Date(r.periodStart).getTime();
+          return t >= prevStartMs && t < fromMs!;
+        });
+      })()
+    : [];
+
+  const groups = new Map<string, CalcMeasurementShape[]>();
+  for (const r of current) {
+    const label = labelFor(r);
+    if (label === null) continue;
+    const list = groups.get(label) ?? [];
+    list.push(r);
+    groups.set(label, list);
+  }
+
+  const subjectsPerGroup = new Map<string, Set<string>>();
+  const groupCountBySubject = new Map<string, number>();
+  for (const [label, list] of groups) {
+    const subjects = new Set(
+      list.flatMap((r) => {
+        const s = subjectOf(r);
+        return s ? [s] : [];
+      }),
+    );
+    subjectsPerGroup.set(label, subjects);
+    for (const s of subjects) groupCountBySubject.set(s, (groupCountBySubject.get(s) ?? 0) + 1);
+  }
+  const overlapSubjects = [...groupCountBySubject.values()].filter((c) => c > 1).length;
+  const totalSubjects = groupCountBySubject.size;
+
+  const warnings: string[] = [];
+  if (overlapSubjects > 0) {
+    warnings.push(
+      `${overlapSubjects} subject(s) appear in more than one group; group values are not mutually exclusive.`,
+    );
+  }
+
+  const groupResults: SegmentComparisonGroup[] = [...groups.keys()]
+    .sort((a, b) => a.localeCompare(b))
+    .map((label) => {
+      const list = groups.get(label)!;
+      const subjects = subjectsPerGroup.get(label)!;
+      const suppressed = subjects.size < spec.minGroupSize;
+      const value = suppressed ? null : calculateMetricValue(target, list).value;
+      let previousValue: number | null = null;
+      let deltaPct: number | null = null;
+      if (compare && !suppressed) {
+        const prevList = prevRows.filter((r) => labelFor(r) === label);
+        previousValue = calculateMetricValue(target, prevList).value;
+        deltaPct =
+          previousValue === null || previousValue === 0 || value === null
+            ? null
+            : round10(((value - previousValue) / Math.abs(previousValue)) * 100);
+      }
+      if (suppressed) {
+        warnings.push(
+          `Group "${label}" suppressed: ${subjects.size} subject(s) below minimum reporting threshold ${spec.minGroupSize}.`,
+        );
+      }
+      return {
+        segment: label,
+        subjectCount: subjects.size,
+        rowCount: list.length,
+        value,
+        suppressed,
+        previousValue: suppressed ? null : previousValue,
+        deltaPct,
+      };
+    });
+
+  return {
+    population: spec.population,
+    segmentBy: spec.segmentBy ?? null,
+    minGroupSize: spec.minGroupSize,
+    totalSubjects,
+    overlapSubjects,
+    warnings,
+    groups: groupResults,
     calculationVersion: CALCULATION_ENGINE_VERSION,
   };
 }

@@ -432,6 +432,10 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.14 slice 1–12 | Product Analytics Foundation Slice (3.14.1–3.14.12): metric definitions+versions, measurements, CSV/JSON import, env-credentialed connectors, data quality, calculation/query engines, Recharts dashboards, funnels, retention/cohorts, Analytics Studio UI — slice gate passed, PAUSED for review before 3.14.13–24 | Completed | Units shared 225/225, ai-core 16/16, API 485 passed (+1 skip) serial; typecheck 21/21; E2E analytics-* 10/10 + spot goldens 11/11; docs 210–221 |
 
+| 3.14.13 | Product Analytics Feature Adoption & Engagement: pure adoption executor over explicit eligible populations (unique users, adoption rate, frequency, repeat rate, trend, low-adoption flags), Product-Brain lineage ids, saved ENGAGEMENT analyses, adoption panel | Completed | Shared units 50/50; typecheck 21/21; E2E `analytics-adoption.spec.ts` + `analytics-query.spec.ts` green; doc 222 |
+
+| 3.14.14 | Product Analytics Segmentation & Comparison: saved segments (new table), pure comparison executor (dimension + new-vs-returning populations, server-side privacy suppression floor, overlap warnings, previous-period deltas), saved COMPARISON analyses, segmentation panel | Completed | Shared units 55/55; typecheck 21/21; E2E `analytics-segmentation.spec.ts` + `analytics-query.spec.ts` green; doc 223 |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

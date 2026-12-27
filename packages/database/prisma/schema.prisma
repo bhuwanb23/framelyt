@@ -2816,6 +2816,14 @@ model AnalyticsExperiment {
   variantsJson String
   startsAt    DateTime?
   endsAt      DateTime?
+  targetPopulation     String?
+  controlKey           String?
+  primaryMetricId      String?
+  guardrailMetricIdsJson String?
+  assignmentMethod     String?
+  plannedSampleSize    Int?
+  successCriteria      String?
+  decisionEntityId     String?
   createdById String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -2891,6 +2899,21 @@ model AnalyticsDashboard {
 
   @@index([projectId])
   @@map("analytics_dashboards")
+}
+
+model AnalyticsSegment {
+  id            String @id @default(cuid())
+  projectId     String
+  key           String
+  name          String
+  definitionJson String
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([projectId, key])
+  @@index([projectId])
+  @@map("analytics_segments")
 }
 
 model AnalyticsAlertRule {

@@ -853,3 +853,266 @@ describe("retention executor (3.14.12)", () => {
     expect(validateRetentionAnalysisSpec({ metricId: "m1", mode: "ROLLING" }).success).toBe(true);
   });
 });
+
+describe("feature adoption executor (3.14.13)", () => {
+  // Controlled dataset (independently verified): u1..u6 eligible
+  // (signed_up); u7 uses search but never signed up.
+  // search: u1(Jan+Feb), u2(Jan), u3(Feb) + excluded u7(Jan).
+  // export: u1(Jan) only.
+  const ev = (subjectId: string, event: string, feature: string, day: string) => ({
+    timestamp: `${day}T00:00:00.000Z`,
+    event,
+    subjectId,
+    feature,
+  });
+  const rows = [
+    ...["u1", "u2", "u3", "u4", "u5", "u6"].map((s) => ev(s, "signed_up", "", "2026-01-05")),
+    ev("u1", "used", "search", "2026-01-10"),
+    ev("u1", "used", "search", "2026-02-10"),
+    ev("u2", "used", "search", "2026-01-12"),
+    ev("u3", "used", "search", "2026-02-12"),
+    ev("u7", "used", "search", "2026-01-12"),
+    ev("u1", "used", "export", "2026-01-20"),
+  ];
+  const spec = {
+    featureDimension: "feature",
+    subjectDimension: "subject",
+    eventDimension: "event",
+    eligibleEvent: "signed_up",
+    lowAdoptionThreshold: 0.2,
+    grain: "MONTH" as const,
+  };
+
+  it("adoption rates use the eligible population only", async () => {
+    const { executeFeatureAdoption } = await import("./analytics.js");
+    const result = executeFeatureAdoption(rows, spec);
+    expect(result.eligibleCount).toBe(6);
+    expect(result.subjectCount).toBe(7);
+    const search = result.features.find((f) => f.feature === "search")!;
+    expect(search.uniqueUsers).toBe(3);
+    expect(search.eventCount).toBe(4);
+    expect(search.adoptionRate).toBe(0.5);
+    expect(search.frequencyPerUser).toBe(1.3333333333);
+    expect(search.repeatRate).toBe(0.3333333333);
+    expect(search.lowAdoption).toBe(false);
+    expect(search.trend).toEqual([
+      { periodStart: "2026-01-01T00:00:00.000Z", uniqueUsers: 2 },
+      { periodStart: "2026-02-01T00:00:00.000Z", uniqueUsers: 2 },
+    ]);
+    const exportF = result.features.find((f) => f.feature === "export")!;
+    expect(exportF.uniqueUsers).toBe(1);
+    expect(exportF.adoptionRate).toBe(0.1666666667);
+    expect(exportF.repeatRate).toBe(0);
+    expect(exportF.lowAdoption).toBe(true);
+  });
+
+  it("without eligibleEvent every observed subject is eligible", async () => {
+    const { executeFeatureAdoption } = await import("./analytics.js");
+    const { eligibleEvent: _drop, ...rest } = spec;
+    const result = executeFeatureAdoption(rows, rest);
+    expect(result.eligibleCount).toBe(7);
+    const search = result.features.find((f) => f.feature === "search")!;
+    expect(search.uniqueUsers).toBe(4);
+    expect(search.adoptionRate).toBe(0.5714285714);
+  });
+
+  it("feature filter + linkage echo + strict spec", async () => {
+    const { executeFeatureAdoption, validateFeatureAdoptionAnalysisSpec } =
+      await import("./analytics.js");
+    const result = executeFeatureAdoption(rows, {
+      ...spec,
+      feature: "export",
+      canonicalFeatureId: "ent-feature-1",
+      launchedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(result.features.map((f) => f.feature)).toEqual(["export"]);
+    expect(result.canonicalFeatureId).toBe("ent-feature-1");
+    expect(result.launchedAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(validateFeatureAdoptionAnalysisSpec({ metricId: "m1" }).success).toBe(true);
+    expect(
+      validateFeatureAdoptionAnalysisSpec({ metricId: "m1", lowAdoptionThreshold: 2 }).success,
+    ).toBe(false);
+  });
+});
+
+describe("segment comparison executor (3.14.14)", () => {
+  // Controlled dataset: plan=free {u1,u2}, plan=pro {u3};
+  // u4 appears in both groups via a second plan value (overlap).
+  const row = (periodStart: string, value: number, dimensions: Record<string, string>) => ({
+    periodStart,
+    periodEnd: periodStart,
+    value,
+    dimensions,
+  });
+  const rows = [
+    row("2026-01-05T00:00:00.000Z", 10, { plan: "free", subject: "u1" }),
+    row("2026-01-06T00:00:00.000Z", 20, { plan: "free", subject: "u2" }),
+    row("2026-01-07T00:00:00.000Z", 5, { plan: "pro", subject: "u3" }),
+    row("2026-01-08T00:00:00.000Z", 1, { plan: "free", subject: "u4" }),
+    row("2026-01-09T00:00:00.000Z", 2, { plan: "pro", subject: "u4" }),
+    // Previous DAY window (2026-01-04) for period comparison.
+    row("2026-01-04T00:00:00.000Z", 15, { plan: "free", subject: "u1" }),
+    row("2026-01-04T00:00:00.000Z", 10, { plan: "free", subject: "u2" }),
+  ];
+  const target = {
+    aggregation: "SUM" as const,
+    missingDataBehavior: "EXCLUDE" as const,
+    timeGrain: "DAY" as const,
+  };
+
+  it("dimension groups with privacy-floor suppression + overlap warning", async () => {
+    const { executeSegmentComparison } = await import("./analytics.js");
+    const result = executeSegmentComparison(target, rows, {
+      segmentBy: "plan",
+      population: "DIMENSION",
+      subjectDimension: "subject",
+      minGroupSize: 2,
+      compareWithPreviousPeriod: false,
+      from: "2026-01-05T00:00:00.000Z",
+      to: "2026-01-09T00:00:00.000Z",
+    });
+    const free = result.groups.find((g) => g.segment === "free")!;
+    expect(free.subjectCount).toBe(3);
+    expect(free.value).toBe(31);
+    expect(free.suppressed).toBe(false);
+    const pro = result.groups.find((g) => g.segment === "pro")!;
+    expect(pro.subjectCount).toBe(2);
+    expect(pro.value).toBe(7);
+    expect(result.overlapSubjects).toBe(1);
+    expect(result.warnings.some((w) => w.includes("more than one group"))).toBe(true);
+    expect(result.totalSubjects).toBe(4);
+  });
+
+  it("groups below minGroupSize are suppressed with value withheld", async () => {
+    const { executeSegmentComparison } = await import("./analytics.js");
+    const result = executeSegmentComparison(target, rows, {
+      segmentBy: "plan",
+      population: "DIMENSION",
+      subjectDimension: "subject",
+      minGroupSize: 3,
+      compareWithPreviousPeriod: false,
+    });
+    const pro = result.groups.find((g) => g.segment === "pro")!;
+    expect(pro.suppressed).toBe(true);
+    expect(pro.value).toBeNull();
+    expect(result.warnings.some((w) => w.includes("suppressed"))).toBe(true);
+  });
+
+  it("previous-period comparison uses equal-length preceding window", async () => {
+    const { executeSegmentComparison } = await import("./analytics.js");
+    const result = executeSegmentComparison(target, rows, {
+      segmentBy: "plan",
+      population: "DIMENSION",
+      subjectDimension: "subject",
+      minGroupSize: 1,
+      compareWithPreviousPeriod: true,
+      from: "2026-01-05T00:00:00.000Z",
+      to: "2026-01-05T00:00:00.000Z",
+    });
+    const free = result.groups.find((g) => g.segment === "free")!;
+    // Current window: only u1 on Jan 5 (value 10). Previous day
+    // (Jan 4): u1 15 + u2 10 = 25. delta = (10-25)/25 = -60%.
+    expect(free.value).toBe(10);
+    expect(free.previousValue).toBe(25);
+    expect(free.deltaPct).toBe(-60);
+  });
+
+  it("new-vs-returning derives from first activity before window", async () => {
+    const { executeSegmentComparison } = await import("./analytics.js");
+    const result = executeSegmentComparison(target, rows, {
+      population: "NEW_VS_RETURNING",
+      subjectDimension: "subject",
+      minGroupSize: 1,
+      compareWithPreviousPeriod: false,
+      from: "2026-01-05T00:00:00.000Z",
+    });
+    const returning = result.groups.find((g) => g.segment === "RETURNING")!;
+    // u1/u2 active Jan 4 (before window) → RETURNING with their
+    // in-window rows (u1 10). u3/u4 first seen in-window → NEW.
+    expect(returning.subjectCount).toBe(2);
+    expect(returning.value).toBe(30);
+    const fresh = result.groups.find((g) => g.segment === "NEW")!;
+    expect(fresh.subjectCount).toBe(2);
+  });
+
+  it("spec validation: DIMENSION requires segmentBy; saved segment CRUD shape", async () => {
+    const { segmentComparisonQueryInputSchema, segmentDefinitionSchema } =
+      await import("./analytics.js");
+    expect(segmentComparisonQueryInputSchema.safeParse({ population: "DIMENSION" }).success).toBe(
+      false,
+    );
+    expect(
+      segmentComparisonQueryInputSchema.safeParse({ population: "NEW_VS_RETURNING" }).success,
+    ).toBe(true);
+    expect(segmentDefinitionSchema.safeParse({ filters: [] }).success).toBe(true);
+    expect(
+      segmentDefinitionSchema.safeParse({ filters: [{ dimension: "Plan", values: ["free"] }] })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("experiments (3.14.15)", () => {
+  it("lifecycle transitions are forward-only with archive escape", async () => {
+    const { canTransitionExperiment, analyticsExperimentStatusSchema } =
+      await import("./analytics.js");
+    expect(analyticsExperimentStatusSchema.options).toEqual([
+      "DRAFT",
+      "PLANNED",
+      "RUNNING",
+      "COMPLETED",
+      "ANALYZED",
+      "REVIEWED",
+      "ARCHIVED",
+    ]);
+    expect(canTransitionExperiment("DRAFT", "PLANNED")).toBe(true);
+    expect(canTransitionExperiment("DRAFT", "RUNNING")).toBe(false);
+    expect(canTransitionExperiment("PLANNED", "RUNNING")).toBe(true);
+    expect(canTransitionExperiment("RUNNING", "COMPLETED")).toBe(true);
+    expect(canTransitionExperiment("COMPLETED", "ANALYZED")).toBe(true);
+    expect(canTransitionExperiment("ANALYZED", "REVIEWED")).toBe(true);
+    expect(canTransitionExperiment("REVIEWED", "ARCHIVED")).toBe(true);
+    expect(canTransitionExperiment("RUNNING", "PLANNED")).toBe(false);
+    expect(canTransitionExperiment("ARCHIVED", "DRAFT")).toBe(false);
+  });
+
+  it("create contract: controlKey must be a variant", async () => {
+    const { createAnalyticsExperimentInputSchema } = await import("./analytics.js");
+    const base = {
+      key: "onboarding_v2",
+      name: "Onboarding v2",
+      hypothesis: "Simplified onboarding lifts activation.",
+      variants: [
+        { key: "control", name: "Control" },
+        { key: "treatment", name: "Treatment" },
+      ],
+    };
+    expect(createAnalyticsExperimentInputSchema.safeParse(base).success).toBe(true);
+    expect(
+      createAnalyticsExperimentInputSchema.safeParse({ ...base, controlKey: "control" }).success,
+    ).toBe(true);
+    expect(
+      createAnalyticsExperimentInputSchema.safeParse({ ...base, controlKey: "nope" }).success,
+    ).toBe(false);
+  });
+
+  it("normalQuantile matches known values", async () => {
+    const { normalQuantile } = await import("./analytics.js");
+    expect(normalQuantile(0.5)).toBeCloseTo(0, 6);
+    expect(normalQuantile(0.975)).toBeCloseTo(1.959964, 4);
+    expect(normalQuantile(0.8)).toBeCloseTo(0.841621, 4);
+    expect(normalQuantile(0.025)).toBeCloseTo(-1.959964, 4);
+  });
+
+  it("sample-size planning: 20% baseline, +3pts effect → ~2940 per group", async () => {
+    const { planExperimentSampleSize } = await import("./analytics.js");
+    const n = planExperimentSampleSize({ baselineRate: 0.2, minDetectableEffectAbs: 0.03 });
+    expect(n).not.toBeNull();
+    expect(n!).toBeGreaterThanOrEqual(2930);
+    expect(n!).toBeLessThanOrEqual(2950);
+    expect(planExperimentSampleSize({ baselineRate: 0.2, minDetectableEffectAbs: 0 })).toBeNull();
+    expect(
+      planExperimentSampleSize({ baselineRate: 1.2, minDetectableEffectAbs: 0.03 }),
+    ).toBeNull();
+  });
+});

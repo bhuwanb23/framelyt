@@ -17,6 +17,12 @@ import {
   createDataSourceInputSchema,
   funnelQueryInputSchema,
   retentionQueryInputSchema,
+  featureAdoptionQueryInputSchema,
+  createSegmentInputSchema,
+  segmentComparisonQueryInputSchema,
+  createAnalyticsExperimentInputSchema,
+  transitionExperimentInputSchema,
+  createExperimentResultInputSchema,
   updateDashboardInputSchema,
   createMetricInputSchema,
   importMeasurementsInputSchema,
@@ -37,6 +43,17 @@ import {
   type FunnelResult,
   type RetentionQueryInput,
   type RetentionResult,
+  type FeatureAdoptionQueryInput,
+  type FeatureAdoptionResult,
+  type CreateSegmentInput,
+  type SegmentDto,
+  type SegmentComparisonQueryInput,
+  type SegmentComparisonResult,
+  type CreateAnalyticsExperimentInput,
+  type ExperimentDto,
+  type ExperimentResultDto,
+  type TransitionExperimentInput,
+  type CreateExperimentResultInput,
   type UpdateDashboardInput,
   type CreateMetricInput,
   type DataImportDto,
@@ -271,13 +288,121 @@ export class AnalyticsController {
   }
 
   @Post("projects/:id/analytics/analyses/:analysisId/run")
-  @ApiOperation({ summary: "Run a saved QUERY, FUNNEL or RETENTION analysis (3.14.9/11/12)" })
+  @ApiOperation({ summary: "Run a saved QUERY/FUNNEL/RETENTION/ENGAGEMENT analysis (3.14.9–13)" })
   runAnalysis(
     @Req() req: AuthedRequest,
     @Param("id") projectId: string,
     @Param("analysisId") analysisId: string,
-  ): Promise<MetricQueryResult | FunnelResult | RetentionResult> {
+  ): Promise<
+    | MetricQueryResult
+    | FunnelResult
+    | RetentionResult
+    | FeatureAdoptionResult
+    | SegmentComparisonResult
+  > {
     return this.analytics.runAnalysis(req.user?.id ?? "", projectId, analysisId);
+  }
+
+  @Post("projects/:id/metrics/:metricId/segments/compare")
+  @ApiOperation({ summary: "Run segment comparison over a metric's measurements (3.14.14)" })
+  runSegmentComparison(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+    @Body(new ZodValidationPipe(segmentComparisonQueryInputSchema))
+    body: SegmentComparisonQueryInput,
+  ): Promise<SegmentComparisonResult> {
+    return this.analytics.runSegmentComparison(req.user?.id ?? "", projectId, metricId, body);
+  }
+
+  @Post("projects/:id/analytics/segments")
+  @ApiOperation({ summary: "Create a saved segment (3.14.14)" })
+  createSegment(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createSegmentInputSchema)) body: CreateSegmentInput,
+  ): Promise<SegmentDto> {
+    return this.analytics.createSegment(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/segments")
+  @ApiOperation({ summary: "List saved segments (3.14.14)" })
+  listSegments(@Req() req: AuthedRequest, @Param("id") projectId: string): Promise<SegmentDto[]> {
+    return this.analytics.listSegments(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:id/analytics/experiments")
+  @ApiOperation({ summary: "Create an experiment (3.14.15)" })
+  createExperiment(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createAnalyticsExperimentInputSchema))
+    body: CreateAnalyticsExperimentInput,
+  ): Promise<ExperimentDto> {
+    return this.analytics.createExperiment(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/experiments")
+  @ApiOperation({ summary: "List experiments (3.14.15)" })
+  listExperiments(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<ExperimentDto[]> {
+    return this.analytics.listExperiments(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:id/analytics/experiments/:experimentId")
+  @ApiOperation({ summary: "Get an experiment (3.14.15)" })
+  getExperiment(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("experimentId") experimentId: string,
+  ): Promise<ExperimentDto> {
+    return this.analytics.getExperiment(req.user?.id ?? "", projectId, experimentId);
+  }
+
+  @Post("projects/:id/analytics/experiments/:experimentId/transition")
+  @ApiOperation({ summary: "Transition experiment lifecycle status (3.14.15)" })
+  transitionExperiment(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("experimentId") experimentId: string,
+    @Body(new ZodValidationPipe(transitionExperimentInputSchema)) body: TransitionExperimentInput,
+  ): Promise<ExperimentDto> {
+    return this.analytics.transitionExperiment(req.user?.id ?? "", projectId, experimentId, body);
+  }
+
+  @Post("projects/:id/analytics/experiments/:experimentId/results")
+  @ApiOperation({ summary: "Record a variant result (3.14.15)" })
+  createExperimentResult(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("experimentId") experimentId: string,
+    @Body(new ZodValidationPipe(createExperimentResultInputSchema))
+    body: CreateExperimentResultInput,
+  ): Promise<ExperimentResultDto> {
+    return this.analytics.createExperimentResult(req.user?.id ?? "", projectId, experimentId, body);
+  }
+
+  @Get("projects/:id/analytics/experiments/:experimentId/results")
+  @ApiOperation({ summary: "List experiment results (3.14.15)" })
+  listExperimentResults(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("experimentId") experimentId: string,
+  ): Promise<ExperimentResultDto[]> {
+    return this.analytics.listExperimentResults(req.user?.id ?? "", projectId, experimentId);
+  }
+
+  @Post("projects/:id/metrics/:metricId/adoption")
+  @ApiOperation({ summary: "Run feature adoption & engagement over event measurements (3.14.13)" })
+  runAdoption(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+    @Body(new ZodValidationPipe(featureAdoptionQueryInputSchema)) body: FeatureAdoptionQueryInput,
+  ): Promise<FeatureAdoptionResult> {
+    return this.analytics.runAdoption(req.user?.id ?? "", projectId, metricId, body);
   }
 
   @Post("projects/:id/metrics/:metricId/retention")
