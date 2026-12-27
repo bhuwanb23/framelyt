@@ -4,6 +4,7 @@ import { AiModule } from "../ai/ai.module.js";
 import { DocumentsModule } from "../documents/documents.module.js";
 import { PresentationsModule } from "../presentations/presentations.module.js";
 import { TasksModule } from "../tasks/tasks.module.js";
+import { CollaborationModule } from "../collaboration/collaboration.module.js";
 import { AnalyticsController } from "./analytics.controller.js";
 import { AnalyticsService } from "./analytics.service.js";
 
@@ -16,7 +17,14 @@ import { AnalyticsService } from "./analytics.service.js";
  * Tasks creation services (drafts only, lineage preserved).
  */
 @Module({
-  imports: [AuthModule, AiModule, DocumentsModule, PresentationsModule, TasksModule],
+  imports: [
+    AuthModule,
+    AiModule,
+    DocumentsModule,
+    PresentationsModule,
+    TasksModule,
+    CollaborationModule,
+  ],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
   exports: [AnalyticsService],

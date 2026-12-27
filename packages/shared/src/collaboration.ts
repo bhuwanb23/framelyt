@@ -324,6 +324,9 @@ export const commentTargetTypeSchema = z.enum([
   "ANALYTICS_REPORT",
   "ARTIFACT",
   "PROJECT",
+  // Stage 3.14.22: Product Analytics collaboration targets (additive).
+  "ANALYSIS",
+  "DASHBOARD",
 ]);
 export type CommentTargetType = z.infer<typeof commentTargetTypeSchema>;
 

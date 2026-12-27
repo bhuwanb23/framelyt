@@ -127,6 +127,25 @@ export class ReviewsService {
       });
       return p ? { workspaceId: p.workspaceId, projectId: p.id, version: null } : null;
     }
+    // Stage 3.14.22: analytics analyses/dashboards resolve via project.
+    if (targetType === "ANALYSIS" || targetType === "DASHBOARD") {
+      const row =
+        targetType === "ANALYSIS"
+          ? await prisma.analyticsAnalysis.findUnique({
+              where: { id: targetId },
+              select: { projectId: true },
+            })
+          : await prisma.analyticsDashboard.findUnique({
+              where: { id: targetId },
+              select: { projectId: true },
+            });
+      if (!row) return null;
+      const p = await prisma.project.findUnique({
+        where: { id: row.projectId },
+        select: { workspaceId: true },
+      });
+      return p ? { workspaceId: p.workspaceId, projectId: row.projectId, version: null } : null;
+    }
     const a = await prisma.artifact.findUnique({
       where: { id: targetId },
       select: { projectId: true, currentVersion: true, project: { select: { workspaceId: true } } },

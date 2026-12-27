@@ -82,6 +82,15 @@ import {
   type AlertEvaluationResult,
   type CreateAnalyticsReportInput,
   type AnalyticsReportArtifactDto,
+  type CreateAnalyticsBookmarkInput,
+  type AnalyticsBookmarkDto,
+  type CreateNotebookEntryInput,
+  type NotebookEntryDto,
+  type MetricInspectorDto,
+  type ExplainChartResult,
+  type OutcomeTimelineEventDto,
+  type CommentDto,
+  type ReviewRequestDto,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -112,6 +121,8 @@ import { AiGatewayService } from "../ai/ai.service.js";
 import { DocumentsService } from "../documents/documents.service.js";
 import { PresentationsService } from "../presentations/presentations.service.js";
 import { TasksService } from "../tasks/tasks.service.js";
+import { CommentsService } from "../collaboration/comments.service.js";
+import { ReviewsService } from "../collaboration/reviews.service.js";
 import {
   ConnectorHttpError,
   ConnectorNotConfiguredError,
@@ -134,6 +145,10 @@ import {
   toLearningDto,
   toAlertRuleDto,
   toAlertEventDto,
+  toBookmarkDto,
+  toNotebookEntryDto,
+  type BookmarkRow,
+  type NotebookEntryRow,
   type AlertRuleRow,
   type AlertEventRow,
   type AnalysisRow,
@@ -211,10 +226,12 @@ export function defaultPeriodEnd(start: Date, grain: MetricTimeGrain): Date {
 export class AnalyticsService {
   constructor(
     private readonly authz: AuthorizationService,
-    @Optional() @Inject(AiGatewayService) private readonly ai?: AiGatewayService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(PresentationsService) private readonly presentations: PresentationsService,
     @Inject(TasksService) private readonly tasks: TasksService,
+    @Inject(CommentsService) private readonly comments: CommentsService,
+    @Inject(ReviewsService) private readonly reviews: ReviewsService,
+    @Optional() @Inject(AiGatewayService) private readonly ai?: AiGatewayService,
   ) {}
 
   private async writeAudit(
@@ -349,6 +366,7 @@ export class AnalyticsService {
     setOrDelete(payload, "baseline", input.baseline);
     setOrDelete(payload, "target", input.target);
     setOrDelete(payload, "dependsOnMetricIds", input.dependsOnMetricIds);
+    setOrDelete(payload, "ownerId", input.ownerId);
     assertPayloadSize(payload);
 
     const parsed = parseEntityPayload("METRIC", payload);
@@ -421,6 +439,8 @@ export class AnalyticsService {
     assign("baseline", input.baseline);
     assign("target", input.target);
     assign("dependsOnMetricIds", input.dependsOnMetricIds);
+    // Ownership is not definition-bearing (no version bump).
+    assign("ownerId", input.ownerId);
     // Definition-bearing fields.
     assign("definition", input.definition);
     assign("numeratorDefinition", input.numeratorDefinition);
@@ -2889,6 +2909,444 @@ export class AnalyticsService {
         };
       }
     }
+  }
+
+  /** 3.14.22: collaboration over analyses/dashboards via the
+   * Stage 3.15 unified comment/review services (ANALYSIS and
+   * DASHBOARD targets), project-checked before delegation. */
+  private async assertCollabTarget(
+    projectId: string,
+    targetType: string,
+    targetId: string,
+  ): Promise<void> {
+    if (targetType === "ANALYSIS") {
+      const row = await prisma.analyticsAnalysis.findFirst({
+        where: { id: targetId, projectId },
+        select: { id: true },
+      });
+      if (!row) throw new NotFoundException("Analysis not found in this project.");
+      return;
+    }
+    if (targetType === "DASHBOARD") {
+      const row = await prisma.analyticsDashboard.findFirst({
+        where: { id: targetId, projectId },
+        select: { id: true },
+      });
+      if (!row) throw new NotFoundException("Dashboard not found in this project.");
+      return;
+    }
+    throw new BadRequestException("Analytics collaboration targets are ANALYSIS or DASHBOARD.");
+  }
+
+  async createAnalyticsComment(
+    userId: string,
+    projectId: string,
+    input: {
+      targetType: "ANALYSIS" | "DASHBOARD";
+      targetId: string;
+      body: string;
+      parentId?: string;
+    },
+  ): Promise<CommentDto> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    await this.assertCollabTarget(projectId, input.targetType, input.targetId);
+    return this.comments.createComment(userId, project.workspaceId, {
+      targetType: input.targetType,
+      targetId: input.targetId,
+      body: input.body,
+      sourceRefs: [],
+      ...(input.parentId ? { parentId: input.parentId } : {}),
+    });
+  }
+
+  async listAnalyticsComments(
+    userId: string,
+    projectId: string,
+    targetType: "ANALYSIS" | "DASHBOARD",
+    targetId: string,
+  ): Promise<CommentDto[]> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    await this.assertCollabTarget(projectId, targetType, targetId);
+    return this.comments.listComments(userId, project.workspaceId, targetType, targetId);
+  }
+
+  async requestAnalyticsReview(
+    userId: string,
+    projectId: string,
+    input: {
+      targetType: "ANALYSIS" | "DASHBOARD";
+      targetId: string;
+      title: string;
+      summary?: string;
+      reviewerIds: string[];
+      dueAt?: string;
+    },
+  ): Promise<ReviewRequestDto> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    await this.assertCollabTarget(projectId, input.targetType, input.targetId);
+    return this.reviews.createReview(userId, project.workspaceId, {
+      targetType: input.targetType,
+      targetId: input.targetId,
+      title: input.title,
+      reviewerIds: input.reviewerIds,
+      ...(input.summary ? { summary: input.summary } : {}),
+      ...(input.dueAt ? { dueAt: input.dueAt } : {}),
+    });
+  }
+
+  /** 3.14.22: per-user bookmarks (idempotent create). */
+  async createAnalyticsBookmark(
+    userId: string,
+    projectId: string,
+    input: CreateAnalyticsBookmarkInput,
+  ): Promise<AnalyticsBookmarkDto> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    if (input.targetType === "METRIC") {
+      await this.loadMetricRow(projectId, input.targetId);
+    } else {
+      await this.assertCollabTarget(projectId, input.targetType, input.targetId);
+    }
+    const existing = await prisma.analyticsBookmark.findFirst({
+      where: { userId, targetType: input.targetType, targetId: input.targetId, projectId },
+    });
+    if (existing) return toBookmarkDto(existing as unknown as BookmarkRow);
+    const row = await prisma.analyticsBookmark.create({
+      data: { projectId, userId, targetType: input.targetType, targetId: input.targetId },
+    });
+    await this.writeAudit(
+      userId,
+      "analytics_bookmark.created",
+      row.id,
+      project.workspaceId,
+      {
+        targetType: input.targetType,
+        targetId: input.targetId,
+      },
+      "analysis",
+    );
+    return toBookmarkDto(row as unknown as BookmarkRow);
+  }
+
+  async listAnalyticsBookmarks(userId: string, projectId: string): Promise<AnalyticsBookmarkDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsBookmark.findMany({
+      where: { projectId, userId },
+      orderBy: { createdAt: "desc" },
+    });
+    return (rows as unknown as BookmarkRow[]).map(toBookmarkDto);
+  }
+
+  async deleteAnalyticsBookmark(
+    userId: string,
+    projectId: string,
+    targetType: string,
+    targetId: string,
+  ): Promise<{ deleted: boolean }> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const deleted = await prisma.analyticsBookmark.deleteMany({
+      where: { projectId, userId, targetType, targetId },
+    });
+    if (deleted.count === 0) throw new NotFoundException("Bookmark not found.");
+    return { deleted: true };
+  }
+
+  /** 3.14.22: Analysis Notebook — persist question → query → result → interpretation. */
+  async createNotebookEntry(
+    userId: string,
+    projectId: string,
+    input: CreateNotebookEntryInput,
+  ): Promise<NotebookEntryDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "write notebook entries");
+    let resultSummary = "No query attached.";
+    if (input.analysisId) {
+      const analysis = await prisma.analyticsAnalysis.findFirst({
+        where: { id: input.analysisId, projectId },
+      });
+      if (!analysis) throw new NotFoundException("Analysis not found in this project.");
+      const ran = await this.runAnalysis(userId, projectId, input.analysisId);
+      const tagged = ran as unknown as Record<string, unknown>;
+      const points = Array.isArray(tagged.points)
+        ? (tagged.points as Array<Record<string, unknown>>)
+        : null;
+      const latest = points?.length ? points[points.length - 1]?.value : undefined;
+      resultSummary = `Ran saved ${analysis.kind} analysis "${analysis.title}": ${
+        typeof tagged.verdict === "string"
+          ? `verdict ${tagged.verdict}`
+          : latest !== undefined
+            ? `latest value ${String(latest)} across ${points?.length ?? 0} points`
+            : "completed"
+      }.`;
+    } else if (input.metricId) {
+      await this.loadMetricRow(projectId, input.metricId);
+      const series = await this.getMetricSeries(userId, projectId, input.metricId, {});
+      const usable = series.points.filter((p) => p.value !== null);
+      const last = usable[usable.length - 1];
+      resultSummary = last
+        ? `Latest ${series.timeGrain} value for metric ${input.metricId}: ${last.value} at ${last.periodStart}.`
+        : `Metric ${input.metricId} has no data points yet.`;
+    }
+    const row = await prisma.analyticsNotebookEntry.create({
+      data: {
+        projectId,
+        userId,
+        question: input.question,
+        metricId: input.metricId ?? null,
+        analysisId: input.analysisId ?? null,
+        resultSummary,
+        interpretation: input.interpretation ?? null,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "notebook_entry.created",
+      row.id,
+      project.workspaceId,
+      {
+        metricId: input.metricId ?? null,
+        analysisId: input.analysisId ?? null,
+      },
+      "analysis",
+    );
+    return toNotebookEntryDto(row as unknown as NotebookEntryRow);
+  }
+
+  async listNotebookEntries(userId: string, projectId: string): Promise<NotebookEntryDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsNotebookEntry.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return (rows as unknown as NotebookEntryRow[]).map(toNotebookEntryDto);
+  }
+
+  /** 3.14.22: Metric Inspector — definition, calculation, source,
+   * freshness, goals, and version history in one view. */
+  async getMetricInspector(
+    userId: string,
+    projectId: string,
+    metricId: string,
+  ): Promise<MetricInspectorDto> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const metric = toMetricDto(await this.loadMetricRow(projectId, metricId));
+    const [quality, versions] = await Promise.all([
+      this.getMetricQuality(userId, projectId, metricId, {}),
+      this.listMetricVersions(userId, projectId, metricId),
+    ]);
+    return {
+      metric,
+      quality,
+      versions,
+      calculation: {
+        aggregation: metric.aggregation,
+        timeGrain: metric.timeGrain,
+        missingDataBehavior: metric.missingDataBehavior,
+        numeratorDefinition: metric.numeratorDefinition,
+        denominatorDefinition: metric.denominatorDefinition,
+        populationDefinition: metric.populationDefinition,
+      },
+      goals: { baseline: metric.baseline, target: metric.target, unit: metric.unit },
+    };
+  }
+
+  /** 3.14.22: Explain This Chart — explanation grounded in the
+   * actual series numbers (templated under the test provider;
+   * verified LLM path otherwise), causal language guarded. */
+  async explainMetricChart(
+    userId: string,
+    projectId: string,
+    metricId: string,
+  ): Promise<ExplainChartResult> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const metric = toMetricDto(await this.loadMetricRow(projectId, metricId));
+    const series = await this.getMetricSeries(userId, projectId, metricId, {});
+    const quality = await this.getMetricQuality(userId, projectId, metricId, {});
+    const usable = series.points.filter((p) => p.value !== null && Number.isFinite(p.value));
+    const limitations = [
+      "This explanation describes the observed series; correlation over time does not by itself establish causation.",
+      `Data quality status: ${quality.status} (score ${quality.score}).`,
+    ];
+    if (usable.length === 0) {
+      return {
+        metricId,
+        explanation: `${metric.name} has no data points to explain yet.`,
+        evidence: [],
+        limitations,
+        provider: "template",
+      };
+    }
+    const first = usable[0]!;
+    const last = usable[usable.length - 1]!;
+    const values = usable.map((p) => p.value!);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const changePct =
+      first.value !== 0 ? ((last.value! - first.value!) / Math.abs(first.value!)) * 100 : 0;
+    const evidence: ExplainChartResult["evidence"] = [
+      {
+        tool: "analytics.generate_chart",
+        metricId,
+        summary: `${usable.length} ${series.timeGrain} points from ${first.periodStart} to ${last.periodStart}.`,
+        numbers: [first.value!, last.value!, min, max, Number(changePct.toFixed(2))],
+      },
+      {
+        tool: "analytics.inspect_data_quality",
+        metricId,
+        summary: `Quality ${quality.status}, score ${quality.score}, freshness ${quality.freshness}.`,
+        numbers: [quality.score, quality.presentPeriods, quality.expectedPeriods],
+      },
+    ];
+    const evidenceNumbers = evidence.flatMap((e) => e.numbers);
+    const templated = `${metric.name} moved from ${first.value} (${first.periodStart}) to ${last.value} (${last.periodStart}), a change of ${Number(changePct.toFixed(2))}%. The series ranged between ${min} and ${max} across ${usable.length} periods.`;
+    let explanation = templated;
+    let provider = "template";
+    if (this.ai && this.ai.activeInfo().provider !== "test") {
+      try {
+        const generated = await this.ai.generate({
+          messages: [
+            {
+              role: "system",
+              content:
+                "You explain an analytics chart using ONLY the numbers provided. Never claim causation from timing alone. Keep it to two sentences.",
+            },
+            {
+              role: "user",
+              content: `Metric: ${metric.name}. Series evidence: ${templated} Quality: ${quality.status} score ${quality.score}.`,
+            },
+          ],
+          maxTokens: 300,
+        });
+        if (
+          generated.text &&
+          answerNumbersGrounded(generated.text, evidenceNumbers) &&
+          !containsCausalClaim(generated.text)
+        ) {
+          explanation = generated.text;
+          provider = generated.provider;
+        } else {
+          limitations.push(
+            "LLM explanation failed grounding checks and was replaced with a templated summary.",
+          );
+        }
+      } catch {
+        limitations.push("LLM explanation unavailable; templated summary used.");
+      }
+    }
+    return { metricId, explanation, evidence, limitations, provider };
+  }
+
+  /** 3.14.22: Product Outcome Timeline — decisions, milestones
+   * (release markers), experiments, outcome reviews, approved
+   * learnings, and latest metric observations on one view. */
+  async getOutcomeTimeline(userId: string, projectId: string): Promise<OutcomeTimelineEventDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const events: OutcomeTimelineEventDto[] = [];
+    const [decisions, milestones, experiments, reviews, learnings, metrics] = await Promise.all([
+      prisma.productEntity.findMany({
+        where: { projectId, type: "DECISION" },
+        select: { id: true, title: true, status: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.productEntity.findMany({
+        where: { projectId, type: "MILESTONE" },
+        select: { id: true, title: true, status: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.analyticsExperiment.findMany({
+        where: { projectId },
+        select: { id: true, name: true, status: true, hypothesis: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.analyticsOutcomeReview.findMany({
+        where: { projectId },
+        select: { id: true, verdict: true, deltaPct: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.productLearning.findMany({
+        where: { projectId, status: "ACTIVE" },
+        select: { id: true, title: true, createdAt: true },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.productEntity.findMany({
+        where: { projectId, type: "METRIC" },
+        select: { id: true, title: true },
+        take: 50,
+      }),
+    ]);
+    for (const d of decisions) {
+      events.push({
+        kind: "DECISION",
+        id: d.id,
+        at: d.createdAt.toISOString(),
+        title: d.title,
+        detail: `Decision recorded (status ${d.status}).`,
+      });
+    }
+    for (const m of milestones) {
+      events.push({
+        kind: "MILESTONE",
+        id: m.id,
+        at: m.createdAt.toISOString(),
+        title: m.title,
+        detail: `Milestone/release marker (status ${m.status}).`,
+      });
+    }
+    for (const e of experiments) {
+      events.push({
+        kind: "EXPERIMENT",
+        id: e.id,
+        at: e.createdAt.toISOString(),
+        title: e.name,
+        detail: `Experiment ${e.status}: ${e.hypothesis}`,
+      });
+    }
+    for (const r of reviews) {
+      events.push({
+        kind: "OUTCOME_REVIEW",
+        id: r.id,
+        at: r.createdAt.toISOString(),
+        title: `Outcome review — ${r.verdict ?? "INCONCLUSIVE"}`,
+        detail: `Delta ${r.deltaPct ?? "—"}%.`,
+      });
+    }
+    for (const l of learnings) {
+      events.push({
+        kind: "LEARNING",
+        id: l.id,
+        at: l.createdAt.toISOString(),
+        title: l.title,
+        detail: "Approved product learning.",
+      });
+    }
+    if (metrics.length) {
+      const latest = await prisma.metricMeasurement.findMany({
+        where: { metricId: { in: metrics.map((m) => m.id) } },
+        select: { metricId: true, periodStart: true, value: true },
+        orderBy: { periodStart: "desc" },
+        take: 500,
+      });
+      const seen = new Set<string>();
+      for (const row of latest) {
+        if (seen.has(row.metricId)) continue;
+        seen.add(row.metricId);
+        const metric = metrics.find((m) => m.id === row.metricId);
+        events.push({
+          kind: "METRIC_OBSERVATION",
+          id: row.metricId,
+          at: row.periodStart.toISOString(),
+          title: metric?.title ?? "Metric",
+          detail: `Latest observed value ${row.value}.`,
+        });
+      }
+    }
+    events.sort((a, b) => b.at.localeCompare(a.at));
+    return events.slice(0, 200);
   }
 
   /** 3.14.9/3.14.11: run a saved QUERY or FUNNEL analysis (RETENTION lands in 3.14.12). */

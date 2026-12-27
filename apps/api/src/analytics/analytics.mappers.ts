@@ -18,6 +18,8 @@ import type {
   LearningDto,
   AlertRuleDto,
   AlertEventDto,
+  AnalyticsBookmarkDto,
+  NotebookEntryDto,
   AlertOperator,
   DataSourceStatus,
 } from "@onesource/shared";
@@ -57,6 +59,7 @@ interface MetricPayloadShape {
   sourceKind?: string;
   dependsOnMetricIds?: string[];
   definitionVersion?: number;
+  ownerId?: string | null;
 }
 
 export function parseMetricPayload(payloadJson: string): MetricPayloadShape {
@@ -122,6 +125,7 @@ export function toMetricDto(row: MetricEntityRow): MetricDto {
     baseline: typeof p.baseline === "number" ? p.baseline : null,
     target: typeof p.target === "number" ? p.target : null,
     dependsOnMetricIds: Array.isArray(p.dependsOnMetricIds) ? p.dependsOnMetricIds : [],
+    ownerId: p.ownerId ?? null,
     definitionVersion: typeof p.definitionVersion === "number" ? p.definitionVersion : 1,
     version: row.version,
     createdAt: row.createdAt.toISOString(),
@@ -675,5 +679,51 @@ export function toAlertEventDto(row: AlertEventRow): AlertEventDto {
     acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
     acknowledgedById: row.acknowledgedById,
     triggeredAt: row.triggeredAt.toISOString(),
+  };
+}
+
+export interface BookmarkRow {
+  id: string;
+  projectId: string;
+  userId: string;
+  targetType: string;
+  targetId: string;
+  createdAt: Date;
+}
+
+export interface NotebookEntryRow {
+  id: string;
+  projectId: string;
+  userId: string;
+  question: string;
+  metricId: string | null;
+  analysisId: string | null;
+  resultSummary: string;
+  interpretation: string | null;
+  createdAt: Date;
+}
+
+export function toBookmarkDto(row: BookmarkRow): AnalyticsBookmarkDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    userId: row.userId,
+    targetType: row.targetType as AnalyticsBookmarkDto["targetType"],
+    targetId: row.targetId,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function toNotebookEntryDto(row: NotebookEntryRow): NotebookEntryDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    userId: row.userId,
+    question: row.question,
+    metricId: row.metricId,
+    analysisId: row.analysisId,
+    resultSummary: row.resultSummary,
+    interpretation: row.interpretation,
+    createdAt: row.createdAt.toISOString(),
   };
 }

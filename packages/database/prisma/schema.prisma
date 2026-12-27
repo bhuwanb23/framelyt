@@ -2967,3 +2967,34 @@ model AnalyticsAlertEvent {
   @@index([dedupKey])
   @@map("analytics_alert_events")
 }
+
+// Stage 3.14.22: per-user bookmarks over analyses/dashboards/metrics.
+model AnalyticsBookmark {
+  id         String   @id @default(cuid())
+  projectId  String
+  userId     String
+  targetType String // ANALYSIS | DASHBOARD | METRIC
+  targetId   String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, targetType, targetId])
+  @@index([projectId, userId])
+  @@map("analytics_bookmarks")
+}
+
+// Stage 3.14.22: Analysis Notebook — persisted sequence of
+// question → query (metric/analysis) → result summary → interpretation.
+model AnalyticsNotebookEntry {
+  id             String   @id @default(cuid())
+  projectId      String
+  userId         String
+  question       String
+  metricId       String?
+  analysisId     String?
+  resultSummary  String
+  interpretation String?
+  createdAt      DateTime @default(now())
+
+  @@index([projectId, createdAt])
+  @@map("analytics_notebook_entries")
+}

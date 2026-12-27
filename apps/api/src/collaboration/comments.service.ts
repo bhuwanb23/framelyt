@@ -203,6 +203,25 @@ export class CommentsService {
       });
       return p ? { workspaceId: p.workspaceId, projectId: p.id } : null;
     }
+    // Stage 3.14.22: analytics analyses/dashboards resolve via project.
+    if (targetType === "ANALYSIS" || targetType === "DASHBOARD") {
+      const row =
+        targetType === "ANALYSIS"
+          ? await prisma.analyticsAnalysis.findUnique({
+              where: { id: targetId },
+              select: { projectId: true },
+            })
+          : await prisma.analyticsDashboard.findUnique({
+              where: { id: targetId },
+              select: { projectId: true },
+            });
+      if (!row) return null;
+      const p = await prisma.project.findUnique({
+        where: { id: row.projectId },
+        select: { workspaceId: true },
+      });
+      return p ? { workspaceId: p.workspaceId, projectId: row.projectId } : null;
+    }
     // Artifact family: DOCUMENT / DOCUMENT_BLOCK / CANVAS_ELEMENT /
     // RESEARCH_FINDING / PRESENTATION / ANALYTICS_REPORT / ARTIFACT —
     // targetId is the artifact id (anchors carry block/element ids).

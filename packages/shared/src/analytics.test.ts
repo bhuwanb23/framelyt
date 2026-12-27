@@ -142,6 +142,7 @@ describe("DTO schemas", () => {
       baseline: null,
       target: null,
       dependsOnMetricIds: [],
+      ownerId: null,
       definitionVersion: 1,
       version: 1,
       createdAt: "2026-01-01T00:00:00.000Z",
@@ -1514,5 +1515,44 @@ describe("analytics report contracts (3.14.21)", () => {
         status: "DRAFT",
       }).status,
     ).toBe("DRAFT");
+  });
+});
+
+describe("collaboration contracts (3.14.22)", () => {
+  it("bookmark + notebook inputs parse and reject unknown keys", async () => {
+    const {
+      createAnalyticsBookmarkInputSchema,
+      createNotebookEntryInputSchema,
+      outcomeTimelineEventDtoSchema,
+    } = await import("./analytics.js");
+    expect(
+      createAnalyticsBookmarkInputSchema.parse({ targetType: "ANALYSIS", targetId: "a1" })
+        .targetType,
+    ).toBe("ANALYSIS");
+    expect(
+      createAnalyticsBookmarkInputSchema.safeParse({
+        targetType: "ANALYSIS",
+        targetId: "a1",
+        pinned: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      createNotebookEntryInputSchema.parse({ question: "Why did activation rise?" }).question,
+    ).toContain("activation");
+    expect(
+      outcomeTimelineEventDtoSchema.parse({
+        kind: "DECISION",
+        id: "d1",
+        at: "2026-01-01T00:00:00.000Z",
+        title: "Simplify onboarding",
+        detail: "Decision recorded.",
+      }).kind,
+    ).toBe("DECISION");
+  });
+
+  it("comment target types include analytics ANALYSIS/DASHBOARD", async () => {
+    const { commentTargetTypeSchema } = await import("./collaboration.js");
+    expect(commentTargetTypeSchema.options).toContain("ANALYSIS");
+    expect(commentTargetTypeSchema.options).toContain("DASHBOARD");
   });
 });

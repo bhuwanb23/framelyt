@@ -446,6 +446,7 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.14.19 | Product Analytics Learning Engine: structured learning records (hypothesis/expected/observed/interpretation/limitations/confidence/reviewer/review date), DRAFT→ACTIVE approval lifecycle with link validation, due-review listing, learnings panel | Completed | Shared units 75/75; typecheck 21/21; E2E `analytics-learnings.spec.ts` green; doc 228 |
 | 3.14.20 | Product Analytics Monitoring & Alerts: 8 deterministic operators (threshold/pct-change/moving-average/missing/stale), on-demand evaluation with dedupe keys + cooldown suppression, alert event history + acknowledgement lifecycle, alerts panel | Completed | Shared units 80/80; typecheck 21/21; E2E `analytics-alerts.spec.ts` green; doc 229 |
+| 3.14.21 | Product Analytics Cross-Studio Reports: explicit-action DRAFT artifacts (outcome/experiment documents, executive presentation, investigation task, research draft) created via owning studio services with embedded lineage; never auto-approved/sent/decision-mutating | Completed | Shared units 81/81; typecheck 21/21; E2E `analytics-reports.spec.ts` green; doc 230 |
 
 ## Blockers / unknowns
 

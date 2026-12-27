@@ -67,6 +67,7 @@ export const createMetricInputSchema = z
     baseline: z.number().finite().optional(),
     target: z.number().finite().optional(),
     dependsOnMetricIds: z.array(idSchema).max(20).optional(),
+    ownerId: idSchema.nullable().optional(),
   })
   .strict();
 export type CreateMetricInput = z.infer<typeof createMetricInputSchema>;
@@ -90,6 +91,7 @@ export const updateMetricInputSchema = z
     baseline: z.number().finite().nullable().optional(),
     target: z.number().finite().nullable().optional(),
     dependsOnMetricIds: z.array(idSchema).max(20).optional(),
+    ownerId: idSchema.nullable().optional(),
   })
   .strict();
 export type UpdateMetricInput = z.infer<typeof updateMetricInputSchema>;
@@ -115,6 +117,7 @@ export const metricDtoSchema = z
     baseline: z.number().finite().nullable(),
     target: z.number().finite().nullable(),
     dependsOnMetricIds: z.array(idSchema),
+    ownerId: idSchema.nullable(),
     definitionVersion: z.number().int().min(1),
     version: z.number().int().min(1),
     createdAt: timestampSchema,
@@ -3537,6 +3540,119 @@ export const analyticsReportArtifactDtoSchema = z
   })
   .strict();
 export type AnalyticsReportArtifactDto = z.infer<typeof analyticsReportArtifactDtoSchema>;
+
+/**
+ * 3.14.22 collaboration & advanced UX: bookmarks, analysis
+ * notebook entries, metric inspector, chart explanation, and
+ * the product outcome timeline. Comments and review requests
+ * reuse the Stage 3.15 collaboration services with additive
+ * ANALYSIS/DASHBOARD target types.
+ */
+export const analyticsBookmarkTargetTypeSchema = z.enum(["ANALYSIS", "DASHBOARD", "METRIC"]);
+export type AnalyticsBookmarkTargetType = z.infer<typeof analyticsBookmarkTargetTypeSchema>;
+
+export const createAnalyticsBookmarkInputSchema = z
+  .object({
+    targetType: analyticsBookmarkTargetTypeSchema,
+    targetId: idSchema,
+  })
+  .strict();
+export type CreateAnalyticsBookmarkInput = z.infer<typeof createAnalyticsBookmarkInputSchema>;
+
+export const analyticsBookmarkDtoSchema = z
+  .object({
+    id: idSchema,
+    projectId: idSchema,
+    userId: idSchema,
+    targetType: analyticsBookmarkTargetTypeSchema,
+    targetId: idSchema,
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type AnalyticsBookmarkDto = z.infer<typeof analyticsBookmarkDtoSchema>;
+
+export const createNotebookEntryInputSchema = z
+  .object({
+    question: longText,
+    metricId: idSchema.optional(),
+    analysisId: idSchema.optional(),
+    interpretation: longText.optional(),
+  })
+  .strict();
+export type CreateNotebookEntryInput = z.infer<typeof createNotebookEntryInputSchema>;
+
+export const notebookEntryDtoSchema = z
+  .object({
+    id: idSchema,
+    projectId: idSchema,
+    userId: idSchema,
+    question: longText,
+    metricId: idSchema.nullable(),
+    analysisId: idSchema.nullable(),
+    resultSummary: longText,
+    interpretation: longText.nullable(),
+    createdAt: timestampSchema,
+  })
+  .strict();
+export type NotebookEntryDto = z.infer<typeof notebookEntryDtoSchema>;
+
+export const metricInspectorDtoSchema = z
+  .object({
+    metric: metricDtoSchema,
+    quality: metricQualityReportSchema,
+    versions: z.array(metricVersionDtoSchema),
+    calculation: z
+      .object({
+        aggregation: metricAggregationSchema.nullable(),
+        timeGrain: metricTimeGrainSchema,
+        missingDataBehavior: metricMissingDataSchema,
+        numeratorDefinition: longText.nullable(),
+        denominatorDefinition: longText.nullable(),
+        populationDefinition: longText.nullable(),
+      })
+      .strict(),
+    goals: z
+      .object({
+        baseline: z.number().finite().nullable(),
+        target: z.number().finite().nullable(),
+        unit: shortText(64).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type MetricInspectorDto = z.infer<typeof metricInspectorDtoSchema>;
+
+export const explainChartResultSchema = z
+  .object({
+    metricId: idSchema,
+    explanation: longText,
+    evidence: z.array(analyticsEvidenceItemSchema),
+    limitations: z.array(shortText(500)).max(20),
+    provider: shortText(100),
+  })
+  .strict();
+export type ExplainChartResult = z.infer<typeof explainChartResultSchema>;
+
+export const outcomeTimelineEventKindSchema = z.enum([
+  "DECISION",
+  "MILESTONE",
+  "EXPERIMENT",
+  "OUTCOME_REVIEW",
+  "METRIC_OBSERVATION",
+  "LEARNING",
+]);
+export type OutcomeTimelineEventKind = z.infer<typeof outcomeTimelineEventKindSchema>;
+
+export const outcomeTimelineEventDtoSchema = z
+  .object({
+    kind: outcomeTimelineEventKindSchema,
+    id: idSchema,
+    at: timestampSchema,
+    title: shortText(500),
+    detail: longText,
+  })
+  .strict();
+export type OutcomeTimelineEventDto = z.infer<typeof outcomeTimelineEventDtoSchema>;
 
 export interface MetricQueryTarget {
   aggregation: MetricAggregation;

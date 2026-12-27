@@ -222,6 +222,8 @@ export const metricPayloadSchema = z
     sourceKind: metricSourceKindSchema.optional(),
     dependsOnMetricIds: z.array(idSchema).max(20).optional(),
     definitionVersion: z.number().int().min(1).optional(),
+    // Stage 3.14.22: metric ownership (additive).
+    ownerId: idSchema.nullable().optional(),
   })
   .strict();
 export const assumptionPayloadSchema = z
