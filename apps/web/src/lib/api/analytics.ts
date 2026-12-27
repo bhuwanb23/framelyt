@@ -20,6 +20,13 @@ import type {
   ExperimentResultDto,
   TransitionExperimentInput,
   CreateExperimentResultInput,
+  EvaluateExperimentInput,
+  ExperimentEvaluation,
+  ExecuteAnalyticsToolInput,
+  AnalyticsAgentAskInput,
+  AnalyticsAgentAnswer,
+  CreateOutcomeReviewInput,
+  OutcomeReviewDto,
   UpdateDashboardInput,
   CreateMetricInput,
   DataImportDto,
@@ -196,6 +203,8 @@ export function runAnalysis(
   | RetentionResult
   | FeatureAdoptionResult
   | SegmentComparisonResult
+  | ExperimentEvaluation
+  | OutcomeReviewDto
 > {
   return apiFetch<
     | MetricQueryResult
@@ -203,6 +212,8 @@ export function runAnalysis(
     | RetentionResult
     | FeatureAdoptionResult
     | SegmentComparisonResult
+    | ExperimentEvaluation
+    | OutcomeReviewDto
   >(`/projects/${projectId}/analytics/analyses/${analysisId}/run`, { method: "POST" });
 }
 
@@ -276,6 +287,42 @@ export function listExperimentResults(
   return apiFetch<ExperimentResultDto[]>(
     `/projects/${projectId}/analytics/experiments/${experimentId}/results`,
   );
+}
+
+export function evaluateExperiment(
+  projectId: string,
+  experimentId: string,
+  input: EvaluateExperimentInput,
+): Promise<ExperimentEvaluation> {
+  return apiFetch<ExperimentEvaluation>(
+    `/projects/${projectId}/analytics/experiments/${experimentId}/evaluate`,
+    json(input),
+  );
+}
+
+export function executeAnalyticsTool(
+  projectId: string,
+  input: ExecuteAnalyticsToolInput,
+): Promise<unknown> {
+  return apiFetch<unknown>(`/projects/${projectId}/analytics/agent/tools/execute`, json(input));
+}
+
+export function askAnalyticsAgent(
+  projectId: string,
+  input: AnalyticsAgentAskInput,
+): Promise<AnalyticsAgentAnswer> {
+  return apiFetch<AnalyticsAgentAnswer>(`/projects/${projectId}/analytics/agent/ask`, json(input));
+}
+
+export function createOutcomeReview(
+  projectId: string,
+  input: CreateOutcomeReviewInput,
+): Promise<OutcomeReviewDto> {
+  return apiFetch<OutcomeReviewDto>(`/projects/${projectId}/analytics/outcomes`, json(input));
+}
+
+export function listOutcomeReviews(projectId: string): Promise<OutcomeReviewDto[]> {
+  return apiFetch<OutcomeReviewDto[]>(`/projects/${projectId}/analytics/outcomes`);
 }
 
 export function runAdoption(

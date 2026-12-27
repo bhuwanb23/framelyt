@@ -1116,3 +1116,252 @@ describe("experiments (3.14.15)", () => {
     ).toBeNull();
   });
 });
+
+describe("statistics core (3.14.16)", () => {
+  it("blueprint example: 20% vs 23% at n=1000 is inconclusive, not a win", async () => {
+    const { evaluateProportionExperiment } = await import("./analytics.js");
+    const ev = evaluateProportionExperiment({
+      control: { successes: 200, n: 1000 },
+      treatment: { successes: 230, n: 1000 },
+      controlVariantKey: "control",
+      treatmentVariantKey: "treatment",
+    });
+    expect(ev.controlRate).toBe(0.2);
+    expect(ev.treatmentRate).toBe(0.23);
+    expect(ev.absDifference).toBeCloseTo(0.03, 6);
+    expect(ev.relativeLift).toBeCloseTo(0.15, 6);
+    // 95% CI must straddle zero: percentages alone prove nothing.
+    expect(ev.ciLower).toBeLessThan(0);
+    expect(ev.ciUpper).toBeGreaterThan(0);
+    expect(ev.verdict).toBe("INCONCLUSIVE");
+    expect(ev.pValue).toBeGreaterThan(0.09);
+    expect(ev.pValue).toBeLessThan(0.12);
+    expect(ev.effectSizeH).toBeGreaterThan(0.06);
+    expect(ev.effectSizeH).toBeLessThan(0.09);
+  });
+
+  it("clear effect: 20% vs 30% at n=1000 is POSITIVE and significant", async () => {
+    const { evaluateProportionExperiment } = await import("./analytics.js");
+    const ev = evaluateProportionExperiment({
+      control: { successes: 200, n: 1000 },
+      treatment: { successes: 300, n: 1000 },
+      controlVariantKey: "control",
+      treatmentVariantKey: "treatment",
+      minimumPracticalEffectAbs: 0.05,
+    });
+    expect(ev.verdict).toBe("POSITIVE");
+    expect(ev.statisticallySignificant).toBe(true);
+    expect(ev.pValue).toBeLessThan(0.001);
+    expect(ev.practicallyImportant).toBe(true);
+    expect(ev.ciLower).toBeGreaterThan(0.05);
+  });
+
+  it("significant but below practical threshold warns", async () => {
+    const { evaluateProportionExperiment } = await import("./analytics.js");
+    const ev = evaluateProportionExperiment({
+      control: { successes: 2000, n: 10000 },
+      treatment: { successes: 2150, n: 10000 },
+      controlVariantKey: "control",
+      treatmentVariantKey: "treatment",
+      minimumPracticalEffectAbs: 0.05,
+    });
+    expect(ev.verdict).toBe("POSITIVE");
+    expect(ev.practicallyImportant).toBe(false);
+    expect(ev.warnings.some((w) => w.includes("practical importance"))).toBe(true);
+  });
+
+  it("small samples and repeated looks produce warnings", async () => {
+    const { evaluateProportionExperiment } = await import("./analytics.js");
+    const ev = evaluateProportionExperiment({
+      control: { successes: 4, n: 20 },
+      treatment: { successes: 9, n: 20 },
+      controlVariantKey: "control",
+      treatmentVariantKey: "treatment",
+      priorLooks: 3,
+      randomizationConfirmed: false,
+    });
+    expect(ev.warnings.some((w) => w.includes("Small sample"))).toBe(true);
+    expect(ev.warnings.some((w) => w.includes("Repeated significance testing"))).toBe(true);
+    expect(ev.warnings.some((w) => w.includes("Randomization is not confirmed"))).toBe(true);
+  });
+
+  it("Welch means: known fixture t and p ranges", async () => {
+    const { differenceInMeans } = await import("./analytics.js");
+    const r = differenceInMeans({ mean1: 10, sd1: 2, n1: 20, mean2: 12, sd2: 2, n2: 20 });
+    expect(r.diff).toBe(2);
+    expect(r.tStatistic).toBeCloseTo(3.1623, 3);
+    expect(r.pValue).toBeGreaterThan(0.002);
+    expect(r.pValue).toBeLessThan(0.005);
+    expect(r.cohensD).toBeCloseTo(1, 6);
+    expect(r.ciLower).toBeGreaterThan(0);
+  });
+
+  it("bootstrap CI is seeded-deterministic and straddles zero for 20/23", async () => {
+    const { bootstrapProportionDifferenceCi } = await import("./analytics.js");
+    const input = {
+      controlSuccesses: 200,
+      controlN: 1000,
+      treatmentSuccesses: 230,
+      treatmentN: 1000,
+      seed: 7,
+    };
+    const a = bootstrapProportionDifferenceCi(input);
+    const b = bootstrapProportionDifferenceCi(input);
+    expect(a).toEqual(b);
+    expect(a.lower).toBeLessThan(0);
+    expect(a.upper).toBeGreaterThan(0);
+  });
+
+  it("power at the planned n is ~0.80; Wilson interval sane", async () => {
+    const { powerForProportions, wilsonProportionCi, normalQuantile } =
+      await import("./analytics.js");
+    const power = powerForProportions({
+      baselineRate: 0.2,
+      treatmentRate: 0.23,
+      nPerGroup: 2940,
+    });
+    expect(power!).toBeGreaterThan(0.79);
+    expect(power!).toBeLessThan(0.82);
+    const ci = wilsonProportionCi(200, 1000, normalQuantile(0.975));
+    expect(ci.lower).toBeGreaterThan(0.17);
+    expect(ci.lower).toBeLessThan(0.19);
+    expect(ci.upper).toBeGreaterThan(0.21);
+    expect(ci.upper).toBeLessThan(0.24);
+  });
+});
+
+describe("agent grounding helpers (3.14.17)", () => {
+  it("extracts numbers but ignores ISO dates", async () => {
+    const { extractAnswerNumbers } = await import("./analytics.js");
+    expect(extractAnswerNumbers("On 2026-01-05 value was 42.5 (66.7%).")).toEqual([42.5, 66.7]);
+    expect(extractAnswerNumbers("no numbers here")).toEqual([]);
+  });
+
+  it("grounding tolerates display rounding, rejects invented numbers", async () => {
+    const { answerNumbersGrounded } = await import("./analytics.js");
+    expect(answerNumbersGrounded("Adoption was 66.7%", [0.6667, 66.6666667])).toBe(true);
+    expect(answerNumbersGrounded("Conversion rose 42%", [0.2, 0.23, 3])).toBe(false);
+    expect(answerNumbersGrounded("No numeric claims.", [])).toBe(true);
+  });
+
+  it("causal claims are detected; correlational phrasing is not", async () => {
+    const { containsCausalClaim } = await import("./analytics.js");
+    expect(containsCausalClaim("The release caused the increase.")).toBe(true);
+    expect(containsCausalClaim("Due to the redesign, activation rose.")).toBe(true);
+    expect(containsCausalClaim("Activation rose in the same period as the release.")).toBe(false);
+    expect(containsCausalClaim("The change coincided with higher activation.")).toBe(false);
+  });
+
+  it("tool-name enum matches the blueprint surface", async () => {
+    const { analyticsToolNameSchema, executeAnalyticsToolInputSchema } =
+      await import("./analytics.js");
+    expect(analyticsToolNameSchema.options).toHaveLength(11);
+    expect(
+      executeAnalyticsToolInputSchema.safeParse({ tool: "analytics.query_metric", arguments: {} })
+        .success,
+    ).toBe(true);
+    expect(
+      executeAnalyticsToolInputSchema.safeParse({ tool: "analytics.drop_table", arguments: {} })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("outcome classifier (3.14.18)", () => {
+  it("pending when no current data; not measurable without baseline or target", async () => {
+    const { classifyOutcome } = await import("./analytics.js");
+    expect(
+      classifyOutcome({
+        baselineValue: 10,
+        currentValue: null,
+        hasCurrentData: false,
+        desiredDirection: "INCREASE",
+      }),
+    ).toBe("MEASUREMENT_PENDING");
+    expect(
+      classifyOutcome({
+        baselineValue: null,
+        currentValue: 5,
+        hasCurrentData: true,
+        desiredDirection: "INCREASE",
+      }),
+    ).toBe("NOT_MEASURABLE");
+  });
+
+  it("explicit target wins; opposite baseline movement is MIXED", async () => {
+    const { classifyOutcome } = await import("./analytics.js");
+    expect(
+      classifyOutcome({
+        baselineValue: 10,
+        currentValue: 20,
+        hasCurrentData: true,
+        desiredDirection: "INCREASE",
+        targetValue: 15,
+      }),
+    ).toBe("TARGET_ACHIEVED");
+    expect(
+      classifyOutcome({
+        baselineValue: 10,
+        currentValue: 12,
+        hasCurrentData: true,
+        desiredDirection: "INCREASE",
+        targetValue: 15,
+      }),
+    ).toBe("TARGET_NOT_ACHIEVED");
+    expect(
+      classifyOutcome({
+        baselineValue: 20,
+        currentValue: 16,
+        hasCurrentData: true,
+        desiredDirection: "DECREASE",
+        targetValue: 18,
+      }),
+    ).toBe("TARGET_ACHIEVED");
+    expect(
+      classifyOutcome({
+        baselineValue: 20,
+        currentValue: 16,
+        hasCurrentData: true,
+        desiredDirection: "DECREASE",
+        targetValue: 10,
+      }),
+    ).toBe("TARGET_NOT_ACHIEVED");
+  });
+
+  it("baseline-only movement maps to SUCCEEDED/FAILED/INCONCLUSIVE by direction", async () => {
+    const { classifyOutcome } = await import("./analytics.js");
+    expect(
+      classifyOutcome({
+        baselineValue: 10,
+        currentValue: 12,
+        hasCurrentData: true,
+        desiredDirection: "INCREASE",
+      }),
+    ).toBe("SUCCEEDED");
+    expect(
+      classifyOutcome({
+        baselineValue: 10,
+        currentValue: 9,
+        hasCurrentData: true,
+        desiredDirection: "INCREASE",
+      }),
+    ).toBe("FAILED");
+    expect(
+      classifyOutcome({
+        baselineValue: 10,
+        currentValue: 10,
+        hasCurrentData: true,
+        desiredDirection: "DECREASE",
+      }),
+    ).toBe("INCONCLUSIVE");
+    expect(
+      classifyOutcome({
+        baselineValue: 100,
+        currentValue: 90,
+        hasCurrentData: true,
+        desiredDirection: "INCREASE",
+        targetDeltaPct: 5,
+      }),
+    ).toBe("TARGET_NOT_ACHIEVED");
+  });
+});

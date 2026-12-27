@@ -6,11 +6,13 @@ import {
   type AnalyticsExperimentStatus,
   type ExperimentDto,
   type ExperimentResultDto,
+  type ExperimentEvaluation,
   type MetricDto,
 } from "@onesource/shared";
 import {
   createExperiment,
   createExperimentResult,
+  evaluateExperiment,
   listExperimentResults,
   listExperiments,
   transitionExperiment,
@@ -47,6 +49,7 @@ export function ExperimentsPanel({ projectId, metric }: Props): JSX.Element {
   const [resultSample, setResultSample] = useState("100");
   const [resultNumerator, setResultNumerator] = useState("20");
   const [resultValue, setResultValue] = useState("0.2");
+  const [evaluation, setEvaluation] = useState<ExperimentEvaluation | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -137,6 +140,21 @@ export function ExperimentsPanel({ projectId, metric }: Props): JSX.Element {
       setResults(await listExperimentResults(projectId, selectedId));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Record result failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEvaluate(): Promise<void> {
+    if (!selectedId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const outcome = await evaluateExperiment(projectId, selectedId, {});
+      setEvaluation(outcome);
+      setResults(await listExperimentResults(projectId, selectedId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Evaluation failed.");
     } finally {
       setBusy(false);
     }
@@ -289,6 +307,27 @@ export function ExperimentsPanel({ projectId, metric }: Props): JSX.Element {
           >
             Record result
           </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleEvaluate()}
+            className={btnClass}
+          >
+            Evaluate treatment vs control
+          </button>
+          {evaluation ? (
+            <div aria-label="Experiment evaluation" className="flex flex-col gap-1 text-sm">
+              <p>
+                Verdict: {evaluation.verdict} · difference {evaluation.absDifference} (95% CI{" "}
+                {evaluation.ciLower}…{evaluation.ciUpper}) · p={evaluation.pValue}
+              </p>
+              {evaluation.warnings.map((w) => (
+                <p key={w} className="text-xs" style={{ color: "var(--muted)" }}>
+                  {w}
+                </p>
+              ))}
+            </div>
+          ) : null}
           {results.length ? (
             <ul aria-label="Experiment results" className="text-sm">
               {results.map((r) => (

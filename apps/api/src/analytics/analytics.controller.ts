@@ -23,6 +23,10 @@ import {
   createAnalyticsExperimentInputSchema,
   transitionExperimentInputSchema,
   createExperimentResultInputSchema,
+  evaluateExperimentInputSchema,
+  executeAnalyticsToolInputSchema,
+  analyticsAgentAskInputSchema,
+  createOutcomeReviewInputSchema,
   updateDashboardInputSchema,
   createMetricInputSchema,
   importMeasurementsInputSchema,
@@ -54,6 +58,13 @@ import {
   type ExperimentResultDto,
   type TransitionExperimentInput,
   type CreateExperimentResultInput,
+  type EvaluateExperimentInput,
+  type ExperimentEvaluation,
+  type ExecuteAnalyticsToolInput,
+  type AnalyticsAgentAskInput,
+  type AnalyticsAgentAnswer,
+  type CreateOutcomeReviewInput,
+  type OutcomeReviewDto,
   type UpdateDashboardInput,
   type CreateMetricInput,
   type DataImportDto,
@@ -299,8 +310,29 @@ export class AnalyticsController {
     | RetentionResult
     | FeatureAdoptionResult
     | SegmentComparisonResult
+    | ExperimentEvaluation
+    | OutcomeReviewDto
   > {
     return this.analytics.runAnalysis(req.user?.id ?? "", projectId, analysisId);
+  }
+
+  @Post("projects/:id/analytics/outcomes")
+  @ApiOperation({ summary: "Create a decision-to-outcome review (3.14.18)" })
+  createOutcomeReview(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createOutcomeReviewInputSchema)) body: CreateOutcomeReviewInput,
+  ): Promise<OutcomeReviewDto> {
+    return this.analytics.createOutcomeReview(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/outcomes")
+  @ApiOperation({ summary: "List outcome reviews (3.14.18)" })
+  listOutcomeReviews(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<OutcomeReviewDto[]> {
+    return this.analytics.listOutcomeReviews(req.user?.id ?? "", projectId);
   }
 
   @Post("projects/:id/metrics/:metricId/segments/compare")
@@ -392,6 +424,37 @@ export class AnalyticsController {
     @Param("experimentId") experimentId: string,
   ): Promise<ExperimentResultDto[]> {
     return this.analytics.listExperimentResults(req.user?.id ?? "", projectId, experimentId);
+  }
+
+  @Post("projects/:id/analytics/experiments/:experimentId/evaluate")
+  @ApiOperation({ summary: "Evaluate experiment proportions with uncertainty (3.14.16)" })
+  evaluateExperiment(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("experimentId") experimentId: string,
+    @Body(new ZodValidationPipe(evaluateExperimentInputSchema)) body: EvaluateExperimentInput,
+  ): Promise<ExperimentEvaluation> {
+    return this.analytics.evaluateExperiment(req.user?.id ?? "", projectId, experimentId, body);
+  }
+
+  @Post("projects/:id/analytics/agent/tools/execute")
+  @ApiOperation({ summary: "Execute one analytics agent tool (3.14.17)" })
+  executeAnalyticsTool(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(executeAnalyticsToolInputSchema)) body: ExecuteAnalyticsToolInput,
+  ): Promise<unknown> {
+    return this.analytics.executeAnalyticsTool(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/analytics/agent/ask")
+  @ApiOperation({ summary: "Ask the AI analytics agent (evidence-grounded) (3.14.17)" })
+  askAnalyticsAgent(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(analyticsAgentAskInputSchema)) body: AnalyticsAgentAskInput,
+  ): Promise<AnalyticsAgentAnswer> {
+    return this.analytics.askAnalyticsAgent(req.user?.id ?? "", projectId, body);
   }
 
   @Post("projects/:id/metrics/:metricId/adoption")

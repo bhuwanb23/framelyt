@@ -4,7 +4,9 @@ import {
   BadRequestException,
   ConflictException,
   HttpException,
+  Inject,
   Injectable,
+  Optional,
   NotFoundException,
   PayloadTooLargeException,
 } from "@nestjs/common";
@@ -23,6 +25,12 @@ import {
   validateFeatureAdoptionAnalysisSpec,
   validateSegmentComparisonAnalysisSpec,
   canTransitionExperiment,
+  evaluateProportionExperiment,
+  validateEvaluateExperimentAnalysisSpec,
+  answerNumbersGrounded,
+  containsCausalClaim,
+  classifyOutcome,
+  validateOutcomeAnalysisSpec,
   validateMetricQuerySpec,
   calculateMetricValue,
   evaluateMetricDataQuality,
@@ -57,6 +65,14 @@ import {
   type ExperimentResultDto,
   type TransitionExperimentInput,
   type CreateExperimentResultInput,
+  type EvaluateExperimentInput,
+  type ExperimentEvaluation,
+  type AnalyticsAgentAnswer,
+  type AnalyticsAgentAskInput,
+  type AnalyticsEvidenceItem,
+  type ExecuteAnalyticsToolInput,
+  type CreateOutcomeReviewInput,
+  type OutcomeReviewDto,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -83,6 +99,7 @@ import {
   type UpdateMetricInput,
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
+import { AiGatewayService } from "../ai/ai.service.js";
 import {
   ConnectorHttpError,
   ConnectorNotConfiguredError,
@@ -101,6 +118,7 @@ import {
   toSegmentDto,
   toExperimentDto,
   toExperimentResultDto,
+  toOutcomeReviewDto,
   type AnalysisRow,
   type DashboardRow,
   type DataImportRow,
@@ -111,6 +129,7 @@ import {
   type SegmentRow,
   type ExperimentRow,
   type ExperimentResultRow,
+  type OutcomeReviewRow,
 } from "./analytics.mappers.js";
 
 /**
@@ -172,7 +191,10 @@ export function defaultPeriodEnd(start: Date, grain: MetricTimeGrain): Date {
 
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly authz: AuthorizationService) {}
+  constructor(
+    private readonly authz: AuthorizationService,
+    @Optional() @Inject(AiGatewayService) private readonly ai?: AiGatewayService,
+  ) {}
 
   private async writeAudit(
     actorId: string,
@@ -1119,6 +1141,43 @@ export class AnalyticsService {
         }
       }
     }
+    if (input.kind === "EXPERIMENT") {
+      const validatedEval = validateEvaluateExperimentAnalysisSpec(input.spec);
+      if (!validatedEval.success) {
+        throw new BadRequestException(
+          `Invalid experiment evaluation spec: ${validatedEval.issues.join("; ")}`,
+        );
+      }
+      const experiment = await prisma.analyticsExperiment.findFirst({
+        where: { id: validatedEval.data.experimentId, projectId },
+        select: { id: true },
+      });
+      if (!experiment) {
+        throw new BadRequestException("Evaluation spec references an unknown experiment.");
+      }
+    }
+    if (input.kind === "OUTCOME") {
+      const validatedOutcome = validateOutcomeAnalysisSpec(input.spec);
+      if (!validatedOutcome.success) {
+        throw new BadRequestException(
+          `Invalid outcome spec: ${validatedOutcome.issues.join("; ")}`,
+        );
+      }
+      const decision = await prisma.productEntity.findFirst({
+        where: { id: validatedOutcome.data.decisionEntityId, projectId, type: "DECISION" },
+        select: { id: true },
+      });
+      if (!decision) {
+        throw new BadRequestException("Outcome spec references an unknown decision.");
+      }
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: validatedOutcome.data.metricId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) {
+        throw new BadRequestException("Outcome spec references an unknown metric.");
+      }
+    }
     const row = await prisma.analyticsAnalysis.create({
       data: {
         projectId,
@@ -1548,6 +1607,608 @@ export class AnalyticsService {
     return (rows as unknown as ExperimentResultRow[]).map(toExperimentResultDto);
   }
 
+  /** 3.14.16: compute a proportions evaluation from the latest
+   * recorded result per variant (counts, never percentages). */
+  private async computeExperimentEvaluation(
+    projectId: string,
+    experimentId: string,
+    input: EvaluateExperimentInput,
+  ): Promise<{ evaluation: ExperimentEvaluation; treatment: ExperimentResultDto }> {
+    const experiment = toExperimentDto(await this.loadExperimentRow(projectId, experimentId));
+    const rows = await prisma.analyticsExperimentResult.findMany({
+      where: { experimentId },
+      orderBy: { computedAt: "asc" },
+    });
+    const results = (rows as unknown as ExperimentResultRow[]).map(toExperimentResultDto);
+    const latestByVariant = new Map<string, ExperimentResultDto>();
+    for (const r of results) latestByVariant.set(r.variantKey, r);
+
+    const controlKey =
+      experiment.controlKey ??
+      experiment.variants.find((v) => v.key !== input.treatmentVariantKey)?.key;
+    const treatmentKey =
+      input.treatmentVariantKey ?? experiment.variants.find((v) => v.key !== controlKey)?.key;
+    if (!controlKey || !treatmentKey || controlKey === treatmentKey) {
+      throw new BadRequestException("Experiment needs distinct control and treatment variants.");
+    }
+    const controlResult = latestByVariant.get(controlKey);
+    const treatmentResult = latestByVariant.get(treatmentKey);
+    if (!controlResult || !treatmentResult) {
+      throw new BadRequestException(
+        "Evaluation needs recorded results for both the control and treatment variants.",
+      );
+    }
+    const countsOf = (r: ExperimentResultDto): { successes: number; n: number } => {
+      const n = r.denominator ?? r.sampleSize;
+      const successes = r.numerator ?? Math.round(r.value * n);
+      return { successes, n };
+    };
+    const evaluation = evaluateProportionExperiment({
+      control: countsOf(controlResult),
+      treatment: countsOf(treatmentResult),
+      controlVariantKey: controlKey,
+      treatmentVariantKey: treatmentKey,
+      alpha: input.alpha,
+      minimumPracticalEffectAbs: input.minimumPracticalEffectAbs,
+      priorLooks: input.priorLooks,
+      randomizationConfirmed: input.randomizationConfirmed,
+    });
+    return { evaluation, treatment: treatmentResult };
+  }
+
+  /** 3.14.16: evaluate and persist the evaluation stats on a
+   * new treatment-variant result row (history preserved). */
+  async evaluateExperiment(
+    userId: string,
+    projectId: string,
+    experimentId: string,
+    input: EvaluateExperimentInput,
+  ): Promise<ExperimentEvaluation> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "evaluate experiments");
+    const { evaluation, treatment } = await this.computeExperimentEvaluation(
+      projectId,
+      experimentId,
+      input,
+    );
+    await prisma.analyticsExperimentResult.create({
+      data: {
+        experimentId,
+        variantKey: evaluation.treatmentVariantKey,
+        metricId: treatment.metricId,
+        sampleSize: treatment.sampleSize,
+        numerator: treatment.numerator,
+        denominator: treatment.denominator,
+        value: evaluation.treatmentRate,
+        statsJson: JSON.stringify(evaluation),
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "experiment.evaluated",
+      experimentId,
+      project.workspaceId,
+      { verdict: evaluation.verdict, treatment: evaluation.treatmentVariantKey },
+      "experiment",
+    );
+    return evaluation;
+  }
+
+  /**
+   * 3.14.17 AI analytics agent. Tools execute through the same
+   * permission-checked service methods as the HTTP routes;
+   * answers are composed from tool evidence only. Any LLM
+   * phrasing must pass numeric grounding + causal-claim
+   * verification or it is discarded for the templated answer.
+   */
+  private agentArg(args: Record<string, unknown>, name: string): string {
+    const v = args[name];
+    if (typeof v !== "string" || !v) {
+      throw new BadRequestException(`Analytics tool argument "${name}" is required.`);
+    }
+    return v;
+  }
+
+  private async resolveAgentMetric(
+    userId: string,
+    projectId: string,
+    args: Record<string, unknown>,
+  ): Promise<MetricDto> {
+    const metrics = await this.listMetrics(userId, projectId);
+    const byId = typeof args.metricId === "string" ? args.metricId : undefined;
+    const byKey = typeof args.key === "string" ? args.key : undefined;
+    const found = metrics.find((m) => m.id === byId) ?? metrics.find((m) => m.key === byKey);
+    if (!found) throw new BadRequestException("Analytics tool references an unknown metric.");
+    return found;
+  }
+
+  async executeAnalyticsTool(
+    userId: string,
+    projectId: string,
+    input: ExecuteAnalyticsToolInput,
+  ): Promise<unknown> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const args = input.arguments ?? {};
+    switch (input.tool) {
+      case "analytics.list_metrics": {
+        const metrics = await this.listMetrics(userId, projectId);
+        return { metrics: metrics.map((m) => ({ id: m.id, key: m.key, name: m.name })) };
+      }
+      case "analytics.get_metric": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        return this.getMetric(userId, projectId, metric.id);
+      }
+      case "analytics.query_metric":
+      case "analytics.compare_periods": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        const from = typeof args.from === "string" ? args.from : undefined;
+        const to = typeof args.to === "string" ? args.to : undefined;
+        if (input.tool === "analytics.compare_periods" && (!from || !to)) {
+          throw new BadRequestException("compare_periods requires from and to.");
+        }
+        return this.queryMetric(userId, projectId, {
+          metricId: metric.id,
+          from,
+          to,
+          ...(typeof args.segmentBy === "string" ? { segmentBy: args.segmentBy } : {}),
+          compareWithPreviousPeriod: input.tool === "analytics.compare_periods",
+        });
+      }
+      case "analytics.analyze_funnel": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        const steps = Array.isArray(args.steps)
+          ? (args.steps as { key: string; event: string }[])
+          : [];
+        return this.runFunnel(userId, projectId, metric.id, {
+          steps,
+          countingMode: "UNIQUE_SUBJECT",
+          conversionWindowDays: 30,
+          subjectDimension: "subject",
+          eventDimension: "event",
+        });
+      }
+      case "analytics.analyze_retention": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        return this.runRetention(userId, projectId, metric.id, {
+          mode: args.mode === "ROLLING" ? "ROLLING" : "CLASSIC",
+          subjectDimension: "subject",
+          eventDimension: "event",
+          maxPeriods: 12,
+        });
+      }
+      case "analytics.compare_segments": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        return this.runSegmentComparison(userId, projectId, metric.id, {
+          segmentBy: typeof args.segmentBy === "string" ? args.segmentBy : "plan",
+          population: "DIMENSION",
+          subjectDimension: "subject",
+          minGroupSize: typeof args.minGroupSize === "number" ? args.minGroupSize : 10,
+          compareWithPreviousPeriod: false,
+        });
+      }
+      case "analytics.evaluate_experiment": {
+        const { evaluation } = await this.computeExperimentEvaluation(
+          projectId,
+          this.agentArg(args, "experimentId"),
+          {},
+        );
+        return evaluation;
+      }
+      case "analytics.inspect_data_quality": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        return this.getMetricQuality(userId, projectId, metric.id, {});
+      }
+      case "analytics.generate_chart": {
+        const metric = await this.resolveAgentMetric(userId, projectId, args);
+        return this.getMetricSeries(userId, projectId, metric.id, {
+          from: typeof args.from === "string" ? args.from : undefined,
+          to: typeof args.to === "string" ? args.to : undefined,
+        });
+      }
+      case "analytics.create_report_draft": {
+        return {
+          draft: {
+            title: this.agentArg(args, "title"),
+            summary: typeof args.summary === "string" ? args.summary : "",
+            status: "DRAFT",
+          },
+        };
+      }
+    }
+  }
+
+  private evidenceNumbers(values: Array<number | null | undefined>): number[] {
+    return values
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+      .slice(0, 64);
+  }
+
+  async askAnalyticsAgent(
+    userId: string,
+    projectId: string,
+    input: AnalyticsAgentAskInput,
+  ): Promise<AnalyticsAgentAnswer> {
+    const { project } = await this.authz.assertProjectAccess(userId, projectId);
+    const question = input.question;
+    const q = question.toLowerCase();
+    const metrics = await this.listMetrics(userId, projectId);
+    const evidence: AnalyticsEvidenceItem[] = [];
+    const limitations: string[] = [
+      "This analysis identifies correlations and hypotheses; it does not establish that a release or change caused an observed movement.",
+    ];
+
+    const target =
+      metrics.find((m) => m.id === input.metricId) ??
+      metrics.find(
+        (m) =>
+          (m.key !== null && q.includes(m.key.toLowerCase())) || q.includes(m.name.toLowerCase()),
+      ) ??
+      metrics[0];
+
+    const push = async (
+      tool: AnalyticsEvidenceItem["tool"],
+      metricId: string | null,
+      run: () => Promise<{ summary: string; numbers: number[] }>,
+    ): Promise<void> => {
+      try {
+        const { summary, numbers } = await run();
+        evidence.push({ tool, metricId, summary: summary.slice(0, 500), numbers });
+      } catch (err) {
+        evidence.push({
+          tool,
+          metricId,
+          summary: `${tool} could not run: ${err instanceof Error ? err.message : "unknown error"}`,
+          numbers: [],
+        });
+      }
+    };
+
+    if (!target) {
+      const answer: AnalyticsAgentAnswer = {
+        answer: "This project has no metrics yet, so there is no measurement evidence to analyze.",
+        evidence,
+        toolsUsed: [],
+        grounded: true,
+        provider: "template",
+        limitations,
+      };
+      await this.writeAudit(userId, "analytics.agent_asked", projectId, project.workspaceId, {
+        tools: 0,
+      });
+      return answer;
+    }
+
+    const querySummary = async (): Promise<{ summary: string; numbers: number[] }> => {
+      const result = await this.queryMetric(userId, projectId, {
+        metricId: target.id,
+        from: input.from,
+        to: input.to,
+        compareWithPreviousPeriod: Boolean(input.from && input.to),
+      });
+      const points = result.segments.flatMap((s) => s.points);
+      const values = points.map((p) => p.value);
+      const first = values.find((v) => v !== null) ?? null;
+      const last = [...values].reverse().find((v) => v !== null) ?? null;
+      return {
+        summary: `${target.name}: ${result.rowCount} rows; first value ${first ?? "—"}, latest value ${last ?? "—"}.`,
+        numbers: this.evidenceNumbers([...values, result.rowCount]),
+      };
+    };
+
+    const segmentDim =
+      ["plan", "region", "device", "channel", "country", "platform", "type"].find((d) =>
+        q.includes(d),
+      ) ?? "plan";
+
+    if (/retention|cohort/.test(q)) {
+      await push("analytics.analyze_retention", target.id, async () => {
+        const r = await this.runRetention(userId, projectId, target.id, {
+          mode: "CLASSIC",
+          subjectDimension: "subject",
+          eventDimension: "event",
+          maxPeriods: 12,
+        });
+        const rates = r.cohorts.flatMap((c) => c.cells.map((cell) => cell.rate));
+        return {
+          summary: `${target.name} retention: ${r.subjectCount} subjects in ${r.cohortCount} cohorts; period rates include ${
+            rates
+              .filter((v) => v !== null)
+              .slice(0, 3)
+              .join(", ") || "—"
+          }.`,
+          numbers: this.evidenceNumbers([...rates, r.subjectCount, r.cohortCount]),
+        };
+      });
+    } else if (/adoption|adopt/.test(q)) {
+      await push("analytics.query_metric", target.id, async () => {
+        const r = await this.runAdoption(userId, projectId, target.id, {
+          featureDimension: "feature",
+          subjectDimension: "subject",
+          eventDimension: "event",
+          lowAdoptionThreshold: 0.1,
+        });
+        const rates = r.features.flatMap((f) =>
+          f.adoptionRate === null ? [] : [f.adoptionRate, f.adoptionRate * 100],
+        );
+        return {
+          summary: `${target.name} adoption over ${r.eligibleCount} eligible subjects: ${r.features.map((f) => `${f.feature} ${f.adoptionRate ?? "—"}`).join(", ") || "no features"}.`,
+          numbers: this.evidenceNumbers([...rates, r.eligibleCount]),
+        };
+      });
+    } else if (/funnel|conversion/.test(q)) {
+      const steps = question
+        .split(/→|->|\bthen\b/i)
+        .map((s) => s.trim().replace(/^(from|to)\s+/i, ""))
+        .filter(Boolean)
+        .map((event, i) => ({ key: `step_${i + 1}`, event }));
+      if (steps.length >= 2) {
+        await push("analytics.analyze_funnel", target.id, async () => {
+          const r = await this.runFunnel(userId, projectId, target.id, {
+            steps,
+            countingMode: "UNIQUE_SUBJECT",
+            conversionWindowDays: 30,
+            subjectDimension: "subject",
+            eventDimension: "event",
+          });
+          return {
+            summary: `${target.name} funnel: entered ${r.enteredCount}, converted ${r.convertedCount}, overall conversion ${r.overallConversion ?? "—"}.`,
+            numbers: this.evidenceNumbers([
+              r.enteredCount,
+              r.convertedCount,
+              r.overallConversion,
+              ...r.steps.map((s) => s.count),
+            ]),
+          };
+        });
+      } else {
+        await push("analytics.query_metric", target.id, querySummary);
+      }
+    } else if (/experiment|treatment|control/.test(q)) {
+      await push("analytics.evaluate_experiment", target.id, async () => {
+        const experiments = await this.listExperiments(userId, projectId);
+        const exp = experiments[0];
+        if (!exp) throw new BadRequestException("No experiments recorded in this project.");
+        const { evaluation } = await this.computeExperimentEvaluation(projectId, exp.id, {});
+        return {
+          summary: `Experiment ${exp.name}: verdict ${evaluation.verdict}, difference ${evaluation.absDifference} (CI ${evaluation.ciLower} to ${evaluation.ciUpper}), p=${evaluation.pValue}.`,
+          numbers: this.evidenceNumbers([
+            evaluation.absDifference,
+            evaluation.ciLower,
+            evaluation.ciUpper,
+            evaluation.pValue,
+            evaluation.controlRate,
+            evaluation.treatmentRate,
+          ]),
+        };
+      });
+    } else if (/segment|breakdown|by (plan|region|device|channel)/.test(q)) {
+      await push("analytics.compare_segments", target.id, async () => {
+        const r = await this.runSegmentComparison(userId, projectId, target.id, {
+          segmentBy: segmentDim,
+          population: "DIMENSION",
+          subjectDimension: "subject",
+          minGroupSize: 10,
+          compareWithPreviousPeriod: Boolean(input.from && input.to),
+          from: input.from,
+          to: input.to,
+        });
+        return {
+          summary: `${target.name} by ${segmentDim}: ${r.groups.map((g) => `${g.segment}=${g.suppressed ? "suppressed" : g.value}`).join(", ") || "no groups"}.`,
+          numbers: this.evidenceNumbers(r.groups.map((g) => g.value)),
+        };
+      });
+    } else {
+      await push("analytics.query_metric", target.id, querySummary);
+      if (/chart|trend|over time/.test(q)) {
+        await push("analytics.generate_chart", target.id, async () => {
+          const s = await this.getMetricSeries(userId, projectId, target.id, {
+            from: input.from,
+            to: input.to,
+          });
+          const values = s.points.map((p) => p.value);
+          return {
+            summary: `${target.name} series: ${s.points.length} points, latest ${values[values.length - 1] ?? "—"}.`,
+            numbers: this.evidenceNumbers([...values, s.rowCount]),
+          };
+        });
+      }
+    }
+
+    await push("analytics.inspect_data_quality", target.id, async () => {
+      const report = await this.getMetricQuality(userId, projectId, target.id, {
+        from: input.from,
+        to: input.to,
+      });
+      const coveragePct =
+        report.expectedPeriods > 0
+          ? Math.round((report.presentPeriods / report.expectedPeriods) * 1000) / 10
+          : 0;
+      return {
+        summary: `${target.name} data quality: score ${report.score}, coverage ${coveragePct}%, freshness ${report.freshness}, missing periods ${report.missingPeriodStarts.length}.`,
+        numbers: this.evidenceNumbers([
+          report.score,
+          coveragePct,
+          report.missingPeriodStarts.length,
+          report.duplicateRows,
+          report.invalidValueCount,
+        ]),
+      };
+    });
+
+    const toolsUsed = evidence.map((e) => e.tool);
+    const evidenceNumbers = evidence.flatMap((e) => e.numbers);
+    const templated = evidence.map((e) => e.summary).join(" ");
+    let answer = templated;
+    let provider = "template";
+    let grounded = true;
+
+    if (this.ai && this.ai.activeInfo().provider !== "test") {
+      try {
+        const generated = await this.ai.generate({
+          messages: [
+            {
+              role: "system",
+              content:
+                "You are a product analytics assistant. Use ONLY the evidence JSON provided. Every number you state must appear in the evidence. Never claim a release or change caused a movement; say figures coincided with it. Be concise.",
+            },
+            {
+              role: "user",
+              content: `Question: ${question}\nEvidence: ${JSON.stringify(evidence)}`,
+            },
+          ],
+          maxTokens: 600,
+        });
+        if (
+          generated.text.trim() &&
+          answerNumbersGrounded(generated.text, evidenceNumbers) &&
+          !containsCausalClaim(generated.text)
+        ) {
+          answer = generated.text;
+          provider = `${generated.provider}:${generated.model}`;
+        } else {
+          limitations.push(
+            "AI phrasing was discarded because it could not be verified against tool evidence; the evidence summary is shown instead.",
+          );
+        }
+      } catch {
+        limitations.push("AI phrasing was unavailable; the evidence summary is shown instead.");
+      }
+    }
+
+    await this.writeAudit(userId, "analytics.agent_asked", target.id, project.workspaceId, {
+      tools: toolsUsed.length,
+      grounded,
+      provider,
+    });
+    return { answer, evidence, toolsUsed, grounded, provider, limitations };
+  }
+
+  /**
+   * 3.14.18 decision-to-outcome: compute baseline/current from
+   * the calculation engine, classify against explicit targets,
+   * and template a summary that never overstates causality.
+   */
+  private async computeOutcome(
+    userId: string,
+    projectId: string,
+    input: CreateOutcomeReviewInput,
+  ): Promise<Omit<OutcomeReviewDto, "id" | "createdById" | "createdAt">> {
+    const decision = await prisma.productEntity.findFirst({
+      where: { id: input.decisionEntityId, projectId, type: "DECISION" },
+      select: { id: true },
+    });
+    if (!decision) {
+      throw new BadRequestException(
+        "Outcome review references an unknown decision in this project.",
+      );
+    }
+    const metricRow = await this.loadMetricRow(projectId, input.metricId);
+    const dto = toMetricDto(metricRow);
+    const calcOptions = {
+      aggregation: dto.aggregation ?? "SUM",
+      missingDataBehavior: dto.missingDataBehavior,
+    };
+    const baselineRows = await this.fetchCalcRows(input.metricId, {
+      from: input.baselinePeriodStart,
+      to: input.baselinePeriodEnd,
+    });
+    const currentRows = await this.fetchCalcRows(input.metricId, {
+      from: input.currentPeriodStart,
+      to: input.currentPeriodEnd,
+    });
+    const baselineValue = calculateMetricValue(calcOptions, baselineRows).value;
+    const currentValue = calculateMetricValue(calcOptions, currentRows).value;
+    const deltaPct =
+      baselineValue === null || baselineValue === 0 || currentValue === null
+        ? null
+        : Math.round(((currentValue - baselineValue) / Math.abs(baselineValue)) * 100 * 1e10) /
+          1e10;
+    const verdict = classifyOutcome({
+      baselineValue,
+      currentValue,
+      hasCurrentData: currentRows.length > 0,
+      desiredDirection: input.desiredDirection,
+      targetValue: input.targetValue ?? null,
+      targetDeltaPct: input.targetDeltaPct ?? null,
+    });
+    const limitations: string[] = [
+      "Improvement after a decision does not prove the decision caused it; confounding factors (seasonality, releases, acquisition mix) are not controlled here.",
+    ];
+    try {
+      const quality = await this.getMetricQuality(userId, projectId, input.metricId, {
+        from: input.currentPeriodStart,
+        to: input.currentPeriodEnd,
+      });
+      if (quality.score < 80) {
+        limitations.push(
+          `Current-window data quality score is ${quality.score}; treat the comparison with caution.`,
+        );
+      }
+    } catch {
+      // Quality is advisory; classification already computed.
+    }
+    const summary = `Outcome for decision ${input.decisionEntityId} on ${dto.name}: baseline ${baselineValue ?? "—"} (baseline window), current ${currentValue ?? "—"} (current window), delta ${deltaPct ?? "—"}%. Classification: ${verdict}.`;
+    return {
+      projectId,
+      decisionEntityId: input.decisionEntityId,
+      metricId: input.metricId,
+      baselineValue,
+      currentValue,
+      deltaPct,
+      verdict,
+      summary,
+      desiredDirection: input.desiredDirection,
+      targetValue: input.targetValue ?? null,
+      targetDeltaPct: input.targetDeltaPct ?? null,
+      limitations,
+    };
+  }
+
+  async createOutcomeReview(
+    userId: string,
+    projectId: string,
+    input: CreateOutcomeReviewInput,
+  ): Promise<OutcomeReviewDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create outcome reviews");
+    const computed = await this.computeOutcome(userId, projectId, input);
+    const row = await prisma.analyticsOutcomeReview.create({
+      data: {
+        projectId,
+        decisionEntityId: computed.decisionEntityId,
+        metricId: computed.metricId,
+        baselineValue: computed.baselineValue,
+        currentValue: computed.currentValue,
+        deltaPct: computed.deltaPct,
+        verdict: computed.verdict,
+        summary: computed.summary,
+        desiredDirection: computed.desiredDirection,
+        targetValue: computed.targetValue,
+        targetDeltaPct: computed.targetDeltaPct,
+        limitationsJson: JSON.stringify(computed.limitations),
+        createdById: userId,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "outcome_review.created",
+      row.id,
+      project.workspaceId,
+      { verdict: computed.verdict, decisionEntityId: computed.decisionEntityId },
+      "outcome_review",
+    );
+    return toOutcomeReviewDto(row as unknown as OutcomeReviewRow);
+  }
+
+  async listOutcomeReviews(userId: string, projectId: string): Promise<OutcomeReviewDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsOutcomeReview.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+    });
+    return (rows as unknown as OutcomeReviewRow[]).map(toOutcomeReviewDto);
+  }
+
   /** 3.14.9/3.14.11: run a saved QUERY or FUNNEL analysis (RETENTION lands in 3.14.12). */
   async runAnalysis(
     userId: string,
@@ -1559,6 +2220,8 @@ export class AnalyticsService {
     | RetentionResult
     | FeatureAdoptionResult
     | SegmentComparisonResult
+    | ExperimentEvaluation
+    | OutcomeReviewDto
   > {
     const { project } = await this.authz.assertProjectAccess(userId, projectId);
     const row = await prisma.analyticsAnalysis.findFirst({
@@ -1570,7 +2233,9 @@ export class AnalyticsService {
       row.kind !== "FUNNEL" &&
       row.kind !== "RETENTION" &&
       row.kind !== "ENGAGEMENT" &&
-      row.kind !== "COMPARISON"
+      row.kind !== "COMPARISON" &&
+      row.kind !== "EXPERIMENT" &&
+      row.kind !== "OUTCOME"
     ) {
       throw new ConflictException(`Analysis kind ${row.kind} is not executable yet.`);
     }
@@ -1657,6 +2322,52 @@ export class AnalyticsService {
         "analysis",
       );
       return result;
+    }
+    if (row.kind === "EXPERIMENT") {
+      const validatedEval = validateEvaluateExperimentAnalysisSpec(specJson);
+      if (!validatedEval.success) {
+        throw new BadRequestException(
+          `Invalid experiment evaluation spec: ${validatedEval.issues.join("; ")}`,
+        );
+      }
+      const { experimentId, ...evalInput } = validatedEval.data;
+      const { evaluation } = await this.computeExperimentEvaluation(
+        projectId,
+        experimentId,
+        evalInput,
+      );
+      await this.writeAudit(
+        userId,
+        "analysis.completed",
+        row.id,
+        project.workspaceId,
+        { experimentEvaluation: true, verdict: evaluation.verdict },
+        "analysis",
+      );
+      return evaluation;
+    }
+    if (row.kind === "OUTCOME") {
+      const validatedOutcome = validateOutcomeAnalysisSpec(specJson);
+      if (!validatedOutcome.success) {
+        throw new BadRequestException(
+          `Invalid outcome spec: ${validatedOutcome.issues.join("; ")}`,
+        );
+      }
+      const computed = await this.computeOutcome(userId, projectId, validatedOutcome.data);
+      await this.writeAudit(
+        userId,
+        "analysis.completed",
+        row.id,
+        project.workspaceId,
+        { outcome: true, verdict: computed.verdict },
+        "analysis",
+      );
+      return {
+        ...computed,
+        id: row.id,
+        createdById: userId,
+        createdAt: new Date().toISOString(),
+      };
     }
     const validated = validateMetricQuerySpec(specJson);
     if (!validated.success) {

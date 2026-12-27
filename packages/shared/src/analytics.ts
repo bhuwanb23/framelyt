@@ -527,8 +527,20 @@ export type ExperimentResultDto = z.infer<typeof experimentResultDtoSchema>;
 
 // ── Outcome reviews (Decision-to-Outcome) ──────────────────────
 
-export const outcomeVerdictSchema = z.enum(["SUCCEEDED", "FAILED", "INCONCLUSIVE", "MIXED"]);
+export const outcomeVerdictSchema = z.enum([
+  "SUCCEEDED",
+  "FAILED",
+  "INCONCLUSIVE",
+  "MIXED",
+  "TARGET_ACHIEVED",
+  "TARGET_NOT_ACHIEVED",
+  "NOT_MEASURABLE",
+  "MEASUREMENT_PENDING",
+]);
 export type OutcomeVerdict = z.infer<typeof outcomeVerdictSchema>;
+
+export const outcomeDesiredDirectionSchema = z.enum(["INCREASE", "DECREASE"]);
+export type OutcomeDesiredDirection = z.infer<typeof outcomeDesiredDirectionSchema>;
 
 export const createOutcomeReviewInputSchema = z
   .object({
@@ -539,9 +551,63 @@ export const createOutcomeReviewInputSchema = z
     currentPeriodStart: timestampSchema,
     currentPeriodEnd: timestampSchema,
     successCriteria: longText.optional(),
+    desiredDirection: outcomeDesiredDirectionSchema.default("INCREASE"),
+    targetValue: z.number().finite().optional(),
+    targetDeltaPct: z.number().finite().optional(),
   })
   .strict();
 export type CreateOutcomeReviewInput = z.infer<typeof createOutcomeReviewInputSchema>;
+
+/**
+ * 3.14.18 outcome classification (pure). Explicit targets win;
+ * baseline-only movement is reported as movement in the
+ * desired direction, never as proof the decision caused it.
+ * MIXED: target met while the baseline comparison moved the
+ * opposite way.
+ */
+export function classifyOutcome(input: {
+  baselineValue: number | null;
+  currentValue: number | null;
+  hasCurrentData: boolean;
+  desiredDirection: OutcomeDesiredDirection;
+  targetValue?: number | null;
+  targetDeltaPct?: number | null;
+}): OutcomeVerdict {
+  if (!input.hasCurrentData || input.currentValue === null) return "MEASUREMENT_PENDING";
+  const dir = input.desiredDirection === "INCREASE" ? 1 : -1;
+  const baseline = input.baselineValue;
+  const current = input.currentValue;
+  const movedDesired = baseline === null ? null : dir * (current - baseline) > 0;
+  if (input.targetValue !== undefined && input.targetValue !== null) {
+    const met = dir * (current - input.targetValue) >= 0;
+    if (met && movedDesired === false) return "MIXED";
+    return met ? "TARGET_ACHIEVED" : "TARGET_NOT_ACHIEVED";
+  }
+  if (input.targetDeltaPct !== undefined && input.targetDeltaPct !== null) {
+    if (baseline === null || baseline === 0) return "NOT_MEASURABLE";
+    const deltaPct = ((current - baseline) / Math.abs(baseline)) * 100;
+    const met = dir * deltaPct >= input.targetDeltaPct;
+    if (met && movedDesired === false) return "MIXED";
+    return met ? "TARGET_ACHIEVED" : "TARGET_NOT_ACHIEVED";
+  }
+  if (baseline === null) return "NOT_MEASURABLE";
+  if (current === baseline) return "INCONCLUSIVE";
+  return movedDesired ? "SUCCEEDED" : "FAILED";
+}
+
+export const outcomeAnalysisSpecSchema = createOutcomeReviewInputSchema;
+export type OutcomeAnalysisSpec = CreateOutcomeReviewInput;
+
+export function validateOutcomeAnalysisSpec(
+  spec: unknown,
+): { success: true; data: OutcomeAnalysisSpec } | { success: false; issues: string[] } {
+  const parsed = outcomeAnalysisSpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
 
 export const outcomeReviewDtoSchema = z
   .object({
@@ -554,6 +620,10 @@ export const outcomeReviewDtoSchema = z
     deltaPct: z.number().finite().nullable(),
     verdict: outcomeVerdictSchema.nullable(),
     summary: longText.nullable(),
+    desiredDirection: outcomeDesiredDirectionSchema.nullable(),
+    targetValue: z.number().finite().nullable(),
+    targetDeltaPct: z.number().finite().nullable(),
+    limitations: z.array(shortText(300)),
     createdById: idSchema.nullable(),
     createdAt: timestampSchema,
   })
@@ -2691,6 +2761,532 @@ export function executeSegmentComparison(
     groups: groupResults,
     calculationVersion: CALCULATION_ENGINE_VERSION,
   };
+}
+
+/**
+ * 3.14.16 statistical analysis: deterministic, dependency-free
+ * core. Safeguards are structural — evaluations consume raw
+ * counts (never percentages alone), report uncertainty with
+ * every claim, list assumptions, and warn on small samples and
+ * repeated looks. Significance is never presented as practical
+ * importance, and no verdict claims causation.
+ */
+export function normalCdf(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erf =
+    1 -
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+      t *
+      Math.exp(-x * x);
+  const cdf = 0.5 * (1 + erf);
+  return z < 0 ? 1 - cdf : cdf;
+}
+
+function betacf(a: number, b: number, x: number): number {
+  const MAXIT = 200;
+  const EPS = 3e-12;
+  const FPMIN = 1e-300;
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < FPMIN) d = FPMIN;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= MAXIT; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c;
+    if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c;
+    if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < EPS) break;
+  }
+  return h;
+}
+
+function regularizedIncompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(
+    lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x),
+  );
+  if (x < (a + 1) / (a + b + 2)) return (bt * betacf(a, b, x)) / a;
+  return 1 - (bt * betacf(b, a, 1 - x)) / b;
+}
+
+function lgamma(x: number): number {
+  const cof = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155,
+    0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
+  let y = x;
+  let tmp = x + 5.5;
+  tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (let j = 0; j < 6; j++) ser += cof[j]! / ++y;
+  return -tmp + Math.log((2.5066282746310005 * ser) / x);
+}
+
+/** Two-sided Student-t p-value and CDF via the incomplete beta. */
+export function studentTCdf(t: number, df: number): number {
+  if (!(df > 0)) return Number.NaN;
+  const x = df / (df + t * t);
+  const ib = regularizedIncompleteBeta(x, df / 2, 0.5);
+  return t < 0 ? ib / 2 : 1 - ib / 2;
+}
+
+function studentTQuantile(p: number, df: number): number {
+  // Bisection inversion of the CDF — deterministic and ample
+  // for the degrees of freedom product experiments produce.
+  let lo = -100;
+  let hi = 100;
+  for (let i = 0; i < 200; i++) {
+    const mid = (lo + hi) / 2;
+    if (studentTCdf(mid, df) < p) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+export interface ProportionCi {
+  lower: number;
+  upper: number;
+}
+
+/** Wilson score interval for a single proportion. */
+export function wilsonProportionCi(successes: number, n: number, z: number): ProportionCi {
+  if (!(n > 0)) return { lower: 0, upper: 1 };
+  const p = successes / n;
+  const denom = 1 + (z * z) / n;
+  const centre = (p + (z * z) / (2 * n)) / denom;
+  const margin = (z / denom) * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n);
+  return {
+    lower: round10(Math.max(0, centre - margin)),
+    upper: round10(Math.min(1, centre + margin)),
+  };
+}
+
+export interface ProportionDifference {
+  controlRate: number;
+  treatmentRate: number;
+  absDifference: number;
+  relativeLift: number | null;
+  ciLower: number;
+  ciUpper: number;
+  zStatistic: number;
+  pValue: number;
+  cohensH: number;
+}
+
+/** Difference in proportions with Newcombe hybrid-score CI,
+ * pooled z test, and Cohen's h. Treatment minus control. */
+export function differenceInProportions(input: {
+  controlSuccesses: number;
+  controlN: number;
+  treatmentSuccesses: number;
+  treatmentN: number;
+  alpha?: number;
+}): ProportionDifference {
+  const alpha = input.alpha ?? 0.05;
+  const zCrit = normalQuantile(1 - alpha / 2);
+  const p1 = input.controlN > 0 ? input.controlSuccesses / input.controlN : 0;
+  const p2 = input.treatmentN > 0 ? input.treatmentSuccesses / input.treatmentN : 0;
+  const d = p2 - p1;
+  const w1 = wilsonProportionCi(input.controlSuccesses, input.controlN, zCrit);
+  const w2 = wilsonProportionCi(input.treatmentSuccesses, input.treatmentN, zCrit);
+  const lower = d - Math.sqrt((p2 - w2.lower) ** 2 + (w1.upper - p1) ** 2);
+  const upper = d + Math.sqrt((w2.upper - p2) ** 2 + (p1 - w1.lower) ** 2);
+  const pooledN = input.controlN + input.treatmentN;
+  const pooled = pooledN > 0 ? (input.controlSuccesses + input.treatmentSuccesses) / pooledN : 0;
+  const se = Math.sqrt(
+    pooled * (1 - pooled) * (1 / Math.max(1, input.controlN) + 1 / Math.max(1, input.treatmentN)),
+  );
+  const zStatistic = se === 0 ? 0 : d / se;
+  const pValue = 2 * (1 - normalCdf(Math.abs(zStatistic)));
+  return {
+    controlRate: round10(p1),
+    treatmentRate: round10(p2),
+    absDifference: round10(d),
+    relativeLift: p1 === 0 ? null : round10(d / p1),
+    ciLower: round10(lower),
+    ciUpper: round10(upper),
+    zStatistic: round10(zStatistic),
+    pValue: round10(Math.min(1, Math.max(0, pValue))),
+    cohensH: round10(2 * Math.asin(Math.sqrt(p2)) - 2 * Math.asin(Math.sqrt(p1))),
+  };
+}
+
+export interface MeanDifference {
+  diff: number;
+  ciLower: number;
+  ciUpper: number;
+  tStatistic: number;
+  df: number;
+  pValue: number;
+  cohensD: number;
+}
+
+/** Welch two-sample t comparison (unequal variances). */
+export function differenceInMeans(input: {
+  mean1: number;
+  sd1: number;
+  n1: number;
+  mean2: number;
+  sd2: number;
+  n2: number;
+  alpha?: number;
+}): MeanDifference {
+  const alpha = input.alpha ?? 0.05;
+  const diff = input.mean2 - input.mean1;
+  const v1 = input.sd1 ** 2 / Math.max(1, input.n1);
+  const v2 = input.sd2 ** 2 / Math.max(1, input.n2);
+  const se = Math.sqrt(v1 + v2);
+  const tStatistic = se === 0 ? 0 : diff / se;
+  const denom = v1 ** 2 / Math.max(1, input.n1 - 1) + v2 ** 2 / Math.max(1, input.n2 - 1);
+  const df = denom === 0 ? Math.max(1, input.n1 + input.n2 - 2) : (v1 + v2) ** 2 / denom;
+  const pValue = 2 * (1 - studentTCdf(Math.abs(tStatistic), df));
+  const tCrit = studentTQuantile(1 - alpha / 2, df);
+  const pooledSd = Math.sqrt(
+    ((input.n1 - 1) * input.sd1 ** 2 + (input.n2 - 1) * input.sd2 ** 2) /
+      Math.max(1, input.n1 + input.n2 - 2),
+  );
+  return {
+    diff: round10(diff),
+    ciLower: round10(diff - tCrit * se),
+    ciUpper: round10(diff + tCrit * se),
+    tStatistic: round10(tStatistic),
+    df: round10(df),
+    pValue: round10(Math.min(1, Math.max(0, pValue))),
+    cohensD: pooledSd === 0 ? 0 : round10(diff / pooledSd),
+  };
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Seeded bootstrap percentile CI for a proportion difference.
+ * Deterministic for a given seed (same inputs ⇒ same interval). */
+export function bootstrapProportionDifferenceCi(input: {
+  controlSuccesses: number;
+  controlN: number;
+  treatmentSuccesses: number;
+  treatmentN: number;
+  iterations?: number;
+  seed?: number;
+  alpha?: number;
+}): ProportionCi {
+  const iterations = Math.min(5000, Math.max(100, input.iterations ?? 1000));
+  const alpha = input.alpha ?? 0.05;
+  const rand = mulberry32(input.seed ?? 42);
+  const drawRate = (successes: number, n: number): number => {
+    if (n <= 0) return 0;
+    const p = successes / n;
+    let count = 0;
+    for (let i = 0; i < n; i++) if (rand() < p) count++;
+    return count / n;
+  };
+  const diffs: number[] = [];
+  for (let i = 0; i < iterations; i++) {
+    diffs.push(
+      drawRate(input.treatmentSuccesses, input.treatmentN) -
+        drawRate(input.controlSuccesses, input.controlN),
+    );
+  }
+  diffs.sort((a, b) => a - b);
+  const loIdx = Math.floor((alpha / 2) * diffs.length);
+  const hiIdx = Math.min(diffs.length - 1, Math.floor((1 - alpha / 2) * diffs.length));
+  return { lower: round10(diffs[loIdx]!), upper: round10(diffs[hiIdx]!) };
+}
+
+/** Achieved power for a two-proportion test at per-group n. */
+export function powerForProportions(input: {
+  baselineRate: number;
+  treatmentRate: number;
+  nPerGroup: number;
+  alpha?: number;
+}): number | null {
+  const { baselineRate: p1, treatmentRate: p2, nPerGroup: n } = input;
+  const alpha = input.alpha ?? 0.05;
+  if (!(p1 > 0 && p1 < 1) || !(p2 > 0 && p2 < 1) || !(n > 0) || p1 === p2) return null;
+  const delta = Math.abs(p2 - p1);
+  const zAlpha = normalQuantile(1 - alpha / 2);
+  const zBeta = Math.sqrt((n * delta ** 2) / (p1 * (1 - p1) + p2 * (1 - p2))) - zAlpha;
+  return round10(normalCdf(zBeta));
+}
+
+export const experimentVerdictSchema = z.enum(["POSITIVE", "NEGATIVE", "INCONCLUSIVE"]);
+export type ExperimentVerdict = z.infer<typeof experimentVerdictSchema>;
+
+export const experimentEvaluationSchema = z
+  .object({
+    controlVariantKey: shortText(64),
+    treatmentVariantKey: shortText(64),
+    controlRate: z.number().finite(),
+    treatmentRate: z.number().finite(),
+    absDifference: z.number().finite(),
+    relativeLift: z.number().finite().nullable(),
+    ciLower: z.number().finite(),
+    ciUpper: z.number().finite(),
+    alpha: z.number().finite().min(0).max(1),
+    pValue: z.number().finite().min(0).max(1),
+    statisticallySignificant: z.boolean(),
+    effectSizeH: z.number().finite(),
+    minimumPracticalEffectAbs: z.number().finite().nullable(),
+    practicallyImportant: z.boolean().nullable(),
+    verdict: experimentVerdictSchema,
+    warnings: z.array(shortText(300)),
+    assumptions: z.array(shortText(300)),
+    calculationVersion: z.number().int().min(1),
+  })
+  .strict();
+export type ExperimentEvaluation = z.infer<typeof experimentEvaluationSchema>;
+
+export interface ProportionGroupCounts {
+  successes: number;
+  n: number;
+}
+
+/** Evidence-aware interpretation of a two-proportion
+ * experiment. Percentages alone never decide: the verdict
+ * follows the confidence interval, practical importance is
+ * judged against an explicit minimum effect when provided,
+ * and design caveats are surfaced as warnings. */
+export function evaluateProportionExperiment(input: {
+  control: ProportionGroupCounts;
+  treatment: ProportionGroupCounts;
+  controlVariantKey: string;
+  treatmentVariantKey: string;
+  alpha?: number;
+  minimumPracticalEffectAbs?: number;
+  priorLooks?: number;
+  randomizationConfirmed?: boolean;
+}): ExperimentEvaluation {
+  const alpha = input.alpha ?? 0.05;
+  const diff = differenceInProportions({
+    controlSuccesses: input.control.successes,
+    controlN: input.control.n,
+    treatmentSuccesses: input.treatment.successes,
+    treatmentN: input.treatment.n,
+    alpha,
+  });
+  const significant = diff.ciLower > 0 || diff.ciUpper < 0;
+  const verdict: ExperimentVerdict =
+    diff.ciLower > 0 ? "POSITIVE" : diff.ciUpper < 0 ? "NEGATIVE" : "INCONCLUSIVE";
+  const mpe = input.minimumPracticalEffectAbs ?? null;
+  const practicallyImportant =
+    mpe === null
+      ? null
+      : verdict === "POSITIVE"
+        ? diff.ciLower >= mpe
+        : verdict === "NEGATIVE"
+          ? diff.ciUpper <= -mpe
+          : Math.abs(diff.absDifference) >= mpe;
+
+  const warnings: string[] = [];
+  const expectedSmall =
+    Math.min(input.control.successes, input.control.n - input.control.successes) < 5 ||
+    Math.min(input.treatment.successes, input.treatment.n - input.treatment.successes) < 5;
+  if (expectedSmall || input.control.n < 30 || input.treatment.n < 30) {
+    warnings.push(
+      "Small sample: at least one group has few observations or expected cell counts below 5; interval estimates are approximate.",
+    );
+  }
+  if ((input.priorLooks ?? 0) > 0) {
+    warnings.push(
+      `Repeated significance testing: ${input.priorLooks} prior look(s) were reported; the nominal alpha does not account for peeking and false-positive risk is inflated.`,
+    );
+  }
+  if (input.randomizationConfirmed === false) {
+    warnings.push(
+      "Randomization is not confirmed for this design; treat the comparison as observational — causal claims are unsupported.",
+    );
+  }
+  if (significant && mpe !== null && practicallyImportant === false && verdict !== "INCONCLUSIVE") {
+    warnings.push(
+      "Statistically significant but the confidence interval does not clear the minimum practical effect; statistical significance is not practical importance.",
+    );
+  }
+  if (verdict === "INCONCLUSIVE") {
+    warnings.push(
+      "The confidence interval includes zero; the data do not establish a difference in either direction.",
+    );
+  }
+
+  return {
+    controlVariantKey: input.controlVariantKey,
+    treatmentVariantKey: input.treatmentVariantKey,
+    controlRate: diff.controlRate,
+    treatmentRate: diff.treatmentRate,
+    absDifference: diff.absDifference,
+    relativeLift: diff.relativeLift,
+    ciLower: diff.ciLower,
+    ciUpper: diff.ciUpper,
+    alpha,
+    pValue: diff.pValue,
+    statisticallySignificant: significant,
+    effectSizeH: diff.cohensH,
+    minimumPracticalEffectAbs: mpe,
+    practicallyImportant,
+    verdict,
+    warnings,
+    assumptions: [
+      "Independent observations within and between groups (no unit-level interference).",
+      "Counts are raw successes/trials, not percentages.",
+      "Normal-approximation intervals (Wilson/Newcombe); bootstrap available for verification.",
+      "Causation requires a randomized, uncontaminated assignment — not established by this calculation alone.",
+    ],
+    calculationVersion: CALCULATION_ENGINE_VERSION,
+  };
+}
+
+export const evaluateExperimentInputSchema = z
+  .object({
+    treatmentVariantKey: shortText(64).optional(),
+    alpha: z.number().finite().min(0.001).max(0.5).optional(),
+    minimumPracticalEffectAbs: z.number().finite().min(0).optional(),
+    priorLooks: z.number().int().min(0).max(1000).optional(),
+    randomizationConfirmed: z.boolean().optional(),
+  })
+  .strict();
+export type EvaluateExperimentInput = z.infer<typeof evaluateExperimentInputSchema>;
+
+export const evaluateExperimentAnalysisSpecSchema = z
+  .object({
+    experimentId: idSchema,
+    treatmentVariantKey: shortText(64).optional(),
+    alpha: z.number().finite().min(0.001).max(0.5).optional(),
+    minimumPracticalEffectAbs: z.number().finite().min(0).optional(),
+    priorLooks: z.number().int().min(0).max(1000).optional(),
+    randomizationConfirmed: z.boolean().optional(),
+  })
+  .strict();
+export type EvaluateExperimentAnalysisSpec = z.infer<typeof evaluateExperimentAnalysisSpecSchema>;
+
+export function validateEvaluateExperimentAnalysisSpec(
+  spec: unknown,
+): { success: true; data: EvaluateExperimentAnalysisSpec } | { success: false; issues: string[] } {
+  const parsed = evaluateExperimentAnalysisSpecSchema.safeParse(spec);
+  if (parsed.success) return { success: true, data: parsed.data };
+  return {
+    success: false,
+    issues: parsed.error.issues.map((i) => `${i.path.join(".") || "spec"}: ${i.message}`),
+  };
+}
+
+/**
+ * 3.14.17 AI analytics agent: tool names are the blueprint's
+ * `analytics.*` surface, executed server-side under the
+ * caller's permissions. Answers are evidence-grounded: every
+ * number in any generated text must appear in tool evidence
+ * (within display-rounding tolerance), ISO dates are excluded
+ * from that check, and causal phrasing is rejected outright.
+ */
+export const analyticsToolNameSchema = z.enum([
+  "analytics.list_metrics",
+  "analytics.get_metric",
+  "analytics.query_metric",
+  "analytics.compare_periods",
+  "analytics.analyze_funnel",
+  "analytics.analyze_retention",
+  "analytics.compare_segments",
+  "analytics.evaluate_experiment",
+  "analytics.inspect_data_quality",
+  "analytics.generate_chart",
+  "analytics.create_report_draft",
+]);
+export type AnalyticsToolName = z.infer<typeof analyticsToolNameSchema>;
+
+export const executeAnalyticsToolInputSchema = z
+  .object({
+    tool: analyticsToolNameSchema,
+    arguments: z.record(z.string(), z.unknown()).default({}),
+  })
+  .strict();
+export type ExecuteAnalyticsToolInput = z.infer<typeof executeAnalyticsToolInputSchema>;
+
+export const analyticsAgentAskInputSchema = z
+  .object({
+    question: longText.max(2000),
+    metricId: idSchema.optional(),
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+  })
+  .strict();
+export type AnalyticsAgentAskInput = z.infer<typeof analyticsAgentAskInputSchema>;
+
+export const analyticsEvidenceItemSchema = z
+  .object({
+    tool: analyticsToolNameSchema,
+    metricId: idSchema.nullable(),
+    summary: shortText(500),
+    numbers: z.array(z.number().finite()).max(64),
+  })
+  .strict();
+export type AnalyticsEvidenceItem = z.infer<typeof analyticsEvidenceItemSchema>;
+
+export const analyticsAgentAnswerSchema = z
+  .object({
+    answer: longText,
+    evidence: z.array(analyticsEvidenceItemSchema).max(16),
+    toolsUsed: z.array(analyticsToolNameSchema).max(16),
+    grounded: z.boolean(),
+    provider: shortText(100),
+    limitations: z.array(shortText(300)).max(8),
+  })
+  .strict();
+export type AnalyticsAgentAnswer = z.infer<typeof analyticsAgentAnswerSchema>;
+
+/** Extract display numbers from prose (ISO dates stripped so
+ * calendar references never count as metric claims). */
+export function extractAnswerNumbers(text: string): number[] {
+  const withoutDates = text.replace(/\b\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?\b/g, " ");
+  const matches = withoutDates.match(/-?\d[\d,]*(?:\.\d+)?%?/g) ?? [];
+  const numbers: number[] = [];
+  for (const m of matches) {
+    const n = Number(m.replace(/,/g, "").replace(/%$/, ""));
+    if (Number.isFinite(n)) numbers.push(n);
+  }
+  return numbers;
+}
+
+/** Every number in the answer must match tool evidence within
+ * display tolerance (1-decimal rounding): abs ≤ 0.06 or ≤1%. */
+export function answerNumbersGrounded(text: string, evidenceNumbers: number[]): boolean {
+  const claimed = extractAnswerNumbers(text);
+  return claimed.every((c) =>
+    evidenceNumbers.some((e) => Math.abs(c - e) <= 0.06 || Math.abs(c - e) <= Math.abs(e) * 0.01),
+  );
+}
+
+/** Causal overclaim detector for agent/outcome prose. */
+export function containsCausalClaim(text: string): boolean {
+  const domain = "(release|launch|change|redesign|experiment|update)";
+  const cause = "(caused|because of the|due to the|led to|resulted in|thanks to the)";
+  return new RegExp(
+    `(\\b${cause}\\b[^.]{0,60}\\b${domain}\\b)|(\\b${domain}\\b[^.]{0,40}\\b${cause}\\b)`,
+    "i",
+  ).test(text);
 }
 
 export interface MetricQueryTarget {

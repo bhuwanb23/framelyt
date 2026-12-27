@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module.js";
+import { AiModule } from "../ai/ai.module.js";
 import { AnalyticsController } from "./analytics.controller.js";
 import { AnalyticsService } from "./analytics.service.js";
 
@@ -10,7 +11,7 @@ import { AnalyticsService } from "./analytics.service.js";
  * and retention services join in Waves 3.14.5–3.14.12.
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, AiModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
   exports: [AnalyticsService],

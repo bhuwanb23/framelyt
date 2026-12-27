@@ -14,6 +14,7 @@ import type {
   ExperimentDto,
   ExperimentResultDto,
   ExperimentVariant,
+  OutcomeReviewDto,
 } from "@onesource/shared";
 
 /**
@@ -501,5 +502,50 @@ export function toExperimentResultDto(row: ExperimentResultRow): ExperimentResul
     value: row.value,
     stats,
     computedAt: row.computedAt.toISOString(),
+  };
+}
+
+export interface OutcomeReviewRow {
+  id: string;
+  projectId: string;
+  decisionEntityId: string;
+  metricId: string;
+  baselineValue: number | null;
+  currentValue: number | null;
+  deltaPct: number | null;
+  verdict: string | null;
+  summary: string | null;
+  desiredDirection: string | null;
+  targetValue: number | null;
+  targetDeltaPct: number | null;
+  limitationsJson: string | null;
+  createdById: string | null;
+  createdAt: Date;
+}
+
+export function toOutcomeReviewDto(row: OutcomeReviewRow): OutcomeReviewDto {
+  let limitations: string[] = [];
+  try {
+    const parsed: unknown = row.limitationsJson ? JSON.parse(row.limitationsJson) : [];
+    if (Array.isArray(parsed)) limitations = parsed as string[];
+  } catch {
+    // keep []
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    decisionEntityId: row.decisionEntityId,
+    metricId: row.metricId,
+    baselineValue: row.baselineValue,
+    currentValue: row.currentValue,
+    deltaPct: row.deltaPct,
+    verdict: row.verdict as OutcomeReviewDto["verdict"],
+    summary: row.summary,
+    desiredDirection: row.desiredDirection as OutcomeReviewDto["desiredDirection"],
+    targetValue: row.targetValue,
+    targetDeltaPct: row.targetDeltaPct,
+    limitations,
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
   };
 }
