@@ -170,3 +170,29 @@ recorded in doc 220. Slice paused for review before 3.14.13–24;
 no commits made. No metered A/B exists for either tool; savings
 claim remains the mechanism (no whole-file/whole-log ingestion),
 never a percentage.
+
+**Stage 3.14.13–24 close-out (2026-12-27, Waves 1–12 + slice gate,
+docs 222–234):** Serena LIVE under `user-serena` throughout —
+symbol overviews before reads, targeted symbol-body reads,
+`get_diagnostics_for_file` on touched files per wave (one stale-LSP
+false positive on the Wave-8 Prisma migration, cleared by direct
+`tsc`). Headroom LIVE under `user-headroom` (`headroom_stats` at wave
+boundaries + gate): 0 compressions / 0 saved across the slice —
+structured payloads stayed small enough to carry directly; raw logs
+stayed on bounded detached slices (`brag-output\work\req3142-w1-*` →
+`req3142-final-*`); proxy-unreachable warning cosmetic. RTK
+explicit-prefix: `rtk gain` = 270 commands, 241.4K tokens saved /
+97.9% (global counter across stages; "No hook installed" warning
+expected under explicit-prefix setup). Final suites: units shared
+263/263 (analytics 85), ai-core 16/16, API 485 passed (+1 skip,
+serial `DATABASE_URL=file:./dev.db`); typecheck 21/21; api+web
+builds pass; E2E 22/22 analytics-* specs + spot goldens 11/11
+(smoke/presentation-golden/decision-golden, `--workers=1` env-pinned
+fake provider). One gate repair: explicit
+`@Inject(AuthorizationService)` on AnalyticsService — the bare
+type-only first constructor param no longer resolved under the
+vitest transform after the Wave 9/10 injections grew the parameter
+list (14 main.* suites failed DI; fixed to the house pattern, full
+suite green). No metered A/B exists for either tool; savings claim
+remains the mechanism (no whole-file/whole-log ingestion), never a
+percentage.
