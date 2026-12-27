@@ -442,6 +442,11 @@ Stage 3.1 overview read and planned Dec 14, 2026 (`plans/stage-3-feature-develop
 
 | 3.14.17 | Product Analytics AI Agent: all 11 `analytics.*` tools executed server-side under caller permissions, deterministic intent routing over existing engines, evidence-grounded answers (numeric verification + causal-claim rejection of LLM phrasing, templated fallback), agent panel | Completed | Shared units 70/70; typecheck 21/21; E2E `analytics-agent.spec.ts` green; doc 226 |
 
+| 3.14.18 | Product Analytics Decision-to-Outcome: outcome reviews linking DECISION entities to metric windows (explicit target/direction classification incl. MEASUREMENT_PENDING/NOT_MEASURABLE/MIXED), causal-limitation summaries, saved OUTCOME analyses; also fixed pre-existing `fetchCalcRows`/`listMeasurements` from/to spread collision | Completed | Shared units 73/73; typecheck 21/21; E2E `analytics-outcomes.spec.ts` green; doc 227 |
+
+| 3.14.19 | Product Analytics Learning Engine: structured learning records (hypothesis/expected/observed/interpretation/limitations/confidence/reviewer/review date), DRAFT→ACTIVE approval lifecycle with link validation, due-review listing, learnings panel | Completed | Shared units 75/75; typecheck 21/21; E2E `analytics-learnings.spec.ts` green; doc 228 |
+| 3.14.20 | Product Analytics Monitoring & Alerts: 8 deterministic operators (threshold/pct-change/moving-average/missing/stale), on-demand evaluation with dedupe keys + cooldown suppression, alert event history + acknowledgement lifecycle, alerts panel | Completed | Shared units 80/80; typecheck 21/21; E2E `analytics-alerts.spec.ts` green; doc 229 |
+
 ## Blockers / unknowns
 
 - Stage 1 tool choices locked in code: Node 24, pnpm 11.9.0, Turbo 2, Next.js 15, NestJS 11, ESLint 9, Prettier 3, Prisma 6 + SQLite (user decision), Better Auth, Vitest 3, Supertest, Playwright. BullMQ path coded; live Redis proof deferred (no Redis here).

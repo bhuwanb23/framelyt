@@ -7,6 +7,7 @@ import {
   metricDtoSchema,
   recordMeasurementInputSchema,
   updateMetricInputSchema,
+  evaluateAlertRule,
 } from "./analytics.js";
 import { metricPayloadSchema } from "./product-brain.js";
 
@@ -1363,5 +1364,155 @@ describe("outcome classifier (3.14.18)", () => {
         targetDeltaPct: 5,
       }),
     ).toBe("TARGET_NOT_ACHIEVED");
+  });
+});
+
+describe("learning review due (3.14.19)", () => {
+  it("due only when past reviewDueAt and not archived", async () => {
+    const { isLearningReviewDue } = await import("./analytics.js");
+    const now = "2026-02-01T00:00:00.000Z";
+    expect(
+      isLearningReviewDue({ reviewDueAt: "2026-01-15T00:00:00.000Z", status: "ACTIVE" }, now),
+    ).toBe(true);
+    expect(
+      isLearningReviewDue({ reviewDueAt: "2026-03-15T00:00:00.000Z", status: "DRAFT" }, now),
+    ).toBe(false);
+    expect(
+      isLearningReviewDue({ reviewDueAt: "2026-01-15T00:00:00.000Z", status: "ARCHIVED" }, now),
+    ).toBe(false);
+    expect(isLearningReviewDue({ reviewDueAt: null, status: "ACTIVE" }, now)).toBe(false);
+  });
+
+  it("learning status enum includes DRAFT approval state", async () => {
+    const { learningStatusSchema, learningDtoSchema } = await import("./analytics.js");
+    expect(learningStatusSchema.options).toEqual(["DRAFT", "ACTIVE", "ARCHIVED"]);
+    expect(
+      learningDtoSchema.safeParse({
+        id: "x1",
+        projectId: "p1",
+        title: "t",
+        conclusion: "c",
+        evidenceEntityIds: [],
+        decisionEntityId: null,
+        metricEntityId: null,
+        nextAction: null,
+        ownerId: null,
+        hypothesis: null,
+        expectedOutcome: null,
+        observedResult: null,
+        interpretation: null,
+        limitations: null,
+        confidence: null,
+        reviewerId: null,
+        reviewDueAt: null,
+        outcomeReviewId: null,
+        experimentId: null,
+        status: "DRAFT", // (unique anchor line)
+        createdById: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }).success,
+    ).toBe(true);
+  });
+});
+
+describe("alert evaluation (3.14.20 deterministic rules)", () => {
+  const points = [
+    { periodStart: "2026-01-05T00:00:00.000Z", value: 10 },
+    { periodStart: "2026-01-06T00:00:00.000Z", value: 30 },
+  ];
+  const base = { points, missingPeriodCount: 0, freshness: "FRESH" as const, agePeriods: 1 };
+
+  it("GT triggers on latest breach with a stable dedup key", () => {
+    const out = evaluateAlertRule({
+      rule: { id: "r1", operator: "GT", threshold: 25, windowDays: 7, title: "Spike" },
+      ...base,
+    });
+    expect(out.triggered).toBe(true);
+    expect(out.observedValue).toBe(30);
+    expect(out.dedupKey).toBe("r1:GT:2026-01-06T00:00:00.000Z");
+  });
+
+  it("LT does not trigger on the same series", () => {
+    const out = evaluateAlertRule({
+      rule: { id: "r1", operator: "LT", threshold: 25, windowDays: 7, title: "Dip" },
+      ...base,
+    });
+    expect(out.triggered).toBe(false);
+  });
+
+  it("PCT_CHANGE measures latest vs prior mean (10 -> 30 = +200%)", () => {
+    const out = evaluateAlertRule({
+      rule: { id: "r1", operator: "PCT_CHANGE", threshold: 50, windowDays: 7, title: "Surge" },
+      ...base,
+    });
+    expect(out.triggered).toBe(true);
+    expect(out.observedValue).toBe(200);
+  });
+
+  it("MOVING_AVERAGE deviation uses the trailing window", () => {
+    const out = evaluateAlertRule({
+      rule: {
+        id: "r1",
+        operator: "MOVING_AVERAGE",
+        threshold: 10,
+        windowDays: 2,
+        title: "Deviation",
+      },
+      ...base,
+    });
+    expect(out.observedValue).toBe(50);
+    expect(out.triggered).toBe(true);
+  });
+
+  it("MISSING_DATA and STALE_DATA consume quality signals", () => {
+    const missing = evaluateAlertRule({
+      rule: { id: "r1", operator: "MISSING_DATA", threshold: 0, windowDays: 7, title: "Gaps" },
+      points: [],
+      missingPeriodCount: 3,
+      freshness: "FRESH",
+      agePeriods: 0,
+    });
+    expect(missing.triggered).toBe(true);
+    expect(missing.observedValue).toBe(3);
+    const stale = evaluateAlertRule({
+      rule: { id: "r1", operator: "STALE_DATA", threshold: 0, windowDays: 7, title: "Stale" },
+      points: [],
+      missingPeriodCount: 0,
+      freshness: "STALE",
+      agePeriods: 5,
+    });
+    expect(stale.triggered).toBe(true);
+    expect(stale.observedValue).toBe(5);
+  });
+});
+
+describe("analytics report contracts (3.14.21)", () => {
+  it("parses a report draft request and rejects unknown keys", async () => {
+    const { createAnalyticsReportInputSchema, analyticsReportArtifactDtoSchema } =
+      await import("./analytics.js");
+    expect(
+      createAnalyticsReportInputSchema.parse({ kind: "INVESTIGATION_TASK", sourceEntityId: "e1" })
+        .kind,
+    ).toBe("INVESTIGATION_TASK");
+    expect(
+      createAnalyticsReportInputSchema.safeParse({
+        kind: "INVESTIGATION_TASK",
+        sourceEntityId: "e1",
+        sendExternally: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      analyticsReportArtifactDtoSchema.parse({
+        kind: "OUTCOME_REVIEW",
+        artifactType: "DOCUMENT",
+        artifactId: "a1",
+        title: "Outcome review",
+        sourceKind: "OUTCOME_REVIEW",
+        sourceEntityId: "o1",
+        lineage: ["outcome_review:o1"],
+        status: "DRAFT",
+      }).status,
+    ).toBe("DRAFT");
   });
 });

@@ -27,6 +27,9 @@ import {
   executeAnalyticsToolInputSchema,
   analyticsAgentAskInputSchema,
   createOutcomeReviewInputSchema,
+  createLearningInputSchema,
+  createAlertRuleInputSchema,
+  createAnalyticsReportInputSchema,
   updateDashboardInputSchema,
   createMetricInputSchema,
   importMeasurementsInputSchema,
@@ -65,6 +68,14 @@ import {
   type AnalyticsAgentAnswer,
   type CreateOutcomeReviewInput,
   type OutcomeReviewDto,
+  type CreateLearningInput,
+  type LearningDto,
+  type CreateAlertRuleInput,
+  type AlertRuleDto,
+  type AlertEventDto,
+  type AlertEvaluationResult,
+  type CreateAnalyticsReportInput,
+  type AnalyticsReportArtifactDto,
   type UpdateDashboardInput,
   type CreateMetricInput,
   type DataImportDto,
@@ -333,6 +344,121 @@ export class AnalyticsController {
     @Param("id") projectId: string,
   ): Promise<OutcomeReviewDto[]> {
     return this.analytics.listOutcomeReviews(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:id/analytics/learnings")
+  @ApiOperation({ summary: "Create a product learning (DRAFT) (3.14.19)" })
+  createLearning(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createLearningInputSchema)) body: CreateLearningInput,
+  ): Promise<LearningDto> {
+    return this.analytics.createLearning(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/learnings")
+  @ApiOperation({ summary: "List product learnings (3.14.19)" })
+  listLearnings(@Req() req: AuthedRequest, @Param("id") projectId: string): Promise<LearningDto[]> {
+    return this.analytics.listLearnings(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:id/analytics/learnings/due")
+  @ApiOperation({ summary: "List learnings due for review (3.14.19)" })
+  listDueLearningReviews(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<LearningDto[]> {
+    return this.analytics.listDueLearningReviews(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:id/analytics/learnings/:learningId/approve")
+  @ApiOperation({ summary: "Approve a DRAFT learning (3.14.19)" })
+  approveLearning(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("learningId") learningId: string,
+  ): Promise<LearningDto> {
+    return this.analytics.approveLearning(req.user?.id ?? "", projectId, learningId);
+  }
+
+  @Post("projects/:id/analytics/learnings/:learningId/archive")
+  @ApiOperation({ summary: "Archive a learning (3.14.19)" })
+  archiveLearning(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("learningId") learningId: string,
+  ): Promise<LearningDto> {
+    return this.analytics.archiveLearning(req.user?.id ?? "", projectId, learningId);
+  }
+
+  @Post("projects/:id/analytics/alert-rules")
+  @ApiOperation({ summary: "Create an alert rule (3.14.20)" })
+  createAlertRule(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createAlertRuleInputSchema)) body: CreateAlertRuleInput,
+  ): Promise<AlertRuleDto> {
+    return this.analytics.createAlertRule(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/alert-rules")
+  @ApiOperation({ summary: "List alert rules (3.14.20)" })
+  listAlertRules(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<AlertRuleDto[]> {
+    return this.analytics.listAlertRules(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:id/analytics/alert-rules/:alertRuleId/evaluate")
+  @ApiOperation({ summary: "Evaluate an alert rule deterministically (3.14.20)" })
+  evaluateAlertRule(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("alertRuleId") alertRuleId: string,
+  ): Promise<AlertEvaluationResult> {
+    return this.analytics.evaluateAlertRule(req.user?.id ?? "", projectId, alertRuleId);
+  }
+
+  @Get("projects/:id/analytics/alert-rules/:alertRuleId/events")
+  @ApiOperation({ summary: "List alert events for a rule (3.14.20)" })
+  listAlertRuleEvents(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("alertRuleId") alertRuleId: string,
+  ): Promise<AlertEventDto[]> {
+    return this.analytics.listAlertEvents(req.user?.id ?? "", projectId, alertRuleId);
+  }
+
+  @Get("projects/:id/analytics/alert-events")
+  @ApiOperation({ summary: "List alert events in the project (3.14.20)" })
+  listAlertEvents(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<AlertEventDto[]> {
+    return this.analytics.listAlertEvents(req.user?.id ?? "", projectId);
+  }
+
+  @Post("projects/:id/analytics/alert-events/:eventId/acknowledge")
+  @ApiOperation({ summary: "Acknowledge an alert event (3.14.20)" })
+  acknowledgeAlertEvent(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("eventId") eventId: string,
+  ): Promise<AlertEventDto> {
+    return this.analytics.acknowledgeAlertEvent(req.user?.id ?? "", projectId, eventId);
+  }
+
+  @Post("projects/:id/analytics/reports")
+  @ApiOperation({
+    summary: "Draft a cross-studio report artifact from an analytics source (3.14.21)",
+  })
+  createAnalyticsReport(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createAnalyticsReportInputSchema)) body: CreateAnalyticsReportInput,
+  ): Promise<AnalyticsReportArtifactDto> {
+    return this.analytics.createAnalyticsReport(req.user?.id ?? "", projectId, body);
   }
 
   @Post("projects/:id/metrics/:metricId/segments/compare")

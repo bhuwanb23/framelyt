@@ -2881,6 +2881,16 @@ model ProductLearning {
   metricEntityId    String?
   nextAction        String?
   ownerId           String?
+  hypothesis        String?
+  expectedOutcome   String?
+  observedResult    String?
+  interpretation    String?
+  limitations       String?
+  confidence        String?
+  reviewerId        String?
+  reviewDueAt       DateTime?
+  outcomeReviewId   String?
+  experimentId      String?
   status            String   @default("ACTIVE")
   createdById       String?
   createdAt         DateTime @default(now())
@@ -2929,10 +2939,31 @@ model AnalyticsAlertRule {
   threshold       Float
   windowDays      Int
   status          String    @default("ACTIVE")
+  cooldownHours   Int       @default(24)
   lastTriggeredAt DateTime?
   createdAt       DateTime  @default(now())
 
   @@index([projectId])
   @@index([metricId])
   @@map("analytics_alert_rules")
+}
+
+model AnalyticsAlertEvent {
+  id               String    @id @default(cuid())
+  alertRuleId      String
+  projectId        String
+  metricId         String
+  operator         String
+  threshold        Float
+  observedValue    Float?
+  dedupKey         String
+  summary          String
+  triggeredAt      DateTime  @default(now())
+  acknowledgedAt   DateTime?
+  acknowledgedById String?
+
+  @@index([projectId, triggeredAt])
+  @@index([alertRuleId, triggeredAt])
+  @@index([dedupKey])
+  @@map("analytics_alert_events")
 }

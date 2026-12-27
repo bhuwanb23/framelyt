@@ -15,6 +15,11 @@ import type {
   ExperimentResultDto,
   ExperimentVariant,
   OutcomeReviewDto,
+  LearningDto,
+  AlertRuleDto,
+  AlertEventDto,
+  AlertOperator,
+  DataSourceStatus,
 } from "@onesource/shared";
 
 /**
@@ -547,5 +552,128 @@ export function toOutcomeReviewDto(row: OutcomeReviewRow): OutcomeReviewDto {
     limitations,
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export interface LearningRow {
+  id: string;
+  projectId: string;
+  title: string;
+  conclusion: string;
+  evidenceJson: string;
+  decisionEntityId: string | null;
+  metricEntityId: string | null;
+  nextAction: string | null;
+  ownerId: string | null;
+  hypothesis: string | null;
+  expectedOutcome: string | null;
+  observedResult: string | null;
+  interpretation: string | null;
+  limitations: string | null;
+  confidence: string | null;
+  reviewerId: string | null;
+  reviewDueAt: Date | null;
+  outcomeReviewId: string | null;
+  experimentId: string | null;
+  status: string;
+  createdById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export function toLearningDto(row: LearningRow): LearningDto {
+  let evidenceEntityIds: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(row.evidenceJson || "[]");
+    if (Array.isArray(parsed)) evidenceEntityIds = parsed as string[];
+  } catch {
+    // keep []
+  }
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    title: row.title,
+    conclusion: row.conclusion,
+    evidenceEntityIds,
+    decisionEntityId: row.decisionEntityId,
+    metricEntityId: row.metricEntityId,
+    nextAction: row.nextAction,
+    ownerId: row.ownerId,
+    hypothesis: row.hypothesis,
+    expectedOutcome: row.expectedOutcome,
+    observedResult: row.observedResult,
+    interpretation: row.interpretation,
+    limitations: row.limitations,
+    confidence: row.confidence as LearningDto["confidence"],
+    reviewerId: row.reviewerId,
+    reviewDueAt: row.reviewDueAt?.toISOString() ?? null,
+    outcomeReviewId: row.outcomeReviewId,
+    experimentId: row.experimentId,
+    status: row.status as LearningDto["status"],
+    createdById: row.createdById,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export interface AlertRuleRow {
+  id: string;
+  projectId: string;
+  metricId: string;
+  title: string;
+  operator: string;
+  threshold: number;
+  windowDays: number;
+  status: string;
+  cooldownHours: number;
+  lastTriggeredAt: Date | null;
+  createdAt: Date;
+}
+
+export interface AlertEventRow {
+  id: string;
+  alertRuleId: string;
+  projectId: string;
+  metricId: string;
+  operator: string;
+  threshold: number;
+  observedValue: number | null;
+  dedupKey: string;
+  summary: string;
+  triggeredAt: Date;
+  acknowledgedAt: Date | null;
+  acknowledgedById: string | null;
+}
+
+export function toAlertRuleDto(row: AlertRuleRow): AlertRuleDto {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    metricId: row.metricId,
+    title: row.title,
+    operator: row.operator as AlertOperator,
+    threshold: row.threshold,
+    windowDays: row.windowDays,
+    status: row.status as DataSourceStatus,
+    lastTriggeredAt: row.lastTriggeredAt?.toISOString() ?? null,
+    cooldownHours: row.cooldownHours,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function toAlertEventDto(row: AlertEventRow): AlertEventDto {
+  return {
+    id: row.id,
+    alertRuleId: row.alertRuleId,
+    projectId: row.projectId,
+    metricId: row.metricId,
+    operator: row.operator as AlertOperator,
+    threshold: row.threshold,
+    observedValue: row.observedValue,
+    dedupKey: row.dedupKey,
+    summary: row.summary,
+    acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
+    acknowledgedById: row.acknowledgedById,
+    triggeredAt: row.triggeredAt.toISOString(),
   };
 }

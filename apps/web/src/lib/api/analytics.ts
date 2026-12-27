@@ -27,6 +27,14 @@ import type {
   AnalyticsAgentAnswer,
   CreateOutcomeReviewInput,
   OutcomeReviewDto,
+  CreateLearningInput,
+  LearningDto,
+  CreateAlertRuleInput,
+  AlertRuleDto,
+  AlertEventDto,
+  AlertEvaluationResult,
+  CreateAnalyticsReportInput,
+  AnalyticsReportArtifactDto,
   UpdateDashboardInput,
   CreateMetricInput,
   DataImportDto,
@@ -323,6 +331,75 @@ export function createOutcomeReview(
 
 export function listOutcomeReviews(projectId: string): Promise<OutcomeReviewDto[]> {
   return apiFetch<OutcomeReviewDto[]>(`/projects/${projectId}/analytics/outcomes`);
+}
+
+export function createLearning(
+  projectId: string,
+  input: CreateLearningInput,
+): Promise<LearningDto> {
+  return apiFetch<LearningDto>(`/projects/${projectId}/analytics/learnings`, json(input));
+}
+
+export function listLearnings(projectId: string): Promise<LearningDto[]> {
+  return apiFetch<LearningDto[]>(`/projects/${projectId}/analytics/learnings`);
+}
+
+export function listDueLearningReviews(projectId: string): Promise<LearningDto[]> {
+  return apiFetch<LearningDto[]>(`/projects/${projectId}/analytics/learnings/due`);
+}
+
+export function approveLearning(projectId: string, learningId: string): Promise<LearningDto> {
+  return apiFetch<LearningDto>(`/projects/${projectId}/analytics/learnings/${learningId}/approve`, {
+    method: "POST",
+  });
+}
+
+export function archiveLearning(projectId: string, learningId: string): Promise<LearningDto> {
+  return apiFetch<LearningDto>(`/projects/${projectId}/analytics/learnings/${learningId}/archive`, {
+    method: "POST",
+  });
+}
+
+export function createAlertRule(
+  projectId: string,
+  input: CreateAlertRuleInput,
+): Promise<AlertRuleDto> {
+  return apiFetch<AlertRuleDto>(`/projects/${projectId}/analytics/alert-rules`, json(input));
+}
+
+export function listAlertRules(projectId: string): Promise<AlertRuleDto[]> {
+  return apiFetch<AlertRuleDto[]>(`/projects/${projectId}/analytics/alert-rules`);
+}
+
+export function evaluateAlertRule(
+  projectId: string,
+  alertRuleId: string,
+): Promise<AlertEvaluationResult> {
+  return apiFetch<AlertEvaluationResult>(
+    `/projects/${projectId}/analytics/alert-rules/${alertRuleId}/evaluate`,
+    { method: "POST" },
+  );
+}
+
+export function listAlertEvents(projectId: string): Promise<AlertEventDto[]> {
+  return apiFetch<AlertEventDto[]>(`/projects/${projectId}/analytics/alert-events`);
+}
+
+export function acknowledgeAlertEvent(projectId: string, eventId: string): Promise<AlertEventDto> {
+  return apiFetch<AlertEventDto>(
+    `/projects/${projectId}/analytics/alert-events/${eventId}/acknowledge`,
+    { method: "POST" },
+  );
+}
+
+export function createAnalyticsReport(
+  projectId: string,
+  input: CreateAnalyticsReportInput,
+): Promise<AnalyticsReportArtifactDto> {
+  return apiFetch<AnalyticsReportArtifactDto>(
+    `/projects/${projectId}/analytics/reports`,
+    json(input),
+  );
 }
 
 export function runAdoption(

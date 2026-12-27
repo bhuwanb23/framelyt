@@ -632,6 +632,12 @@ export type OutcomeReviewDto = z.infer<typeof outcomeReviewDtoSchema>;
 
 // ── Product learnings ──────────────────────────────────────────
 
+export const learningConfidenceSchema = z.enum(["LOW", "MEDIUM", "HIGH"]);
+export type LearningConfidence = z.infer<typeof learningConfidenceSchema>;
+
+export const learningStatusSchema = z.enum(["DRAFT", "ACTIVE", "ARCHIVED"]);
+export type LearningStatus = z.infer<typeof learningStatusSchema>;
+
 export const createLearningInputSchema = z
   .object({
     title: shortText(200),
@@ -641,6 +647,16 @@ export const createLearningInputSchema = z
     metricEntityId: idSchema.optional(),
     nextAction: longText.optional(),
     ownerId: idSchema.optional(),
+    hypothesis: longText.optional(),
+    expectedOutcome: longText.optional(),
+    observedResult: longText.optional(),
+    interpretation: longText.optional(),
+    limitations: longText.optional(),
+    confidence: learningConfidenceSchema.optional(),
+    reviewerId: idSchema.optional(),
+    reviewDueAt: timestampSchema.optional(),
+    outcomeReviewId: idSchema.optional(),
+    experimentId: idSchema.optional(),
   })
   .strict();
 export type CreateLearningInput = z.infer<typeof createLearningInputSchema>;
@@ -656,7 +672,17 @@ export const learningDtoSchema = z
     metricEntityId: idSchema.nullable(),
     nextAction: longText.nullable(),
     ownerId: idSchema.nullable(),
-    status: z.enum(["ACTIVE", "ARCHIVED"]),
+    hypothesis: longText.nullable(),
+    expectedOutcome: longText.nullable(),
+    observedResult: longText.nullable(),
+    interpretation: longText.nullable(),
+    limitations: longText.nullable(),
+    confidence: learningConfidenceSchema.nullable(),
+    reviewerId: idSchema.nullable(),
+    reviewDueAt: timestampSchema.nullable(),
+    outcomeReviewId: idSchema.nullable(),
+    experimentId: idSchema.nullable(),
+    status: learningStatusSchema,
     createdById: idSchema.nullable(),
     createdAt: timestampSchema,
     updatedAt: timestampSchema,
@@ -664,9 +690,28 @@ export const learningDtoSchema = z
   .strict();
 export type LearningDto = z.infer<typeof learningDtoSchema>;
 
+/** Review reminder predicate (pure): due when reviewDueAt is
+ * at/before `now` and the learning is not archived. */
+export function isLearningReviewDue(
+  learning: { reviewDueAt: string | null; status: LearningStatus },
+  nowIso: string,
+): boolean {
+  if (learning.status === "ARCHIVED" || !learning.reviewDueAt) return false;
+  return new Date(learning.reviewDueAt).getTime() <= new Date(nowIso).getTime();
+}
+
 // ── Alert rules ────────────────────────────────────────────────
 
-export const alertOperatorSchema = z.enum(["GT", "LT", "GTE", "LTE", "PCT_CHANGE"]);
+export const alertOperatorSchema = z.enum([
+  "GT",
+  "LT",
+  "GTE",
+  "LTE",
+  "PCT_CHANGE",
+  "MOVING_AVERAGE",
+  "MISSING_DATA",
+  "STALE_DATA",
+]);
 export type AlertOperator = z.infer<typeof alertOperatorSchema>;
 
 export const createAlertRuleInputSchema = z
@@ -676,6 +721,7 @@ export const createAlertRuleInputSchema = z
     operator: alertOperatorSchema,
     threshold: z.number().finite(),
     windowDays: z.number().int().min(1).max(366),
+    cooldownHours: z.number().int().min(0).max(8760).optional(),
   })
   .strict();
 export type CreateAlertRuleInput = z.infer<typeof createAlertRuleInputSchema>;
@@ -691,10 +737,164 @@ export const alertRuleDtoSchema = z
     windowDays: z.number().int().min(1).max(366),
     status: dataSourceStatusSchema,
     lastTriggeredAt: timestampSchema.nullable(),
+    cooldownHours: z.number().int().min(0).max(8760),
     createdAt: timestampSchema,
   })
   .strict();
 export type AlertRuleDto = z.infer<typeof alertRuleDtoSchema>;
+
+export const alertEventDtoSchema = z
+  .object({
+    id: idSchema,
+    alertRuleId: idSchema,
+    projectId: idSchema,
+    metricId: idSchema,
+    operator: alertOperatorSchema,
+    threshold: z.number().finite(),
+    observedValue: z.number().finite().nullable(),
+    dedupKey: shortText(200),
+    summary: longText,
+    acknowledgedAt: timestampSchema.nullable(),
+    acknowledgedById: idSchema.nullable(),
+    triggeredAt: timestampSchema,
+  })
+  .strict();
+export type AlertEventDto = z.infer<typeof alertEventDtoSchema>;
+
+export const evaluateAlertRuleInputSchema = z
+  .object({
+    now: timestampSchema.optional(),
+  })
+  .strict();
+export type EvaluateAlertRuleInput = z.infer<typeof evaluateAlertRuleInputSchema>;
+
+export const alertEvaluationResultSchema = z
+  .object({
+    alertRuleId: idSchema,
+    triggered: z.boolean(),
+    deduped: z.boolean(),
+    observedValue: z.number().finite().nullable(),
+    summary: longText,
+    event: alertEventDtoSchema.nullable(),
+  })
+  .strict();
+export type AlertEvaluationResult = z.infer<typeof alertEvaluationResultSchema>;
+
+export interface AlertSeriesPoint {
+  periodStart: string;
+  value: number | null;
+}
+
+export interface AlertEvaluationOutcome {
+  triggered: boolean;
+  observedValue: number | null;
+  summary: string;
+  dedupKey: string;
+}
+
+/**
+ * 3.14.20 deterministic alert evaluation (blueprint: start
+ * with deterministic rules; sophisticated anomaly detection
+ * only after measuring false positives). Operators:
+ * GT/LT/GTE/LTE compare the latest value to threshold;
+ * PCT_CHANGE compares latest to the mean of prior points
+ * (percent, signed — trigger at/above threshold);
+ * MOVING_AVERAGE triggers when |deviation %| vs the trailing
+ * windowDays mean reaches threshold; MISSING_DATA/STALE_DATA
+ * consume data-quality signals. The dedup key pins
+ * rule+operator+latest period so re-evaluation is idempotent.
+ */
+export function evaluateAlertRule(input: {
+  rule: {
+    id: string;
+    operator: AlertOperator;
+    threshold: number;
+    windowDays: number;
+    title: string;
+  };
+  points: AlertSeriesPoint[];
+  missingPeriodCount: number;
+  freshness: "FRESH" | "STALE" | "EMPTY";
+  agePeriods: number | null;
+}): AlertEvaluationOutcome {
+  const { rule } = input;
+  const usable = input.points.filter((p) => p.value !== null && Number.isFinite(p.value));
+  const latest = usable[usable.length - 1] ?? null;
+  const latestKey = latest?.periodStart ?? "none";
+  const dedupKey = `${rule.id}:${rule.operator}:${latestKey}`;
+  const done = (
+    triggered: boolean,
+    observedValue: number | null,
+    summary: string,
+  ): AlertEvaluationOutcome => ({
+    triggered,
+    observedValue,
+    summary,
+    dedupKey,
+  });
+
+  switch (rule.operator) {
+    case "GT":
+    case "LT":
+    case "GTE":
+    case "LTE": {
+      if (!latest || latest.value === null) {
+        return done(false, null, `${rule.title}: no data points to evaluate.`);
+      }
+      const v = latest!.value!;
+      const hit =
+        rule.operator === "GT"
+          ? v > rule.threshold
+          : rule.operator === "LT"
+            ? v < rule.threshold
+            : rule.operator === "GTE"
+              ? v >= rule.threshold
+              : v <= rule.threshold;
+      return done(
+        hit,
+        v,
+        `${rule.title}: latest value ${v} ${hit ? "breaches" : "is within"} ${rule.operator} ${rule.threshold}.`,
+      );
+    }
+    case "PCT_CHANGE": {
+      if (usable.length < 2) return done(false, null, `${rule.title}: needs at least two points.`);
+      const prior = usable.slice(0, -1);
+      const mean = prior.reduce((s, p) => s + p.value!, 0) / prior.length;
+      if (mean === 0)
+        return done(false, null, `${rule.title}: prior mean is zero; pct change undefined.`);
+      const pct = ((latest!.value! - mean) / Math.abs(mean)) * 100;
+      return done(
+        pct >= rule.threshold,
+        round10(pct),
+        `${rule.title}: pct change ${round10(pct)}% vs threshold ${rule.threshold}%.`,
+      );
+    }
+    case "MOVING_AVERAGE": {
+      if (!latest) return done(false, null, `${rule.title}: no data points to evaluate.`);
+      const trailing = usable.slice(-rule.windowDays);
+      const mean = trailing.reduce((s, p) => s + p.value!, 0) / trailing.length;
+      if (mean === 0) return done(false, null, `${rule.title}: moving average is zero.`);
+      const deviation = ((latest.value! - mean) / Math.abs(mean)) * 100;
+      return done(
+        Math.abs(deviation) >= rule.threshold,
+        round10(deviation),
+        `${rule.title}: deviation ${round10(deviation)}% from ${trailing.length}-point moving average (threshold ${rule.threshold}%).`,
+      );
+    }
+    case "MISSING_DATA":
+      return done(
+        input.missingPeriodCount > 0,
+        input.missingPeriodCount,
+        `${rule.title}: ${input.missingPeriodCount} missing period(s) detected.`,
+      );
+    case "STALE_DATA":
+      return done(
+        input.freshness !== "FRESH",
+        input.agePeriods,
+        `${rule.title}: data freshness is ${input.freshness} (age ${input.agePeriods ?? "—"} periods).`,
+      );
+  }
+}
 
 // ── Definition engine (3.14.4): templates, completeness, cycles ──
 
@@ -3288,6 +3488,55 @@ export function containsCausalClaim(text: string): boolean {
     "i",
   ).test(text);
 }
+
+/**
+ * 3.14.21 cross-studio reports: analytics findings become
+ * connected DRAFT artifacts (Document / Presentation / Task)
+ * via explicit user action. Drafts only — nothing is
+ * auto-approved, sent externally, or allowed to change
+ * approved product decisions. Every artifact embeds its
+ * source lineage in its own content/description.
+ */
+export const analyticsReportKindSchema = z.enum([
+  "OUTCOME_REVIEW",
+  "EXPERIMENT_REVIEW",
+  "EXECUTIVE_PRESENTATION",
+  "INVESTIGATION_TASK",
+  "RESEARCH_DRAFT",
+]);
+export type AnalyticsReportKind = z.infer<typeof analyticsReportKindSchema>;
+
+export const analyticsReportSourceKindSchema = z.enum([
+  "OUTCOME_REVIEW",
+  "EXPERIMENT",
+  "ANALYSIS",
+  "ALERT_EVENT",
+  "METRIC",
+]);
+export type AnalyticsReportSourceKind = z.infer<typeof analyticsReportSourceKindSchema>;
+
+export const createAnalyticsReportInputSchema = z
+  .object({
+    kind: analyticsReportKindSchema,
+    sourceEntityId: idSchema,
+    title: shortText(200).optional(),
+  })
+  .strict();
+export type CreateAnalyticsReportInput = z.infer<typeof createAnalyticsReportInputSchema>;
+
+export const analyticsReportArtifactDtoSchema = z
+  .object({
+    kind: analyticsReportKindSchema,
+    artifactType: z.enum(["DOCUMENT", "PRESENTATION", "TASK"]),
+    artifactId: idSchema,
+    title: shortText(200),
+    sourceKind: analyticsReportSourceKindSchema,
+    sourceEntityId: idSchema,
+    lineage: z.array(shortText(500)).max(20),
+    status: z.literal("DRAFT"),
+  })
+  .strict();
+export type AnalyticsReportArtifactDto = z.infer<typeof analyticsReportArtifactDtoSchema>;
 
 export interface MetricQueryTarget {
   aggregation: MetricAggregation;

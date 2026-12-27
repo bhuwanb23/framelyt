@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   BadGatewayException,
   BadRequestException,
@@ -30,6 +30,7 @@ import {
   answerNumbersGrounded,
   containsCausalClaim,
   classifyOutcome,
+  evaluateAlertRule as evaluateAlertRulePure,
   validateOutcomeAnalysisSpec,
   validateMetricQuerySpec,
   calculateMetricValue,
@@ -73,6 +74,14 @@ import {
   type ExecuteAnalyticsToolInput,
   type CreateOutcomeReviewInput,
   type OutcomeReviewDto,
+  type CreateLearningInput,
+  type LearningDto,
+  type CreateAlertRuleInput,
+  type AlertRuleDto,
+  type AlertEventDto,
+  type AlertEvaluationResult,
+  type CreateAnalyticsReportInput,
+  type AnalyticsReportArtifactDto,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -100,6 +109,9 @@ import {
 } from "@onesource/shared";
 import { AuthorizationService } from "../common/authorization.service.js";
 import { AiGatewayService } from "../ai/ai.service.js";
+import { DocumentsService } from "../documents/documents.service.js";
+import { PresentationsService } from "../presentations/presentations.service.js";
+import { TasksService } from "../tasks/tasks.service.js";
 import {
   ConnectorHttpError,
   ConnectorNotConfiguredError,
@@ -119,6 +131,11 @@ import {
   toExperimentDto,
   toExperimentResultDto,
   toOutcomeReviewDto,
+  toLearningDto,
+  toAlertRuleDto,
+  toAlertEventDto,
+  type AlertRuleRow,
+  type AlertEventRow,
   type AnalysisRow,
   type DashboardRow,
   type DataImportRow,
@@ -130,6 +147,7 @@ import {
   type ExperimentRow,
   type ExperimentResultRow,
   type OutcomeReviewRow,
+  type LearningRow,
 } from "./analytics.mappers.js";
 
 /**
@@ -194,6 +212,9 @@ export class AnalyticsService {
   constructor(
     private readonly authz: AuthorizationService,
     @Optional() @Inject(AiGatewayService) private readonly ai?: AiGatewayService,
+    @Inject(DocumentsService) private readonly documents: DocumentsService,
+    @Inject(PresentationsService) private readonly presentations: PresentationsService,
+    @Inject(TasksService) private readonly tasks: TasksService,
   ) {}
 
   private async writeAudit(
@@ -557,8 +578,10 @@ export class AnalyticsService {
     const rows = await prisma.metricMeasurement.findMany({
       where: {
         metricId,
-        ...(query.from ? { periodStart: { gte: new Date(query.from) } } : {}),
-        ...(query.to ? { periodStart: { lte: new Date(query.to) } } : {}),
+        periodStart: {
+          ...(query.from ? { gte: new Date(query.from) } : {}),
+          ...(query.to ? { lte: new Date(query.to) } : {}),
+        },
       },
       orderBy: { periodStart: "asc" },
       take: query.limit,
@@ -621,8 +644,10 @@ export class AnalyticsService {
     const rows = await prisma.metricMeasurement.findMany({
       where: {
         metricId,
-        ...(query.from ? { periodStart: { gte: new Date(query.from) } } : {}),
-        ...(query.to ? { periodStart: { lte: new Date(query.to) } } : {}),
+        periodStart: {
+          ...(query.from ? { gte: new Date(query.from) } : {}),
+          ...(query.to ? { lte: new Date(query.to) } : {}),
+        },
       },
       orderBy: { periodStart: "asc" },
       take: 10_000,
@@ -2207,6 +2232,663 @@ export class AnalyticsService {
       orderBy: { createdAt: "desc" },
     });
     return (rows as unknown as OutcomeReviewRow[]).map(toOutcomeReviewDto);
+  }
+
+  /**
+   * 3.14.19 product learnings: repository with DRAFT→ACTIVE
+   * approval (optimistic status-checked transitions), linked
+   * evidence/decisions/metrics/outcomes/experiments validated
+   * in-project, and due-review listing. Approval never
+   * overwrites the linked evidence or decision rows.
+   */
+  private async loadLearningRow(projectId: string, learningId: string): Promise<LearningRow> {
+    const row = await prisma.productLearning.findFirst({
+      where: { id: learningId, projectId },
+    });
+    if (!row) throw new NotFoundException("Learning not found in this project.");
+    return row as unknown as LearningRow;
+  }
+
+  async createLearning(
+    userId: string,
+    projectId: string,
+    input: CreateLearningInput,
+  ): Promise<LearningDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create learnings");
+    if (input.decisionEntityId) {
+      const decision = await prisma.productEntity.findFirst({
+        where: { id: input.decisionEntityId, projectId, type: "DECISION" },
+        select: { id: true },
+      });
+      if (!decision) throw new BadRequestException("Learning references an unknown decision.");
+    }
+    if (input.metricEntityId) {
+      const metric = await prisma.productEntity.findFirst({
+        where: { id: input.metricEntityId, projectId, type: "METRIC" },
+        select: { id: true },
+      });
+      if (!metric) throw new BadRequestException("Learning references an unknown metric.");
+    }
+    for (const evidenceId of input.evidenceEntityIds ?? []) {
+      const evidence = await prisma.productEntity.findFirst({
+        where: { id: evidenceId, projectId },
+        select: { id: true },
+      });
+      if (!evidence) throw new BadRequestException("Learning references unknown evidence.");
+    }
+    if (input.outcomeReviewId) {
+      const review = await prisma.analyticsOutcomeReview.findFirst({
+        where: { id: input.outcomeReviewId, projectId },
+        select: { id: true },
+      });
+      if (!review) throw new BadRequestException("Learning references an unknown outcome review.");
+    }
+    if (input.experimentId) {
+      const experiment = await prisma.analyticsExperiment.findFirst({
+        where: { id: input.experimentId, projectId },
+        select: { id: true },
+      });
+      if (!experiment) throw new BadRequestException("Learning references an unknown experiment.");
+    }
+    const row = await prisma.productLearning.create({
+      data: {
+        projectId,
+        title: input.title,
+        conclusion: input.conclusion,
+        evidenceJson: JSON.stringify(input.evidenceEntityIds ?? []),
+        decisionEntityId: input.decisionEntityId ?? null,
+        metricEntityId: input.metricEntityId ?? null,
+        nextAction: input.nextAction ?? null,
+        ownerId: input.ownerId ?? null,
+        hypothesis: input.hypothesis ?? null,
+        expectedOutcome: input.expectedOutcome ?? null,
+        observedResult: input.observedResult ?? null,
+        interpretation: input.interpretation ?? null,
+        limitations: input.limitations ?? null,
+        confidence: input.confidence ?? null,
+        reviewerId: input.reviewerId ?? null,
+        reviewDueAt: input.reviewDueAt ? new Date(input.reviewDueAt) : null,
+        outcomeReviewId: input.outcomeReviewId ?? null,
+        experimentId: input.experimentId ?? null,
+        status: "DRAFT",
+        createdById: userId,
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "learning.created",
+      row.id,
+      project.workspaceId,
+      { decisionEntityId: input.decisionEntityId ?? null },
+      "learning",
+    );
+    return toLearningDto(row as unknown as LearningRow);
+  }
+
+  async listLearnings(userId: string, projectId: string): Promise<LearningDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.productLearning.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+    });
+    return (rows as unknown as LearningRow[]).map(toLearningDto);
+  }
+
+  async listDueLearningReviews(userId: string, projectId: string): Promise<LearningDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.productLearning.findMany({
+      where: {
+        projectId,
+        status: { not: "ARCHIVED" },
+        reviewDueAt: { not: null, lte: new Date() },
+      },
+      orderBy: { reviewDueAt: "asc" },
+    });
+    return (rows as unknown as LearningRow[]).map(toLearningDto);
+  }
+
+  private async transitionLearning(
+    userId: string,
+    projectId: string,
+    learningId: string,
+    toStatus: "ACTIVE" | "ARCHIVED",
+    allowedFrom: string[],
+  ): Promise<LearningDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "review learnings");
+    const current = await this.loadLearningRow(projectId, learningId);
+    if (!allowedFrom.includes(current.status)) {
+      throw new ConflictException(
+        `Learning in status ${current.status} cannot move to ${toStatus}.`,
+      );
+    }
+    const updated = await prisma.productLearning.updateMany({
+      where: { id: learningId, projectId, status: current.status },
+      data: { status: toStatus },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException("Learning changed concurrently; reload and retry.");
+    }
+    await this.writeAudit(
+      userId,
+      toStatus === "ACTIVE" ? "learning.approved" : "learning.archived",
+      learningId,
+      project.workspaceId,
+      { from: current.status, to: toStatus },
+      "learning",
+    );
+    return toLearningDto(await this.loadLearningRow(projectId, learningId));
+  }
+
+  async approveLearning(
+    userId: string,
+    projectId: string,
+    learningId: string,
+  ): Promise<LearningDto> {
+    return this.transitionLearning(userId, projectId, learningId, "ACTIVE", ["DRAFT"]);
+  }
+
+  async archiveLearning(
+    userId: string,
+    projectId: string,
+    learningId: string,
+  ): Promise<LearningDto> {
+    return this.transitionLearning(userId, projectId, learningId, "ARCHIVED", ["DRAFT", "ACTIVE"]);
+  }
+
+  /** 3.14.20: alert rule CRUD + deterministic evaluation + event history. */
+  async createAlertRule(
+    userId: string,
+    projectId: string,
+    input: CreateAlertRuleInput,
+  ): Promise<AlertRuleDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "create alert rules");
+    await this.loadMetricRow(projectId, input.metricId);
+    const row = await prisma.analyticsAlertRule.create({
+      data: {
+        projectId,
+        metricId: input.metricId,
+        title: input.title,
+        operator: input.operator,
+        threshold: input.threshold,
+        windowDays: input.windowDays,
+        cooldownHours: input.cooldownHours ?? 24,
+        status: "ACTIVE",
+      },
+    });
+    await this.writeAudit(
+      userId,
+      "alert_rule.created",
+      row.id,
+      project.workspaceId,
+      {
+        metricId: input.metricId,
+        operator: input.operator,
+      },
+      "alert_rule",
+    );
+    return toAlertRuleDto(row as unknown as AlertRuleRow);
+  }
+
+  async listAlertRules(userId: string, projectId: string): Promise<AlertRuleDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsAlertRule.findMany({
+      where: { projectId },
+      orderBy: { createdAt: "desc" },
+    });
+    return (rows as unknown as AlertRuleRow[]).map(toAlertRuleDto);
+  }
+
+  private async loadAlertRuleRow(projectId: string, alertRuleId: string) {
+    const row = await prisma.analyticsAlertRule.findFirst({
+      where: { id: alertRuleId, projectId },
+    });
+    if (!row) throw new NotFoundException("Alert rule not found in this project.");
+    return row;
+  }
+
+  async evaluateAlertRule(
+    userId: string,
+    projectId: string,
+    alertRuleId: string,
+  ): Promise<AlertEvaluationResult> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "evaluate alert rules");
+    const rule = await this.loadAlertRuleRow(projectId, alertRuleId);
+    const ruleDto = toAlertRuleDto(rule as unknown as AlertRuleRow);
+    if (ruleDto.status !== "ACTIVE") {
+      return {
+        alertRuleId,
+        triggered: false,
+        deduped: false,
+        observedValue: null,
+        summary: `${ruleDto.title}: rule is ${ruleDto.status}; evaluation skipped.`,
+        event: null,
+      };
+    }
+    const dto = toMetricDto(await this.loadMetricRow(projectId, ruleDto.metricId));
+    const rows = await this.fetchCalcRows(ruleDto.metricId, {});
+    const points = calculateMetricSeries(
+      {
+        aggregation: dto.aggregation ?? "SUM",
+        missingDataBehavior: dto.missingDataBehavior,
+        timeGrain: dto.timeGrain,
+      },
+      rows,
+    ).map((p) => ({ periodStart: p.periodStart, value: p.value }));
+    const quality = await this.getMetricQuality(userId, projectId, ruleDto.metricId, {});
+    const outcome = evaluateAlertRulePure({
+      rule: {
+        id: ruleDto.id,
+        operator: ruleDto.operator,
+        threshold: ruleDto.threshold,
+        windowDays: ruleDto.windowDays,
+        title: ruleDto.title,
+      },
+      points,
+      missingPeriodCount: quality.missingPeriodStarts.length,
+      freshness: quality.freshness,
+      agePeriods: quality.agePeriods,
+    });
+    if (!outcome.triggered) {
+      return {
+        alertRuleId,
+        triggered: false,
+        deduped: false,
+        observedValue: outcome.observedValue,
+        summary: outcome.summary,
+        event: null,
+      };
+    }
+    const existing = await prisma.analyticsAlertEvent.findFirst({
+      where: { projectId, dedupKey: outcome.dedupKey },
+      orderBy: { triggeredAt: "desc" },
+    });
+    if (existing) {
+      return {
+        alertRuleId,
+        triggered: true,
+        deduped: true,
+        observedValue: outcome.observedValue,
+        summary: outcome.summary,
+        event: toAlertEventDto(existing as unknown as AlertEventRow),
+      };
+    }
+    if (ruleDto.lastTriggeredAt) {
+      const elapsedHours = (Date.now() - new Date(ruleDto.lastTriggeredAt).getTime()) / 3_600_000;
+      if (elapsedHours < ruleDto.cooldownHours) {
+        return {
+          alertRuleId,
+          triggered: true,
+          deduped: true,
+          observedValue: outcome.observedValue,
+          summary: `${outcome.summary} (suppressed during ${ruleDto.cooldownHours}h cooldown)`,
+          event: null,
+        };
+      }
+    }
+    const event = await prisma.analyticsAlertEvent.create({
+      data: {
+        alertRuleId: ruleDto.id,
+        projectId,
+        metricId: ruleDto.metricId,
+        operator: ruleDto.operator,
+        threshold: ruleDto.threshold,
+        observedValue: outcome.observedValue,
+        dedupKey: outcome.dedupKey,
+        summary: outcome.summary,
+      },
+    });
+    await prisma.analyticsAlertRule.updateMany({
+      where: { id: alertRuleId, projectId },
+      data: { lastTriggeredAt: new Date() },
+    });
+    await this.writeAudit(
+      userId,
+      "alert.triggered",
+      event.id,
+      project.workspaceId,
+      {
+        alertRuleId,
+        dedupKey: outcome.dedupKey,
+      },
+      "alert_rule",
+    );
+    return {
+      alertRuleId,
+      triggered: true,
+      deduped: false,
+      observedValue: outcome.observedValue,
+      summary: outcome.summary,
+      event: toAlertEventDto(event as unknown as AlertEventRow),
+    };
+  }
+
+  async listAlertEvents(
+    userId: string,
+    projectId: string,
+    alertRuleId?: string,
+  ): Promise<AlertEventDto[]> {
+    await this.authz.assertProjectAccess(userId, projectId);
+    const rows = await prisma.analyticsAlertEvent.findMany({
+      where: { projectId, ...(alertRuleId ? { alertRuleId } : {}) },
+      orderBy: { triggeredAt: "desc" },
+      take: 200,
+    });
+    return (rows as unknown as AlertEventRow[]).map(toAlertEventDto);
+  }
+
+  async acknowledgeAlertEvent(
+    userId: string,
+    projectId: string,
+    eventId: string,
+  ): Promise<AlertEventDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "acknowledge alert events");
+    const current = await prisma.analyticsAlertEvent.findFirst({
+      where: { id: eventId, projectId },
+    });
+    if (!current) throw new NotFoundException("Alert event not found in this project.");
+    const updated = await prisma.analyticsAlertEvent.updateMany({
+      where: { id: eventId, projectId, acknowledgedAt: null },
+      data: { acknowledgedAt: new Date(), acknowledgedById: userId },
+    });
+    if (updated.count === 0) {
+      throw new ConflictException("Alert event already acknowledged.");
+    }
+    await this.writeAudit(
+      userId,
+      "alert.acknowledged",
+      eventId,
+      project.workspaceId,
+      {
+        alertRuleId: current.alertRuleId,
+      },
+      "alert_rule",
+    );
+    const row = await prisma.analyticsAlertEvent.findFirst({
+      where: { id: eventId, projectId },
+    });
+    return toAlertEventDto(row as unknown as AlertEventRow);
+  }
+
+  /**
+   * 3.14.21: turn an analytics finding into a connected DRAFT
+   * artifact. Explicit user action only — drafts are never
+   * auto-approved, sent externally, or allowed to mutate
+   * approved decisions. Source lineage is embedded in the
+   * artifact content/description and the audit event.
+   */
+  private reportDocContent(heading: string, lines: string[]): string {
+    const blocks: Array<Record<string, unknown>> = [
+      {
+        type: "heading",
+        attrs: { id: randomUUID(), level: 1 },
+        content: [{ type: "text", text: heading }],
+      },
+      ...lines.map((line) => ({
+        type: "paragraph",
+        attrs: { id: randomUUID() },
+        content: [{ type: "text", text: line }],
+      })),
+    ];
+    return JSON.stringify({ type: "doc", content: blocks });
+  }
+
+  async createAnalyticsReport(
+    userId: string,
+    projectId: string,
+    input: CreateAnalyticsReportInput,
+  ): Promise<AnalyticsReportArtifactDto> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "draft analytics reports");
+    const stamp = new Date().toISOString();
+    const lineageNote = `Drafted ${stamp} from analytics source (approval required before use).`;
+
+    switch (input.kind) {
+      case "OUTCOME_REVIEW": {
+        const review = await prisma.analyticsOutcomeReview.findFirst({
+          where: { id: input.sourceEntityId, projectId },
+        });
+        if (!review) throw new NotFoundException("Outcome review not found in this project.");
+        const dto = toOutcomeReviewDto(review as unknown as OutcomeReviewRow);
+        const metric = toMetricDto(await this.loadMetricRow(projectId, dto.metricId));
+        const title = input.title ?? `Outcome review — ${metric.name}`;
+        const lineage = [
+          `outcome_review:${dto.id}`,
+          `decision:${dto.decisionEntityId}`,
+          `metric:${dto.metricId}`,
+        ];
+        const doc = await this.documents.createDocument(userId, projectId, {
+          title,
+          documentType: "EXECUTIVE_SUMMARY",
+          content: this.reportDocContent(title, [
+            `Verdict: ${dto.verdict ?? "INCONCLUSIVE"}`,
+            dto.summary ?? "No summary recorded.",
+            `Baseline value: ${dto.baselineValue ?? "—"}; current value: ${dto.currentValue ?? "—"}; delta: ${dto.deltaPct ?? "—"}%.`,
+            ...dto.limitations.map((l) => `Limitation: ${l}`),
+            `Source lineage — ${lineage.join("; ")}.`,
+            lineageNote,
+          ]),
+        });
+        await this.writeAudit(
+          userId,
+          "analytics_report.drafted",
+          doc.id,
+          project.workspaceId,
+          {
+            kind: input.kind,
+            sourceEntityId: input.sourceEntityId,
+            artifactType: "DOCUMENT",
+          },
+          "analysis",
+        );
+        return {
+          kind: input.kind,
+          artifactType: "DOCUMENT",
+          artifactId: doc.artifactId,
+          title,
+          sourceKind: "OUTCOME_REVIEW",
+          sourceEntityId: input.sourceEntityId,
+          lineage,
+          status: "DRAFT",
+        };
+      }
+      case "EXPERIMENT_REVIEW": {
+        const experiment = await prisma.analyticsExperiment.findFirst({
+          where: { id: input.sourceEntityId, projectId },
+        });
+        if (!experiment) throw new NotFoundException("Experiment not found in this project.");
+        const dto = toExperimentDto(experiment as unknown as ExperimentRow);
+        const latest = await prisma.analyticsExperimentResult.findFirst({
+          where: { experimentId: dto.id },
+          orderBy: { computedAt: "desc" },
+        });
+        let statsLine = "No evaluation recorded yet — run experiment evaluation first.";
+        if (latest?.statsJson) {
+          try {
+            const stats = JSON.parse(latest.statsJson) as { verdict?: string; summary?: string };
+            statsLine = `Latest evaluation (${latest.variantKey}): ${stats.verdict ?? "—"} — ${stats.summary ?? ""}`;
+          } catch {
+            statsLine = "Latest evaluation recorded (unreadable stats payload).";
+          }
+        }
+        const title = input.title ?? `Experiment review — ${dto.name}`;
+        const lineage = [`experiment:${dto.id}`, `experiment_key:${dto.key}`];
+        if (dto.primaryMetricId) lineage.push(`metric:${dto.primaryMetricId}`);
+        if (dto.decisionEntityId) lineage.push(`decision:${dto.decisionEntityId}`);
+        const doc = await this.documents.createDocument(userId, projectId, {
+          title,
+          documentType: "CUSTOM",
+          content: this.reportDocContent(title, [
+            `Status: ${dto.status}`,
+            `Hypothesis: ${dto.hypothesis}`,
+            `Success criteria: ${dto.successCriteria ?? "—"}`,
+            statsLine,
+            `Source lineage — ${lineage.join("; ")}.`,
+            lineageNote,
+          ]),
+        });
+        await this.writeAudit(
+          userId,
+          "analytics_report.drafted",
+          doc.id,
+          project.workspaceId,
+          {
+            kind: input.kind,
+            sourceEntityId: input.sourceEntityId,
+            artifactType: "DOCUMENT",
+          },
+          "analysis",
+        );
+        return {
+          kind: input.kind,
+          artifactType: "DOCUMENT",
+          artifactId: doc.artifactId,
+          title,
+          sourceKind: "EXPERIMENT",
+          sourceEntityId: input.sourceEntityId,
+          lineage,
+          status: "DRAFT",
+        };
+      }
+      case "EXECUTIVE_PRESENTATION": {
+        const analysis = await prisma.analyticsAnalysis.findFirst({
+          where: { id: input.sourceEntityId, projectId },
+        });
+        let metricName = "Product analytics";
+        let lineage: string[];
+        let sourceKind: AnalyticsReportArtifactDto["sourceKind"];
+        if (analysis) {
+          sourceKind = "ANALYSIS";
+          lineage = [`analysis:${analysis.id}`, `analysis_kind:${analysis.kind}`];
+          metricName = analysis.title;
+        } else {
+          const metric = toMetricDto(await this.loadMetricRow(projectId, input.sourceEntityId));
+          sourceKind = "METRIC";
+          metricName = metric.name;
+          lineage = [`metric:${metric.id}`];
+        }
+        const title = input.title ?? `Executive summary — ${metricName}`;
+        const deck = await this.presentations.createPresentation(userId, projectId, {
+          title,
+          description: `Executive presentation drafted from ${metricName}. Source lineage — ${lineage.join("; ")}. ${lineageNote}`,
+        });
+        await this.writeAudit(
+          userId,
+          "analytics_report.drafted",
+          deck.id,
+          project.workspaceId,
+          {
+            kind: input.kind,
+            sourceEntityId: input.sourceEntityId,
+            artifactType: "PRESENTATION",
+          },
+          "analysis",
+        );
+        return {
+          kind: input.kind,
+          artifactType: "PRESENTATION",
+          artifactId: deck.id,
+          title,
+          sourceKind,
+          sourceEntityId: input.sourceEntityId,
+          lineage,
+          status: "DRAFT",
+        };
+      }
+      case "INVESTIGATION_TASK": {
+        const event = await prisma.analyticsAlertEvent.findFirst({
+          where: { id: input.sourceEntityId, projectId },
+        });
+        if (!event) throw new NotFoundException("Alert event not found in this project.");
+        const dto = toAlertEventDto(event as unknown as AlertEventRow);
+        const title = (input.title ?? `Investigate alert: ${dto.summary}`).slice(0, 500);
+        const lineage = [
+          `alert_event:${dto.id}`,
+          `alert_rule:${dto.alertRuleId}`,
+          `metric:${dto.metricId}`,
+        ];
+        const task = await this.tasks.createTask(userId, projectId, {
+          title,
+          description: `${dto.summary}\nObserved: ${dto.observedValue ?? "—"} vs threshold ${dto.threshold} (${dto.operator}).\nSource lineage — ${lineage.join("; ")}.\n${lineageNote}`,
+          kind: "TASK",
+          type: "TECHNICAL_INVESTIGATION",
+          priority: "MEDIUM",
+          sourceLinks: [{ kind: "MANUAL", id: dto.id, label: dto.summary.slice(0, 500) }],
+          acceptanceCriteria: [
+            "Review the alert event and its metric context.",
+            "Record the investigation conclusion on the linked alert event.",
+          ],
+        });
+        await this.writeAudit(
+          userId,
+          "analytics_report.drafted",
+          task.id,
+          project.workspaceId,
+          {
+            kind: input.kind,
+            sourceEntityId: input.sourceEntityId,
+            artifactType: "TASK",
+          },
+          "analysis",
+        );
+        return {
+          kind: input.kind,
+          artifactType: "TASK",
+          artifactId: task.id,
+          title,
+          sourceKind: "ALERT_EVENT",
+          sourceEntityId: input.sourceEntityId,
+          lineage,
+          status: "DRAFT",
+        };
+      }
+      case "RESEARCH_DRAFT": {
+        const analysis = await prisma.analyticsAnalysis.findFirst({
+          where: { id: input.sourceEntityId, projectId },
+        });
+        if (!analysis) throw new NotFoundException("Analysis not found in this project.");
+        const title = input.title ?? `Research investigation — ${analysis.title}`;
+        const lineage = [`analysis:${analysis.id}`, `analysis_kind:${analysis.kind}`];
+        const doc = await this.documents.createDocument(userId, projectId, {
+          title,
+          documentType: "RESEARCH_REPORT",
+          content: this.reportDocContent(title, [
+            "Investigation questions:",
+            `What drives changes behind "${analysis.title}"?`,
+            "Which segments or cohorts explain the movement?",
+            "What decision or release coincides with the observed shift?",
+            `Source lineage — ${lineage.join("; ")}.`,
+            lineageNote,
+          ]),
+        });
+        await this.writeAudit(
+          userId,
+          "analytics_report.drafted",
+          doc.id,
+          project.workspaceId,
+          {
+            kind: input.kind,
+            sourceEntityId: input.sourceEntityId,
+            artifactType: "DOCUMENT",
+          },
+          "analysis",
+        );
+        return {
+          kind: input.kind,
+          artifactType: "DOCUMENT",
+          artifactId: doc.artifactId,
+          title,
+          sourceKind: "ANALYSIS",
+          sourceEntityId: input.sourceEntityId,
+          lineage,
+          status: "DRAFT",
+        };
+      }
+    }
   }
 
   /** 3.14.9/3.14.11: run a saved QUERY or FUNNEL analysis (RETENTION lands in 3.14.12). */

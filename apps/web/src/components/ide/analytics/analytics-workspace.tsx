@@ -25,6 +25,9 @@ import { SegmentationPanel } from "./segmentation-panel";
 import { ExperimentsPanel } from "./experiments-panel";
 import { AgentPanel } from "./agent-panel";
 import { OutcomesPanel } from "./outcomes-panel";
+import { LearningsPanel } from "./learnings-panel";
+import { AlertsPanel } from "./alerts-panel";
+import { ReportsPanel } from "./reports-panel";
 import {
   createDataSource,
   createMetric,
@@ -555,6 +558,10 @@ export function AnalyticsWorkspace(): JSX.Element {
       <AgentPanel projectId={projectId} metric={selected} />
 
       <OutcomesPanel projectId={projectId} metric={selected} />
+
+      <LearningsPanel projectId={projectId} metric={selected} />
+      <AlertsPanel projectId={projectId} metric={selected} />
+      <ReportsPanel projectId={projectId} metric={selected} />
 
       <section aria-label="Data activity" className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">Data connections</h3>
