@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Header,
   Inject,
   Param,
   Patch,
@@ -30,6 +32,11 @@ import {
   createLearningInputSchema,
   createAlertRuleInputSchema,
   createAnalyticsReportInputSchema,
+  createAnalyticsCommentInputSchema,
+  requestAnalyticsReviewInputSchema,
+  createAnalyticsBookmarkInputSchema,
+  createNotebookEntryInputSchema,
+  metricExportQuerySchema,
   updateDashboardInputSchema,
   createMetricInputSchema,
   importMeasurementsInputSchema,
@@ -76,6 +83,19 @@ import {
   type AlertEvaluationResult,
   type CreateAnalyticsReportInput,
   type AnalyticsReportArtifactDto,
+  type CreateAnalyticsCommentInput,
+  type RequestAnalyticsReviewInput,
+  type CreateAnalyticsBookmarkInput,
+  type AnalyticsBookmarkDto,
+  type CreateNotebookEntryInput,
+  type NotebookEntryDto,
+  type MetricInspectorDto,
+  type ExplainChartResult,
+  type OutcomeTimelineEventDto,
+  type CommentDto,
+  type ReviewRequestDto,
+  type AnalyticsCollabTargetType,
+  type MetricExportQuery,
   type UpdateDashboardInput,
   type CreateMetricInput,
   type DataImportDto,
@@ -459,6 +479,143 @@ export class AnalyticsController {
     @Body(new ZodValidationPipe(createAnalyticsReportInputSchema)) body: CreateAnalyticsReportInput,
   ): Promise<AnalyticsReportArtifactDto> {
     return this.analytics.createAnalyticsReport(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/analytics/comments")
+  @ApiOperation({ summary: "Comment on an analysis or dashboard (3.14.22)" })
+  createAnalyticsComment(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createAnalyticsCommentInputSchema))
+    body: CreateAnalyticsCommentInput,
+  ): Promise<CommentDto> {
+    return this.analytics.createAnalyticsComment(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/comments")
+  @ApiOperation({ summary: "List comments on an analysis or dashboard (3.14.22)" })
+  listAnalyticsComments(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Query("targetType") targetType: AnalyticsCollabTargetType,
+    @Query("targetId") targetId: string,
+  ): Promise<CommentDto[]> {
+    return this.analytics.listAnalyticsComments(
+      req.user?.id ?? "",
+      projectId,
+      targetType,
+      targetId,
+    );
+  }
+
+  @Post("projects/:id/analytics/review-requests")
+  @ApiOperation({ summary: "Request a review of an analysis or dashboard (3.14.22)" })
+  requestAnalyticsReview(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(requestAnalyticsReviewInputSchema))
+    body: RequestAnalyticsReviewInput,
+  ): Promise<ReviewRequestDto> {
+    return this.analytics.requestAnalyticsReview(req.user?.id ?? "", projectId, body);
+  }
+
+  @Post("projects/:id/analytics/bookmarks")
+  @ApiOperation({ summary: "Bookmark an analysis, dashboard, or metric (3.14.22)" })
+  createAnalyticsBookmark(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createAnalyticsBookmarkInputSchema))
+    body: CreateAnalyticsBookmarkInput,
+  ): Promise<AnalyticsBookmarkDto> {
+    return this.analytics.createAnalyticsBookmark(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/bookmarks")
+  @ApiOperation({ summary: "List my analytics bookmarks (3.14.22)" })
+  listAnalyticsBookmarks(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<AnalyticsBookmarkDto[]> {
+    return this.analytics.listAnalyticsBookmarks(req.user?.id ?? "", projectId);
+  }
+
+  @Delete("projects/:id/analytics/bookmarks")
+  @ApiOperation({ summary: "Remove a bookmark (3.14.22)" })
+  deleteAnalyticsBookmark(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Query("targetType") targetType: string,
+    @Query("targetId") targetId: string,
+  ): Promise<{ deleted: boolean }> {
+    return this.analytics.deleteAnalyticsBookmark(
+      req.user?.id ?? "",
+      projectId,
+      targetType,
+      targetId,
+    );
+  }
+
+  @Post("projects/:id/analytics/notebook")
+  @ApiOperation({ summary: "Add an Analysis Notebook entry (3.14.22)" })
+  createNotebookEntry(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Body(new ZodValidationPipe(createNotebookEntryInputSchema)) body: CreateNotebookEntryInput,
+  ): Promise<NotebookEntryDto> {
+    return this.analytics.createNotebookEntry(req.user?.id ?? "", projectId, body);
+  }
+
+  @Get("projects/:id/analytics/notebook")
+  @ApiOperation({ summary: "List Analysis Notebook entries (3.14.22)" })
+  listNotebookEntries(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<NotebookEntryDto[]> {
+    return this.analytics.listNotebookEntries(req.user?.id ?? "", projectId);
+  }
+
+  @Get("projects/:id/metrics/:metricId/inspector")
+  @ApiOperation({
+    summary: "Metric Inspector: definition, calculation, freshness, goals, versions (3.14.22)",
+  })
+  getMetricInspector(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+  ): Promise<MetricInspectorDto> {
+    return this.analytics.getMetricInspector(req.user?.id ?? "", projectId, metricId);
+  }
+
+  @Post("projects/:id/metrics/:metricId/explain")
+  @ApiOperation({ summary: "Explain This Chart from actual series data (3.14.22)" })
+  explainMetricChart(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+  ): Promise<ExplainChartResult> {
+    return this.analytics.explainMetricChart(req.user?.id ?? "", projectId, metricId);
+  }
+
+  @Get("projects/:id/metrics/:metricId/export")
+  @ApiOperation({ summary: "Export a metric's measurements as CSV (member-gated) (3.14.23)" })
+  @Header("Content-Type", "text/csv; charset=utf-8")
+  @Header("Content-Disposition", 'attachment; filename="metric-export.csv"')
+  exportMetricCsv(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+    @Param("metricId") metricId: string,
+    @Query(new ZodValidationPipe(metricExportQuerySchema)) query: MetricExportQuery,
+  ): Promise<string> {
+    return this.analytics.exportMetricCsv(req.user?.id ?? "", projectId, metricId, query);
+  }
+
+  @Get("projects/:id/analytics/timeline")
+  @ApiOperation({ summary: "Product Outcome Timeline (3.14.22)" })
+  getOutcomeTimeline(
+    @Req() req: AuthedRequest,
+    @Param("id") projectId: string,
+  ): Promise<OutcomeTimelineEventDto[]> {
+    return this.analytics.getOutcomeTimeline(req.user?.id ?? "", projectId);
   }
 
   @Post("projects/:id/metrics/:metricId/segments/compare")

@@ -1442,9 +1442,21 @@ export const measurementImportResultSchema = z
     contentHash: z.string().max(128),
     schemaVersion: z.number().int().min(1),
     dryRun: z.boolean(),
+    // 3.14.23: true when an identical prior import was replayed
+    // without writing duplicate measurements (safe retry).
+    deduplicated: z.boolean(),
   })
   .strict();
 export type MeasurementImportResult = z.infer<typeof measurementImportResultSchema>;
+
+export const metricExportQuerySchema = z
+  .object({
+    from: timestampSchema.optional(),
+    to: timestampSchema.optional(),
+    format: z.enum(["csv"]).default("csv"),
+  })
+  .strict();
+export type MetricExportQuery = z.infer<typeof metricExportQuerySchema>;
 
 // ── Connector framework (3.14.6) ────────────────────────────────
 
@@ -1643,6 +1655,8 @@ export interface CalcOptions {
 
 export interface MetricCalculation {
   value: number | null;
+  numerator: number | null;
+  denominator: number | null;
   rowCount: number;
   excludedCount: number;
   zeroDenominator: boolean;
@@ -1681,6 +1695,8 @@ export function calculateMetricValue(
 ): MetricCalculation {
   const { valid, excludedCount } = finiteRows(rows);
   const base = {
+    numerator: null,
+    denominator: null,
     rowCount: valid.length,
     excludedCount,
     zeroDenominator: false,
@@ -1731,8 +1747,9 @@ export function calculateMetricValue(
         0,
       );
       const denSum = withDenominator.reduce((s, r) => s + (r.denominator as number), 0);
-      if (denSum === 0) return done(null, { zeroDenominator: true });
-      return done(numSum / denSum);
+      if (denSum === 0)
+        return done(null, { zeroDenominator: true, numerator: numSum, denominator: denSum });
+      return done(numSum / denSum, { numerator: numSum, denominator: denSum });
     }
     case "PCT_CHANGE": {
       if (valid.length < 2) return done(null);
@@ -1841,6 +1858,8 @@ export const metricCalculationResultSchema = z
   .object({
     metricId: idSchema,
     value: z.number().finite().nullable(),
+    numerator: z.number().finite().nullable(),
+    denominator: z.number().finite().nullable(),
     rowCount: z.number().int().min(0),
     excludedCount: z.number().int().min(0),
     zeroDenominator: z.boolean(),
@@ -3653,6 +3672,31 @@ export const outcomeTimelineEventDtoSchema = z
   })
   .strict();
 export type OutcomeTimelineEventDto = z.infer<typeof outcomeTimelineEventDtoSchema>;
+
+export const analyticsCollabTargetTypeSchema = z.enum(["ANALYSIS", "DASHBOARD"]);
+export type AnalyticsCollabTargetType = z.infer<typeof analyticsCollabTargetTypeSchema>;
+
+export const createAnalyticsCommentInputSchema = z
+  .object({
+    targetType: analyticsCollabTargetTypeSchema,
+    targetId: idSchema,
+    body: z.string().trim().min(1).max(10000),
+    parentId: idSchema.optional(),
+  })
+  .strict();
+export type CreateAnalyticsCommentInput = z.infer<typeof createAnalyticsCommentInputSchema>;
+
+export const requestAnalyticsReviewInputSchema = z
+  .object({
+    targetType: analyticsCollabTargetTypeSchema,
+    targetId: idSchema,
+    title: shortText(200),
+    summary: longText.optional(),
+    reviewerIds: z.array(idSchema).min(1).max(25),
+    dueAt: timestampSchema.optional(),
+  })
+  .strict();
+export type RequestAnalyticsReviewInput = z.infer<typeof requestAnalyticsReviewInputSchema>;
 
 export interface MetricQueryTarget {
   aggregation: MetricAggregation;

@@ -35,6 +35,17 @@ import type {
   AlertEvaluationResult,
   CreateAnalyticsReportInput,
   AnalyticsReportArtifactDto,
+  CreateAnalyticsCommentInput,
+  RequestAnalyticsReviewInput,
+  CreateAnalyticsBookmarkInput,
+  AnalyticsBookmarkDto,
+  CreateNotebookEntryInput,
+  NotebookEntryDto,
+  MetricInspectorDto,
+  ExplainChartResult,
+  OutcomeTimelineEventDto,
+  CommentDto,
+  ReviewRequestDto,
   UpdateDashboardInput,
   CreateMetricInput,
   DataImportDto,
@@ -400,6 +411,86 @@ export function createAnalyticsReport(
     `/projects/${projectId}/analytics/reports`,
     json(input),
   );
+}
+
+export function createAnalyticsComment(
+  projectId: string,
+  input: CreateAnalyticsCommentInput,
+): Promise<CommentDto> {
+  return apiFetch<CommentDto>(`/projects/${projectId}/analytics/comments`, json(input));
+}
+
+export function listAnalyticsComments(
+  projectId: string,
+  targetType: "ANALYSIS" | "DASHBOARD",
+  targetId: string,
+): Promise<CommentDto[]> {
+  return apiFetch<CommentDto[]>(
+    `/projects/${projectId}/analytics/comments?targetType=${targetType}&targetId=${targetId}`,
+  );
+}
+
+export function requestAnalyticsReview(
+  projectId: string,
+  input: RequestAnalyticsReviewInput,
+): Promise<ReviewRequestDto> {
+  return apiFetch<ReviewRequestDto>(
+    `/projects/${projectId}/analytics/review-requests`,
+    json(input),
+  );
+}
+
+export function createAnalyticsBookmark(
+  projectId: string,
+  input: CreateAnalyticsBookmarkInput,
+): Promise<AnalyticsBookmarkDto> {
+  return apiFetch<AnalyticsBookmarkDto>(`/projects/${projectId}/analytics/bookmarks`, json(input));
+}
+
+export function listAnalyticsBookmarks(projectId: string): Promise<AnalyticsBookmarkDto[]> {
+  return apiFetch<AnalyticsBookmarkDto[]>(`/projects/${projectId}/analytics/bookmarks`);
+}
+
+export function deleteAnalyticsBookmark(
+  projectId: string,
+  targetType: string,
+  targetId: string,
+): Promise<{ deleted: boolean }> {
+  return apiFetch<{ deleted: boolean }>(
+    `/projects/${projectId}/analytics/bookmarks?targetType=${targetType}&targetId=${targetId}`,
+    { method: "DELETE" },
+  );
+}
+
+export function createNotebookEntry(
+  projectId: string,
+  input: CreateNotebookEntryInput,
+): Promise<NotebookEntryDto> {
+  return apiFetch<NotebookEntryDto>(`/projects/${projectId}/analytics/notebook`, json(input));
+}
+
+export function listNotebookEntries(projectId: string): Promise<NotebookEntryDto[]> {
+  return apiFetch<NotebookEntryDto[]>(`/projects/${projectId}/analytics/notebook`);
+}
+
+export function getMetricInspector(
+  projectId: string,
+  metricId: string,
+): Promise<MetricInspectorDto> {
+  return apiFetch<MetricInspectorDto>(`/projects/${projectId}/metrics/${metricId}/inspector`);
+}
+
+export function explainMetricChart(
+  projectId: string,
+  metricId: string,
+): Promise<ExplainChartResult> {
+  return apiFetch<ExplainChartResult>(`/projects/${projectId}/metrics/${metricId}/explain`, {
+    method: "POST",
+  });
+}
+
+export function getOutcomeTimeline(projectId: string): Promise<OutcomeTimelineEventDto[]> {
+  return apiFetch<OutcomeTimelineEventDto[]>(`/projects/${projectId}/analytics/timeline`);
 }
 
 export function runAdoption(

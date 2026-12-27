@@ -91,6 +91,7 @@ import {
   type OutcomeTimelineEventDto,
   type CommentDto,
   type ReviewRequestDto,
+  type MetricExportQuery,
   type MetricQueryResult,
   type MetricQuerySpec,
   type CreateDataSourceInput,
@@ -225,7 +226,7 @@ export function defaultPeriodEnd(start: Date, grain: MetricTimeGrain): Date {
 @Injectable()
 export class AnalyticsService {
   constructor(
-    private readonly authz: AuthorizationService,
+    @Inject(AuthorizationService) private readonly authz: AuthorizationService,
     @Inject(DocumentsService) private readonly documents: DocumentsService,
     @Inject(PresentationsService) private readonly presentations: PresentationsService,
     @Inject(TasksService) private readonly tasks: TasksService,
@@ -758,6 +759,58 @@ export class AnalyticsService {
         : parseMeasurementJson(input.content);
     const contentHash = createHash("sha256").update(input.content, "utf8").digest("hex");
 
+    // 3.14.23: idempotent import — an identical completed non-dry-run
+    // import for this metric is replayed without writing duplicate
+    // measurements (interrupted-import safe retry).
+    if (!input.dryRun) {
+      const prior = await prisma.analyticsDataImport.findFirst({
+        where: {
+          projectId,
+          metricId,
+          contentHash,
+          status: "COMPLETED",
+          dryRun: false,
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (prior) {
+        let rejections: MeasurementImportResult["rejections"] = [];
+        try {
+          const parsedRejections: unknown = prior.validationJson
+            ? JSON.parse(prior.validationJson)
+            : [];
+          if (Array.isArray(parsedRejections)) {
+            rejections = parsedRejections as MeasurementImportResult["rejections"];
+          }
+        } catch {
+          rejections = [];
+        }
+        await this.writeAudit(
+          userId,
+          "measurement.import_deduplicated",
+          prior.id,
+          project.workspaceId,
+          {
+            metricId,
+            contentHash,
+          },
+        );
+        return {
+          importId: prior.id,
+          format: prior.format as MeasurementImportResult["format"],
+          status: prior.status as MeasurementImportResult["status"],
+          rowCount: prior.rowCount,
+          acceptedCount: prior.acceptedCount,
+          rejectedCount: prior.rejectedCount,
+          rejections,
+          contentHash,
+          schemaVersion: prior.schemaVersion,
+          dryRun: false,
+          deduplicated: true,
+        };
+      }
+    }
+
     const importRow = await prisma.analyticsDataImport.create({
       data: {
         projectId,
@@ -770,6 +823,7 @@ export class AnalyticsService {
         rejectedCount: parsed.rejected.length,
         contentHash,
         schemaVersion: IMPORT_SCHEMA_VERSION,
+        dryRun: input.dryRun,
         validationJson: JSON.stringify(parsed.rejected.slice(0, 100)),
         createdById: userId,
         completedAt: new Date(),
@@ -820,7 +874,42 @@ export class AnalyticsService {
       contentHash,
       schemaVersion: IMPORT_SCHEMA_VERSION,
       dryRun: input.dryRun,
+      deduplicated: false,
     };
+  }
+
+  /** 3.14.23: authorized CSV export of a metric's measurements.
+   * Member role required (data egress); row-capped like the
+   * calculation reads. Every export is audited. */
+  async exportMetricCsv(
+    userId: string,
+    projectId: string,
+    metricId: string,
+    query: MetricExportQuery,
+  ): Promise<string> {
+    const { project, role } = await this.authz.assertProjectAccess(userId, projectId);
+    this.authz.assertRole(role, "member", "export metric data");
+    await this.loadMetricRow(projectId, metricId);
+    const rows = await this.fetchCalcRows(metricId, query);
+    const escape = (value: string): string => `"${value.replace(/"/g, '""')}"`;
+    const lines = [
+      "periodStart,periodEnd,value,numerator,denominator,dimensions",
+      ...rows.map((r) =>
+        [
+          r.periodStart,
+          r.periodEnd,
+          String(r.value),
+          r.numerator === null ? "" : String(r.numerator),
+          r.denominator === null ? "" : String(r.denominator),
+          escape(JSON.stringify(r.dimensions)),
+        ].join(","),
+      ),
+    ];
+    await this.writeAudit(userId, "metric.exported", metricId, project.workspaceId, {
+      format: query.format,
+      rowCount: rows.length,
+    });
+    return `${lines.join("\n")}\n`;
   }
 
   async listImports(

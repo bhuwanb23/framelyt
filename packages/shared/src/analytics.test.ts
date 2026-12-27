@@ -1556,3 +1556,59 @@ describe("collaboration contracts (3.14.22)", () => {
     expect(commentTargetTypeSchema.options).toContain("DASHBOARD");
   });
 });
+
+describe("executor performance budgets (3.14.23)", () => {
+  it("funnel over 10k events completes within the 5s blueprint budget", async () => {
+    const { executeFunnel } = await import("./analytics.js");
+    const rows = [];
+    for (let i = 0; i < 10_000; i++) {
+      const subject = `u${i % 2500}`;
+      const step = i % 3;
+      const event = ["account_created", "workspace_configured", "first_customer"][step]!;
+      rows.push({
+        timestamp: `2026-01-${String(1 + (i % 28)).padStart(2, "0")}T00:00:00.000Z`,
+        event,
+        subjectId: subject,
+        weight: 1,
+      });
+    }
+    const started = Date.now();
+    const result = executeFunnel(rows, {
+      steps: [
+        { key: "created", event: "account_created" },
+        { key: "configured", event: "workspace_configured" },
+        { key: "customer", event: "first_customer" },
+      ],
+      countingMode: "UNIQUE_SUBJECT",
+      conversionWindowDays: 30,
+      subjectDimension: "subject",
+      eventDimension: "event",
+    });
+    const elapsed = Date.now() - started;
+    expect(result.enteredCount).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(5_000);
+  });
+
+  it("metric query over 100k rows completes within the 5s blueprint budget", async () => {
+    const { executeMetricQuery } = await import("./analytics.js");
+    const rows = [];
+    for (let i = 0; i < 100_000; i++) {
+      rows.push({
+        periodStart: `2026-01-${String(1 + (i % 28)).padStart(2, "0")}T00:00:00.000Z`,
+        periodEnd: `2026-01-${String(1 + (i % 28)).padStart(2, "0")}T00:00:00.000Z`,
+        value: 1,
+        dimensions: { plan: i % 2 === 0 ? "pro" : "free" },
+      });
+    }
+    const started = Date.now();
+    const result = executeMetricQuery(
+      { aggregation: "SUM", missingDataBehavior: "EXCLUDE", timeGrain: "DAY" },
+      rows,
+      { metricId: "m-perf", segmentBy: "plan" },
+    );
+    const elapsed = Date.now() - started;
+    expect(result.rowCount).toBe(100_000);
+    expect(result.segments).toHaveLength(2);
+    expect(elapsed).toBeLessThan(5_000);
+  });
+});

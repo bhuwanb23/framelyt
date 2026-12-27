@@ -28,6 +28,9 @@ import { OutcomesPanel } from "./outcomes-panel";
 import { LearningsPanel } from "./learnings-panel";
 import { AlertsPanel } from "./alerts-panel";
 import { ReportsPanel } from "./reports-panel";
+import { CollabPanel } from "./collab-panel";
+import { InspectorPanel } from "./inspector-panel";
+import { TimelinePanel } from "./timeline-panel";
 import {
   createDataSource,
   createMetric,
@@ -562,6 +565,9 @@ export function AnalyticsWorkspace(): JSX.Element {
       <LearningsPanel projectId={projectId} metric={selected} />
       <AlertsPanel projectId={projectId} metric={selected} />
       <ReportsPanel projectId={projectId} metric={selected} />
+      <CollabPanel projectId={projectId} metric={selected} />
+      <InspectorPanel projectId={projectId} metric={selected} />
+      <TimelinePanel projectId={projectId} />
 
       <section aria-label="Data activity" className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">Data connections</h3>

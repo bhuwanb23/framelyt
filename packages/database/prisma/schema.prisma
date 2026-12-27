@@ -2781,6 +2781,7 @@ model AnalyticsDataImport {
   rejectedCount Int       @default(0)
   contentHash   String?
   schemaVersion Int       @default(1)
+  dryRun        Boolean   @default(false)
   validationJson String?
   error         String?
   createdById   String?
