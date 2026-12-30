@@ -213,6 +213,9 @@ importers:
       elkjs:
         specifier: ^0.12.2
         version: 0.12.2
+      lucide-react:
+        specifier: ^1.96.0
+        version: 1.96.0(@types/react@19.3.3)(react@19.3.1)
       next:
         specifier: ^15.3.0
         version: 15.5.29(@opentelemetry/api@1.10.0)(@playwright/test@1.66.0)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1939,16 +1942,6 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
-  '@unrs/resolver-binding-darwin-x64@1.13.0':
-    resolution: {integrity: sha512-t8PXE0Ip9tmGyhRlfVsnEbzGM5iSvJIeNIXciUACjzpg0mmPs13fGv2x7W8sBa0S8zbIiohxKXS9fL/LXW/ERQ==}
-    cpu: [x64]
-    os: [darwin]
-
-  '@unrs/resolver-binding-freebsd-x64@1.13.0':
-    resolution: {integrity: sha512-qdtl9GDWDoDx6rhzF4RU5SJutV3lcLOiTiyqD6nBxYfEO6lAgLNukfrA+HJ2u2OiyWvV8JW5iEWD3LoONw7lYA==}
-    cpu: [x64]
-    os: [freebsd]
-
   '@unrs/resolver-binding-linux-arm-gnueabihf@1.13.0':
     resolution: {integrity: sha512-VrMUVwdrScTarsh4B6aUhTtziUavSlglo4Hi8XZ6CpAe4+j3nquY+XoP+tYkiSBDsXZ8386ne4pv4YYYBNi02w==}
     cpu: [arm]
@@ -1982,12 +1975,6 @@ packages:
     cpu: [loong64]
     os: [linux]
     libc: [musl]
-
-  '@unrs/resolver-binding-linux-ppc64-gnu@1.13.0':
-    resolution: {integrity: sha512-AG6AgdDrkRNjAPwD/cftFJGgZUWCiJX+E8vpYCDEnwFHLTHZ7ppBiU6/vyPPwrfjcPUPQCDbbxE/eZUXsx49jQ==}
-    cpu: [ppc64]
-    os: [linux]
-    libc: [glibc]
 
   '@unrs/resolver-binding-linux-riscv64-gnu@1.13.0':
     resolution: {integrity: sha512-6vOqYGcAmzpRWpUURWutzvpf1qJ6eOu5cfYObdtPJnzZ0+Kw4cw+ZkZJqIYEh8fPuTBwSYDL/FwlUhma1G/JVQ==}
@@ -2032,11 +2019,6 @@ packages:
   '@unrs/resolver-binding-win32-ia32-msvc@1.13.0':
     resolution: {integrity: sha512-N4gDKkDoiyIQEcn3vTqe2ksRxUAtBvQ8c5TiT+WonSa6FHgCAY5+RggnZ134hXJoRj57JEjv4/m+i/pAKHWrTQ==}
     cpu: [ia32]
-    os: [win32]
-
-  '@unrs/resolver-binding-win32-x64-msvc@1.13.0':
-    resolution: {integrity: sha512-DpLMlAqlrk4zBVK3DiDjwKD0oq7pZNy+8BiIBRuByqb6dm5jsdoLMhIiyh/xR7+WejaW/1Ui+XgbgMNa4+zWJg==}
-    cpu: [x64]
     os: [win32]
 
   '@vitest/coverage-v8@3.2.7':
@@ -3510,6 +3492,15 @@ packages:
 
   lru-cache@10.4.3:
     resolution: {integrity: sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==}
+
+  lucide-react@1.96.0:
+    resolution: {integrity: sha512-ctA7nWIg+xWPGZZDZbvoQuwelmaE0jFLu4NDujKRCLvIH49gV7K/IC0ed+B45YeKo3Gxkd7cEnbups/9k07hhw==}
+    peerDependencies:
+      '@types/react': '*'
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   luxon@3.7.2:
     resolution: {integrity: sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew==}
@@ -6028,12 +6019,6 @@ snapshots:
   '@unrs/resolver-binding-darwin-arm64@1.13.0':
     optional: true
 
-  '@unrs/resolver-binding-darwin-x64@1.13.0':
-    optional: true
-
-  '@unrs/resolver-binding-freebsd-x64@1.13.0':
-    optional: true
-
   '@unrs/resolver-binding-linux-arm-gnueabihf@1.13.0':
     optional: true
 
@@ -6050,9 +6035,6 @@ snapshots:
     optional: true
 
   '@unrs/resolver-binding-linux-loong64-musl@1.13.0':
-    optional: true
-
-  '@unrs/resolver-binding-linux-ppc64-gnu@1.13.0':
     optional: true
 
   '@unrs/resolver-binding-linux-riscv64-gnu@1.13.0':
@@ -6077,9 +6059,6 @@ snapshots:
     optional: true
 
   '@unrs/resolver-binding-win32-ia32-msvc@1.13.0':
-    optional: true
-
-  '@unrs/resolver-binding-win32-x64-msvc@1.13.0':
     optional: true
 
   '@vitest/coverage-v8@3.2.7(vitest@3.2.7(@types/node@24.19.5)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
@@ -7868,6 +7847,12 @@ snapshots:
 
   lru-cache@10.4.3: {}
 
+  lucide-react@1.96.0(@types/react@19.3.3)(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.3
+
   luxon@3.7.2: {}
 
   magic-string@0.30.21:
@@ -9162,15 +9147,12 @@ snapshots:
       '@unrs/resolver-binding-android-arm-eabi': 1.13.0
       '@unrs/resolver-binding-android-arm64': 1.13.0
       '@unrs/resolver-binding-darwin-arm64': 1.13.0
-      '@unrs/resolver-binding-darwin-x64': 1.13.0
-      '@unrs/resolver-binding-freebsd-x64': 1.13.0
       '@unrs/resolver-binding-linux-arm-gnueabihf': 1.13.0
       '@unrs/resolver-binding-linux-arm-musleabihf': 1.13.0
       '@unrs/resolver-binding-linux-arm64-gnu': 1.13.0
       '@unrs/resolver-binding-linux-arm64-musl': 1.13.0
       '@unrs/resolver-binding-linux-loong64-gnu': 1.13.0
       '@unrs/resolver-binding-linux-loong64-musl': 1.13.0
-      '@unrs/resolver-binding-linux-ppc64-gnu': 1.13.0
       '@unrs/resolver-binding-linux-riscv64-gnu': 1.13.0
       '@unrs/resolver-binding-linux-riscv64-musl': 1.13.0
       '@unrs/resolver-binding-linux-s390x-gnu': 1.13.0
@@ -9179,7 +9161,6 @@ snapshots:
       '@unrs/resolver-binding-openharmony-arm64': 1.13.0
       '@unrs/resolver-binding-win32-arm64-msvc': 1.13.0
       '@unrs/resolver-binding-win32-ia32-msvc': 1.13.0
-      '@unrs/resolver-binding-win32-x64-msvc': 1.13.0
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:

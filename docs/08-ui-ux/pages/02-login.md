@@ -51,3 +51,25 @@ The only auth gate. Two modes in one page: **sign-in** and
 Labels bound to inputs, `aria-describedby` for errors, focus moves to
 first invalid field, autocomplete attributes (`name`, `email`,
 `current-password` / `new-password`).
+
+## As built — Wave 1 redesign (2026-12-30, from `prototype_ui/html/login.html`)
+
+- **Slim header on `/login`** (`site-header.tsx` route-aware): Brand +
+  live "All systems operational" `StatusBadge`; no Primary nav.
+- **Floating auth card**: centered `max-w-md` card over a blush ambient
+  glow, dynamic H1 ("Login"/"Create account") + subtitle, decorative CSS
+  orb thumb, mono footer line "Framelyt PM Foundation Shell · Encrypted
+  Session".
+- **Fields**: prototype icon inputs (lucide Mail/Lock/User) on the new
+  `Input` primitive; explicit `htmlFor`/`id` binding; password
+  visibility toggle (`aria-label="Toggle visibility"` — deliberately
+  avoids the word "password" so `getByLabel(/password/i)` stays
+  unambiguous for the ~100 bootstrap specs). No prefilled demo values.
+  "Forgot your password?" omitted: no reset backend exists (deferral,
+  not a dead link).
+- **Preserved contracts**: Better Auth sign-in/sign-up logic unchanged;
+  submit texts "Sign in"/"Create account"/"Please wait…"; mode toggle
+  button "Create an account"/"Login"; `role="alert"` errors; labels
+  Name/Email/Password. Sign-in button renamed Login → Sign in after
+  grepping specs (no button-name dependency on /login/i).
+- Verified by `tests/e2e/landing-login-redesign.spec.ts` + smoke.

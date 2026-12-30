@@ -5,7 +5,10 @@ test("open app, register, open workspace, sign out", async ({ page }) => {
   const email = `e2e-${Date.now()}@example.com`;
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /framelyt/i }).first()).toBeVisible();
+  // Wave 1 redesign: landing H1 is the prototype headline.
+  await expect(
+    page.getByRole("heading", { name: /ai-native product development ide/i }),
+  ).toBeVisible();
 
   await page.goto("/login");
   await page.getByRole("button", { name: /create an account/i }).click();

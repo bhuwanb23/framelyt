@@ -18,7 +18,7 @@ export function IdeChrome({ children }: { children: ReactNode }): React.JSX.Elem
       className={cn(
         "flex min-h-dvh flex-col",
         isIdeRoute &&
-          "[&>header]:hidden [&>main]:mx-0 [&>main]:h-dvh [&>main]:max-w-none [&>main]:flex-1 [&>main]:px-0 [&>main]:py-0",
+          "[&>header]:hidden [&>footer]:hidden [&>main]:mx-0 [&>main]:h-dvh [&>main]:max-w-none [&>main]:flex-1 [&>main]:px-0 [&>main]:py-0",
       )}
     >
       {children}

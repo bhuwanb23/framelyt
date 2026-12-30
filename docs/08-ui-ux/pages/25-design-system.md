@@ -65,3 +65,32 @@ the profile menu. Tailwind `dark:` variants pair with the tokens.
    `role="alert"`.
 7. **Dark mode parity**: every new surface ships both themes;
    charts/canvas/presentation renderers take theme tokens.
+
+## As built — Wave 1 foundation (2026-12-30)
+
+Implemented from the `prototype_ui/html` Stitch design system:
+
+- **Tokens** (`app/globals.css`): warm blush semantic vars
+  (`--primary #211A1A`, `--secondary-container #F7ECEB`, surface scale,
+  outline, success/warning, `--blush-tint`) for light + `.dark` dark
+  values from the prototype. Legacy `--background/--foreground/--muted/
+--border` remapped to the new palette so IDE/existing pages restyle
+  without code changes.
+- **Tailwind theme** (`tailwind.config.ts`): semantic colors bound to
+  the CSS vars, type scale (display-lg 44/−0.9 … mono-sm), radii
+  6/10/12/16/22, gutter spacing, 120/220/150ms transitions.
+- **Fonts**: Red Hat Text (display/headline), Instrument Sans
+  (title/body/label), Red Hat Mono via `next/font/google` self-hosted
+  variables (`--font-red-hat`, `--font-instrument`, `--font-red-hat-mono`).
+- **Icons**: `lucide-react` (aria-hidden by default, `size` prop).
+- **Primitives**: `Button` gained variant/size + exported
+  `buttonClassName` for link-styled buttons (backward-compatible);
+  new `Input` and `Badge`. Remaining target primitives (Select, Card,
+  Dialog, Skeleton, …) land with their page waves.
+- **Theme**: 3-way System/Light/Dark segmented switch
+  (`components/theme-toggle.tsx`, persists `framelyt-theme`,
+  `prefers-color-scheme` listener in system mode).
+- **Site shell** (`components/site/`): Brand, SiteHeader (slim variant
+  on `/login`), SiteFooter, StatusBadge + `useApiHealth` hook — the
+  connected frame every subsequent page wave reuses. IDE routes still
+  hide header/main/footer via `IdeChrome`.

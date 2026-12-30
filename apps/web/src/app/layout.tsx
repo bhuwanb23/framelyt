@@ -1,34 +1,55 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { Instrument_Sans, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "./globals.css";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { IdeChrome } from "@/components/ide/shell/ide-chrome";
+import { SiteFooter } from "@/components/site/site-footer";
+import { SiteHeader } from "@/components/site/site-header";
+
+// Wave 1 redesign fonts (self-hosted via next/font; variables consumed by
+// tailwind.config.ts fontFamily + globals.css body rule).
+const redHatText = Red_Hat_Text({
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  variable: "--font-red-hat",
+  display: "swap",
+});
+const instrumentSans = Instrument_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-instrument",
+  display: "swap",
+});
+const redHatMono = Red_Hat_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-red-hat-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Framelyt PM",
+  title: "Framelyt",
   description: "AI-Native Product Development IDE",
 };
 
 /**
- * 3.1.2: the IDE route owns the full viewport (h-dvh, no page scroll).
- * Every other page keeps the global header and a readable centered width.
+ * 3.1.2: the IDE route owns the full viewport (h-dvh, no page scroll) — the
+ * header/footer hide there via IdeChrome. Every other page gets the Wave 1
+ * site shell (prototype header card + footer) at a 1280px content width.
+ * Header/main/footer stay direct children of IdeChrome for its selectors.
  */
 export default function RootLayout({ children }: { children: ReactNode }): React.JSX.Element {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${redHatText.variable} ${instrumentSans.variable} ${redHatMono.variable}`}
+    >
       <body>
         <IdeChrome>
-          <header className="flex items-center justify-between border-b px-6 py-3">
-            <nav className="flex gap-4 text-sm font-medium">
-              <Link href="/">Framelyt</Link>
-              <Link href="/workspace">Workspace</Link>
-              <Link href="/settings">Settings</Link>
-              <Link href="/login">Login</Link>
-            </nav>
-            <ThemeToggle />
-          </header>
-          <main className="mx-auto w-full max-w-5xl px-6 py-8">{children}</main>
+          <SiteHeader />
+          <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6">{children}</main>
+          <SiteFooter />
         </IdeChrome>
       </body>
     </html>
