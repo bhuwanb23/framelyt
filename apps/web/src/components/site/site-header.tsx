@@ -18,8 +18,13 @@ const NAV_LINKS: Array<{ href: string; label: string }> = [
  * prototype's slim brand + status row instead. Rendered by the root layout
  * as a direct <header> child so IdeChrome can hide it on IDE routes.
  */
-export function SiteHeader(): React.JSX.Element {
+export function SiteHeader(): React.JSX.Element | null {
   const pathname = usePathname() ?? "";
+
+  // Workspace pages render their own shared AppFrame shell (Wave 2).
+  if (pathname === "/workspace" || pathname.startsWith("/workspace/")) {
+    return null;
+  }
 
   if (pathname === "/login") {
     return (

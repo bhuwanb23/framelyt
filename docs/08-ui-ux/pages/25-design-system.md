@@ -94,3 +94,21 @@ Implemented from the `prototype_ui/html` Stitch design system:
   on `/login`), SiteFooter, StatusBadge + `useApiHealth` hook — the
   connected frame every subsequent page wave reuses. IDE routes still
   hide header/main/footer via `IdeChrome`.
+
+## As built — Wave 2 additions (2026-12-30)
+
+- **AppFrame** (`components/workspace/app-frame.tsx`): shared shell for
+  workspace-area pages — collapsible left rail (brand switcher, ⌘K
+  search focusing the in-page search input, Primary nav with
+  `aria-current`, dark profile card from the real session) + top bar
+  (ask/command, live StatusBadge, New Workspace action, session
+  initials, Sign out). SiteHeader/SiteFooter hide on `/workspace*` so
+  these pages have exactly one chrome. New shared `panel` grammar:
+  rounded-xl border + surface-container-lowest + shadow-sm cards.
+- **Theme init:** root layout now carries an anti-FOUC inline script
+  applying the saved/system theme before first paint on every route
+  (Wave 2 hides the footer theme switch on workspace pages, so the
+  class must not depend on ThemeToggle mounting). ThemeToggle remains
+  the interactive control on landing/login/settings chrome.
+- **Button:** `whitespace-nowrap` added to base classes (top-bar
+  actions never wrap).

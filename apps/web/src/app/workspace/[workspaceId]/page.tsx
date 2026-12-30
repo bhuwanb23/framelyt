@@ -1,5 +1,6 @@
 import type { JSX } from "react";
 import { WorkspaceShell } from "@/components/ide/workspace-shell";
+import { AppFrame } from "@/components/workspace/app-frame";
 import { IdeProvider } from "@/features/ide/state/ide-context";
 
 export default async function WorkspaceDetailPage({
@@ -10,7 +11,9 @@ export default async function WorkspaceDetailPage({
   const { workspaceId } = await params;
   return (
     <IdeProvider workspaceId={workspaceId} projectId="">
-      <WorkspaceShell workspaceId={workspaceId} />
+      <AppFrame workspaceId={workspaceId}>
+        <WorkspaceShell workspaceId={workspaceId} />
+      </AppFrame>
     </IdeProvider>
   );
 }

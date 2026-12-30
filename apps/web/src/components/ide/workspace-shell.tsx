@@ -1,8 +1,13 @@
 "use client";
 
 import { useEffect, useState, type JSX } from "react";
-import type { ProductEntityType } from "@onesource/shared";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import type { ProductEntityType, ProjectDto, WorkspaceDto } from "@onesource/shared";
+import { ArrowLeftRight, ArrowRight, FileText, Play, Search } from "lucide-react";
+import { Button, buttonClassName } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { apiFetch } from "@/lib/api-client";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
 import { useApprovals } from "@/features/ide/hooks/use-ide-approvals";
 import { useBrain } from "@/features/ide/hooks/use-ide-brain";
@@ -10,11 +15,28 @@ import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
 import { useProjects } from "@/features/ide/hooks/use-ide-projects";
 import { LAST_PROJECT_KEY } from "@/features/ide/state/ide-context";
 
+const panelClass =
+  "flex flex-col gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm";
+const selectClass =
+  "rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-2 font-label text-label-md text-on-surface outline-none transition-colors duration-state-change ease-state-change focus:border-primary focus:bg-surface-container-lowest focus:ring-1 focus:ring-primary";
+const textareaClass =
+  "w-full resize-none rounded-md border border-outline-variant bg-surface-container-low px-3 py-2 font-body text-body-sm text-on-surface placeholder:text-on-surface-variant outline-none transition-colors duration-state-change ease-state-change focus:border-primary focus:bg-surface-container-lowest focus:ring-1 focus:ring-primary";
+const errorClass = "font-body text-body-sm text-error";
+
+function statusBadge(project: ProjectDto): JSX.Element {
+  if (project.status === "ACTIVE") return <Badge variant="success">Active</Badge>;
+  if (project.status === "PAUSED") return <Badge variant="warning">Paused</Badge>;
+  if (project.status === "ARCHIVED") return <Badge variant="neutral">Archived</Badge>;
+  return <Badge variant="neutral">Draft</Badge>;
+}
+
 /**
- * 3.1.2: IDE shell panels.
- * The frame (top bar, sidebar, tabs, bottom panel, status bar) lives in
- * shell/ide-shell.tsx. This component keeps today's Overview panels inside
- * the center editor, unchanged, until later subphases move them.
+ * Workspace overview panels (Wave 2 redesign: prototype_ui/html/
+ * workspace_home.html 3-column dashboard). The frame (top bar, sidebar,
+ * tabs, bottom panel, status bar) lives in shell/ide-shell.tsx; this
+ * component renders inside it on IDE routes and inside the shared
+ * AppFrame on /workspace/[workspaceId]. All hooks/handlers, labels, ids
+ * and button texts are preserved from the pre-redesign panels.
  */
 export function WorkspaceShell({
   workspaceId,
@@ -43,10 +65,26 @@ export function WorkspaceShell({
   const [searchQuery, setSearchQuery] = useState("");
   const [contextPrompt, setContextPrompt] = useState("");
   const [agentPrompt, setAgentPrompt] = useState("");
+  const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
 
   useEffect(() => {
     if (routeProjectId) setBrainProjectId(routeProjectId);
   }, [routeProjectId]);
+
+  // Wave 2: header strip shows the real workspace name/role.
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch<WorkspaceDto>(`/workspaces/${workspaceId}`)
+      .then((row) => {
+        if (!cancelled) setWorkspace(row);
+      })
+      .catch(() => {
+        // Header falls back to generic copy; panels carry their own errors.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
 
   // 3.1.9: on the workspace route, pre-select the last opened IDE project.
   // Only fills the empty default; an in-page choice is never overwritten.
@@ -127,446 +165,756 @@ export function WorkspaceShell({
     }
   };
 
+  const selectedProject = projects.find((project) => project.id === brainProjectId) ?? null;
+  const pendingApprovals = approvals.filter(
+    (item) => item.state === "SUBMITTED" || item.state === "UNDER_REVIEW",
+  ).length;
+  const roleLabel = workspace
+    ? workspace.role[0].toUpperCase() + workspace.role.slice(1)
+    : "Member";
+
+  const focusProjectSelect = (): void => {
+    const target = document.getElementById("brain-project");
+    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (target instanceof HTMLSelectElement) target.focus({ preventScroll: true });
+  };
+
   return (
-    <div className="mt-4">
-      <h3 className="font-semibold">Projects</h3>
-      <form
-        className="mt-2 flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void createProject();
-        }}
+    <div>
+      {/* Workspace header strip */}
+      <section
+        aria-labelledby="workspace-title"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-6 py-4 shadow-sm"
       >
-        <label className="sr-only" htmlFor="new-project">
-          New project name
-        </label>
-        <input
-          id="new-project"
-          value={projectName}
-          onChange={(event) => setProjectName(event.target.value)}
-          placeholder="New project name"
-          className="rounded border px-3 py-2"
-        />
-        <Button type="submit">Create project</Button>
-      </form>
-      {projectError ? (
-        <p role="alert" className="mt-2 text-sm text-red-600">
-          {projectError}
-        </p>
-      ) : null}
-      {projectsLoading ? (
-        <div className="mt-3 space-y-2" role="status" aria-label="Loading projects">
-          <div className="h-16 animate-pulse rounded border" />
-          <div className="h-16 animate-pulse rounded border" />
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 id="workspace-title" className="font-headline text-headline-lg text-on-surface">
+              {workspace?.name ?? "Workspace"}
+            </h1>
+            {workspace?.archivedAt ? (
+              <Badge variant="neutral">Archived</Badge>
+            ) : (
+              <Badge variant="success">Active</Badge>
+            )}
+          </div>
+          <p className="font-body text-body-sm text-on-surface-variant">
+            {roleLabel} · Auto-bound to{" "}
+            <span className="font-medium text-on-surface">
+              {selectedProject ? selectedProject.name : "no project selected"}
+            </span>
+          </p>
         </div>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {projects.map((project) => (
-            <li key={project.id} className="rounded border p-3">
-              <span className="font-medium">{project.name}</span>{" "}
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
-                {project.status}
-              </span>
-              {project.description ? <p className="mt-1 text-sm">{project.description}</p> : null}
-              <div className="mt-2 flex flex-wrap gap-2">
-                {project.status !== "ARCHIVED" ? (
-                  <>
-                    <a
-                      className="text-sm font-medium underline"
-                      href={`/workspace/${workspaceId}/projects/${project.id}`}
-                    >
-                      Open IDE
-                    </a>
-                    <Button onClick={() => void setProjectStatus(project, "ACTIVE")}>
-                      Activate
-                    </Button>
-                    <Button onClick={() => void setProjectStatus(project, "PAUSED")}>Pause</Button>
-                    <Button onClick={() => void archiveProject(project)}>Archive</Button>
-                  </>
-                ) : (
-                  <Button onClick={() => void restoreProject(project)}>Restore</Button>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!projectsLoading && projects.length === 0 && !projectError ? (
-        <p className="mt-3 text-sm">No projects yet. Create your first one above.</p>
-      ) : null}
-
-      <div className="mt-8 border-t pt-4">
-        <h3 className="font-semibold">Product Brain</h3>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          Structured product knowledge for one project.
-        </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <label className="sr-only" htmlFor="brain-project">
-            Project for Product Brain
-          </label>
-          <select
-            id="brain-project"
-            value={brainProjectId}
-            onChange={(event) => setBrainProjectId(event.target.value)}
-            className="rounded border px-2 py-1 text-sm"
-          >
-            <option value="">Choose a project</option>
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-          <label className="sr-only" htmlFor="brain-type">
-            Entity type
-          </label>
-          <select
-            id="brain-type"
-            value={brainType}
-            onChange={(event) => setBrainType(event.target.value as ProductEntityType)}
-            className="rounded border px-2 py-1 text-sm"
-          >
-            {(
-              [
-                "INSIGHT",
-                "GOAL",
-                "REQUIREMENT",
-                "FEATURE",
-                "METRIC",
-                "ASSUMPTION",
-                "RISK",
-                "OPPORTUNITY",
-                "SOURCE",
-                "DECISION",
-                "TASK",
-                "MILESTONE",
-                "PRODUCT",
-              ] as ProductEntityType[]
-            ).map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={focusProjectSelect}>
+            <ArrowLeftRight size={16} aria-hidden="true" />
+            Switch Project
+          </Button>
+          {selectedProject && selectedProject.status !== "ARCHIVED" ? (
+            <Link
+              href={`/workspace/${workspaceId}/projects/${selectedProject.id}`}
+              className={buttonClassName("primary", "default")}
+            >
+              Open IDE
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          ) : null}
         </div>
-        <form
-          className="mt-2 flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createBrainEntity();
-          }}
-        >
-          <label className="sr-only" htmlFor="brain-title">
-            Entity title
-          </label>
-          <input
-            id="brain-title"
-            value={brainTitle}
-            onChange={(event) => setBrainTitle(event.target.value)}
-            placeholder="Entity title"
-            className="rounded border px-2 py-1 text-sm"
-          />
-          <label className="sr-only" htmlFor="brain-body">
-            Entity detail
-          </label>
-          <input
-            id="brain-body"
-            value={brainBody}
-            onChange={(event) => setBrainBody(event.target.value)}
-            placeholder="Detail (required field per type)"
-            className="rounded border px-2 py-1 text-sm"
-          />
-          <Button type="submit">Add to Product Brain</Button>
-        </form>
-        {brainError ? (
-          <p role="alert" className="mt-2 text-sm text-red-600">
-            {brainError}
-          </p>
-        ) : null}
-        <ul className="mt-3 space-y-1">
-          {brainEntities.map((entity) => (
-            <li key={entity.id} className="text-sm">
-              <span className="font-medium">{entity.title}</span> · {entity.type} · {entity.status}{" "}
-              · v{entity.version}
-            </li>
-          ))}
-        </ul>
-        {brainProjectId && brainEntities.length === 0 && !brainError ? (
-          <p className="mt-2 text-sm">No entities yet in this project.</p>
-        ) : null}
-      </div>
+      </section>
 
-      <div className="mt-8 border-t pt-4">
-        <h3 className="font-semibold">Artifacts</h3>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          Versioned documents for the chosen project above.
-        </p>
-        <form
-          className="mt-2 flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createArtifact();
-          }}
-        >
-          <label className="sr-only" htmlFor="artifact-title">
-            Artifact title
-          </label>
-          <input
-            id="artifact-title"
-            value={artifactTitle}
-            onChange={(event) => setArtifactTitle(event.target.value)}
-            placeholder="Artifact title"
-            className="rounded border px-2 py-1 text-sm"
-          />
-          <label className="sr-only" htmlFor="artifact-content">
-            Artifact content
-          </label>
-          <input
-            id="artifact-content"
-            value={artifactContent}
-            onChange={(event) => setArtifactContent(event.target.value)}
-            placeholder="Content"
-            className="rounded border px-2 py-1 text-sm"
-          />
-          <Button type="submit">Create artifact</Button>
-        </form>
-        {artifactError ? (
-          <p role="alert" className="mt-2 text-sm text-red-600">
-            {artifactError}
-          </p>
-        ) : null}
-        <ul className="mt-3 space-y-1">
-          {artifacts.map((artifact) => (
-            <li key={artifact.id} className="text-sm">
-              <span className="font-medium">{artifact.title}</span> · {artifact.type} · v
-              {artifact.currentVersion}
-            </li>
-          ))}
-        </ul>
-        <div className="mt-8 border-t pt-4">
-          <h3 className="font-semibold">Knowledge search</h3>
-          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-            Keyword search over ingested text, artifacts, and entities.
-          </p>
+      <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        {/* LEFT: Projects */}
+        <section aria-labelledby="projects-heading" className={`${panelClass} lg:col-span-3`}>
+          <div className="flex items-center justify-between">
+            <h2 id="projects-heading" className="font-headline text-title-md text-on-surface">
+              Projects
+            </h2>
+            <span className="font-mono text-mono-sm tabular-nums text-on-surface-variant">
+              {projects.length}
+            </span>
+          </div>
+
           <form
-            className="mt-2 flex gap-2"
+            className="flex flex-col gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low p-3"
             onSubmit={(event) => {
               event.preventDefault();
-              void runSearch();
+              void createProject();
             }}
           >
-            <label className="sr-only" htmlFor="knowledge-query">
-              Search query
+            <label htmlFor="new-project" className="font-label text-label-sm text-on-surface">
+              New project name
             </label>
-            <input
-              id="knowledge-query"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search the project"
-              className="rounded border px-2 py-1 text-sm"
-            />
-            <Button type="submit">Search</Button>
-          </form>
-          {searchError ? (
-            <p role="alert" className="mt-2 text-sm text-red-600">
-              {searchError}
-            </p>
-          ) : null}
-          <ul className="mt-3 space-y-1">
-            {searchHits.map((hit) => (
-              <li key={hit.chunkId} className="text-sm">
-                <span className="font-medium">{hit.sourceTitle}</span> · {hit.sourceKind} · v
-                {hit.sourceVersion} · score {hit.score}
-                <span className="block" style={{ color: "var(--muted)" }}>
-                  {hit.text}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="mt-8 border-t pt-4">
-          <h3 className="font-semibold">AI context</h3>
-          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-            Assembles authorized project context for the model. No model call here.
-          </p>
-          <form
-            className="mt-2 flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void buildContext();
-            }}
-          >
-            <label className="sr-only" htmlFor="context-prompt">
-              Context prompt
-            </label>
-            <input
-              id="context-prompt"
-              value={contextPrompt}
-              onChange={(event) => setContextPrompt(event.target.value)}
-              placeholder="Ask about the project"
-              className="rounded border px-2 py-1 text-sm"
-            />
-            <Button type="submit">Build context</Button>
-          </form>
-          {contextError ? (
-            <p role="alert" className="mt-2 text-sm text-red-600">
-              {contextError}
-            </p>
-          ) : null}
-          {contextResult ? (
-            <div className="mt-3 text-sm">
-              <p>
-                Tokens {contextResult.diagnostics.tokensUsed} /
-                {contextResult.diagnostics.tokenBudget} · Uncertainty{" "}
-                {contextResult.diagnostics.uncertaintyLevel}
-              </p>
-              <ul className="mt-2 space-y-1">
-                {contextResult.sources.map((source, index) => (
-                  <li key={index}>
-                    {source.kind} · {source.title} · v{source.version} · {source.tokens} tokens
-                  </li>
-                ))}
-              </ul>
+            <div className="flex items-center gap-1.5">
+              <Input
+                id="new-project"
+                value={projectName}
+                onChange={(event) => setProjectName(event.target.value)}
+                placeholder="e.g. Billing API"
+                className="min-w-0"
+              />
+              <Button type="submit" size="sm" className="shrink-0 self-stretch">
+                Create project
+              </Button>
             </div>
-          ) : null}
-        </div>
-
-        <div className="mt-8 border-t pt-4">
-          <h3 className="font-semibold">Agent run</h3>
-          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-            Ask mode reads the project. Agent mode creates drafts only.
-          </p>
-          <form
-            className="mt-2 flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void runAsk();
-            }}
-          >
-            <label className="sr-only" htmlFor="agent-prompt">
-              Agent prompt
-            </label>
-            <input
-              id="agent-prompt"
-              value={agentPrompt}
-              onChange={(event) => setAgentPrompt(event.target.value)}
-              placeholder="Ask the project"
-              className="rounded border px-2 py-1 text-sm"
-            />
-            <Button type="submit">Run Ask</Button>
           </form>
-          {agentError ? (
-            <p role="alert" className="mt-2 text-sm text-red-600">
-              {agentError}
-            </p>
-          ) : null}
-          {agentRun ? (
-            <p className="mt-2 text-sm">
-              State {agentRun.state} · Mode {agentRun.mode} · {agentRun.toolCallCount} tool calls
-            </p>
-          ) : null}
-        </div>
 
-        <div className="mt-8 border-t pt-4">
-          <h3 className="font-semibold">Approvals</h3>
-          <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-            Review proposed changes for the project picked in the Product Brain panel. Only
-            workspace owners and admins can approve or reject.
-          </p>
-          <div className="mt-2 flex gap-2">
-            <input
-              value={approvalNote}
-              onChange={(event) => setApprovalNote(event.target.value)}
-              placeholder="Note for reject or revision"
-              className="rounded border px-2 py-1 text-sm"
-              aria-label="Approval note"
-            />
-            <Button
-              type="button"
-              onClick={() => {
-                void loadApprovals();
+          {projectError ? (
+            <p role="alert" className={errorClass}>
+              {projectError}
+            </p>
+          ) : null}
+
+          {projectsLoading ? (
+            <div className="space-y-2" role="status" aria-label="Loading projects">
+              <div className="h-16 animate-pulse rounded-lg border border-outline-variant bg-surface-container-low" />
+              <div className="h-16 animate-pulse rounded-lg border border-outline-variant bg-surface-container-low" />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {projects.map((project) => {
+                const selected = project.id === brainProjectId;
+                return (
+                  <div
+                    key={project.id}
+                    className={
+                      selected
+                        ? "flex flex-col gap-2 rounded-lg border border-outline-variant bg-secondary-container p-3"
+                        : "flex flex-col gap-2 rounded-lg border border-outline-variant bg-surface-container-low p-3 transition-colors duration-state-change ease-state-change hover:border-outline"
+                    }
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setBrainProjectId(project.id)}
+                        className={
+                          selected
+                            ? "text-left font-label text-label-md text-on-secondary-container hover:underline"
+                            : "text-left font-label text-label-md text-on-surface hover:underline"
+                        }
+                      >
+                        {project.name}
+                      </button>
+                      {statusBadge(project)}
+                    </div>
+                    {project.description ? (
+                      <p className="truncate font-body text-body-sm text-on-surface-variant">
+                        {project.description}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-1 pt-1">
+                      {project.status !== "ARCHIVED" ? (
+                        <>
+                          <Link
+                            href={`/workspace/${workspaceId}/projects/${project.id}`}
+                            className="inline-flex items-center gap-1 font-label text-label-sm text-on-surface-variant transition-colors duration-state-change ease-state-change hover:text-on-surface hover:underline"
+                          >
+                            Open IDE
+                            <ArrowRight size={14} aria-hidden="true" />
+                          </Link>
+                          <span className="mx-1 text-outline" aria-hidden="true">
+                            ·
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void setProjectStatus(project, "ACTIVE")}
+                          >
+                            Activate
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void setProjectStatus(project, "PAUSED")}
+                          >
+                            Pause
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void archiveProject(project)}
+                          >
+                            Archive
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void restoreProject(project)}
+                        >
+                          Restore
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {!projectsLoading && projects.length === 0 && !projectError ? (
+            <p className="font-body text-body-sm text-on-surface-variant">
+              No projects yet. Create your first one above.
+            </p>
+          ) : null}
+        </section>
+
+        {/* CENTER: metrics, approvals, product brain, artifacts */}
+        <div className="flex flex-col gap-4 lg:col-span-5">
+          <section aria-label="Workspace metrics" className="grid grid-cols-3 gap-2">
+            <article className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm">
+              <span className="font-label text-label-sm text-on-surface-variant">
+                Brain Entities
+              </span>
+              <span className="font-headline text-headline-lg tabular-nums text-on-surface">
+                {brainEntities.length}
+              </span>
+            </article>
+            <article className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm">
+              <span className="font-label text-label-sm text-on-surface-variant">Artifacts</span>
+              <span className="font-headline text-headline-lg tabular-nums text-on-surface">
+                {artifacts.length}
+              </span>
+            </article>
+            <article className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm">
+              <span className="font-label text-label-sm text-on-surface-variant">Approvals</span>
+              <span
+                className={
+                  pendingApprovals > 0
+                    ? "font-headline text-headline-lg tabular-nums text-secondary"
+                    : "font-headline text-headline-lg tabular-nums text-on-surface"
+                }
+              >
+                {pendingApprovals}
+              </span>
+            </article>
+          </section>
+
+          <section aria-labelledby="approvals-heading" className={panelClass}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 id="approvals-heading" className="font-headline text-title-md text-on-surface">
+                  Approvals
+                </h2>
+                {pendingApprovals > 0 ? (
+                  <span className="rounded-full bg-secondary-container px-2 py-0.5 font-label text-label-sm tabular-nums text-on-secondary-container">
+                    {pendingApprovals} pending
+                  </span>
+                ) : null}
+              </div>
+              <span className="font-body text-body-sm text-on-surface-variant">
+                Agent proposals
+              </span>
+            </div>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Review proposed changes for the project picked in the Product Brain panel. Only
+              workspace owners and admins can approve or reject.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={approvalNote}
+                onChange={(event) => setApprovalNote(event.target.value)}
+                placeholder="Note for reject or revision"
+                aria-label="Approval note"
+                className="min-w-48 flex-1"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  void loadApprovals();
+                }}
+              >
+                Refresh
+              </Button>
+            </div>
+            {approvalError ? (
+              <p role="alert" className={errorClass}>
+                {approvalError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-2">
+              {approvals.map((item) => (
+                <article
+                  key={item.id}
+                  className="flex flex-col gap-2 rounded-lg border border-outline-variant bg-surface-container-low p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-body text-title-md text-on-surface">
+                      {item.targetTitle || "Artifact"}
+                    </span>
+                    <span className="shrink-0 rounded-full bg-surface-container-lowest px-2 py-0.5 font-label text-label-sm text-on-surface-variant">
+                      {item.state} · base v{item.baseVersion}
+                    </span>
+                  </div>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    Added {item.textDiff.addedLines.length} lines · Removed{" "}
+                    {item.textDiff.removedLines.length} lines
+                  </p>
+                  <p className="font-label text-label-md text-on-surface">Before</p>
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md border border-outline-variant bg-surface-container-lowest p-2 font-mono text-mono-sm text-on-surface">
+                    {item.beforeContent || "(empty)"}
+                  </pre>
+                  <p className="font-label text-label-md text-on-surface">After</p>
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md border border-outline-variant bg-surface-container-lowest p-2 font-mono text-mono-sm text-on-surface">
+                    {item.afterContent || "(empty)"}
+                  </pre>
+                  {item.note ? (
+                    <p className="font-body text-body-sm text-on-surface">Note: {item.note}</p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-1 pt-1">
+                    {item.state === "DRAFT" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void approvalAction(item.id, "submit")}
+                      >
+                        Submit
+                      </Button>
+                    ) : null}
+                    {item.state === "SUBMITTED" ||
+                    item.state === "UNDER_REVIEW" ||
+                    item.state === "APPROVED" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void approvalAction(item.id, "approve")}
+                      >
+                        Approve
+                      </Button>
+                    ) : null}
+                    {item.state === "APPROVED" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void approvalAction(item.id, "apply")}
+                      >
+                        Apply
+                      </Button>
+                    ) : null}
+                    {item.state === "SUBMITTED" ||
+                    item.state === "UNDER_REVIEW" ||
+                    item.state === "APPROVED" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="text-error hover:bg-error-container hover:text-on-error-container"
+                        onClick={() => void approvalAction(item.id, "reject")}
+                      >
+                        Reject
+                      </Button>
+                    ) : null}
+                    {item.state === "SUBMITTED" || item.state === "UNDER_REVIEW" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void approvalAction(item.id, "request-revision")}
+                      >
+                        Request revision
+                      </Button>
+                    ) : null}
+                    {item.state === "DRAFT" ||
+                    item.state === "SUBMITTED" ||
+                    item.state === "UNDER_REVIEW" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void approvalAction(item.id, "cancel")}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+            {brainProjectId && approvals.length === 0 ? (
+              <p className="font-body text-body-sm text-on-surface-variant">
+                No approval requests in this project yet.
+              </p>
+            ) : null}
+          </section>
+
+          <section aria-labelledby="brain-heading" className={panelClass}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="brain-heading" className="font-headline text-title-md text-on-surface">
+                Product Brain
+              </h2>
+              <span className="max-w-44 truncate font-mono text-mono-sm text-on-surface-variant">
+                {selectedProject ? selectedProject.name : "No project"}
+              </span>
+            </div>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Structured product knowledge for one project.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="sr-only" htmlFor="brain-project">
+                Project for Product Brain
+              </label>
+              <select
+                id="brain-project"
+                value={brainProjectId}
+                onChange={(event) => setBrainProjectId(event.target.value)}
+                className={selectClass}
+              >
+                <option value="">Choose a project</option>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+              <label className="sr-only" htmlFor="brain-type">
+                Entity type
+              </label>
+              <select
+                id="brain-type"
+                value={brainType}
+                onChange={(event) => setBrainType(event.target.value as ProductEntityType)}
+                className={selectClass}
+              >
+                {(
+                  [
+                    "INSIGHT",
+                    "GOAL",
+                    "REQUIREMENT",
+                    "FEATURE",
+                    "METRIC",
+                    "ASSUMPTION",
+                    "RISK",
+                    "OPPORTUNITY",
+                    "SOURCE",
+                    "DECISION",
+                    "TASK",
+                    "MILESTONE",
+                    "PRODUCT",
+                  ] as ProductEntityType[]
+                ).map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createBrainEntity();
               }}
             >
-              Refresh
-            </Button>
-          </div>
-          {approvalError ? (
-            <p role="alert" className="mt-2 text-sm text-red-600">
-              {approvalError}
-            </p>
-          ) : null}
-          <ul className="mt-3 space-y-3">
-            {approvals.map((item) => (
-              <li key={item.id} className="rounded border p-2 text-sm">
-                <p>
-                  {item.targetTitle || "Artifact"} · {item.state} · base v{item.baseVersion}
-                </p>
-                <p className="mt-1" style={{ color: "var(--muted)" }}>
-                  Added {item.textDiff.addedLines.length} lines · Removed{" "}
-                  {item.textDiff.removedLines.length} lines
-                </p>
-                <p className="mt-1 font-medium">Before</p>
-                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-2 text-xs">
-                  {item.beforeContent || "(empty)"}
-                </pre>
-                <p className="mt-2 font-medium">After</p>
-                <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-2 text-xs">
-                  {item.afterContent || "(empty)"}
-                </pre>
-                {item.note ? <p className="mt-1">Note: {item.note}</p> : null}
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {item.state === "DRAFT" ? (
-                    <Button type="button" onClick={() => void approvalAction(item.id, "submit")}>
-                      Submit
-                    </Button>
-                  ) : null}
-                  {item.state === "SUBMITTED" ||
-                  item.state === "UNDER_REVIEW" ||
-                  item.state === "APPROVED" ? (
-                    <Button type="button" onClick={() => void approvalAction(item.id, "approve")}>
-                      Approve
-                    </Button>
-                  ) : null}
-                  {item.state === "APPROVED" ? (
-                    <Button type="button" onClick={() => void approvalAction(item.id, "apply")}>
-                      Apply
-                    </Button>
-                  ) : null}
-                  {item.state === "SUBMITTED" ||
-                  item.state === "UNDER_REVIEW" ||
-                  item.state === "APPROVED" ? (
-                    <Button type="button" onClick={() => void approvalAction(item.id, "reject")}>
-                      Reject
-                    </Button>
-                  ) : null}
-                  {item.state === "SUBMITTED" || item.state === "UNDER_REVIEW" ? (
-                    <Button
-                      type="button"
-                      onClick={() => void approvalAction(item.id, "request-revision")}
-                    >
-                      Request revision
-                    </Button>
-                  ) : null}
-                  {item.state === "DRAFT" ||
-                  item.state === "SUBMITTED" ||
-                  item.state === "UNDER_REVIEW" ? (
-                    <Button type="button" onClick={() => void approvalAction(item.id, "cancel")}>
-                      Cancel
-                    </Button>
-                  ) : null}
+              <label className="sr-only" htmlFor="brain-title">
+                Entity title
+              </label>
+              <Input
+                id="brain-title"
+                value={brainTitle}
+                onChange={(event) => setBrainTitle(event.target.value)}
+                placeholder="Capture insight or requirement..."
+                className="min-w-40 flex-1"
+              />
+              <label className="sr-only" htmlFor="brain-body">
+                Entity detail
+              </label>
+              <Input
+                id="brain-body"
+                value={brainBody}
+                onChange={(event) => setBrainBody(event.target.value)}
+                placeholder="Detail (required field per type)"
+                className="min-w-40 flex-1"
+              />
+              <Button type="submit" size="sm" className="shrink-0 self-stretch">
+                Add to Product Brain
+              </Button>
+            </form>
+            {brainError ? (
+              <p role="alert" className={errorClass}>
+                {brainError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-1.5">
+              {brainEntities.map((entity) => (
+                <div
+                  key={entity.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate font-body text-body-sm text-on-surface">
+                      {entity.title}
+                    </span>
+                    <span className="block font-body text-body-sm text-on-surface-variant">
+                      {entity.status} · v{entity.version}
+                    </span>
+                  </span>
+                  <span className="shrink-0 rounded-sm bg-secondary-container px-2 py-0.5 font-label text-label-sm text-on-secondary-container">
+                    {entity.type}
+                  </span>
                 </div>
-              </li>
-            ))}
-          </ul>
-          {brainProjectId && approvals.length === 0 ? (
-            <p className="mt-2 text-sm">No approval requests in this project yet.</p>
-          ) : null}
+              ))}
+            </div>
+            {brainProjectId && brainEntities.length === 0 && !brainError ? (
+              <p className="font-body text-body-sm text-on-surface-variant">
+                No entities yet in this project.
+              </p>
+            ) : null}
+          </section>
+
+          <section aria-labelledby="artifacts-heading" className={panelClass}>
+            <h2 id="artifacts-heading" className="font-headline text-title-md text-on-surface">
+              Artifacts
+            </h2>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Versioned documents for the chosen project above.
+            </p>
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createArtifact();
+              }}
+            >
+              <label className="sr-only" htmlFor="artifact-title">
+                Artifact title
+              </label>
+              <Input
+                id="artifact-title"
+                value={artifactTitle}
+                onChange={(event) => setArtifactTitle(event.target.value)}
+                placeholder="Artifact title"
+                className="min-w-40 flex-1"
+              />
+              <label className="sr-only" htmlFor="artifact-content">
+                Artifact content
+              </label>
+              <Input
+                id="artifact-content"
+                value={artifactContent}
+                onChange={(event) => setArtifactContent(event.target.value)}
+                placeholder="Content"
+                className="min-w-40 flex-1"
+              />
+              <Button type="submit" size="sm" className="shrink-0 self-stretch">
+                Create artifact
+              </Button>
+            </form>
+            {artifactError ? (
+              <p role="alert" className={errorClass}>
+                {artifactError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-1.5">
+              {artifacts.map((artifact) => (
+                <div
+                  key={artifact.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <FileText size={16} className="shrink-0 text-secondary" aria-hidden="true" />
+                    <span className="truncate font-body text-body-sm font-medium text-on-surface">
+                      {artifact.title}
+                    </span>
+                  </span>
+                  <span className="shrink-0 font-body text-body-sm tabular-nums text-on-surface-variant">
+                    {artifact.type} · v{artifact.currentVersion}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {brainProjectId && artifacts.length === 0 && !artifactError ? (
+              <p className="font-body text-body-sm text-on-surface-variant">
+                No artifacts yet in this project.
+              </p>
+            ) : null}
+          </section>
         </div>
 
-        {brainProjectId && artifacts.length === 0 && !artifactError ? (
-          <p className="mt-2 text-sm">No artifacts yet in this project.</p>
-        ) : null}
+        {/* RIGHT: knowledge search, AI context, agent run */}
+        <div className="flex flex-col gap-4 lg:col-span-4">
+          <section aria-labelledby="knowledge-heading" className={panelClass}>
+            <h2 id="knowledge-heading" className="font-headline text-title-md text-on-surface">
+              Knowledge search
+            </h2>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Keyword search over ingested text, artifacts, and entities.
+            </p>
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void runSearch();
+              }}
+            >
+              <label className="sr-only" htmlFor="workspace-search-input">
+                Search query
+              </label>
+              <span className="relative flex min-w-0 flex-1 items-center">
+                <Search
+                  size={18}
+                  className="pointer-events-none absolute left-3 text-on-surface-variant"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="workspace-search-input"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  placeholder="Search docs, specs, entities..."
+                  className="pl-9"
+                />
+              </span>
+              <Button type="submit" variant="secondary" size="sm" className="shrink-0 self-stretch">
+                Search
+              </Button>
+            </form>
+            {searchError ? (
+              <p role="alert" className={errorClass}>
+                {searchError}
+              </p>
+            ) : null}
+            <div className="flex flex-col gap-1.5">
+              {searchHits.map((hit) => (
+                <div
+                  key={hit.chunkId}
+                  className="flex flex-col gap-0.5 rounded-lg border border-outline-variant bg-surface-container-low p-2.5"
+                >
+                  <span className="font-label text-label-md text-on-surface">
+                    {hit.sourceTitle}
+                  </span>
+                  <span className="font-body text-body-sm tabular-nums text-on-surface-variant">
+                    {hit.sourceKind} · v{hit.sourceVersion} · score {hit.score}
+                  </span>
+                  <span className="line-clamp-2 font-body text-body-sm text-on-surface-variant">
+                    {hit.text}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section aria-labelledby="ai-context-heading" className={panelClass}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="ai-context-heading" className="font-headline text-title-md text-on-surface">
+                AI context
+              </h2>
+              {contextResult ? (
+                <span className="font-mono text-mono-sm text-on-surface-variant">
+                  {contextResult.sources.length} sources
+                </span>
+              ) : null}
+            </div>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Assembles authorized project context for the model. No model call here.
+            </p>
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void buildContext();
+              }}
+            >
+              <label className="sr-only" htmlFor="context-prompt">
+                Context prompt
+              </label>
+              <textarea
+                id="context-prompt"
+                rows={2}
+                value={contextPrompt}
+                onChange={(event) => setContextPrompt(event.target.value)}
+                placeholder="Describe the context pack to assemble..."
+                className={textareaClass}
+              />
+              <Button type="submit" variant="secondary" className="w-full">
+                Build context
+              </Button>
+            </form>
+            {contextError ? (
+              <p role="alert" className={errorClass}>
+                {contextError}
+              </p>
+            ) : null}
+            {contextResult ? (
+              <div className="flex flex-col gap-2">
+                <p className="font-body text-body-sm tabular-nums text-on-surface">
+                  Tokens {contextResult.diagnostics.tokensUsed} /
+                  {contextResult.diagnostics.tokenBudget} · Uncertainty{" "}
+                  {contextResult.diagnostics.uncertaintyLevel}
+                </p>
+                <div className="flex flex-col gap-1.5">
+                  {contextResult.sources.map((source, index) => (
+                    <div
+                      key={index}
+                      className="rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 font-body text-body-sm text-on-surface"
+                    >
+                      {source.kind} · {source.title} · v{source.version} · {source.tokens} tokens
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          <section aria-labelledby="agent-heading" className={panelClass}>
+            <div className="flex items-center gap-2">
+              <div
+                aria-hidden="true"
+                className="h-8 w-8 shrink-0 rounded-md border border-outline-variant"
+                style={{
+                  background:
+                    "radial-gradient(circle at 35% 30%, #f6b7b4 0%, #82514f 52%, #211a1a 100%)",
+                }}
+              />
+              <h2 id="agent-heading" className="font-headline text-title-md text-on-surface">
+                Agent run
+              </h2>
+            </div>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Ask mode reads the project. Agent mode creates drafts only.
+            </p>
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void runAsk();
+              }}
+            >
+              <label className="sr-only" htmlFor="agent-prompt">
+                Agent prompt
+              </label>
+              <textarea
+                id="agent-prompt"
+                rows={2}
+                value={agentPrompt}
+                onChange={(event) => setAgentPrompt(event.target.value)}
+                placeholder="Ask the agent to audit specs or draft a proposal..."
+                className={textareaClass}
+              />
+              <Button type="submit" className="w-full">
+                <Play size={16} aria-hidden="true" />
+                Run Ask
+              </Button>
+            </form>
+            {agentError ? (
+              <p role="alert" className={errorClass}>
+                {agentError}
+              </p>
+            ) : null}
+            {agentRun ? (
+              <div className="flex flex-col gap-1 rounded-lg border border-outline-variant bg-surface-container-low p-3">
+                <span className="font-label text-label-sm text-on-surface-variant">
+                  Latest result
+                </span>
+                <p className="font-body text-body-sm text-on-surface">
+                  State {agentRun.state} · Mode {agentRun.mode} · {agentRun.toolCallCount} tool
+                  calls
+                </p>
+              </div>
+            ) : null}
+          </section>
+        </div>
       </div>
     </div>
   );

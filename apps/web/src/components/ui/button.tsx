@@ -33,7 +33,7 @@ export function buttonClassName(
   className?: string,
 ): string {
   return cn(
-    "inline-flex items-center justify-center gap-2 rounded-md font-label transition-colors duration-state-change ease-state-change",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-label transition-colors duration-state-change ease-state-change",
     variantClasses[variant],
     sizeClasses[size],
     className,
@@ -46,7 +46,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-md font-label transition-colors duration-state-change ease-state-change disabled:cursor-not-allowed",
+        "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-label transition-colors duration-state-change ease-state-change disabled:cursor-not-allowed",
         variantClasses[variant],
         sizeClasses[size],
         className,

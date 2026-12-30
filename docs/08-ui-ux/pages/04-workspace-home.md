@@ -58,3 +58,32 @@ project; switching project re-binds the stack.
 
 Each panel is a labelled `section`; approval actions need clear
 button names ("Approve <title>"), destructive actions confirm.
+
+## As built — Wave 2 redesign (2026-12-30, from `prototype_ui/html/workspace_home.html`)
+
+`WorkspaceShell` (`components/ide/workspace-shell.tsx`) is now the
+prototype 3-column dashboard; hooks/handlers and all labels/ids/button
+texts preserved (see plan §4 contracts). `/workspace/[workspaceId]`
+wraps it in the shared `AppFrame`; inside the IDE Overview tab the same
+component stacks to one column below `lg`.
+
+- **Header strip:** real workspace name (`GET /workspaces/:id`) + Active/
+  Archived badge, "{Role} · Auto-bound to {selected project}", Switch
+  Project (focuses the brain-project select), Open IDE (selected
+  non-archived project only).
+- **Left — Projects:** count, create form (`new-project`, "Create
+  project"), selectable project cards (name button selects the
+  brain-context project; selected = secondary-container), status pills,
+  Open IDE + Activate/Pause/Archive/Restore preserved.
+- **Center:** real KPI widgets (Brain Entities/Artifacts/Approvals
+  pending counts); Approvals panel with note+Refresh, diff previews and
+  all state-gated actions preserved; Product Brain (project select kept,
+  entity form contracts preserved, type chips + status/version rows);
+  Artifacts (create contracts preserved, FileText rows).
+- **Right:** Knowledge search (input id `workspace-search-input` =
+  AppFrame ⌘K target; "Search query" label preserved), AI context
+  (textarea, "Build context", real sources — prototype's fake file chips
+  dropped), Agent run (CSS orb thumb replaces external photo, fake model
+  chip dropped, "Run Ask" preserved, result box).
+- Verified by `tests/e2e/workspace-redesign.spec.ts` + smoke +
+  workspace-ops + document flows (IDE Overview context).

@@ -45,6 +45,16 @@ export default function RootLayout({ children }: { children: ReactNode }): React
       suppressHydrationWarning
       className={`${redHatText.variable} ${instrumentSans.variable} ${redHatMono.variable}`}
     >
+      <head>
+        {/* Anti-FOUC theme init: applies the saved/system theme before first
+            paint on every route (workspace pages render no ThemeToggle). */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){try{var t=localStorage.getItem('framelyt-theme');var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');}catch(e){}})();",
+          }}
+        />
+      </head>
       <body>
         <IdeChrome>
           <SiteHeader />

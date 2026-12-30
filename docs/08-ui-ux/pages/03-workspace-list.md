@@ -49,3 +49,25 @@ only the user's workspaces render. Unauthenticated → redirected to
 
 List semantics (`ul/listitem`), rename as real form controls,
 archive actions announced via `aria-live` polite region.
+
+## As built — Wave 2 redesign (2026-12-30, from `prototype_ui/html/workspace_list.html`)
+
+- Page renders inside the shared `AppFrame` (`components/workspace/app-frame.tsx`):
+  collapsible left rail (brand, search ⌘K, Primary nav Landing/Login/
+  Workspace List/Workspace Home/IDE Shell/Settings, dark profile card from
+  the real session) + top bar (ask/command, live StatusBadge, New
+  Workspace → focuses the create field, session initials, Sign out).
+  The site header/footer hide on `/workspace*` (route-aware layout).
+- Panel: "Workspace List" H1 + prototype subtitle; **real KPI strip**
+  (Active/Archived counts from the loaded list — `WorkspaceDto` has no
+  member/project counts, so the prototype's "Total Members" and per-row
+  member counts are replaced by an updated-date); create-form card
+  (label/ids/button text preserved: `new-workspace`, "Create workspace");
+  filter search (`workspace-search-input`, the AppFrame ⌘K target) with
+  real "{n} environments" count; rows with initial-letter tile, name
+  link, role chip, Active/Archived Badge, and preserved rename/archive
+  controls (name is the link — controls can't nest in a whole-row link).
+- Deferrals: AI tools rail group and notifications bell dropped (no real
+  destinations on these routes yet).
+- Verified by `tests/e2e/workspace-redesign.spec.ts` (KPIs, create,
+  filter, rename, rail collapse) + smoke/workspace-ops regression.
