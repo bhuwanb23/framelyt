@@ -107,8 +107,8 @@ export function NodePortHandles({
                 cx={pt.x}
                 cy={pt.y}
                 r={isPending ? 8 : 6}
-                fill={isPending ? "#2563eb" : "#ffffff"}
-                stroke="#2563eb"
+                fill={isPending ? "var(--primary)" : "var(--surface-container-lowest)"}
+                stroke="var(--primary)"
                 strokeWidth={2}
                 data-port-id={synthetic ? "" : port.id}
                 data-element-id={el.id}

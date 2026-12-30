@@ -115,7 +115,7 @@ export function CanvasLinkPicker({
       {element.productEntityId ? (
         <div className="mt-1 text-xs">
           {linkState?.broken ? (
-            <p role="status" aria-label="Link broken" className="text-red-600">
+            <p role="status" aria-label="Link broken" className="text-error">
               ⚠ Linked entity missing or archived (broken reference).
             </p>
           ) : linkState?.stale ? (
@@ -197,7 +197,7 @@ export function CanvasLinkPicker({
         Link
       </button>
       {error ? (
-        <p role="alert" className="mt-1 text-xs text-red-600">
+        <p role="alert" className="mt-1 text-xs text-error">
           {error}
         </p>
       ) : null}

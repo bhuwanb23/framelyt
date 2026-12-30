@@ -137,7 +137,7 @@ export function IdeationIntegrationsPanel({
     <div aria-label="Canvas, evidence and conversion" className="flex flex-col gap-4">
       <p className="font-medium">Canvas, evidence &amp; conversion</p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -328,7 +328,7 @@ export function IdeationIntegrationsPanel({
                   aria-label={`Confirm conversion for ${concept.title}`}
                   disabled={busy || !preview}
                   onClick={() => void onApplyConvert(concept)}
-                  className="rounded bg-neutral-900 px-3 py-1 text-xs text-white disabled:opacity-50"
+                  className="rounded bg-primary px-3 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                 >
                   Confirm conversion
                 </button>

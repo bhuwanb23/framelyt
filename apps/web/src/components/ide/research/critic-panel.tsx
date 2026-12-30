@@ -36,7 +36,7 @@ export function CriticPanel({
         <button
           type="button"
           disabled={busy}
-          className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
           onClick={() => void onRun(sessionId)}
         >
           Run critic
@@ -67,7 +67,7 @@ export function CriticPanel({
               {selected.report.coverage.analysesExamined} analysis snapshot(s) · unsupported share{" "}
               {Math.round(selected.report.coverage.unsupportedShare * 100)}%
               {selected.report.coverage.smallSample ? (
-                <span className="font-medium text-amber-600"> · small sample</span>
+                <span className="font-medium text-warning"> · small sample</span>
               ) : null}
             </p>
             <p className="mt-1 font-medium" role="status">
@@ -89,9 +89,9 @@ export function CriticPanel({
                           <span
                             className={
                               challenge.severity === "HIGH"
-                                ? "font-medium text-red-600"
+                                ? "font-medium text-error"
                                 : challenge.severity === "MEDIUM"
-                                  ? "font-medium text-amber-600"
+                                  ? "font-medium text-warning"
                                   : "font-medium"
                             }
                           >

@@ -57,14 +57,14 @@ export const CLAIM_STATUSES: ResearchClaimStatus[] = [
 ];
 
 export const STATUS_STYLE: Record<ResearchSessionStatus, string> = {
-  DRAFT: "bg-neutral-200 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-100",
-  PLANNED: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100",
-  APPROVED: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100",
-  RUNNING: "bg-violet-100 text-violet-900 dark:bg-violet-900/40 dark:text-violet-100",
-  PAUSED: "bg-yellow-100 text-yellow-900 dark:bg-yellow-900/40 dark:text-yellow-100",
-  COMPLETED: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100",
-  FAILED: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100",
-  CANCELLED: "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400",
+  DRAFT: "bg-surface-container-high text-on-surface-variant",
+  PLANNED: "bg-warning-container text-on-warning-container",
+  APPROVED: "bg-secondary-container text-on-secondary-container",
+  RUNNING: "bg-primary-container text-on-primary-container",
+  PAUSED: "bg-surface-container-high text-on-surface",
+  COMPLETED: "bg-success-container text-on-success-container",
+  FAILED: "bg-error-container text-on-error-container",
+  CANCELLED: "bg-surface-container-high text-on-surface-variant",
 };
 
 export const TERMINAL: ResearchSessionStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];

@@ -87,12 +87,11 @@ export function CanvasToolbar({
       type="button"
       aria-pressed={tool === value}
       aria-label={label}
-      className="rounded border px-2 py-1 text-xs"
-      style={{
-        borderColor: "var(--border)",
-        fontWeight: tool === value ? 700 : 400,
-        background: tool === value ? "var(--muted)" : "transparent",
-      }}
+      className={`rounded-full px-2.5 py-1 text-xs ${
+        tool === value
+          ? "bg-primary font-semibold text-on-primary"
+          : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+      }`}
       onClick={() => onToolChange(value)}
     >
       {label}
@@ -105,12 +104,11 @@ export function CanvasToolbar({
       type="button"
       aria-label={`${label} view`}
       aria-pressed={viewMode === value}
-      className="rounded border px-2 py-1"
-      style={{
-        borderColor: "var(--border)",
-        fontWeight: viewMode === value ? 700 : 400,
-        background: viewMode === value ? "var(--muted)" : "transparent",
-      }}
+      className={`rounded-full px-2.5 py-1 text-xs ${
+        viewMode === value
+          ? "bg-secondary-container font-semibold text-on-secondary-container"
+          : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+      }`}
       onClick={() => onViewModeChange(value)}
     >
       {label}
@@ -128,8 +126,7 @@ export function CanvasToolbar({
       type="button"
       aria-label={ariaLabel}
       disabled={disabled}
-      className="rounded border px-2 py-1 disabled:opacity-40"
-      style={{ borderColor: "var(--border)" }}
+      className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface disabled:opacity-40"
       onClick={onClick}
     >
       {label}
@@ -137,15 +134,11 @@ export function CanvasToolbar({
   );
 
   return (
-    <div
-      className="flex flex-wrap items-center gap-1 border-b px-2 py-1.5 text-xs"
-      style={{ borderColor: "var(--border)" }}
-    >
-      <span className="mr-1 font-semibold">{title || "Canvas"}</span>
-      <span
-        className="rounded px-1.5 py-0.5"
-        style={{ background: "var(--muted)", color: "var(--background)" }}
-      >
+    <div className="flex flex-wrap items-center gap-1 border-b border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-xs">
+      <span className="mr-1 font-headline text-label-md font-semibold text-on-surface">
+        {title || "Canvas"}
+      </span>
+      <span className="rounded-full bg-secondary-container px-2 py-0.5 font-label text-label-sm text-on-secondary-container">
         {canvasType.replace(/_/g, " ")}
       </span>
       {viewMode === "freeform" ? (
@@ -167,7 +160,7 @@ export function CanvasToolbar({
           {plainButton("Swimlanes", "Apply swimlane layout", () => onLayout("SWIMLANE"))}
         </>
       ) : null}
-      <span className="mx-1" style={{ color: "var(--border)" }}>
+      <span className="mx-1 text-outline" aria-hidden="true">
         |
       </span>
       {onOpenTemplates ? plainButton("Templates", "Open templates", onOpenTemplates) : null}
@@ -195,18 +188,17 @@ export function CanvasToolbar({
           type="button"
           aria-label="Elements palette"
           aria-pressed={paletteOpen ?? false}
-          className="rounded border px-2 py-1"
-          style={{
-            borderColor: "var(--border)",
-            fontWeight: paletteOpen ? 700 : 400,
-            background: paletteOpen ? "var(--muted)" : "transparent",
-          }}
+          className={`rounded-lg border px-2 py-1 text-xs ${
+            paletteOpen
+              ? "border-outline bg-secondary-container font-semibold text-on-secondary-container"
+              : "border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+          }`}
           onClick={onTogglePalette}
         >
           Elements
         </button>
       ) : null}
-      <span className="mx-1" style={{ color: "var(--border)" }}>
+      <span className="mx-1 text-outline" aria-hidden="true">
         |
       </span>
       {plainButton("Undo", "Undo", onUndo, !canUndo)}
@@ -226,8 +218,7 @@ export function CanvasToolbar({
         <span className="ml-1 flex items-center gap-1">
           <input
             aria-label="Search canvas"
-            className="w-36 rounded border bg-transparent px-1.5 py-1"
-            style={{ borderColor: "var(--border)" }}
+            className="w-36 rounded-lg border border-outline-variant bg-surface-container-low px-2 py-1 text-on-surface placeholder:text-on-surface-variant"
             value={searchText ?? ""}
             placeholder="Search canvas"
             onChange={(e) => onSearchChange(e.target.value)}
@@ -238,8 +229,7 @@ export function CanvasToolbar({
           <button
             type="button"
             aria-label="Next search match"
-            className="rounded border px-1.5 py-1 disabled:opacity-40"
-            style={{ borderColor: "var(--border)" }}
+            className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface disabled:opacity-40"
             disabled={!searchMatchCount}
             onClick={onSearchNext}
           >
@@ -247,7 +237,7 @@ export function CanvasToolbar({
           </button>
         </span>
       ) : null}
-      <span role="status" className="ml-auto" style={{ color: "var(--muted)" }}>
+      <span role="status" className="ml-auto text-on-surface-variant">
         {statusText}
       </span>
     </div>

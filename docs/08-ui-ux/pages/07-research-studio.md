@@ -55,3 +55,18 @@ verification, and branch/compare investigations.
   "confidence" stack. Compare mode → split view with diff highlights.
 - Trust grades need a consistent visual language (color + label, not
   color alone).
+
+## As built — studios wave (2026-12-30)
+
+Visual convergence (no behavior/contract changes):
+
+- Session header is now a card (title + subtitle + Compare toggle);
+  error/notice use error/success container tokens.
+- Navigator, workbench, and Compare panels share the panel token
+  (`rounded-xl border-outline-variant bg-surface-container-lowest
+shadow-sm`); compare selects/buttons tokenized.
+- All neutral/red/amber palette classes tokenized across the 3,030-line
+  workspace monolith and its 8 sub-panels (primary buttons, error/warning
+  text, semantic status badges in `STATUS_STYLE`).
+- Verified by `tests/e2e/studios-redesign.spec.ts` + research-*
+  regressions; screenshots `brag-output/work/studio-research-*.png`.

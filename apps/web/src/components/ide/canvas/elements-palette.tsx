@@ -72,7 +72,7 @@ export function ElementsPalette({
       type="button"
       draggable
       aria-label={`Place ${entry.label.toLowerCase()}`}
-      className="w-full rounded border px-2 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+      className="w-full rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-left text-xs text-on-surface hover:bg-surface-container-high"
       style={{ borderColor: "var(--border)" }}
       onClick={() => onPlace(entry.spec)}
       onDragStart={(event) => {
@@ -109,7 +109,7 @@ export function ElementsPalette({
               type="button"
               draggable
               aria-label={`Place ${CARD_LABELS[entityType].toLowerCase()} card`}
-              className="w-full rounded border px-2 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="w-full rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-left text-xs text-on-surface hover:bg-surface-container-high"
               style={{ borderColor: "var(--border)" }}
               onClick={() => onPlace({ type: "product-card", entityType })}
               onDragStart={(event) => {

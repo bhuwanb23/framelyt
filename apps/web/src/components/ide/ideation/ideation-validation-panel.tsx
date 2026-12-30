@@ -90,7 +90,7 @@ export function IdeationValidationPanel({
     <div aria-label="Validate concepts" className="flex flex-col gap-4">
       <p className="font-medium">Assumptions, hypotheses &amp; validation</p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -289,7 +289,7 @@ function ConceptValidationBlock(p: BlockProps): JSX.Element {
                   await p.refresh();
                 })
               }
-              className="mt-1 rounded bg-neutral-900 px-3 py-1 text-xs text-white disabled:opacity-50"
+              className="mt-1 rounded bg-primary px-3 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
             >
               Save selected
             </button>
@@ -420,7 +420,7 @@ function ConceptValidationBlock(p: BlockProps): JSX.Element {
                   await p.refresh();
                 })
               }
-              className="mt-1 rounded bg-neutral-900 px-3 py-1 text-xs text-white disabled:opacity-50"
+              className="mt-1 rounded bg-primary px-3 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
             >
               Save selected experiments
             </button>

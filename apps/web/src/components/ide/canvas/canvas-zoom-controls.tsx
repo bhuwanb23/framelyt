@@ -17,40 +17,23 @@ export function CanvasZoomControls({
   onZoomIn: () => void;
   onFit: () => void;
 }): JSX.Element {
-  const buttonStyle = {
-    borderColor: "var(--border)",
-    background: "var(--background)",
-  } as const;
+  const buttonClass =
+    "rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-on-surface shadow-sm hover:bg-surface-container-high";
   return (
-    <div className="absolute bottom-3 left-3 flex items-center gap-1 text-xs">
-      <button
-        type="button"
-        aria-label="Zoom out"
-        className="rounded border bg-transparent px-2 py-1"
-        style={buttonStyle}
-        onClick={onZoomOut}
-      >
+    <div className="absolute bottom-3 left-3 flex items-center gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-1 text-xs shadow-sm">
+      <button type="button" aria-label="Zoom out" className={buttonClass} onClick={onZoomOut}>
         −
       </button>
-      <span aria-label="Zoom level" style={{ color: "var(--muted)" }}>
+      <span
+        aria-label="Zoom level"
+        className="min-w-9 text-center text-on-surface-variant tabular-nums"
+      >
         {Math.round(k * 100)}%
       </span>
-      <button
-        type="button"
-        aria-label="Zoom in"
-        className="rounded border px-2 py-1"
-        style={buttonStyle}
-        onClick={onZoomIn}
-      >
+      <button type="button" aria-label="Zoom in" className={buttonClass} onClick={onZoomIn}>
         +
       </button>
-      <button
-        type="button"
-        aria-label="Fit to content"
-        className="rounded border px-2 py-1"
-        style={buttonStyle}
-        onClick={onFit}
-      >
+      <button type="button" aria-label="Fit to content" className={buttonClass} onClick={onFit}>
         Fit
       </button>
     </div>

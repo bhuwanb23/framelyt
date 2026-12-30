@@ -37,17 +37,15 @@ export function CanvasSelectionBar({
   onAskAi: () => void;
 }): JSX.Element | null {
   if (!visible) return null;
-  const buttonClass = "rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted";
+  const buttonClass =
+    "rounded-lg px-2 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface";
   return (
     <div
       role="toolbar"
       aria-label="Selection actions"
       className="pointer-events-none flex w-full shrink-0 justify-center px-1 py-1"
     >
-      <div
-        className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded border bg-background px-2 py-1 shadow-lg"
-        style={{ borderColor: "var(--border)" }}
-      >
+      <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-full border border-outline-variant bg-surface-container-lowest px-2 py-1 shadow-lg">
         {ALIGN_BUTTONS.map((btn) => (
           <button
             key={btn.mode}
@@ -58,7 +56,7 @@ export function CanvasSelectionBar({
             {btn.label}
           </button>
         ))}
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-outline-variant" />
         <button
           type="button"
           className={buttonClass}
@@ -75,7 +73,7 @@ export function CanvasSelectionBar({
         >
           Distribute vertically
         </button>
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-outline-variant" />
         <button type="button" className={buttonClass} onClick={() => onZOrder("front")}>
           Bring to front
         </button>
@@ -88,11 +86,11 @@ export function CanvasSelectionBar({
         <button type="button" className={buttonClass} onClick={() => onZOrder("backward")}>
           Send backward
         </button>
-        <span aria-hidden="true" className="mx-1 h-4 w-px bg-neutral-300" />
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-outline-variant" />
         <button
           type="button"
           aria-label="Ask AI about selection"
-          className={`${buttonClass} bg-blue-600 text-white hover:bg-blue-700`}
+          className={`${buttonClass} bg-primary text-on-primary hover:opacity-90`}
           onClick={onAskAi}
         >
           Ask AI

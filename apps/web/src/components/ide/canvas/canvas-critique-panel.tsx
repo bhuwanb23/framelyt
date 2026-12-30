@@ -137,7 +137,7 @@ export function CanvasCritiquePanel({
         </button>
       </div>
       {error ? (
-        <p role="alert" className="mt-2 text-xs text-red-600">
+        <p role="alert" className="mt-2 text-xs text-error">
           {error}
         </p>
       ) : null}
@@ -148,7 +148,7 @@ export function CanvasCritiquePanel({
       </p>
       <button
         type="button"
-        className="mt-2 rounded border bg-blue-600 px-2 py-1 text-xs text-white"
+        className="mt-2 rounded border bg-primary px-2 py-1 text-xs font-medium text-on-primary"
         disabled={busy}
         onClick={onRun}
       >

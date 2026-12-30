@@ -67,7 +67,7 @@ export function InsertCanvasEmbedButton({
         type="button"
         aria-label="Insert canvas embed"
         onClick={() => setOpen(true)}
-        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        className="rounded border px-2 py-1 text-xs hover:bg-surface-container-high"
         style={{ borderColor: "var(--border)" }}
       >
         Insert canvas embed
@@ -82,7 +82,7 @@ export function InsertCanvasEmbedButton({
           <div className="w-80 rounded border bg-background p-4 shadow-xl">
             <h2 className="text-sm font-semibold">Embed a canvas</h2>
             {error ? (
-              <p role="alert" className="mt-2 text-xs text-red-600">
+              <p role="alert" className="mt-2 text-xs text-error">
                 {error}
               </p>
             ) : null}
@@ -152,7 +152,7 @@ export function InsertCanvasEmbedButton({
               </button>
               <button
                 type="button"
-                className="rounded border bg-blue-600 px-2 py-1 text-xs text-white"
+                className="rounded border bg-primary px-2 py-1 text-xs font-medium text-on-primary"
                 disabled={!selected || (pinned && !revision)}
                 onClick={() => {
                   if (!selected) return;

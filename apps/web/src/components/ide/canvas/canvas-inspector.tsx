@@ -95,8 +95,7 @@ export function CanvasInspector({
   return (
     <aside
       aria-label="Element inspector"
-      className="w-56 shrink-0 overflow-y-auto border-l p-2 text-xs"
-      style={{ borderColor: "var(--border)" }}
+      className="w-56 shrink-0 overflow-y-auto border-l border-outline-variant bg-surface-container-lowest p-3 text-xs"
     >
       <h3 className="font-semibold">
         {selected.length === 1 ? "Element" : `${selected.length} elements selected`}
@@ -204,7 +203,7 @@ export function CanvasInspector({
             from="AI Canvas"
             label="Show linked canonical knowledge"
             testId="canvas-open-in-graph"
-            className="mt-2 rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="mt-2 rounded border px-2 py-0.5 text-[11px] hover:bg-surface-container-high"
           />
           {(() => {
             const ed = editableText(selectedOne);
@@ -236,7 +235,7 @@ export function CanvasInspector({
       <button
         type="button"
         aria-label="Delete selected"
-        className="mt-2 rounded border px-2 py-1 text-red-600"
+        className="mt-2 rounded border px-2 py-1 text-error"
         style={{ borderColor: "var(--border)" }}
         onClick={() => {
           const ids = new Set(selectedIds);
@@ -347,7 +346,7 @@ export function CanvasInspector({
             <button
               type="button"
               aria-label="Delete connector"
-              className="rounded border px-2 py-1 text-red-600"
+              className="rounded border px-2 py-1 text-error"
               style={{ borderColor: "var(--border)" }}
               onClick={() => onDeleteConnection(selectedConnection.id)}
             >

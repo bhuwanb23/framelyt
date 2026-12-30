@@ -330,7 +330,7 @@ export function FreeformCanvas({
               width={Math.abs(marquee.x1 - marquee.x0)}
               height={Math.abs(marquee.y1 - marquee.y0)}
               fill="rgba(37,99,235,0.08)"
-              stroke="#2563eb"
+              stroke="var(--primary)"
               strokeWidth={1}
               pointerEvents="none"
             />

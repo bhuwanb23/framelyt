@@ -853,19 +853,18 @@ export function ResearchWorkspace({
   return (
     <section
       aria-label="Research workspace"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4"
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm">
         <div>
-          <h2 className="text-lg font-semibold">Research Studio</h2>
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <h2 className="font-headline text-headline-md text-on-surface">Research Studio</h2>
+          <p className="font-body text-body-sm text-on-surface-variant">
             Persistent investigations with explicit sources, evidence status, and human approval.
           </p>
         </div>
         <button
           type="button"
-          className="rounded border px-2 py-1 text-xs"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-label-md text-on-surface hover:bg-surface-container-high"
           onClick={() => setCompareOpen((open) => !open)}
         >
           {compareOpen ? "Close compare" : "Compare investigations"}
@@ -873,15 +872,17 @@ export function ResearchWorkspace({
       </div>
 
       {error ? (
-        <p role="alert" className="mt-2 rounded border border-red-300 p-2 text-sm text-red-600">
+        <p
+          role="alert"
+          className="rounded-lg border border-error bg-error-container p-3 font-body text-body-sm text-on-error-container"
+        >
           {error}
         </p>
       ) : null}
       {notice ? (
         <p
           role="status"
-          className="mt-2 rounded border p-2 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant bg-success-container p-3 font-body text-body-sm text-on-success-container"
         >
           {notice}
         </p>
@@ -890,18 +891,17 @@ export function ResearchWorkspace({
       {compareOpen ? (
         <section
           aria-label="Compare investigations"
-          className="mt-3 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
         >
-          <h3 className="text-sm font-semibold">Compare investigations</h3>
-          <div className="mt-2 flex flex-wrap items-end gap-2 text-xs">
+          <h3 className="font-headline text-title-md text-on-surface">Compare investigations</h3>
+          <div className="mt-3 flex flex-wrap items-end gap-2 text-label-md text-on-surface-variant">
             <label className="flex flex-col gap-1">
               Compare session A
               <select
                 aria-label="Compare session A"
                 value={compareA}
                 onChange={(event) => setCompareA(event.target.value)}
-                className="rounded border px-2 py-1"
+                className="rounded-lg border border-outline-variant bg-surface-container-low px-2 py-1.5 text-on-surface"
               >
                 <option value="">Choose</option>
                 {sessions.map((s) => (
@@ -917,7 +917,7 @@ export function ResearchWorkspace({
                 aria-label="Compare session B"
                 value={compareB}
                 onChange={(event) => setCompareB(event.target.value)}
-                className="rounded border px-2 py-1"
+                className="rounded-lg border border-outline-variant bg-surface-container-low px-2 py-1.5 text-on-surface"
               >
                 <option value="">Choose</option>
                 {sessions.map((s) => (
@@ -930,8 +930,7 @@ export function ResearchWorkspace({
             <button
               type="button"
               disabled={busy || !compareA || !compareB}
-              className="rounded border px-2 py-1"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-lg bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
               onClick={() => void loadCompare(compareA, compareB)}
             >
               Compare
@@ -943,8 +942,7 @@ export function ResearchWorkspace({
                 bundle ? (
                   <div
                     key={bundle.detail.id}
-                    className="rounded border p-2 text-xs"
-                    style={{ borderColor: "var(--border)" }}
+                    className="rounded-xl border border-outline-variant bg-surface-container-low p-3 text-label-md text-on-surface"
                     data-compare-column={index}
                   >
                     <p className="font-semibold">{bundle.detail.title}</p>
@@ -971,14 +969,15 @@ export function ResearchWorkspace({
         </section>
       ) : null}
 
-      <div className="mt-3 grid min-h-0 flex-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_240px]">
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_240px]">
         {/* Left: Research Navigator */}
         <aside
           aria-label="Research navigator"
-          className="min-h-0 overflow-y-auto rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="min-h-0 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm"
         >
-          <h3 className="text-xs font-semibold tracking-wide">RESEARCH NAVIGATOR</h3>
+          <h3 className="text-label-sm font-semibold tracking-wide text-on-surface-variant">
+            RESEARCH NAVIGATOR
+          </h3>
           <form
             className="mt-2 flex flex-col gap-1 text-xs"
             onSubmit={(event) => {
@@ -1044,7 +1043,7 @@ export function ResearchWorkspace({
             <button
               type="submit"
               disabled={busy || !question.trim()}
-              className="rounded bg-neutral-900 px-2 py-1 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+              className="rounded bg-primary px-2 py-1 font-medium text-on-primary disabled:opacity-50"
             >
               Create investigation
             </button>
@@ -1069,8 +1068,8 @@ export function ResearchWorkspace({
                     className={cn(
                       "w-full rounded border px-2 py-1 text-left text-xs",
                       session.id === activeId
-                        ? "bg-neutral-200 dark:bg-neutral-800"
-                        : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                        ? "bg-secondary-container text-on-secondary-container"
+                        : "hover:bg-surface-container-high",
                     )}
                     style={{ borderColor: "var(--border)" }}
                   >
@@ -1099,11 +1098,10 @@ export function ResearchWorkspace({
         {/* Center: Research Workbench */}
         <section
           aria-label="Research workbench"
-          className="min-h-0 min-w-0 overflow-y-auto rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="min-h-0 min-w-0 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
         >
           {!active ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="font-body text-body-sm text-on-surface-variant">
               Create an investigation in the Research Navigator to begin. Saved sessions stay in
               this project and reopen after a reload.
             </p>
@@ -1111,8 +1109,8 @@ export function ResearchWorkspace({
             <>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-base font-semibold">{active.title}</h3>
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                  <h3 className="font-headline text-title-md text-on-surface">{active.title}</h3>
+                  <p className="font-body text-body-sm text-on-surface-variant">
                     {CAPABILITY_LABELS[active.capability]} · depth {active.depth}
                   </p>
                 </div>
@@ -1170,7 +1168,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void generatePlan(active.id)}
                   >
                     {active.latestPlan ? "Regenerate plan" : "Generate plan"}
@@ -1191,7 +1189,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void queueRun(active.id)}
                   >
                     Queue run
@@ -1201,7 +1199,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="rounded border px-2 py-1 text-xs text-red-600"
+                    className="rounded border px-2 py-1 text-xs text-error"
                     style={{ borderColor: "var(--border)" }}
                     onClick={() => void cancelSession(active.id)}
                   >
@@ -1332,7 +1330,7 @@ export function ResearchWorkspace({
                           <button
                             type="button"
                             disabled={busy}
-                            className="rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                            className="rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                             onClick={() => void savePlanEdit(active.id)}
                           >
                             Save plan
@@ -1685,7 +1683,7 @@ export function ResearchWorkspace({
                         {inspectedSourceId === source.id ? (
                           <div
                             aria-label={`Source content ${source.title}`}
-                            className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-neutral-100 p-2 dark:bg-neutral-900"
+                            className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface-container-low p-2 font-mono text-mono-sm text-on-surface"
                           >
                             {source.snapshot ?? source.excerpt}
                             {source.snapshot ? null : (
@@ -1787,7 +1785,7 @@ export function ResearchWorkspace({
                         style={{ borderColor: "var(--border)" }}
                       >
                         <p>
-                          <span className="rounded bg-neutral-200 px-1 py-0.5 text-[11px] font-medium dark:bg-neutral-800">
+                          <span className="rounded-full bg-secondary-container px-1.5 py-0.5 text-[11px] font-medium text-on-secondary-container">
                             {claim.status}
                           </span>{" "}
                           {claim.origin === "AI_EXTRACTED" ? "AI extracted" : "User"} · {claim.text}
@@ -1884,7 +1882,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void generateMarket(active.id)}
                   >
                     Generate market analysis
@@ -2080,7 +2078,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void generateCompetitor(active.id)}
                   >
                     Generate competitor analysis
@@ -2352,7 +2350,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void generateCustomer(active.id)}
                   >
                     Generate customer analysis
@@ -2384,7 +2382,7 @@ export function ResearchWorkspace({
                         reported
                       </p>
                       {selectedCustomer.report.generalizationWarning ? (
-                        <p className="mt-1 font-medium text-amber-600" role="status">
+                        <p className="mt-1 font-medium text-warning" role="status">
                           {selectedCustomer.report.generalizationWarning}
                         </p>
                       ) : null}
@@ -2479,7 +2477,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void generateOpportunity(active.id)}
                   >
                     Generate opportunity analysis
@@ -2634,7 +2632,7 @@ export function ResearchWorkspace({
                   <button
                     type="button"
                     disabled={busy}
-                    className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                    className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
                     onClick={() => void generateTechnical(active.id)}
                   >
                     Generate technical analysis
@@ -2667,7 +2665,7 @@ export function ResearchWorkspace({
                           claim(s))
                         </p>
                       ) : (
-                        <p className="font-medium text-amber-600" role="status">
+                        <p className="font-medium text-warning" role="status">
                           No recommendation — the evidence did not support one yet.
                         </p>
                       )}
@@ -2739,7 +2737,7 @@ export function ResearchWorkspace({
                               <li key={u.statement}>
                                 {u.statement}
                                 {u.requiresBenchmark ? (
-                                  <span className="font-medium text-amber-600">
+                                  <span className="font-medium text-warning">
                                     {" "}
                                     · requires benchmark
                                   </span>
@@ -2907,7 +2905,7 @@ export function ResearchWorkspace({
                         style={{ borderColor: "var(--border)" }}
                       >
                         <p>
-                          <span className="rounded bg-neutral-200 px-1 py-0.5 text-[11px] font-medium dark:bg-neutral-800">
+                          <span className="rounded-full bg-secondary-container px-1.5 py-0.5 text-[11px] font-medium text-on-secondary-container">
                             {finding.status}
                           </span>{" "}
                           {finding.statement}

@@ -250,7 +250,7 @@ export function CanvasStudio({
     return (
       <div className="p-6" aria-label="Canvas studio">
         <h2 className="text-lg font-semibold">{title || "Canvas"}</h2>
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className="mt-2 text-sm text-error">
           {loadError}
         </p>
       </div>
@@ -289,7 +289,7 @@ export function CanvasStudio({
       aria-label="Canvas studio"
       className="relative flex min-h-0 flex-1 flex-col"
     >
-      <style>{`.canvas-element:focus-visible{outline:2px solid #2563eb;outline-offset:2px}`}</style>
+      <style>{`.canvas-element:focus-visible{outline:2px solid var(--primary);outline-offset:2px}`}</style>
       {presentationMode ? null : (
         <CanvasToolbar
           title={title}
@@ -349,39 +349,40 @@ export function CanvasStudio({
         {paletteOpen && !focusMode && !presentationMode ? (
           <aside
             aria-label="Elements palette panel"
-            className="w-44 shrink-0 overflow-y-auto border-r"
-            style={{ borderColor: "var(--border)" }}
+            className="w-44 shrink-0 overflow-y-auto border-r border-outline-variant bg-surface-container-lowest"
           >
             <ElementsPalette onPlace={(spec) => spawnSpec(spec)} />
           </aside>
         ) : null}
-        {viewMode === "structured" ? (
-          <StructuredDiagram
-            document={document}
-            selectedIds={selectedIds}
-            onSelect={setSelectedIds}
-            onChange={applyChange}
-            onUndo={undo}
-            onRedo={redo}
-            selectedConnectionId={selectedConnectionId}
-            onSelectConnection={setSelectedConnectionId}
-            onPlaceAt={(spec, world) => spawnSpec(spec, world)}
-          />
-        ) : (
-          <FreeformCanvas
-            document={document}
-            tool={tool}
-            selectedIds={selectedIds}
-            peerSelectedIds={peerSelectedIds}
-            onSelect={setSelectedIds}
-            onChange={applyChange}
-            onUndo={undo}
-            onRedo={redo}
-            selectedConnectionId={selectedConnectionId}
-            onSelectConnection={setSelectedConnectionId}
-            onPlaceAt={(spec, world) => spawnSpec(spec, world)}
-          />
-        )}
+        <div className="canvas-dot-grid flex min-w-0 flex-1">
+          {viewMode === "structured" ? (
+            <StructuredDiagram
+              document={document}
+              selectedIds={selectedIds}
+              onSelect={setSelectedIds}
+              onChange={applyChange}
+              onUndo={undo}
+              onRedo={redo}
+              selectedConnectionId={selectedConnectionId}
+              onSelectConnection={setSelectedConnectionId}
+              onPlaceAt={(spec, world) => spawnSpec(spec, world)}
+            />
+          ) : (
+            <FreeformCanvas
+              document={document}
+              tool={tool}
+              selectedIds={selectedIds}
+              peerSelectedIds={peerSelectedIds}
+              onSelect={setSelectedIds}
+              onChange={applyChange}
+              onUndo={undo}
+              onRedo={redo}
+              selectedConnectionId={selectedConnectionId}
+              onSelectConnection={setSelectedConnectionId}
+              onPlaceAt={(spec, world) => spawnSpec(spec, world)}
+            />
+          )}
+        </div>
         {focusMode || presentationMode ? null : (
           <CanvasInspector
             projectId={projectId}
@@ -420,7 +421,7 @@ export function CanvasStudio({
         <button
           type="button"
           aria-label="Exit presentation"
-          className="absolute right-3 top-3 z-30 rounded border bg-background px-2 py-1 text-xs shadow"
+          className="absolute right-3 top-3 z-30 rounded-full border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-label-md text-on-surface shadow"
           onClick={() => {
             setPresentationMode(false);
             if (globalThis.document.fullscreenElement) void globalThis.document.exitFullscreen();

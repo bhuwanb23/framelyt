@@ -117,7 +117,7 @@ export function IdeationBranchPanel({
     <div aria-label="Branches and variants" className="flex flex-col gap-3">
       <p className="font-medium">Branches &amp; variants</p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -184,7 +184,7 @@ export function IdeationBranchPanel({
           aria-label="Create branch"
           disabled={busy || !branchTitle.trim()}
           onClick={() => void onCreateBranch()}
-          className="rounded bg-neutral-900 px-3 py-1.5 text-white disabled:opacity-50"
+          className="rounded bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
         >
           Create branch
         </button>
@@ -293,7 +293,7 @@ export function IdeationBranchPanel({
             busy || concepts.length === 0 || !variantTitle.trim() || !variantDescription.trim()
           }
           onClick={() => void onCreateVariant()}
-          className="self-start rounded bg-neutral-900 px-3 py-1.5 text-white disabled:opacity-50"
+          className="self-start rounded bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
         >
           Create variant
         </button>

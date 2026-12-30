@@ -351,7 +351,7 @@ export function CanvasElementView({
           height={height + 8}
           rx={6}
           fill="none"
-          stroke="#2563eb"
+          stroke="var(--primary)"
           strokeWidth={2}
           strokeDasharray="6 4"
           pointerEvents="none"

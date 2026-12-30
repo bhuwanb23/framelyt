@@ -132,7 +132,7 @@ export function ConnectionLayer({
             <path
               d={connectionPath(conn, from, to)}
               fill="none"
-              stroke={selectedId === conn.id ? "#2563eb" : (conn.color ?? "var(--muted)")}
+              stroke={selectedId === conn.id ? "var(--primary)" : (conn.color ?? "var(--muted)")}
               strokeWidth={selectedId === conn.id ? 2.6 : 1.8}
               strokeDasharray={conn.style === "DASHED" ? "7 5" : undefined}
               markerStart={conn.startArrow !== "NONE" ? "url(#canvas-arrow-start)" : undefined}
@@ -159,7 +159,7 @@ export function ConnectionLayer({
           y1={preview.y1}
           x2={preview.x2}
           y2={preview.y2}
-          stroke="#2563eb"
+          stroke="var(--primary)"
           strokeWidth={1.8}
           strokeDasharray="6 4"
           pointerEvents="none"

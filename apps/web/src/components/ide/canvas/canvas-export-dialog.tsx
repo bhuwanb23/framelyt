@@ -138,7 +138,7 @@ export function CanvasExportDialog({
           </button>
         </div>
         {error ? (
-          <p role="alert" className="mt-2 text-xs text-red-600">
+          <p role="alert" className="mt-2 text-xs text-error">
             {error}
           </p>
         ) : null}
@@ -196,7 +196,7 @@ export function CanvasExportDialog({
         </label>
         <button
           type="button"
-          className="mt-4 w-full rounded border bg-blue-600 px-2 py-1.5 text-xs text-white"
+          className="mt-4 w-full rounded border bg-primary px-2 py-1.5 text-xs font-medium text-on-primary"
           disabled={busy}
           onClick={() => void onExport()}
         >

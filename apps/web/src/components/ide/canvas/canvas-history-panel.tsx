@@ -207,7 +207,7 @@ export function CanvasHistoryPanel({
         </button>
       </div>
       {error ? (
-        <p role="alert" className="mt-2 text-xs text-red-600">
+        <p role="alert" className="mt-2 text-xs text-error">
           {error}
         </p>
       ) : null}
@@ -372,7 +372,7 @@ export function CanvasHistoryPanel({
           <p>{adoptPreview.summary}</p>
           <button
             type="button"
-            className="mt-2 rounded border bg-blue-600 px-2 py-1 text-white"
+            className="mt-2 rounded border bg-primary px-2 py-1 font-medium text-on-primary"
             disabled={busy}
             onClick={onAdoptApply}
           >

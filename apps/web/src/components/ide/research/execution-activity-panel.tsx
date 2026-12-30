@@ -110,7 +110,7 @@ export function ExecutionActivityPanel({
                           <button
                             type="button"
                             disabled={busy || terminal || run.status === "PAUSED"}
-                            className="rounded bg-neutral-900 px-1.5 py-0.5 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                            className="rounded bg-primary px-1.5 py-0.5 font-medium text-on-primary disabled:opacity-50"
                             onClick={() => void onExecuteAll(sessionId, run.id)}
                           >
                             Run to completion
@@ -138,7 +138,7 @@ export function ExecutionActivityPanel({
                           <button
                             type="button"
                             disabled={busy || terminal}
-                            className="rounded border px-1.5 py-0.5 text-red-600 disabled:opacity-50"
+                            className="rounded border px-1.5 py-0.5 text-error disabled:opacity-50"
                             style={{ borderColor: "var(--border)" }}
                             onClick={() => void onCancel(sessionId, run.id)}
                           >

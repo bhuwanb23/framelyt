@@ -68,7 +68,7 @@ export function ArtifactsPanel({ sessionId }: { sessionId: string }): JSX.Elemen
         <button
           type="button"
           disabled={busy}
-          className="rounded bg-neutral-900 px-2 py-1 font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded bg-primary px-2 py-1 font-medium text-on-primary disabled:opacity-50"
           onClick={() => void generate()}
         >
           Create drafts

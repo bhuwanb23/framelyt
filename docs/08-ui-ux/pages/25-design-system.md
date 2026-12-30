@@ -138,3 +138,14 @@ Implemented from the `prototype_ui/html` Stitch design system:
 - **Gate visual language reuse:** IDE route gates/cards match
   `WorkspaceGate` (icon tile + primary button) while keeping their own
   copy ("Project not found", "Back to workspace" → workspace home).
+
+## Studios wave additions (2026-12-30)
+
+- **Panel token (shared):** `rounded-xl border border-outline-variant
+bg-surface-container-lowest p-4 shadow-sm` with headline headings —
+  used by Research/Ideation interiors; badges map to semantic container
+  tokens (success/warning/error/primary/secondary), never raw palette
+  classes, so every studio adapts to dark mode by construction.
+- **Canvas dot grid:** `.canvas-dot-grid` utility (radial-gradient,
+  `--outline-variant` dots on `--surface-container-low`); SVG selection
+  chrome uses `var(--primary)`, not hard-coded hex.

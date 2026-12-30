@@ -35,7 +35,7 @@ export function VerificationPanel({
         <button
           type="button"
           disabled={busy}
-          className="mt-2 rounded bg-neutral-900 px-2 py-1 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="mt-2 rounded bg-primary px-2 py-1 text-xs font-medium text-on-primary disabled:opacity-50"
           onClick={() => void onRun(sessionId)}
         >
           Run verification
@@ -98,9 +98,7 @@ export function VerificationPanel({
                             <p
                               key={`${check.kind}-${check.claimId ?? ""}-${index}`}
                               className={
-                                check.outcome === "FAIL"
-                                  ? "font-medium text-red-600"
-                                  : "text-amber-600"
+                                check.outcome === "FAIL" ? "font-medium text-error" : "text-warning"
                               }
                             >
                               {check.kind} ({check.outcome}): {check.detail}

@@ -34,7 +34,7 @@ export class CanvasErrorBoundary extends Component<
     return (
       <div className="p-6" aria-label="Canvas studio">
         <h2 className="text-lg font-semibold">This canvas could not be rendered</h2>
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className="mt-2 text-sm text-error">
           {this.state.error.message}
         </p>
         <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>

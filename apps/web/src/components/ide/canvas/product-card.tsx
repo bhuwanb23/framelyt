@@ -12,7 +12,7 @@ import { TextLines } from "./canvas-elements";
  * fields are intentionally static copies, editable on the card.
  */
 const ACCENTS: Record<ProductCardEntityType, string> = {
-  REQUIREMENT: "#2563eb",
+  REQUIREMENT: "var(--primary)",
   FEATURE: "#7c3aed",
   DECISION: "#b45309",
   INSIGHT: "#0e7490",

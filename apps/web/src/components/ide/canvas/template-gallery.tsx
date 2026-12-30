@@ -213,7 +213,7 @@ export function TemplateGallery({
               aria-pressed={selectedId === template.id}
               className="rounded border p-2 text-left"
               style={{
-                borderColor: selectedId === template.id ? "#2563eb" : "var(--border)",
+                borderColor: selectedId === template.id ? "var(--primary)" : "var(--border)",
                 background: selectedId === template.id ? "var(--muted)" : "transparent",
               }}
               onClick={() => {
@@ -257,7 +257,7 @@ export function TemplateGallery({
             </button>
           </div>
           {error ? (
-            <p role="alert" className="mt-1 text-xs text-red-600">
+            <p role="alert" className="mt-1 text-xs text-error">
               {error}
             </p>
           ) : null}

@@ -64,8 +64,8 @@ export function CanvasMinimap({
       height={H}
       role="button"
       aria-label="Canvas minimap"
-      className="rounded border bg-transparent"
-      style={{ borderColor: "var(--border)", background: "var(--background)", cursor: "pointer" }}
+      className="rounded-xl border border-outline-variant bg-surface-container-lowest shadow-sm"
+      style={{ cursor: "pointer" }}
       onPointerDown={(event) => {
         const rect = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
         const mx = event.clientX - rect.left;
@@ -94,7 +94,7 @@ export function CanvasMinimap({
         width={viewW}
         height={viewH}
         fill="none"
-        stroke="#2563eb"
+        stroke="var(--primary)"
         strokeWidth={1.2}
         pointerEvents="none"
       />

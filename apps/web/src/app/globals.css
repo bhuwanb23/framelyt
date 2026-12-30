@@ -372,3 +372,11 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Studios wave: canvas surface dot grid (prototype canvas_studio.html).
+   Token-based so it adapts to dark mode; dots sit under the SVG board. */
+.canvas-dot-grid {
+  background-color: var(--surface-container-low);
+  background-image: radial-gradient(circle, var(--outline-variant) 1px, transparent 1px);
+  background-size: 22px 22px;
+}

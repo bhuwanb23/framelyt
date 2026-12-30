@@ -53,3 +53,19 @@ collaboration, entity/product cards, and document embedding.
   zoom should share one control cluster. Keep every aria-label
   (palette sections are labelled) and keyboard behaviors.
 - Template gallery → full-screen picker with live previews.
+
+## As built — studios wave (2026-12-30)
+
+- **Surface:** `.canvas-dot-grid` utility in globals.css (token
+  radial-gradient dots) wraps freeform + structured surfaces.
+- **Toolbar:** pill tool/view toggles (primary/secondary-container
+  active), token plain buttons, type chip, search — inline styles
+  replaced with tokens; every aria-label preserved.
+- **Chrome cards:** elements palette aside, inspector, minimap, zoom
+  cluster, and selection bar are token cards/pills; dialogs' blue
+  primary buttons tokenized to `bg-primary text-on-primary`.
+- **Elements:** hard-coded `#2563eb` selection strokes/fills switched
+  to `var(--primary)` (9 spots) so selection renders in dark mode;
+  sticky-note fill/text pair left as-is (logic-aware, not theme-blind).
+- Verified by `tests/e2e/studios-redesign.spec.ts` + canvas-ide/smoke;
+  screenshots `brag-output/work/studio-canvas-*.png`.

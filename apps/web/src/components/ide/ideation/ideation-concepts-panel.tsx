@@ -204,7 +204,7 @@ export function IdeationConceptsPanel({
           aria-label="Explore with AI"
           disabled={busy}
           onClick={() => void onExplore()}
-          className="rounded bg-neutral-900 px-3 py-1.5 text-white disabled:opacity-50"
+          className="rounded bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
         >
           Explore with AI
         </button>
@@ -220,7 +220,7 @@ export function IdeationConceptsPanel({
         </button>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -274,7 +274,7 @@ export function IdeationConceptsPanel({
             aria-label="Create selected concepts"
             disabled={busy || selectedDrafts.length === 0}
             onClick={() => void onApplyBrainstorm()}
-            className="mt-2 rounded bg-neutral-900 px-3 py-1.5 text-white disabled:opacity-50"
+            className="mt-2 rounded bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
           >
             Create selected concepts
           </button>
@@ -350,7 +350,7 @@ export function IdeationConceptsPanel({
               busy || !draft.title.trim() || !draft.problem.trim() || !draft.solution.trim()
             }
             onClick={() => void onCreateOrSave()}
-            className="rounded bg-neutral-900 px-3 py-1.5 text-white disabled:opacity-50"
+            className="rounded bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
           >
             {editingId ? "Save concept" : "Create concept"}
           </button>

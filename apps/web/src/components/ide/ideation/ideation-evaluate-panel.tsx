@@ -93,7 +93,7 @@ export function IdeationEvaluatePanel({
     <div aria-label="Evaluate concepts" className="flex flex-col gap-4">
       <p className="font-medium">Challenge, compare &amp; prioritize</p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -178,7 +178,7 @@ export function IdeationEvaluatePanel({
           aria-label="Run comparison"
           disabled={busy || compareSelection.length < 2}
           onClick={() => void onCompare()}
-          className="self-start rounded bg-neutral-900 px-3 py-1.5 text-white disabled:opacity-50"
+          className="self-start rounded bg-primary px-3 py-1.5 font-medium text-on-primary disabled:opacity-50"
         >
           Run comparison
         </button>
