@@ -1,0 +1,849 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Impact Graph</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+      .graph-dot-grid {
+        background-image: radial-gradient(rgba(127, 117, 116, 0.24) 1px, transparent 1px);
+        background-size: 20px 20px;
+      }
+      .graph-edge-dashed {
+        stroke-dasharray: 5 4;
+      }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div aria-label="Impact graph workspace" class="min-h-[1024px] flex flex-col gap-gutter-sm p-gutter-sm max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- 1. Studio Header: Title + Mode Segmented Control + Global Graph Actions -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <a href="#ide-shell" aria-label="Back to IDE Shell" class="w-7 h-7 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline shrink-0">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2 min-w-0">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface whitespace-nowrap">Impact Graph</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0 whitespace-nowrap">PRODUCT BRAIN · 48 NODES</span>
+          </div>
+        </div>
+  
+        <!-- Segmented Mode Tabs -->
+        <nav role="tablist" aria-label="Graph modes" class="flex flex-wrap items-center gap-0.5 p-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant">
+          <button type="button" role="tab" aria-selected="true" data-graph-mode="explore" class="graph-mode-tab px-2.5 py-1 rounded-md bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm">Explore</button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="trace" class="graph-mode-tab px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">Trace</button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="analyze" class="graph-mode-tab px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">Analyze</button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="scenario" class="graph-mode-tab px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">Scenario</button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="compare" class="graph-mode-tab px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">Compare</button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="proposals" class="graph-mode-tab inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+            <span>Proposals</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">2</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="history" class="graph-mode-tab px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">History</button>
+          <button type="button" role="tab" aria-selected="false" data-graph-mode="assistant" class="graph-mode-tab inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-light-secondary hover:text-light-on-surface font-label text-label-sm">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">auto_awesome</span>
+            <span>Assistant</span>
+          </button>
+        </nav>
+  
+        <!-- Header Actions: Impact Lens & Export -->
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="impact-lens-toggle" aria-pressed="true" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-light-secondary-container border border-light-outline-variant text-light-on-secondary-container font-label text-label-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">radar</span>
+            <span data-design-text-token="label-sm">Impact Lens</span>
+          </button>
+          <button type="button" id="export-graph-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
+            <span data-design-text-token="label-sm">Export graph</span>
+          </button>
+        </div>
+      </header>
+  
+      <!-- 2. Controls & Saved Views Bar -->
+      <section aria-label="Graph controls" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+          <!-- Search graph nodes -->
+          <div class="relative min-w-[210px] flex-1 max-w-xs">
+            <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">search</span>
+            <input type="search" id="graph-node-search" aria-label="Search graph nodes" placeholder="Search graph nodes (ID, title)..." class="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-8 pr-3 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-0">
+          </div>
+  
+          <!-- Filter by kind -->
+          <select id="filter-kind-select" aria-label="Filter by kind" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 font-label text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+            <option value="all">All kinds (6)</option>
+            <option value="strategy">Strategy</option>
+            <option value="research">Research</option>
+            <option value="decision">Decisions</option>
+            <option value="requirement">Requirements</option>
+            <option value="task">Tasks</option>
+            <option value="metric">Metrics</option>
+          </select>
+  
+          <!-- Depth filter -->
+          <select aria-label="Expansion depth" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 font-label text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+            <option>Depth: 2 hops</option>
+            <option>Depth: 1 hop</option>
+            <option>Depth: 3 hops</option>
+          </select>
+        </div>
+  
+        <!-- Saved views and bookmarks -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant hidden sm:inline">Saved views:</span>
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Q2 Auth Blast</button>
+          <button type="button" class="px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:border-light-outline font-label text-label-sm">Stale Nodes (3)</button>
+          <form class="flex items-center gap-1" onsubmit="return false;">
+            <input type="text" aria-label="Saved views and bookmarks" placeholder="Bookmark view..." class="w-32 rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1 text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-0">
+            <button type="submit" aria-label="Save view bookmark" class="w-7 h-7 rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">bookmark_add</span>
+            </button>
+          </form>
+        </div>
+      </section>
+  
+      <!-- Non-persistent Scenario Banner (visible only in Scenario mode) -->
+      <div id="scenario-mode-banner" hidden class="rounded-xl bg-warning-container border border-light-outline-variant px-3 py-2 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-on-warning-container" aria-hidden="true">science</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-warning-container"><strong>Scenario mode active</strong> — Simulated graph edits only. No changes are written to the Product Brain.</span>
+        </div>
+        <button type="button" id="reset-scenario-btn" class="px-2.5 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface">Reset simulation</button>
+      </div>
+  
+      <!-- 3. Main Workbench: Interactive Graph Canvas (8 cols) + Inspector & Mode Panels (4 cols) -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-sm min-w-0 items-stretch">
+  
+        <!-- Center: Force-Directed / Clustered Graph Canvas -->
+        <main aria-label="Impact graph canvas" class="lg:col-span-8 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl shadow-sm flex flex-col overflow-hidden min-h-[680px]">
+  
+          <!-- Focus Path + Legend Bar -->
+          <div class="px-3 py-2 border-b border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-2">
+            <!-- Focus Path -->
+            <div aria-label="Graph focus path" class="flex items-center gap-1.5 flex-wrap">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Origin:</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface">RES-042</span>
+              <span class="material-symbols-outlined text-[14px] text-light-outline" aria-hidden="true">arrow_forward</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container font-medium">DEC-019</span>
+              <span class="material-symbols-outlined text-[14px] text-light-outline" aria-hidden="true">arrow_forward</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface">REQ-104</span>
+              <button type="button" id="dismiss-origin-btn" aria-label="Dismiss origin focus" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
+                <span>Clear</span>
+              </button>
+            </div>
+  
+            <!-- Graph Legend (click kind to collapse cluster) -->
+            <div aria-label="Graph legend (click a kind to collapse its cluster)" class="flex flex-wrap items-center gap-1">
+              <button type="button" data-cluster-kind="strategy" class="legend-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                <span class="w-2 h-2 rounded-full bg-light-primary" aria-hidden="true"></span>
+                <span>Strategy</span>
+              </button>
+              <button type="button" data-cluster-kind="research" class="legend-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                <span class="w-2 h-2 rounded-full bg-light-secondary" aria-hidden="true"></span>
+                <span>Research</span>
+              </button>
+              <button type="button" data-cluster-kind="decision" class="legend-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-secondary-container border border-light-outline-variant font-label text-label-sm text-light-on-secondary-container">
+                <span class="w-2 h-2 rounded-full bg-light-secondary" aria-hidden="true"></span>
+                <span>Decision</span>
+              </button>
+              <button type="button" data-cluster-kind="requirement" class="legend-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+                <span>Req</span>
+              </button>
+              <button type="button" data-cluster-kind="task" class="legend-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                <span class="w-2 h-2 rounded-full bg-warning" aria-hidden="true"></span>
+                <span>Task</span>
+              </button>
+              <button type="button" data-cluster-kind="metric" class="legend-chip inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                <span class="w-2 h-2 rounded-full bg-light-outline" aria-hidden="true"></span>
+                <span>Metric</span>
+              </button>
+            </div>
+          </div>
+  
+          <!-- Interactive Node-Edge Canvas Stage -->
+          <div class="relative flex-1 graph-dot-grid bg-light-surface-container-low overflow-hidden min-h-[580px]">
+  
+            <!-- Impact Lens Radial Rings (centered on DEC-019 at 45%, 44%) -->
+            <div id="impact-lens-rings" class="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div class="w-[500px] h-[500px] rounded-full border border-dashed border-light-secondary/30 bg-light-secondary-container/20 flex items-center justify-center">
+                <div class="w-[290px] h-[290px] rounded-full border border-light-secondary/45 bg-light-secondary-container/30"></div>
+              </div>
+            </div>
+  
+            <!-- Impact Lens Floating Legend -->
+            <div id="impact-lens-badge" class="absolute top-3 left-3 z-10 bg-light-surface-container-lowest/95 border border-light-outline-variant rounded-lg px-2.5 py-1.5 flex items-center gap-3 shadow-sm">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface font-medium">Impact Lens:</span>
+              <span class="inline-flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-light-secondary" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">1-hop Direct (4)</span>
+              </span>
+              <span class="inline-flex items-center gap-1">
+                <span class="w-2 h-2 rounded-full bg-warning" aria-hidden="true"></span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">2-hop Downstream (3)</span>
+              </span>
+            </div>
+  
+            <!-- SVG Edges Layer -->
+            <svg viewBox="0 0 880 580" class="absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+              <defs>
+                <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#7F7574"></path>
+                </marker>
+                <marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#82514F"></path>
+                </marker>
+                <marker id="arrow-error" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 8 5 L 0 9 z" fill="#BA1A1A"></path>
+                </marker>
+              </defs>
+  
+              <!-- STR-01 -> DEC-019 -->
+              <path d="M 190 120 C 260 120, 300 220, 360 250" fill="none" stroke="#82514F" stroke-width="2" marker-end="url(#arrow-accent)"></path>
+              <!-- RES-042 -> DEC-019 -->
+              <path d="M 190 290 C 250 290, 290 270, 355 270" fill="none" stroke="#82514F" stroke-width="2.2" marker-end="url(#arrow-accent)"></path>
+              <!-- DEC-019 -> DEC-014 (conflicts / supersedes) -->
+              <path d="M 435 305 C 435 355, 340 385, 250 420" fill="none" stroke="#BA1A1A" stroke-width="1.8" class="graph-edge-dashed" marker-end="url(#arrow-error)"></path>
+              <!-- DEC-019 -> REQ-104 -->
+              <path d="M 520 260 C 570 245, 595 190, 645 170" fill="none" stroke="#82514F" stroke-width="2.2" marker-end="url(#arrow-accent)"></path>
+              <!-- DEC-019 -> REQ-108 -->
+              <path d="M 520 285 C 575 300, 595 340, 645 350" fill="none" stroke="#7F7574" stroke-width="1.6" marker-end="url(#arrow-muted)"></path>
+              <!-- REQ-104 -> TASK-002 -->
+              <path d="M 730 205 C 730 240, 730 250, 730 265" fill="none" stroke="#82514F" stroke-width="2" marker-end="url(#arrow-accent)"></path>
+              <!-- TASK-002 -> MET-412 -->
+              <path d="M 730 330 C 730 390, 670 440, 575 465" fill="none" stroke="#7F7574" stroke-width="1.6" marker-end="url(#arrow-muted)"></path>
+              <!-- REQ-108 -> TASK-009 (proposed) -->
+              <path d="M 645 390 C 580 420, 550 440, 515 455" fill="none" stroke="#B45309" stroke-width="1.6" class="graph-edge-dashed" marker-end="url(#arrow-muted)"></path>
+  
+              <!-- Edge Labels -->
+              <rect x="242" y="256" width="52" height="18" rx="4" fill="#FFFFFF" stroke="#E6DFDC"></rect>
+              <text x="268" y="268" text-anchor="middle" font-family="Red Hat Mono, monospace" font-size="10" fill="#4C2524">grounds</text>
+  
+              <rect x="548" y="200" width="66" height="18" rx="4" fill="#FFFFFF" stroke="#E6DFDC"></rect>
+              <text x="581" y="212" text-anchor="middle" font-family="Red Hat Mono, monospace" font-size="10" fill="#4C2524">drives</text>
+  
+              <rect x="292" y="362" width="64" height="18" rx="4" fill="#FFDAD6" stroke="#BA1A1A"></rect>
+              <text x="324" y="374" text-anchor="middle" font-family="Red Hat Mono, monospace" font-size="10" fill="#93000A">conflicts</text>
+  
+              <rect x="642" y="405" width="64" height="18" rx="4" fill="#FFFFFF" stroke="#E6DFDC"></rect>
+              <text x="674" y="417" text-anchor="middle" font-family="Red Hat Mono, monospace" font-size="10" fill="#5C5452">measures</text>
+            </svg>
+  
+            <!-- Graph Nodes (Interactive Cards positioned in cluster zones) -->
+  
+            <!-- Node: STR-01 (Strategy) -->
+            <button type="button" data-node-id="STR-01" data-node-kind="strategy" style="left: 4%; top: 13%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-primary text-light-on-primary">STR-01</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Strategy</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">Enterprise SSO &amp; Zero-Trust</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">4 evidence</span>
+                <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              </div>
+            </button>
+  
+            <!-- Node: RES-042 (Research) -->
+            <button type="button" data-node-id="RES-042" data-node-kind="research" style="left: 4%; top: 44%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container">RES-042</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Research</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">Enterprise Security Audit</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">9 interviews</span>
+                <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              </div>
+            </button>
+  
+            <!-- Node: DEC-019 (Selected Focal Decision) -->
+            <button type="button" data-node-id="DEC-019" data-node-kind="decision" style="left: 39%; top: 38%;" class="graph-node is-selected absolute w-48 text-left bg-light-surface-container-lowest border-2 border-light-primary rounded-xl p-3 shadow-md transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container font-medium">DEC-019</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">ACTIVE</span>
+              </div>
+              <p data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface leading-snug">Stateless Edge JWT</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">6 evidence · 5 edges</span>
+              </div>
+            </button>
+  
+            <!-- Node: DEC-014 (Stale Decision) -->
+            <button type="button" data-node-id="DEC-014" data-node-kind="decision" style="left: 10%; top: 69%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-surface-container text-light-on-surface">DEC-014</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container">STALE</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">Legacy Cookie Auth</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-error">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">Conflicts w/ DEC-019</span>
+              </div>
+            </button>
+  
+            <!-- Node: REQ-104 (Requirement) -->
+            <button type="button" data-node-id="REQ-104" data-node-kind="requirement" style="left: 72%; top: 19%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">REQ-104</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">P0 Spec</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">SAML 2.0 Assertion Flow</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">3 evidence</span>
+              </div>
+            </button>
+  
+            <!-- Node: TASK-002 (Task) -->
+            <button type="button" data-node-id="TASK-002" data-node-kind="task" style="left: 72%; top: 44%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container">TASK-002</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">In Review</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">Edge JWT Middleware</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">5 pts · Sprint 14</span>
+              </div>
+            </button>
+  
+            <!-- Node: REQ-108 (Stale Requirement) -->
+            <button type="button" data-node-id="REQ-108" data-node-kind="requirement" style="left: 72%; top: 69%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">REQ-108</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container">STALE</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">Session Key Rotation</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">Needs re-baseline</span>
+              </div>
+            </button>
+  
+            <!-- Node: MET-412 (Metric) -->
+            <button type="button" data-node-id="MET-412" data-node-kind="metric" style="left: 42%; top: 75%;" class="graph-node absolute w-44 text-left bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm hover:border-light-primary transition-colors">
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-surface-container text-light-on-surface">MET-412</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container">142ms p99</span>
+              </div>
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface leading-snug">Auth Latency p99</p>
+              <div class="mt-1.5 flex items-center justify-between text-light-on-surface-variant">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">-18% vs baseline</span>
+              </div>
+            </button>
+  
+            <!-- Bottom-Left Canvas Controls: Zoom-to-Fit + Keyboard Traversal Hint -->
+            <div class="absolute bottom-3 left-3 z-10 flex items-center gap-1.5">
+              <div class="inline-flex items-center rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-0.5">
+                <button type="button" aria-label="Zoom out" class="w-7 h-7 rounded flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
+                </button>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 text-light-on-surface tabular-nums">100%</span>
+                <button type="button" aria-label="Zoom in" class="w-7 h-7 rounded flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">add</span>
+                </button>
+                <button type="button" aria-label="Zoom to fit" class="px-2 h-7 rounded border-l border-light-outline-variant flex items-center gap-1 text-light-on-surface hover:bg-light-surface-container-low font-label text-label-sm">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">fit_screen</span>
+                  <span>Fit</span>
+                </button>
+              </div>
+              <div class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-sm">
+                <span class="material-symbols-outlined text-[14px] text-light-on-surface-variant" aria-hidden="true">keyboard</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Arrows to traverse</span>
+              </div>
+            </div>
+  
+            <!-- Bottom-Right Canvas Minimap -->
+            <div aria-label="Graph minimap" class="absolute bottom-3 right-3 z-10 w-36 h-24 rounded-lg bg-light-surface-container-lowest/95 border border-light-outline-variant shadow-sm p-1.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Minimap</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">8/48</span>
+              </div>
+              <div class="relative flex-1 rounded bg-light-surface-container-low border border-light-outline-variant/60 mt-1">
+                <span class="absolute left-2 top-2 w-2 h-1.5 rounded-sm bg-light-primary"></span>
+                <span class="absolute left-2 top-6 w-2 h-1.5 rounded-sm bg-light-secondary"></span>
+                <span class="absolute left-12 top-5 w-3 h-2 rounded-sm bg-light-secondary border border-light-primary"></span>
+                <span class="absolute right-2 top-2 w-2 h-1.5 rounded-sm bg-success"></span>
+                <span class="absolute right-2 top-6 w-2 h-1.5 rounded-sm bg-warning"></span>
+                <span class="absolute left-12 bottom-1.5 w-2 h-1.5 rounded-sm bg-light-outline"></span>
+                <div class="absolute inset-1 border border-light-primary/40 rounded-sm pointer-events-none"></div>
+              </div>
+            </div>
+  
+          </div>
+        </main>
+  
+        <!-- Right Rail: Selected-Node Inspector (EntityPreview) + Active Mode Panel -->
+        <aside aria-label="Graph inspector and analysis panels" class="lg:col-span-4 flex flex-col gap-gutter-sm min-w-0">
+  
+          <!-- Selected Node Inspector (EntityPreview) -->
+          <section aria-label="Selected node inspector" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 shadow-sm flex flex-col gap-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 mb-1">
+                  <span id="insp-id" data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container">DEC-019</span>
+                  <span id="insp-kind" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Decision · Active</span>
+                </div>
+                <h2 id="insp-title" data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Stateless Edge JWT</h2>
+              </div>
+              <a href="#decisions-studio" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline shrink-0">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">open_in_new</span>
+                <span>Open Studio</span>
+              </a>
+            </div>
+  
+            <p id="insp-summary" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-pretty">
+              Validates RS256 short-lived tokens at edge POPs with 15-minute rotation to eliminate centralized session DB lookups.
+            </p>
+  
+            <!-- EntityPreview Metrics -->
+            <div class="grid grid-cols-3 gap-2 pt-1 border-t border-light-outline-variant">
+              <div class="rounded-lg bg-light-surface-container-low px-2.5 py-1.5">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Evidence</span>
+                <span id="insp-evidence" data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface tabular-nums">6</span>
+              </div>
+              <div class="rounded-lg bg-light-surface-container-low px-2.5 py-1.5">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Blast Radius</span>
+                <span id="insp-blast" data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface tabular-nums">7</span>
+              </div>
+              <div class="rounded-lg bg-light-surface-container-low px-2.5 py-1.5">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Freshness</span>
+                <span id="insp-freshness" data-design-text-token="label-md" class="font-label text-label-md text-on-success-container">Current</span>
+              </div>
+            </div>
+          </section>
+  
+          <!-- Dynamic Mode Panel Container -->
+          <section aria-label="Active graph mode panel" class="flex-1 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 shadow-sm flex flex-col gap-3">
+  
+            <!-- Mode: Explore -->
+            <div id="panel-explore" class="graph-mode-panel flex flex-col gap-2.5">
+              <div class="flex items-center justify-between">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Connected Neighbors</h3>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">5 edges</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">← grounds · RES-042</span>
+                    <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Enterprise Security Audit</p>
+                  </div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">1-hop</span>
+                </div>
+                <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">→ drives · REQ-104</span>
+                    <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">SAML 2.0 Assertion Flow</p>
+                  </div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">1-hop</span>
+                </div>
+                <div class="p-2 rounded-lg bg-light-error-container/50 border border-light-outline-variant flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-error-container">→ conflicts · DEC-014</span>
+                    <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Legacy Cookie Auth</p>
+                  </div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container">STALE</span>
+                </div>
+                <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">→ downstream · TASK-002</span>
+                    <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Edge JWT Middleware</p>
+                  </div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2-hop</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Mode: Trace -->
+            <div id="panel-trace" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Path Tracing</h3>
+              <div class="grid grid-cols-2 gap-2">
+                <select aria-label="Trace source node" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 font-mono text-mono-sm text-light-on-surface">
+                  <option selected>RES-042</option>
+                  <option>STR-01</option>
+                </select>
+                <select aria-label="Trace target node" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 font-mono text-mono-sm text-light-on-surface">
+                  <option selected>MET-412</option>
+                  <option>TASK-002</option>
+                </select>
+              </div>
+              <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Shortest Verified Path (4 hops)</span>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">RES-042 → DEC-019 → REQ-104 → TASK-002 → MET-412</p>
+              </div>
+            </div>
+  
+            <!-- Mode: Analyze -->
+            <div id="panel-analyze" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Impact Analysis</h3>
+              <div class="p-2.5 rounded-lg bg-warning-container/60 border border-light-outline-variant">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-warning-container block">2 Stale Nodes in Blast Radius</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">DEC-014 and REQ-108 have not been re-baselined since DEC-019 became Active.</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between text-body-sm">
+                  <span data-design-text-token="body-sm" class="text-light-on-surface-variant">Requirements impacted</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">2 specs</span>
+                </div>
+                <div class="flex items-center justify-between text-body-sm">
+                  <span data-design-text-token="body-sm" class="text-light-on-surface-variant">Sprint tasks blocked</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">1 task (5 pts)</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Mode: Scenario -->
+            <div id="panel-scenario" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Simulate Graph Changes</h3>
+              <label class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2 cursor-pointer">
+                <div>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Archive DEC-014 (Legacy Cookie)</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Resolves conflict edge with DEC-019</span>
+                </div>
+                <input type="checkbox" checked class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+              </label>
+              <label class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-2 cursor-pointer">
+                <div>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Re-baseline REQ-108</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Clears stale badge on 1 downstream task</span>
+                </div>
+                <input type="checkbox" class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+              </label>
+            </div>
+  
+            <!-- Mode: Compare -->
+            <div id="panel-compare" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Subgraph Comparison</h3>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Baseline v13</span>
+                  <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface tabular-nums">46 nodes</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-secondary-container/60 border border-light-outline-variant">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-secondary-container block">Current v14</span>
+                  <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface tabular-nums">48 nodes (+2)</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Mode: Proposals -->
+            <div id="panel-proposals" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Change Proposals (2)</h3>
+              <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+                <div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">PROP-08 · Version-safe</span>
+                  <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Link TASK-009 → REQ-108 (implements)</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="flex-1 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">Accept</button>
+                  <button type="button" class="flex-1 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm">Dismiss</button>
+                </div>
+              </div>
+              <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+                <div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">PROP-09 · Version-safe</span>
+                  <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Mark DEC-014 superseded by DEC-019</p>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" class="flex-1 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">Accept</button>
+                  <button type="button" class="flex-1 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm">Dismiss</button>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Mode: History -->
+            <div id="panel-history" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Graph History</h3>
+              <div class="flex flex-col gap-1.5">
+                <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">v14 · Added MET-412 edge</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">12m ago</span>
+                </div>
+                <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">v13 · DEC-019 verified</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Yesterday</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Mode: Assistant -->
+            <div id="panel-assistant" hidden class="graph-mode-panel flex flex-col gap-2.5">
+              <div class="flex items-center gap-2">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrB1tEa8aj46PxGARMn0B2pnUsGwmc5vEVfJW7m6wcnhGD9rmRxc3RTaDaexrhtn26Dc8CKmxUj7a-lLmcq4PpApMJifl_JrnsBDqSbjr1mqFiSYTR4TCJ828FBIxHExNKxOKpT1pnP72RVyK8soUvs7h6ezMFrMqHVSqHEAmnEpnZIx4aQAtGX_OA-apmzQrlVABhdagWWJ7Pnf-HHXoKzqq9dwwlNzjbK9tTurtzcnF5bdjcpASQyP5XY" alt="Framelyt Graph Assistant" class="w-6 h-6 rounded-full object-cover" data-stitch-original-src="7a614c0e7c2bb097===../../images/ai_companion_orb.jpg">
+                <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Graph Assistant</h3>
+              </div>
+              <div class="p-2.5 rounded-lg bg-light-secondary-container/50 border border-light-outline-variant">
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface text-pretty">
+                  <strong>DEC-019</strong> sits on the critical path between <strong>RES-042</strong> and <strong>MET-412</strong>. Resolving the conflict with <strong>DEC-014</strong> unblocks <strong>REQ-108</strong>.
+                </p>
+              </div>
+              <form class="flex items-center gap-1.5 mt-auto" onsubmit="return false;">
+                <input type="text" aria-label="Ask graph assistant" placeholder="Ask about blast radius or paths..." class="flex-1 rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary focus:ring-0">
+                <button type="submit" aria-label="Send prompt" class="w-8 h-8 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_upward</span>
+                </button>
+              </form>
+            </div>
+  
+          </section>
+        </aside>
+      </div>
+    </div>
+  
+    <script>
+      (function () {
+        const nodeData = {
+          'STR-01': { kind: 'Strategy · Active', title: 'Enterprise SSO & Zero-Trust', summary: 'North-star security pillar enabling enterprise procurement sign-off across Q2.', evidence: '4', blast: '12', freshness: 'Current' },
+          'RES-042': { kind: 'Research · Verified', title: 'Enterprise Security Audit', summary: 'Synthesis of 9 CISO interviews highlighting stateless edge verification requirements.', evidence: '9', blast: '8', freshness: 'Current' },
+          'DEC-019': { kind: 'Decision · Active', title: 'Stateless Edge JWT', summary: 'Validates RS256 short-lived tokens at edge POPs with 15-minute rotation to eliminate centralized session DB lookups.', evidence: '6', blast: '7', freshness: 'Current' },
+          'DEC-014': { kind: 'Decision · Stale', title: 'Legacy Cookie Auth', summary: 'Stateful Redis-backed session cookie architecture; conflicts with DEC-019.', evidence: '2', blast: '3', freshness: 'Stale' },
+          'REQ-104': { kind: 'Requirement · P0', title: 'SAML 2.0 Assertion Flow', summary: 'Supports IdP-initiated and SP-initiated SAML assertions with automatic role mapping.', evidence: '3', blast: '4', freshness: 'Current' },
+          'TASK-002': { kind: 'Task · In Review', title: 'Edge JWT Middleware', summary: 'Implements RS256 signature verification and clock-skew tolerance in Cloudflare Worker.', evidence: '2', blast: '2', freshness: 'Current' },
+          'REQ-108': { kind: 'Requirement · Stale', title: 'Session Key Rotation', summary: 'Automated 15-minute JWKS rotation; needs re-baseline after DEC-019.', evidence: '1', blast: '2', freshness: 'Stale' },
+          'MET-412': { kind: 'Metric · Healthy', title: 'Auth Latency p99', summary: 'Tracks global p99 token verification latency across all edge regions (currently 142ms).', evidence: '5', blast: '1', freshness: 'Current' }
+        };
+  
+        // Mode tabs switching
+        const modeTabs = document.querySelectorAll('.graph-mode-tab');
+        const modePanels = document.querySelectorAll('.graph-mode-panel');
+        const scenarioBanner = document.getElementById('scenario-mode-banner');
+  
+        modeTabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            const mode = tab.getAttribute('data-graph-mode');
+            modeTabs.forEach((t) => {
+              const active = t === tab;
+              t.setAttribute('aria-selected', active ? 'true' : 'false');
+              t.classList.toggle('bg-light-surface-container-lowest', active);
+              t.classList.toggle('text-light-on-surface', active);
+              t.classList.toggle('shadow-sm', active);
+              t.classList.toggle('text-light-on-surface-variant', !active);
+            });
+            modePanels.forEach((p) => {
+              p.hidden = p.id !== 'panel-' + mode;
+            });
+            if (scenarioBanner) {
+              scenarioBanner.hidden = mode !== 'scenario';
+            }
+          });
+        });
+  
+        // Node selection updates Inspector
+        const nodes = document.querySelectorAll('.graph-node');
+        nodes.forEach((node) => {
+          node.addEventListener('click', () => {
+            const id = node.getAttribute('data-node-id');
+            const d = nodeData[id];
+            if (!d) return;
+            nodes.forEach((n) => {
+              n.classList.remove('border-2', 'border-light-primary', 'shadow-md');
+              n.classList.add('border', 'border-light-outline-variant', 'shadow-sm');
+            });
+            node.classList.remove('border', 'border-light-outline-variant', 'shadow-sm');
+            node.classList.add('border-2', 'border-light-primary', 'shadow-md');
+            document.getElementById('insp-id').textContent = id;
+            document.getElementById('insp-kind').textContent = d.kind;
+            document.getElementById('insp-title').textContent = d.title;
+            document.getElementById('insp-summary').textContent = d.summary;
+            document.getElementById('insp-evidence').textContent = d.evidence;
+            document.getElementById('insp-blast').textContent = d.blast;
+            document.getElementById('insp-freshness').textContent = d.freshness;
+          });
+        });
+  
+        // Impact Lens toggle
+        const lensBtn = document.getElementById('impact-lens-toggle');
+        const lensRings = document.getElementById('impact-lens-rings');
+        const lensBadge = document.getElementById('impact-lens-badge');
+        if (lensBtn && lensRings && lensBadge) {
+          lensBtn.addEventListener('click', () => {
+            const pressed = lensBtn.getAttribute('aria-pressed') === 'true';
+            lensBtn.setAttribute('aria-pressed', pressed ? 'false' : 'true');
+            lensBtn.classList.toggle('bg-light-secondary-container', !pressed);
+            lensBtn.classList.toggle('text-light-on-secondary-container', !pressed);
+            lensBtn.classList.toggle('bg-light-surface-container-low', pressed);
+            lensBtn.classList.toggle('text-light-on-surface-variant', pressed);
+            lensRings.hidden = pressed;
+            lensBadge.hidden = pressed;
+          });
+        }
+  
+        // Legend kind collapse
+        document.querySelectorAll('.legend-chip').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const kind = chip.getAttribute('data-cluster-kind');
+            const collapsed = chip.classList.toggle('opacity-50');
+            document.querySelectorAll('.graph-node[data-node-kind="' + kind + '"]').forEach((n) => {
+              n.classList.toggle('opacity-30', collapsed);
+            });
+          });
+        });
+  
+        // Origin dismiss
+        const dismissBtn = document.getElementById('dismiss-origin-btn');
+        if (dismissBtn) {
+          dismissBtn.addEventListener('click', () => {
+            const focusBar = dismissBtn.closest('[aria-label="Graph focus path"]');
+            if (focusBar) focusBar.hidden = true;
+          });
+        }
+      })();
+    </script>
+  
+  
+  </body></html>

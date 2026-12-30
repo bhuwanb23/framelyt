@@ -1,0 +1,835 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Roadmaps Studio</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div aria-label="Roadmaps workspace" class="min-h-[1024px] flex flex-col gap-gutter-sm p-gutter-sm max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- Top Studio Header -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <a href="#ide-shell" aria-label="Back to IDE Shell" class="w-7 h-7 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2 min-w-0">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Roadmaps Studio</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0">Q2 CORE RELIABILITY</span>
+          </div>
+          <span id="scenario-status-pill" class="hidden md:inline-flex items-center gap-1.5 pl-gutter-sm border-l border-light-outline-variant">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container" id="scenario-status-text">Committed Plan</span>
+          </span>
+        </div>
+  
+        <div class="flex flex-wrap items-center gap-1.5">
+          <!-- View Switcher: Gantt / Graph / Static -->
+          <div role="tablist" aria-label="Roadmap view mode" class="inline-flex items-center p-0.5 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+            <button type="button" role="tab" aria-selected="true" data-view="gantt" class="rm-view-btn px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm">
+              <span data-design-text-token="label-sm">Gantt</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-view="graph" class="rm-view-btn px-2.5 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+              <span data-design-text-token="label-sm">Graph</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-view="static" class="rm-view-btn px-2.5 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+              <span data-design-text-token="label-sm">Static</span>
+            </button>
+          </div>
+  
+          <!-- Scenario Toggle -->
+          <button type="button" id="scenario-toggle-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px] text-light-secondary" aria-hidden="true">science</span>
+            <span data-design-text-token="label-sm" id="scenario-btn-label">What-If Scenario</span>
+          </button>
+  
+          <!-- Focus Mode Toggle -->
+          <button type="button" id="focus-mode-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_full</span>
+            <span data-design-text-token="label-sm" id="focus-btn-label">Focus Mode</span>
+          </button>
+  
+          <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">ios_share</span>
+            <span data-design-text-token="label-sm">Export</span>
+          </button>
+  
+          <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+            <span data-design-text-token="label-sm">AI Schedule</span>
+          </button>
+        </div>
+      </header>
+  
+      <!-- Non-Committed Scenario Banner (Shown when Scenario Mode is toggled) -->
+      <div id="scenario-banner" hidden class="bg-warning-container/60 border border-light-outline-variant rounded-xl px-gutter-md py-2 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">science</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-on-warning-container">Scenario Active (Non-committed): +1 Edge Engineer · Ghost bars show shifted completion dates</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="discard-scenario-btn" class="px-2.5 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm">
+            <span data-design-text-token="label-sm">Discard</span>
+          </button>
+          <button type="button" class="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span data-design-text-token="label-sm">Commit Scenario</span>
+          </button>
+        </div>
+      </div>
+  
+      <!-- Three-Column Studio: Slim Explorer (3) | Hero Gantt/Graph (6) | Slim Item Editor (3) -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-sm min-w-0 items-start">
+  
+        <!-- 1. Slim Left Rail: Roadmap Explorer (3 cols) -->
+        <aside id="rm-explorer" aria-label="Roadmap explorer" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Roadmaps</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">3 plans</span>
+          </div>
+  
+          <div class="relative">
+            <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute left-2.5 top-2" aria-hidden="true">search</span>
+            <input type="text" aria-label="Search roadmaps" placeholder="Search roadmaps..." class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low pl-8 pr-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+          </div>
+  
+          <form class="flex gap-1.5" onsubmit="return false;">
+            <input type="text" aria-label="New roadmap title" placeholder="New roadmap title..." class="flex-1 min-w-0 rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+            <button type="submit" class="px-2.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm shrink-0">
+              <span data-design-text-token="label-sm">Add</span>
+            </button>
+          </form>
+  
+          <div class="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant">
+            <button type="button" class="text-left p-2.5 rounded-lg border border-light-primary bg-light-secondary-container/40 flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-1">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Q2 Core Reliability</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Active</span>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">4 items · 2 milestones</span>
+            </button>
+  
+            <button type="button" class="text-left p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low hover:border-light-outline flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-1">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Q3 Multi-Region EU</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant bg-light-surface-container-lowest border border-light-outline-variant px-2 py-0.5 rounded-full">Draft</span>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">6 items · DEC-022</span>
+            </button>
+  
+            <button type="button" class="text-left p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low hover:border-light-outline flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-1">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Observability &amp; Traces</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant bg-light-surface-container-lowest border border-light-outline-variant px-2 py-0.5 rounded-full">Planned</span>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">3 items · Q3-R1</span>
+            </button>
+          </div>
+  
+          <!-- Saved Scenarios & Views -->
+          <div class="pt-2 border-t border-light-outline-variant flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Scenarios</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2</span>
+            </div>
+            <button type="button" id="sidebar-scenario-btn" class="text-left px-2.5 py-2 rounded-md bg-light-surface-container-low border border-light-outline-variant hover:border-light-outline flex items-center justify-between gap-2">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">+1 Edge Engineer</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container bg-warning-container px-1.5 py-0.5 rounded-sm">-5d</span>
+            </button>
+            <button type="button" class="text-left px-2.5 py-2 rounded-md bg-light-surface-container-low border border-light-outline-variant hover:border-light-outline flex items-center justify-between gap-2">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Q2 Scope Freeze</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">v2.1</span>
+            </button>
+          </div>
+  
+          <!-- Capacity & Cycle Summary -->
+          <div class="pt-2 border-t border-light-outline-variant flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Team Capacity</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">84%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-light-surface-container-high overflow-hidden">
+              <div class="h-full rounded-full bg-light-secondary" style="width: 84%;"></div>
+            </div>
+            <div class="p-2 rounded-md bg-light-error-container/50 border border-light-outline-variant flex items-center justify-between gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-error-container">1 dependency cycle</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-error-container">RM-203</span>
+            </div>
+          </div>
+        </aside>
+  
+        <!-- 2. Hero Center: Gantt / Graph / Static Timeline (6 cols, 12 cols in Focus Mode) -->
+        <main id="rm-hero" aria-label="Roadmap timeline" class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl shadow-sm flex flex-col min-w-0">
+  
+          <!-- Timeline Top Controls & Planning Toolbar -->
+          <div class="px-gutter-md py-2.5 border-b border-light-outline-variant flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h1 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Q2 Execution Timeline</h1>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container bg-light-secondary-container px-2 py-0.5 rounded-full">Today: Apr 28</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">6 items · 11.5w total</span>
+              </div>
+            </div>
+  
+            <!-- Real-World Planning Tools Strip -->
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-light-outline-variant">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select aria-label="Time zoom" class="rounded-md border border-light-outline-variant bg-light-surface-container-low pl-2 pr-6 py-1 text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option>Zoom: Months</option>
+                  <option>Zoom: Weeks</option>
+                  <option>Zoom: Quarters</option>
+                </select>
+                <select aria-label="Group by" class="rounded-md border border-light-outline-variant bg-light-surface-container-low pl-2 pr-6 py-1 text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option>Group: Swimlane</option>
+                  <option>Group: Priority</option>
+                  <option>Group: Owner</option>
+                </select>
+                <button type="button" id="critical-path-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">route</span>
+                  <span data-design-text-token="label-sm">Critical Path</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">balance</span>
+                  <span data-design-text-token="label-sm">Auto-Level</span>
+                </button>
+              </div>
+            </div>
+          </div>
+  
+          <!-- VIEW A: GANTT TIMELINE (Default Active) -->
+          <div id="view-gantt" class="p-gutter-md flex flex-col gap-3">
+            <!-- Month Header Grid -->
+            <div class="grid grid-cols-12 items-center border-b border-light-outline-variant pb-2">
+              <div class="col-span-4">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Swimlane &amp; Initiative</span>
+              </div>
+              <div class="col-span-8 grid grid-cols-4 text-center">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">APR</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">MAY</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">JUN</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">JUL</span>
+              </div>
+            </div>
+  
+            <!-- Swimlane 1: Edge Ingress -->
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Edge Ingress · 2 items</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">5.5 eng-w</span>
+              </div>
+  
+              <!-- Item RM-201 -->
+              <div class="grid grid-cols-12 items-center gap-2 py-1.5 rounded-lg bg-light-secondary-container/30 px-2 border border-light-primary">
+                <div class="col-span-4 flex items-center gap-2 min-w-0">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex" class="w-6 h-6 rounded-full object-cover shrink-0 border border-light-outline-variant" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">RM-201 · Token-Bucket</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-104 · 65% · 2.5w</span>
+                  </div>
+                </div>
+                <div class="col-span-8 relative h-8 flex items-center">
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-light-secondary z-10" style="left: 22%;" aria-hidden="true"></div>
+                  <div class="relative h-6 rounded-md bg-light-primary text-light-on-primary px-2.5 flex items-center shadow-sm z-20" style="margin-left: 4%; width: 42%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm whitespace-nowrap">Apr 6 – May 15</span>
+                  </div>
+                  <div class="scenario-ghost hidden h-6 rounded-md border-2 border-dashed border-light-secondary bg-light-secondary-container/60 text-light-on-secondary-container px-2 flex items-center z-10 -ml-8" style="width: 34%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm whitespace-nowrap">-5d</span>
+                  </div>
+                </div>
+              </div>
+  
+              <!-- Item RM-202 -->
+              <div class="grid grid-cols-12 items-center gap-2 py-1.5 rounded-lg bg-light-surface-container-low px-2 border border-light-outline-variant">
+                <div class="col-span-4 flex items-center gap-2 min-w-0">
+                  <span class="w-6 h-6 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-label text-label-sm shrink-0">SK</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">RM-202 · Priority Lanes</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-105 · 30% · 3w</span>
+                  </div>
+                </div>
+                <div class="col-span-8 relative h-8 flex items-center">
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-light-secondary z-10" style="left: 22%;" aria-hidden="true"></div>
+                  <div class="h-6 rounded-md bg-light-secondary-container border border-light-secondary text-light-on-secondary-container px-2.5 flex items-center z-20" style="margin-left: 32%; width: 38%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm whitespace-nowrap">May 4 – May 29</span>
+                  </div>
+                  <div class="scenario-ghost hidden h-6 rounded-md border-2 border-dashed border-light-secondary bg-light-secondary-container/40 px-1.5 flex items-center z-10 ml-1" style="width: 14%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container whitespace-nowrap">-4d</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Swimlane 2: Worker Pool -->
+            <div class="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Worker Pool · 2 items</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">4.0 eng-w</span>
+              </div>
+  
+              <!-- Item RM-203 -->
+              <div class="grid grid-cols-12 items-center gap-2 py-1.5 rounded-lg bg-light-surface-container-low px-2 border border-light-outline-variant">
+                <div class="col-span-4 flex items-center gap-2 min-w-0">
+                  <span class="w-6 h-6 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center font-label text-label-sm shrink-0">JL</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">RM-203 · Worker Drain</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-error-container">Cycle · REQ-106 · 2w</span>
+                  </div>
+                </div>
+                <div class="col-span-8 relative h-8 flex items-center">
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-light-secondary z-10" style="left: 22%;" aria-hidden="true"></div>
+                  <div class="h-6 rounded-md bg-warning-container border border-warning text-light-on-surface px-2.5 flex items-center z-20" style="margin-left: 42%; width: 40%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm whitespace-nowrap">May 18 – Jun 12</span>
+                  </div>
+                </div>
+              </div>
+  
+              <!-- Item RM-204 -->
+              <div class="grid grid-cols-12 items-center gap-2 py-1.5 rounded-lg bg-light-surface-container-low px-2 border border-light-outline-variant">
+                <div class="col-span-4 flex items-center gap-2 min-w-0">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex" class="w-6 h-6 rounded-full object-cover shrink-0 border border-light-outline-variant" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">RM-204 · DLQ Replay</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-107 · P0 · 2w</span>
+                  </div>
+                </div>
+                <div class="col-span-8 relative h-8 flex items-center">
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-light-secondary z-10" style="left: 22%;" aria-hidden="true"></div>
+                  <div class="h-6 rounded-md bg-light-surface-container-high border border-light-outline text-light-on-surface px-2.5 flex items-center z-20" style="margin-left: 54%; width: 38%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm whitespace-nowrap">Jun 1 – Jun 26</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Swimlane 3: Observability & SDK -->
+            <div class="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Observability &amp; SDK · 1 item</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2.0 eng-w</span>
+              </div>
+  
+              <div class="grid grid-cols-12 items-center gap-2 py-1.5 rounded-lg bg-light-surface-container-low px-2 border border-light-outline-variant">
+                <div class="col-span-4 flex items-center gap-2 min-w-0">
+                  <span class="w-6 h-6 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-label text-label-sm shrink-0">SK</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">RM-205 · Burst Metrics</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-108 · P1 · 2w</span>
+                  </div>
+                </div>
+                <div class="col-span-8 relative h-8 flex items-center">
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-light-secondary z-10" style="left: 22%;" aria-hidden="true"></div>
+                  <div class="h-6 rounded-md bg-success-container border border-success text-on-success-container px-2.5 flex items-center z-20" style="margin-left: 60%; width: 38%;">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm whitespace-nowrap">Jun 15 – Jul 10</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Swimlane 4: Milestones -->
+            <div class="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Milestones</span>
+              <div class="grid grid-cols-12 items-center gap-2 py-1.5 px-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant">
+                <div class="col-span-4">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Release Gates</span>
+                </div>
+                <div class="col-span-8 relative h-7 flex items-center">
+                  <div class="absolute top-0 bottom-0 w-0.5 bg-light-secondary z-10" style="left: 22%;" aria-hidden="true"></div>
+                  <div class="absolute flex items-center gap-1.5" style="left: 42%;">
+                    <span class="w-3 h-3 rotate-45 bg-success inline-block shrink-0" aria-hidden="true"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container whitespace-nowrap">M1 · May 15</span>
+                  </div>
+                  <div class="absolute flex items-center gap-1.5" style="left: 74%;">
+                    <span class="w-3 h-3 rotate-45 bg-light-primary inline-block shrink-0" aria-hidden="true"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface whitespace-nowrap">M2 · Jun 26</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Team Capacity Heatmap & Risk/Impact Dock -->
+            <div class="pt-2 border-t border-light-outline-variant grid grid-cols-1 md:grid-cols-2 gap-2">
+              <!-- Capacity Allocation Strip -->
+              <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Squad Capacity</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container">May peak: 108%</span>
+                </div>
+                <div class="grid grid-cols-4 gap-1 text-center">
+                  <div class="p-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface block">92%</span>
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Apr</span>
+                  </div>
+                  <div class="p-1 rounded-sm bg-warning-container border border-warning">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container block">108%</span>
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-warning-container">May</span>
+                  </div>
+                  <div class="p-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface block">76%</span>
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Jun</span>
+                  </div>
+                  <div class="p-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface block">54%</span>
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Jul</span>
+                  </div>
+                </div>
+              </div>
+  
+              <!-- Active Risks & Cycle Resolution -->
+              <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col justify-between gap-1.5">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Risks &amp; Impact</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-error-container">2 flags</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">Cycle: RM-203 ↔ RM-204</span>
+                  <button type="button" class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm shrink-0">
+                    <span data-design-text-token="label-sm">Resolve</span>
+                  </button>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">May overload (+0.8w Edge)</span>
+                  <button type="button" class="px-2 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm shrink-0">
+                    <span data-design-text-token="label-sm">Shift</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Quick New-Item Form -->
+            <form class="pt-2 border-t border-light-outline-variant flex flex-wrap items-center gap-1.5" onsubmit="return false;">
+              <input type="text" aria-label="New roadmap item title" placeholder="Add roadmap item..." class="flex-1 min-w-0 rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+              <select aria-label="Item type" class="rounded-md border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                <option>Initiative</option>
+                <option>Milestone</option>
+                <option>Epic</option>
+              </select>
+              <button type="submit" class="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm shrink-0">
+                <span data-design-text-token="label-sm">Add Item</span>
+              </button>
+            </form>
+          </div>
+  
+          <!-- VIEW B: DEPENDENCY GRAPH (Hidden on load) -->
+          <div id="view-graph" hidden class="p-gutter-md flex flex-col gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm items-center">
+              <div class="p-3 rounded-lg bg-light-secondary-container/40 border border-light-primary flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container">RM-201</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Token-Bucket Ingress</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Unblocks RM-202</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">RM-202</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Priority Lanes</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Depends on RM-201</span>
+              </div>
+              <div class="p-3 rounded-lg bg-warning-container/40 border border-warning flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container">RM-203 ↔ RM-204</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Worker Drain Cycle</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Break cycle before M2</span>
+              </div>
+            </div>
+          </div>
+  
+          <!-- VIEW C: STATIC VIEW (Hidden on load) -->
+          <div id="view-static" hidden class="p-gutter-md flex flex-col gap-3">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm">
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">APRIL</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">RM-201 Ingress Kickoff</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">MAY</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">M1 Canary + RM-202</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">JUNE</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">M2 GA Freeze + RM-204</span>
+              </div>
+            </div>
+          </div>
+        </main>
+  
+        <!-- 3. Slim Right Rail: Tabbed Roadmap Item Editor (3 cols) -->
+        <aside id="rm-editor" aria-label="Roadmap item editor" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-1.5">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container bg-light-secondary-container px-2 py-0.5 rounded-full">RM-201</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">In Progress</span>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">P0</span>
+          </div>
+  
+          <!-- Inspector Tabs -->
+          <div role="tablist" aria-label="Item inspector tabs" class="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-light-surface-container-low border border-light-outline-variant">
+            <button type="button" role="tab" aria-selected="true" data-ed-tab="props" class="ed-tab-btn px-2 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm">
+              <span data-design-text-token="label-sm">Props</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-ed-tab="deps" class="ed-tab-btn px-2 py-1 rounded-sm text-light-on-surface-variant font-label text-label-sm">
+              <span data-design-text-token="label-sm">Deps (2)</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-ed-tab="chat" class="ed-tab-btn px-2 py-1 rounded-sm text-light-on-surface-variant font-label text-label-sm">
+              <span data-design-text-token="label-sm">Notes (2)</span>
+            </button>
+          </div>
+  
+          <!-- Editor Tab 1: Properties -->
+          <div id="ed-panel-props" class="flex flex-col gap-2">
+            <label class="flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Item Title</span>
+              <input type="text" value="Token-Bucket Rate Limiter" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+            </label>
+  
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Status</span>
+                <select class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option>In Progress</option>
+                  <option>Planned</option>
+                  <option>At Risk</option>
+                  <option>Done</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Priority</span>
+                <select class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option>P0 Critical</option>
+                  <option>P1 High</option>
+                  <option>P2 Medium</option>
+                </select>
+              </label>
+            </div>
+  
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Start</span>
+                <input type="text" value="2026-04-06" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+              </label>
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">End</span>
+                <input type="text" value="2026-05-15" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+              </label>
+            </div>
+  
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Estimate</span>
+                <input type="text" value="2.5 eng-w" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+              </label>
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Owner</span>
+                <input type="text" value="Alex" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+              </label>
+            </div>
+  
+            <!-- Progress -->
+            <div class="flex flex-col gap-1 pt-1">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Completion</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">65%</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full bg-light-surface-container-high overflow-hidden">
+                <div class="h-full rounded-full bg-success" style="width: 65%;"></div>
+              </div>
+            </div>
+  
+            <!-- Linked Artifacts -->
+            <div class="pt-2 border-t border-light-outline-variant flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Linked Entities</span>
+              <div class="flex flex-wrap gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container">REQ-104</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">DEC-019</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">M1 Canary</span>
+              </div>
+            </div>
+  
+            <!-- AI Scheduling Recommendation -->
+            <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <div class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[15px] text-light-secondary" aria-hidden="true">auto_awesome</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">AI Schedule Insight</span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-pretty">Adding 1 engineer pulls RM-201 in by 5 days, giving M1 Canary a 4-day buffer.</p>
+            </div>
+          </div>
+  
+          <!-- Editor Tab 2: Dependencies (Hidden on load) -->
+          <div id="ed-panel-deps" hidden class="flex flex-col gap-2">
+            <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">UPSTREAM</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">DEC-019 · Token-Bucket</span>
+            </div>
+            <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">BLOCKS</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">RM-202 · Priority Lanes</span>
+            </div>
+          </div>
+  
+          <!-- Editor Tab 3: Collaboration Notes (Hidden on load) -->
+          <div id="ed-panel-chat" hidden class="flex flex-col gap-2">
+            <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Sara K.</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">1h ago</span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-pretty">Can we split Redis Lua limiter so M1 Canary ships 3 days earlier?</p>
+            </div>
+            <input type="text" placeholder="Reply to thread..." class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+          </div>
+  
+          <button type="button" class="w-full py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span data-design-text-token="label-sm">Save Item Changes</span>
+          </button>
+        </aside>
+  
+      </div>
+    </div>
+  
+    <script>
+      (function () {
+        const viewBtns = document.querySelectorAll('.rm-view-btn');
+        const views = {
+          gantt: document.getElementById('view-gantt'),
+          graph: document.getElementById('view-graph'),
+          static: document.getElementById('view-static')
+        };
+        const focusBtn = document.getElementById('focus-mode-btn');
+        const focusLabel = document.getElementById('focus-btn-label');
+        const explorer = document.getElementById('rm-explorer');
+        const editor = document.getElementById('rm-editor');
+        const hero = document.getElementById('rm-hero');
+        const scenarioBtn = document.getElementById('scenario-toggle-btn');
+        const scenarioBanner = document.getElementById('scenario-banner');
+        const discardScenarioBtn = document.getElementById('discard-scenario-btn');
+        const scenarioStatusText = document.getElementById('scenario-status-text');
+        const ghosts = document.querySelectorAll('.scenario-ghost');
+        let isFocus = false;
+        let isScenario = false;
+  
+        viewBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-view');
+            viewBtns.forEach((b) => {
+              const active = b === btn;
+              b.setAttribute('aria-selected', active ? 'true' : 'false');
+              b.className = active
+                ? 'rm-view-btn px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm'
+                : 'rm-view-btn px-2.5 py-1 rounded-sm text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm';
+            });
+            Object.keys(views).forEach((k) => {
+              views[k].hidden = k !== target;
+            });
+          });
+        });
+  
+        focusBtn.addEventListener('click', () => {
+          isFocus = !isFocus;
+          explorer.hidden = isFocus;
+          editor.hidden = isFocus;
+          hero.classList.toggle('lg:col-span-6', !isFocus);
+          hero.classList.toggle('lg:col-span-12', isFocus);
+          focusLabel.textContent = isFocus ? 'Exit Focus' : 'Focus Mode';
+        });
+  
+        function setScenario(active) {
+          isScenario = active;
+          scenarioBanner.hidden = !active;
+          ghosts.forEach((g) => g.classList.toggle('hidden', !active));
+          scenarioStatusText.textContent = active ? 'Scenario (Non-committed)' : 'Committed Plan';
+        }
+  
+        scenarioBtn.addEventListener('click', () => setScenario(!isScenario));
+        discardScenarioBtn.addEventListener('click', () => setScenario(false));
+        const sidebarScenarioBtn = document.getElementById('sidebar-scenario-btn');
+        if (sidebarScenarioBtn) {
+          sidebarScenarioBtn.addEventListener('click', () => setScenario(true));
+        }
+  
+        const edTabs = document.querySelectorAll('.ed-tab-btn');
+        const edPanels = {
+          props: document.getElementById('ed-panel-props'),
+          deps: document.getElementById('ed-panel-deps'),
+          chat: document.getElementById('ed-panel-chat')
+        };
+        edTabs.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const t = btn.getAttribute('data-ed-tab');
+            edTabs.forEach((b) => {
+              const active = b === btn;
+              b.setAttribute('aria-selected', active ? 'true' : 'false');
+              b.className = active
+                ? 'ed-tab-btn px-2 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm'
+                : 'ed-tab-btn px-2 py-1 rounded-sm text-light-on-surface-variant font-label text-label-sm';
+            });
+            Object.keys(edPanels).forEach((k) => {
+              edPanels[k].hidden = k !== t;
+            });
+          });
+        });
+      })();
+    </script>
+  
+  
+  </body></html>

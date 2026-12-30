@@ -1,0 +1,767 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Design System &amp; Global States</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+      .tabular-nums { font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div class="min-h-[1024px] flex flex-col gap-gutter-md p-page-margin max-w-[1280px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- Top Header -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <a href="#ide-shell" aria-label="Back to IDE shell" class="w-8 h-8 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2.5">
+            <h1 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Design System &amp; Global States</h1>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">current → target</span>
+          </div>
+        </div>
+  
+        <div class="flex items-center gap-2">
+          <button id="toggle-motion-btn" type="button" aria-pressed="false" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-outline flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">animation</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Motion: 180ms</span>
+          </button>
+          <button id="toggle-parity-btn" type="button" aria-pressed="false" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-outline flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">contrast</span>
+            <span id="parity-label" data-design-text-token="label-md" class="font-label text-label-md">Stage: Light</span>
+          </button>
+          <button id="trigger-toast-btn" type="button" class="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications_active</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Test Toast</span>
+          </button>
+        </div>
+      </header>
+  
+      <!-- Main 12-Col Layout -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-start">
+  
+        <!-- Left Section Navigation -->
+        <aside aria-label="Design system sections" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm flex flex-col gap-1">
+          <button type="button" data-ds-tab="tokens" aria-current="page" class="ds-nav-btn w-full text-left px-3 py-2 rounded-lg bg-light-secondary-container text-light-on-secondary-container flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">palette</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Tokens &amp; Parity</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">12</span>
+          </button>
+          <button type="button" data-ds-tab="primitives" class="ds-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">widgets</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Primitive Library</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">16</span>
+          </button>
+          <button type="button" data-ds-tab="states" class="ds-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">error_outline</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Global States</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">6</span>
+          </button>
+          <button type="button" data-ds-tab="type-motion" class="ds-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">text_fields</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Type, Icons &amp; Motion</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">3</span>
+          </button>
+          <button type="button" data-ds-tab="a11y" class="ds-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">accessibility_new</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">A11y &amp; Landmarks</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">4</span>
+          </button>
+  
+          <!-- Migration Summary Card -->
+          <div class="mt-3 p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Migration Status</span>
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Current: 1 primitive</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">button.tsx</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Target: 16 primitives</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-success-container text-on-success-container">Spec Ready</span>
+            </div>
+          </div>
+        </aside>
+  
+        <!-- Main Stage -->
+        <main id="ds-stage" class="lg:col-span-9 flex flex-col gap-gutter-md min-w-0">
+  
+          <!-- SECTION 1: TOKENS & PARITY -->
+          <section id="panel-tokens" class="ds-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-5">
+            <div class="pb-3 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Semantic Tokens &amp; Dark Mode Parity</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Preserves core background, foreground, muted, and border tokens while adding semantic surface, accent, status, radius, shadow, and z-index scales.</p>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">apps/web/src/app/globals.css</span>
+            </div>
+  
+            <!-- Token Swatch Grid -->
+            <div id="token-preview-box" class="rounded-xl p-gutter-md border border-light-outline-variant bg-light-surface-container-low transition-colors duration-surface-enter">
+              <div class="flex items-center justify-between mb-3">
+                <span id="token-preview-heading" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Surface &amp; Semantic Role Tokens</span>
+                <span id="token-preview-badge" data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant">:root (Light)</span>
+              </div>
+  
+              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-surface border border-light-outline-variant"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--background</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Shell backdrop</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-surface-container-low border border-light-outline-variant"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--surface</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Panel base</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-surface-container-lowest border border-light-outline-variant shadow-sm"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--surface-raised</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Cards &amp; dialogs</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-primary"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--accent</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Primary actions</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-secondary-container border border-light-outline-variant"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--border</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Hairlines &amp; pills</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-success"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--success</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Verified &amp; saved</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-warning"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--warning</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Stale &amp; unsaved</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-error"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--danger</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">role=&#34;alert&#34; errors</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-on-surface"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--foreground</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Primary copy</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1.5">
+                  <div class="h-8 rounded bg-light-on-surface-variant"></div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">--muted</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Secondary copy</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Z-Index, Radius & Spacing Scales -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+              <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2.5">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Z-Index Layer Contract</span>
+                <div class="flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">1. Docks &amp; Sidebars</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">z-10</span>
+                  </div>
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">2. Dialogs &amp; Drawers</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">z-30</span>
+                  </div>
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">3. Command Palette &amp; Search</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">z-40</span>
+                  </div>
+                  <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">4. Toast Notifications</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">z-50</span>
+                  </div>
+                </div>
+              </div>
+  
+              <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2.5">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Radius &amp; Spacing Scale</span>
+                <div class="grid grid-cols-3 gap-2">
+                  <div class="p-2 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-center">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface block">sm · 6px</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Inputs</span>
+                  </div>
+                  <div class="p-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-center">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface block">md · 12px</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Cards</span>
+                  </div>
+                  <div class="p-2 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant text-center">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface block">xl · 22px</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Shells</span>
+                  </div>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Gutters: xs (4px), sm (8px), md (16px), lg (24px), xl (32px). Dark mode parity applies identical geometry and contrast ratios.</p>
+              </div>
+            </div>
+          </section>
+  
+          <!-- SECTION 2: PRIMITIVE LIBRARY (16) -->
+          <section id="panel-primitives" hidden class="ds-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-5">
+            <div class="pb-3 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Target Primitive Library (components/ui/)</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Replaces repeated per-panel inputClass and btnClass constants with 16 standardized primitives.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="open-dialog-btn" type="button" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Open Dialog</span>
+                </button>
+                <button id="open-drawer-btn" type="button" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:border-light-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Open Drawer</span>
+                </button>
+              </div>
+            </div>
+  
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+              <!-- Buttons & IconButton -->
+              <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Button &amp; IconButton</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" class="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Primary</span>
+                  </button>
+                  <button type="button" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-light-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Secondary</span>
+                  </button>
+                  <button type="button" class="px-3 py-1.5 rounded-md bg-light-error-container text-light-on-error-container hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Destructive</span>
+                  </button>
+                  <button type="button" aria-label="Settings icon button" class="w-8 h-8 rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface flex items-center justify-center hover:border-light-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">tune</span>
+                  </button>
+                </div>
+              </div>
+  
+              <!-- Badges, Chips & Tabs -->
+              <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Badge / Chip &amp; Tabs</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">Default</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">Success</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container">Warning</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container">Error</span>
+                </div>
+                <div role="tablist" aria-label="Sample tabs" class="inline-flex p-1 rounded-lg bg-light-surface-container border border-light-outline-variant w-fit">
+                  <button type="button" role="tab" aria-selected="true" class="px-3 py-1 rounded-md bg-light-surface-container-lowest text-light-on-surface shadow-sm">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Overview</span>
+                  </button>
+                  <button type="button" role="tab" aria-selected="false" class="px-3 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">History</span>
+                  </button>
+                </div>
+              </div>
+  
+              <!-- Input, Select & Textarea -->
+              <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Input, Select &amp; Textarea</span>
+                <input type="text" value="Quarterly Retention Target" aria-label="Sample input" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                <select aria-label="Sample select" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest pl-3 pr-7 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+                  <option>All Studios (16)</option>
+                  <option>Decisions Studio</option>
+                  <option>Analytics Studio</option>
+                </select>
+                <textarea rows="2" aria-label="Sample textarea" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">Documented acceptance criteria and owner sign-off.</textarea>
+              </div>
+  
+              <!-- Panel, Toolbar, Tooltip & Skeleton -->
+              <div class="p-gutter-md rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Panel, Toolbar &amp; Skeleton</span>
+                  <span title="Tooltip primitive" class="px-2 py-0.5 rounded bg-light-inverse-surface text-light-inverse-on-surface font-body text-body-sm">Tooltip: Cmd+K</span>
+                </div>
+                <div class="rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-3 flex flex-col gap-2">
+                  <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant">
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Panel Shell</span>
+                    <div class="flex items-center gap-1">
+                      <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">filter_list</span>
+                      <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">more_horiz</span>
+                    </div>
+                  </div>
+                  <div class="h-3 w-3/4 rounded bg-light-surface-container animate-pulse"></div>
+                  <div class="h-3 w-1/2 rounded bg-light-surface-container animate-pulse"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+  
+          <!-- SECTION 3: GLOBAL STATES (6) -->
+          <section id="panel-states" hidden class="ds-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-5">
+            <div class="pb-3 border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Global States Inventory</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Inspect all 6 global states across route boundaries, IDE gates, panels, lists, and optimistic concurrency.</p>
+              </div>
+              <div class="flex flex-wrap gap-1.5" role="tablist" aria-label="Global state selector">
+                <button type="button" data-state-key="route-error" aria-selected="true" class="state-pill-btn px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">Route Error</span>
+                </button>
+                <button type="button" data-state-key="ide-gate" aria-selected="false" class="state-pill-btn px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">IDE Gate</span>
+                </button>
+                <button type="button" data-state-key="panel-error" aria-selected="false" class="state-pill-btn px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">Panel Error</span>
+                </button>
+                <button type="button" data-state-key="loading" aria-selected="false" class="state-pill-btn px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">Loading</span>
+                </button>
+                <button type="button" data-state-key="empty" aria-selected="false" class="state-pill-btn px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">Empty</span>
+                </button>
+                <button type="button" data-state-key="save-occ" aria-selected="false" class="state-pill-btn px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm">Save &amp; OCC</span>
+                </button>
+              </div>
+            </div>
+  
+            <!-- State Previews -->
+            <div class="rounded-xl border border-light-outline-variant bg-light-surface-container-low p-gutter-lg min-h-[260px] flex items-center justify-center">
+              <!-- 1. Route Error -->
+              <div id="state-route-error" class="state-view max-w-md w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg text-center flex flex-col items-center gap-3 shadow-sm">
+                <div class="w-10 h-10 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">warning</span>
+                </div>
+                <h3 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Something went wrong</h3>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">An unexpected error occurred in <span class="font-mono">app/error.tsx</span>. Your unsaved draft is preserved locally.</p>
+                <button type="button" class="px-4 py-2 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Retry Route</span>
+                </button>
+              </div>
+  
+              <!-- 2. IDE Gate -->
+              <div id="state-ide-gate" hidden class="state-view w-full grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="p-4 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-2">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">1. Sign-In Gate</span>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Session expired. Sign in to resume project.</p>
+                  <button type="button" class="mt-auto px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary w-fit">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Sign In</span>
+                  </button>
+                </div>
+                <div class="p-4 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-2">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">2. Not Found</span>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Project ID does not exist or access was revoked.</p>
+                  <button type="button" class="mt-auto px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface w-fit">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">All Workspaces</span>
+                  </button>
+                </div>
+                <div class="p-4 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-2">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">3. Retry Gate</span>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Unable to reach workspace API. Check connection.</p>
+                  <button type="button" class="mt-auto px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface w-fit">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Retry</span>
+                  </button>
+                </div>
+              </div>
+  
+              <!-- 3. Panel Error -->
+              <div id="state-panel-error" hidden class="state-view max-w-lg w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-md flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Decisions Panel</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Panel stays usable</span>
+                </div>
+                <div role="alert" class="p-3 rounded-lg bg-light-error-container text-light-on-error-container flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">error</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm">Failed to sync decision drift score. Retry or continue editing locally.</span>
+                </div>
+                <input type="text" value="Keep local draft editable" aria-label="Local draft" class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-3 py-1.5 font-body text-body-md text-light-on-surface">
+              </div>
+  
+              <!-- 4. Loading -->
+              <div id="state-loading" hidden class="state-view max-w-lg w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-md flex flex-col gap-3">
+                <div class="h-5 w-1/3 rounded bg-light-surface-container animate-pulse"></div>
+                <div class="h-10 w-full rounded-lg bg-light-surface-container animate-pulse"></div>
+                <div class="h-10 w-full rounded-lg bg-light-surface-container animate-pulse"></div>
+                <div class="h-10 w-5/6 rounded-lg bg-light-surface-container animate-pulse"></div>
+              </div>
+  
+              <!-- 5. Empty -->
+              <div id="state-empty" hidden class="state-view max-w-md w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg text-center flex flex-col items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inbox</span>
+                </div>
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">No requirements yet</h3>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Capture your first product requirement or import specs from Research Studio.</p>
+                <button type="button" class="px-4 py-2 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Create Requirement</span>
+                </button>
+              </div>
+  
+              <!-- 6. Save & OCC Conflict -->
+              <div id="state-save-occ" hidden class="state-view max-w-lg w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-md flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Save Status &amp; OCC Conflict</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-warning-container text-on-warning-container">v4 → v5 conflict</span>
+                </div>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Another collaborator saved a newer revision while you were editing. Choose how to resolve:</p>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Reload Latest (v5)</span>
+                  </button>
+                  <button type="button" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+                    <span data-design-text-token="label-md" class="font-label text-label-md">Overwrite with Mine</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+  
+          <!-- SECTION 4: TYPE, ICONS & MOTION -->
+          <section id="panel-type-motion" hidden class="ds-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-5">
+            <div class="pb-3 border-b border-light-outline-variant">
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Typography, Iconography &amp; Motion</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Deliberate type scale with tabular metrics, unified stroke iconography, and 150–250ms ease-out transitions.</p>
+            </div>
+  
+            <div class="flex flex-col gap-3">
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-baseline justify-between gap-4">
+                <span data-design-text-token="headline-lg" class="font-display text-headline-lg text-light-on-surface">Display / Headline Lg</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Red Hat Text · 26px</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-baseline justify-between gap-4">
+                <span data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-surface">Title Lg — Studio Section Header</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Instrument Sans · 17px</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-baseline justify-between gap-4">
+                <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Body Md — Primary readable interface copy across panels.</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Instrument Sans · 14px</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-baseline justify-between gap-4">
+                <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface tabular-nums">99.42% · 1,284 ms · DEC-019</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Red Hat Mono · tabular-nums</span>
+              </div>
+            </div>
+          </section>
+  
+          <!-- SECTION 5: A11Y & LANDMARKS -->
+          <section id="panel-a11y" hidden class="ds-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-5">
+            <div class="pb-3 border-b border-light-outline-variant">
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Accessibility Contract</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Preserves existing IDE landmarks and aria-labels during restyle while enforcing focus-visible rings, dialog focus traps, and alert semantics.</p>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
+              <div class="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Stable Landmarks</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant"><span class="font-mono">IDE shell</span>, <span class="font-mono">Editor</span>, and per-panel <span class="font-mono">aria-label</span> attributes remain unchanged.</span>
+              </div>
+              <div class="p-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Keyboard &amp; Focus</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant"><span class="font-mono">focus-visible</span> rings on all interactive elements; Dialogs &amp; Drawers trap focus and close on <span class="font-mono">Esc</span>.</span>
+              </div>
+            </div>
+          </section>
+  
+        </main>
+      </div>
+    </div>
+  
+    <!-- Interactive Dialog Primitive -->
+    <div id="demo-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="demo-dialog-title" class="fixed inset-0 z-30 bg-light-scrim/40 flex items-center justify-center p-4">
+      <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl max-w-md w-full p-gutter-lg shadow-lg flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <h3 id="demo-dialog-title" data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Dialog Primitive</h3>
+          <button id="close-dialog-btn" type="button" aria-label="Close dialog" class="w-8 h-8 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-center">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Traps focus, renders at <span class="font-mono">z-30</span>, and closes when pressing <span class="font-mono">Esc</span>.</p>
+        <div class="flex justify-end gap-2">
+          <button id="cancel-dialog-btn" type="button" class="px-3 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Cancel</span>
+          </button>
+          <button id="confirm-dialog-btn" type="button" class="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Confirm</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  
+    <!-- Interactive Drawer Primitive -->
+    <div id="demo-drawer" hidden role="dialog" aria-modal="true" aria-labelledby="demo-drawer-title" class="fixed inset-0 z-30 bg-light-scrim/40 flex justify-end">
+      <div class="bg-light-surface-container-lowest border-l border-light-outline-variant w-80 max-w-full h-full p-gutter-lg shadow-lg flex flex-col gap-4">
+        <div class="flex items-center justify-between pb-3 border-b border-light-outline-variant">
+          <h3 id="demo-drawer-title" data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Drawer Primitive</h3>
+          <button id="close-drawer-btn" type="button" aria-label="Close drawer" class="w-8 h-8 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-center">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Slide-over detail drawer for inspectors, filters, and quick actions. Press <span class="font-mono">Esc</span> to dismiss.</p>
+      </div>
+    </div>
+  
+    <!-- Toast Stack (z-50) -->
+    <div id="toast-stack" aria-live="polite" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2"></div>
+  
+    <script>
+      (function () {
+        const navBtns = document.querySelectorAll('.ds-nav-btn');
+        const panels = document.querySelectorAll('.ds-panel');
+  
+        navBtns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            const target = btn.getAttribute('data-ds-tab');
+            navBtns.forEach(b => {
+              b.removeAttribute('aria-current');
+              b.className = 'ds-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+            });
+            btn.setAttribute('aria-current', 'page');
+            btn.className = 'ds-nav-btn w-full text-left px-3 py-2 rounded-lg bg-light-secondary-container text-light-on-secondary-container flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+  
+            panels.forEach(p => { p.hidden = (p.id !== 'panel-' + target); });
+          });
+        });
+  
+        // Global State Switcher
+        const stateBtns = document.querySelectorAll('.state-pill-btn');
+        const stateViews = document.querySelectorAll('.state-view');
+        stateBtns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-state-key');
+            stateBtns.forEach(b => {
+              b.setAttribute('aria-selected', 'false');
+              b.className = 'state-pill-btn px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface';
+            });
+            btn.setAttribute('aria-selected', 'true');
+            btn.className = 'state-pill-btn px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary';
+            stateViews.forEach(v => { v.hidden = (v.id !== 'state-' + key); });
+          });
+        });
+  
+        // Dark Mode Parity Preview on Token Box
+        const parityBtn = document.getElementById('toggle-parity-btn');
+        const parityLabel = document.getElementById('parity-label');
+        const tokenBox = document.getElementById('token-preview-box');
+        const tokenHeading = document.getElementById('token-preview-heading');
+        const tokenBadge = document.getElementById('token-preview-badge');
+        let darkPreview = false;
+  
+        parityBtn.addEventListener('click', () => {
+          darkPreview = !darkPreview;
+          parityBtn.setAttribute('aria-pressed', String(darkPreview));
+          parityLabel.textContent = darkPreview ? 'Stage: Dark' : 'Stage: Light';
+          if (darkPreview) {
+            tokenBox.className = 'rounded-xl p-gutter-md border border-dark-outline-variant bg-dark-surface-container-low transition-colors duration-surface-enter';
+            tokenHeading.className = 'font-label text-label-md text-dark-on-surface';
+            tokenBadge.textContent = '.dark (Dark Parity)';
+            tokenBadge.className = 'font-mono text-mono-sm px-2 py-0.5 rounded bg-dark-surface-container-highest border border-dark-outline-variant text-dark-on-surface-variant';
+          } else {
+            tokenBox.className = 'rounded-xl p-gutter-md border border-light-outline-variant bg-light-surface-container-low transition-colors duration-surface-enter';
+            tokenHeading.className = 'font-label text-label-md text-light-on-surface';
+            tokenBadge.textContent = ':root (Light)';
+            tokenBadge.className = 'font-mono text-mono-sm px-2 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant';
+          }
+        });
+  
+        // Motion Toggle
+        const motionBtn = document.getElementById('toggle-motion-btn');
+        let reducedMotion = false;
+        motionBtn.addEventListener('click', () => {
+          reducedMotion = !reducedMotion;
+          motionBtn.setAttribute('aria-pressed', String(reducedMotion));
+          motionBtn.querySelector('span:last-child').textContent = reducedMotion ? 'Motion: Reduced (0ms)' : 'Motion: 180ms';
+        });
+  
+        // Dialog & Drawer
+        const dialog = document.getElementById('demo-dialog');
+        const drawer = document.getElementById('demo-drawer');
+        document.getElementById('open-dialog-btn').addEventListener('click', () => { dialog.hidden = false; });
+        document.getElementById('close-dialog-btn').addEventListener('click', () => { dialog.hidden = true; });
+        document.getElementById('cancel-dialog-btn').addEventListener('click', () => { dialog.hidden = true; });
+        document.getElementById('confirm-dialog-btn').addEventListener('click', () => { dialog.hidden = true; });
+        document.getElementById('open-drawer-btn').addEventListener('click', () => { drawer.hidden = false; });
+        document.getElementById('close-drawer-btn').addEventListener('click', () => { drawer.hidden = true; });
+  
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            dialog.hidden = true;
+            drawer.hidden = true;
+          }
+        });
+  
+        // Toast
+        const toastStack = document.getElementById('toast-stack');
+        document.getElementById('trigger-toast-btn').addEventListener('click', () => {
+          const toast = document.createElement('div');
+          toast.className = 'px-4 py-2.5 rounded-lg bg-light-inverse-surface text-light-inverse-on-surface shadow-md flex items-center gap-2';
+          toast.innerHTML = '<span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span><span data-design-text-token="body-sm" class="font-body text-body-sm">Token parity check passed (z-50)</span>';
+          toastStack.appendChild(toast);
+          setTimeout(() => toast.remove(), 3000);
+        });
+      })();
+    </script>
+  
+  
+  </body></html>

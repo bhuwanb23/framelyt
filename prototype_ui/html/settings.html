@@ -1,0 +1,450 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Settings</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div class="min-h-[1024px] flex flex-col gap-gutter-md p-page-margin max-w-[1280px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- Top Settings Route Header -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-lg py-3 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <a href="#ide-shell" aria-label="Back to workspace" class="w-8 h-8 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2.5">
+            <h1 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">Settings</h1>
+            <span id="settings-route-pill" data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">/settings?section=notifications</span>
+          </div>
+        </div>
+  
+        <div class="flex items-center gap-gutter-sm">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant hidden sm:inline">Synced with Framelyt Core</span>
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrC-49lzbQeuFb0EgTP_HOX2432GQ8cxtLY88uNM42LG4oq30L_CzQ85EXZ8Afgmrim6cxfiwimXT72kXSA0JgUqvUF989NwLtpNqTVo6DNqfxBlScv1_AA_Z4d9EbSHuumAYIVQqVnqS4TIV7mRbcE4ADkbzPz8zfo2i_kzbogy1mNZiBZCo1nkPmvS5ZFJUeqcerBPpizyiEH-qRLn8_mxQIp3x0E1gIThrKLra5szUos6CbM" alt="Alex Rivera" class="w-8 h-8 rounded-md object-cover border border-light-outline-variant" data-stitch-original-src="1b0778f22b28fabb===../../images/avatar_alex.jpg">
+        </div>
+      </header>
+  
+      <!-- Main Split: Left Section Nav (3 cols) + Active Section Form (9 cols) -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-start">
+  
+        <!-- Left Section Navigation -->
+        <aside aria-label="Settings sections" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-2.5 shadow-sm flex flex-col gap-1">
+          <button type="button" data-settings-sec="profile" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Profile</span>
+          </button>
+          <button type="button" data-settings-sec="appearance" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">palette</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Appearance</span>
+          </button>
+          <button type="button" data-settings-sec="notifications" aria-current="page" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg bg-light-secondary-container text-light-on-secondary-container flex items-center justify-between gap-2">
+            <span class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">notifications</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Notifications</span>
+            </span>
+            <span class="w-2 h-2 rounded-full bg-warning" aria-label="Unsaved changes"></span>
+          </button>
+          <button type="button" data-settings-sec="collaboration" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">rate_review</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Collaboration defaults</span>
+          </button>
+          <button type="button" data-settings-sec="presence" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Presence</span>
+          </button>
+          <button type="button" data-settings-sec="workspace" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">groups</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Workspace</span>
+          </button>
+          <button type="button" data-settings-sec="ai" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">AI</span>
+          </button>
+          <button type="button" data-settings-sec="accessibility" class="sec-nav-btn w-full text-left px-3 py-2 rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">accessibility_new</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Accessibility</span>
+          </button>
+        </aside>
+  
+        <!-- Right Settings Content + Dirty-State Save Bar -->
+        <main class="lg:col-span-9 flex flex-col gap-gutter-md min-w-0">
+  
+          <!-- Section: Notifications (Default Active) -->
+          <section id="sec-panel-notifications" class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-5">
+            <div class="pb-3 border-b border-light-outline-variant flex items-center justify-between gap-2">
+              <div>
+                <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Notifications</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Control which workspace events notify you, quiet hours, and email digest cadence.</p>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">Migrated from Sidebar</span>
+            </div>
+  
+            <!-- Kinds on/off -->
+            <div class="flex flex-col gap-2.5">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Notification Kinds</span>
+              <label class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">@Mentions &amp; Comment Replies</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Immediate notification when teammates tag you in specs or decisions.</span>
+                </div>
+                <input type="checkbox" checked class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+              </label>
+              <label class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Review Requests &amp; Stale-Base Alerts</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Alerts when a target changes after you were assigned as reviewer.</span>
+                </div>
+                <input type="checkbox" checked class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+              </label>
+              <label class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Agent Run &amp; Approval Queue</span>
+                  <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Notify when an AI agent proposes a graph write or completes a run.</span>
+                </div>
+                <input type="checkbox" class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+              </label>
+            </div>
+  
+            <!-- Quiet Hours & Digest Cadence -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-light-outline-variant">
+              <div class="flex flex-col gap-1">
+                <label for="quiet-start" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Quiet hours start</label>
+                <input id="quiet-start" type="time" value="20:00" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-1.5 font-mono text-mono-sm text-light-on-surface">
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="quiet-end" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Quiet hours end</label>
+                <input id="quiet-end" type="time" value="08:00" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-1.5 font-mono text-mono-sm text-light-on-surface">
+              </div>
+              <div class="flex flex-col gap-1">
+                <label for="digest-cadence" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Digest cadence</label>
+                <select id="digest-cadence" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-3 pr-7 py-1.5 text-body-sm text-light-on-surface">
+                  <option selected>Daily at 09:00</option>
+                  <option>Weekly summary</option>
+                  <option>Off</option>
+                </select>
+              </div>
+            </div>
+          </section>
+  
+          <!-- Section: Profile -->
+          <section id="sec-panel-profile" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Profile &amp; Sessions</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="flex flex-col gap-1">
+                <label data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Full Name</label>
+                <input type="text" value="Alex Rivera" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-2 text-body-sm text-light-on-surface">
+              </div>
+              <div class="flex flex-col gap-1">
+                <label data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Email</label>
+                <input type="email" value="alex@framelyt.io" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-3 py-2 text-body-sm text-light-on-surface">
+              </div>
+            </div>
+            <div class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+              <div>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Active Session · macOS Chrome</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">San Francisco, CA · Current</span>
+              </div>
+              <button type="button" class="px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface">Change password</button>
+            </div>
+          </section>
+  
+          <!-- Section: Appearance -->
+          <section id="sec-panel-appearance" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Appearance</h2>
+            <div class="grid grid-cols-3 gap-3">
+              <button type="button" class="p-3 rounded-xl bg-light-secondary-container border-2 border-light-primary text-left">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-secondary-container block">Light (Warm Tactile)</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Active</span>
+              </button>
+              <button type="button" class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant text-left">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Dark</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Deep espresso</span>
+              </button>
+              <button type="button" class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant text-left">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">System</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Follow OS</span>
+              </button>
+            </div>
+          </section>
+  
+          <!-- Section: Collaboration defaults -->
+          <section id="sec-panel-collaboration" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Collaboration Defaults</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="flex flex-col gap-1">
+                <label data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Default Reviewer</label>
+                <select class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-3 pr-7 py-2 text-body-sm text-light-on-surface">
+                  <option selected>Samira Patel</option>
+                  <option>Maya Lin</option>
+                </select>
+              </div>
+              <div class="flex flex-col gap-1">
+                <label data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Default Review Due Window</label>
+                <select class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-3 pr-7 py-2 text-body-sm text-light-on-surface">
+                  <option selected>3 business days</option>
+                  <option>5 business days</option>
+                </select>
+              </div>
+            </div>
+          </section>
+  
+          <!-- Section: Presence -->
+          <section id="sec-panel-presence" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Presence</h2>
+            <label class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between cursor-pointer">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Show live presence to collaborators</span>
+              <input type="checkbox" checked class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+            </label>
+          </section>
+  
+          <!-- Section: Workspace -->
+          <section id="sec-panel-workspace" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Workspace &amp; Teams</h2>
+            <div class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">12 active members · 2 guest grants · 3 share links</span>
+              <a href="#collaboration" class="font-label text-label-sm text-light-secondary hover:underline">Manage in TeamPanel</a>
+            </div>
+          </section>
+  
+          <!-- Section: AI -->
+          <section id="sec-panel-ai" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">AI Preferences</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Default Model</span>
+                <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Claude 5.1</span>
+              </div>
+              <div class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Monthly Token Usage</span>
+                <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface tabular-nums">142k / 500k</span>
+              </div>
+            </div>
+          </section>
+  
+          <!-- Section: Accessibility -->
+          <section id="sec-panel-accessibility" hidden class="sec-panel bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-gutter-lg shadow-sm flex flex-col gap-4">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Accessibility &amp; Shortcuts</h2>
+            <label class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between cursor-pointer">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Reduce motion &amp; transitions</span>
+              <input type="checkbox" class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+            </label>
+            <label class="p-3 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between cursor-pointer">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">High-contrast keyboard focus outlines</span>
+              <input type="checkbox" checked class="rounded border-light-outline-variant text-light-primary focus:ring-0">
+            </label>
+          </section>
+  
+          <!-- Dirty-State Save Bar -->
+          <div id="dirty-save-bar" class="bg-light-primary text-light-on-primary rounded-xl px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="material-symbols-outlined text-[18px] text-warning-container" aria-hidden="true">edit_notifications</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">You have unsaved changes in Notifications</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="discard-changes-btn" class="px-3 py-1.5 rounded-lg bg-light-primary-container text-light-on-primary-container font-label text-label-sm">Discard</button>
+              <button type="button" id="save-changes-btn" class="px-3.5 py-1.5 rounded-lg bg-light-surface-container-lowest text-light-on-surface font-label text-label-sm shadow-sm">Save changes</button>
+            </div>
+          </div>
+  
+        </main>
+      </div>
+    </div>
+  
+    <script>
+      (function () {
+        const navBtns = document.querySelectorAll('.sec-nav-btn');
+        const panels = document.querySelectorAll('.sec-panel');
+        const routePill = document.getElementById('settings-route-pill');
+  
+        navBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const sec = btn.getAttribute('data-settings-sec');
+            navBtns.forEach((b) => {
+              const active = b === btn;
+              b.setAttribute('aria-current', active ? 'page' : 'false');
+              b.classList.toggle('bg-light-secondary-container', active);
+              b.classList.toggle('text-light-on-secondary-container', active);
+              b.classList.toggle('text-light-on-surface-variant', !active);
+            });
+            panels.forEach((p) => {
+              p.hidden = p.id !== 'sec-panel-' + sec;
+            });
+            if (routePill) {
+              routePill.textContent = '/settings?section=' + sec;
+            }
+          });
+        });
+  
+        const saveBar = document.getElementById('dirty-save-bar');
+        const saveBtn = document.getElementById('save-changes-btn');
+        const discardBtn = document.getElementById('discard-changes-btn');
+        if (saveBar && saveBtn && discardBtn) {
+          saveBtn.addEventListener('click', () => { saveBar.hidden = true; });
+          discardBtn.addEventListener('click', () => { saveBar.hidden = true; });
+        }
+      })();
+    </script>
+  
+  
+  </body></html>

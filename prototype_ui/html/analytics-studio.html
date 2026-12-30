@@ -1,0 +1,641 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Analytics Studio</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+      .hatch-neutral {
+        background-image: repeating-linear-gradient(-45deg, rgba(127, 117, 116, 0.14), rgba(127, 117, 116, 0.14) 3px, transparent 3px, transparent 7px);
+      }
+      .hatch-accent {
+        background-image: repeating-linear-gradient(-45deg, rgba(130, 81, 79, 0.35), rgba(130, 81, 79, 0.35) 3px, rgba(247, 236, 235, 0.9) 3px, rgba(247, 236, 235, 0.9) 7px);
+      }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div aria-label="Analytics studio workspace" class="min-h-[1024px] flex flex-col gap-gutter-sm p-gutter-sm max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- 1. Top Studio Header -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <a href="#ide-shell" aria-label="Back to IDE Shell" class="w-7 h-7 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline shrink-0">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2 min-w-0">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface whitespace-nowrap">Analytics Studio</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0 whitespace-nowrap">STAGE 3.14</span>
+          </div>
+          <span class="hidden md:inline-flex items-center gap-1.5 pl-gutter-sm border-l border-light-outline-variant shrink-0">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container whitespace-nowrap">Deterministic Engine · Fresh 4m</span>
+          </span>
+        </div>
+  
+        <div class="flex flex-wrap items-center gap-1.5">
+          <select aria-label="Date range" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 font-label text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+            <option selected>Last 30 days</option>
+            <option>Last 7 days</option>
+            <option>Q2 Cycle (Apr – Jun)</option>
+          </select>
+  
+          <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">tune</span>
+            <span data-design-text-token="label-sm">+ Filter</span>
+          </button>
+  
+          <button type="button" id="jump-reports-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">summarize</span>
+            <span data-design-text-token="label-sm">Draft Report</span>
+          </button>
+        </div>
+      </header>
+  
+      <!-- 2. Three-Column Workbench: Analytics Explorer (3) | Workbench (6) | AI Assistant (3) -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-sm min-w-0 items-start">
+  
+        <!-- Left Rail: Analytics Explorer -->
+        <aside aria-label="Analytics explorer" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Explorer</h2>
+            <button type="button" id="toggle-create-metric-btn" class="font-label text-label-sm text-light-secondary hover:underline">+ Create metric</button>
+          </div>
+  
+          <!-- Collapsible Create Metric Form -->
+          <form id="create-metric-form" hidden class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1.5" onsubmit="return false;">
+            <input type="text" aria-label="Metric key" placeholder="Metric key (e.g. MET-415)" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-2 py-1 text-body-sm font-mono text-light-on-surface">
+            <input type="text" aria-label="Metric name" placeholder="Metric name" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-2 py-1 text-body-sm text-light-on-surface">
+            <input type="text" aria-label="Metric definition" placeholder="Definition formula" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-2 py-1 text-body-sm text-light-on-surface">
+            <div class="grid grid-cols-2 gap-1.5">
+              <select aria-label="Metric category" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest pl-2 pr-6 py-1 text-body-sm text-light-on-surface">
+                <option>Reliability</option>
+                <option>Adoption</option>
+              </select>
+              <select aria-label="Metric aggregation" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest pl-2 pr-6 py-1 text-body-sm text-light-on-surface">
+                <option>p99</option>
+                <option>Rate</option>
+                <option>Count</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <select aria-label="Time grain" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest pl-2 pr-6 py-1 text-body-sm text-light-on-surface">
+                <option>Daily</option>
+                <option>Hourly</option>
+              </select>
+              <input type="text" aria-label="Unit" placeholder="Unit (ms)" class="rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-2 py-1 text-body-sm text-light-on-surface">
+            </div>
+            <button type="submit" class="w-full py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">Save Metric</button>
+          </form>
+  
+          <!-- Section Switcher -->
+          <nav aria-label="Analytics sections" class="flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase px-1">Sections</span>
+            <button type="button" data-anl-sec="overview" class="anl-sec-btn text-left px-2.5 py-1.5 rounded-lg bg-light-secondary-container text-light-on-secondary-container flex items-center justify-between">
+              <span class="inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">analytics</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Overview &amp; Calc</span>
+              </span>
+            </button>
+            <button type="button" data-anl-sec="funnel" class="anl-sec-btn text-left px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-between">
+              <span class="inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">filter_alt</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Funnel &amp; Retention</span>
+              </span>
+            </button>
+            <button type="button" data-anl-sec="experiments" class="anl-sec-btn text-left px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-between">
+              <span class="inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">science</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Experiments &amp; Segments</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">Sig</span>
+            </button>
+            <button type="button" data-anl-sec="quality" class="anl-sec-btn text-left px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-between">
+              <span class="inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">verified</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Quality &amp; Import</span>
+              </span>
+            </button>
+            <button type="button" data-anl-sec="outcomes" class="anl-sec-btn text-left px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-between">
+              <span class="inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications_active</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Outcomes &amp; Alerts</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container">1</span>
+            </button>
+            <button type="button" data-anl-sec="reports" class="anl-sec-btn text-left px-2.5 py-1.5 rounded-lg hover:bg-light-surface-container-low text-light-on-surface-variant flex items-center justify-between">
+              <span class="inline-flex items-center gap-2">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">description</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md">Reports &amp; Collab</span>
+              </span>
+            </button>
+          </nav>
+  
+          <!-- Metric List -->
+          <div class="pt-2 border-t border-light-outline-variant flex flex-col gap-1">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase px-1">Metrics</span>
+            <button type="button" class="text-left p-2 rounded-lg border border-light-primary bg-light-secondary-container/40 flex items-center justify-between gap-1">
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">MET-402</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">Edge Ingress p99</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums shrink-0">1.84ms</span>
+            </button>
+            <button type="button" class="text-left p-2 rounded-lg border border-transparent hover:bg-light-surface-container-low flex items-center justify-between gap-1">
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">MET-405</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">429 Burst Containment</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">98.1%</span>
+            </button>
+            <button type="button" class="text-left p-2 rounded-lg border border-transparent hover:bg-light-surface-container-low flex items-center justify-between gap-1">
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">MET-409</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">Token-Bucket Adoption</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">74.6%</span>
+            </button>
+          </div>
+  
+          <!-- Measurements Recorder -->
+          <form class="pt-2 border-t border-light-outline-variant flex flex-col gap-1.5" onsubmit="return false;">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase px-1">Measurements</span>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input type="text" aria-label="Period start" placeholder="2026-05-01" class="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 text-body-sm font-mono text-light-on-surface">
+              <input type="text" aria-label="Measurement value" placeholder="1.92" class="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 text-body-sm font-mono text-light-on-surface">
+            </div>
+            <div class="flex gap-1.5">
+              <input type="text" aria-label="Measurement dimensions" placeholder="region=eu-west" class="flex-1 min-w-0 rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 text-body-sm text-light-on-surface">
+              <button type="submit" class="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm shrink-0">Log</button>
+            </div>
+          </form>
+        </aside>
+  
+        <!-- Center Hero: Analytics Workbench -->
+        <main aria-label="Analytics workbench" class="lg:col-span-6 flex flex-col gap-gutter-sm min-w-0">
+  
+          <!-- Persistent Selected Metric Header -->
+          <section aria-label="Selected metric" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-col gap-0.5 min-w-0">
+              <div class="flex items-center gap-2">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container">MET-402</span>
+                <h1 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface truncate">Edge Ingress p99 Latency</h1>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Owner: Alex Rivera · Formula: percentile(edge_duration_ms, 0.99) · Linked: DEC-019</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-full bg-success-container text-on-success-container">Fresh · 4m ago</span>
+              <button type="button" id="def-popover-btn" class="px-2.5 py-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">Definition</button>
+            </div>
+          </section>
+  
+          <!-- Section 1: Overview & Calc (Default, inspired by image-bfe572.png & image-51145c.png) -->
+          <div id="anl-view-overview" class="flex flex-col gap-gutter-sm">
+            <!-- Unified 5-KPI Hero Strip -->
+            <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 shadow-sm grid grid-cols-2 sm:grid-cols-5 gap-3 divide-x divide-light-outline-variant">
+              <div class="flex flex-col gap-1 pr-2">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">p99 Latency</span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">1.84ms</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">▼ 14.6%</span>
+              </div>
+              <div class="flex flex-col gap-1 pl-3">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Throughput</span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">14.2k</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">▲ 8.3%</span>
+              </div>
+              <div class="flex flex-col gap-1 pl-3">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">429 Rate</span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">1.9%</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container">▲ 0.4%</span>
+              </div>
+              <div class="flex flex-col gap-1 pl-3">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">SLO Margin</span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">99.96%</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">Safe</span>
+              </div>
+              <div class="flex flex-col gap-1 pl-3">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Subjects</span>
+                <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface tabular-nums">1.42M</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">▲ 11.2%</span>
+              </div>
+            </div>
+  
+            <!-- 3-Chart Bento Grid (inspired by image-bfe572.png & image-51145c.png) -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-sm">
+              <!-- Chart 1: Funnel Conversion Breakdown (5 cols) -->
+              <div class="md:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-2.5">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Ingress Funnel</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">89.4% pass</span>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5 items-end h-36 pt-2">
+                  <div class="h-full rounded-lg bg-light-secondary-container/70 border border-light-outline-variant p-1.5 flex flex-col justify-end items-center">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container">100%</span>
+                  </div>
+                  <div class="h-full rounded-lg hatch-neutral border border-light-outline-variant flex flex-col justify-end overflow-hidden">
+                    <div class="h-[84%] bg-light-secondary rounded-t-md p-1 flex flex-col justify-between items-center">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1 rounded bg-light-surface-container-lowest text-light-on-surface">-5.8%</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-primary">94%</span>
+                    </div>
+                  </div>
+                  <div class="h-full rounded-lg hatch-neutral border border-light-outline-variant flex flex-col justify-end overflow-hidden">
+                    <div class="h-[72%] bg-light-primary-container rounded-t-md p-1 flex flex-col justify-between items-center">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1 rounded bg-light-surface-container-lowest text-light-on-surface">-2.4%</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-primary">92%</span>
+                    </div>
+                  </div>
+                  <div class="h-full rounded-lg hatch-neutral border border-light-outline-variant flex flex-col justify-end overflow-hidden">
+                    <div class="h-[62%] bg-light-primary rounded-t-md p-1 flex flex-col justify-between items-center">
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1 rounded bg-light-surface-container-lowest text-light-on-surface">-2.4%</span>
+                      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-primary">89%</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="grid grid-cols-4 gap-1.5 text-center">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Edge</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Auth</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Bucket</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Origin</span>
+                </div>
+              </div>
+  
+              <!-- Chart 2: Step-Line Period Compare (4 cols) -->
+              <div class="md:col-span-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Period Compare</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">Cur vs Base</span>
+                </div>
+                <svg viewBox="0 0 220 110" class="w-full h-28" aria-label="Step-line latency comparison chart">
+                  <line x1="0" y1="25" x2="220" y2="25" stroke="#E6DFDC" stroke-dasharray="3 3"></line>
+                  <line x1="0" y1="55" x2="220" y2="55" stroke="#E6DFDC" stroke-dasharray="3 3"></line>
+                  <line x1="0" y1="85" x2="220" y2="85" stroke="#E6DFDC" stroke-dasharray="3 3"></line>
+                  <polyline fill="none" stroke="#82514F" stroke-width="2" stroke-dasharray="4 3" points="0,70 35,70 35,58 75,58 75,64 115,64 115,48 160,48 160,55 220,55"></polyline>
+                  <polyline fill="none" stroke="#211A1A" stroke-width="2.5" points="0,50 35,50 35,38 75,38 75,44 115,44 115,24 160,24 160,32 220,32"></polyline>
+                </svg>
+                <div class="flex items-center justify-between text-light-on-surface-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">Apr 1</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">Apr 15</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">Apr 30</span>
+                </div>
+              </div>
+  
+              <!-- Chart 3: Hatched Segment Bars + Privacy Floor (3 cols) -->
+              <div class="md:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Segments</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">≥25 floor</span>
+                </div>
+                <div class="flex flex-col gap-2">
+                  <div class="flex flex-col gap-0.5">
+                    <div class="flex justify-between"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Enterprise</span><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">48%</span></div>
+                    <div class="h-2.5 rounded bg-light-surface-container overflow-hidden"><div class="h-full bg-light-secondary-container" style="width: 48%;"></div></div>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <div class="flex justify-between"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Burst API</span><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">+24%</span></div>
+                    <div class="h-3 rounded bg-light-surface-container overflow-hidden"><div class="h-full hatch-accent border border-light-secondary" style="width: 78%;"></div></div>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <div class="flex justify-between"><span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">EU West</span><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">31%</span></div>
+                    <div class="h-2.5 rounded bg-light-surface-container overflow-hidden"><div class="h-full bg-light-primary/20" style="width: 31%;"></div></div>
+                  </div>
+                </div>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">1 cohort suppressed (&lt;25)</span>
+              </div>
+            </div>
+  
+            <!-- Bottom Data Activity Section -->
+            <section aria-label="Data activity" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Data activity: PostHog Connector</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Synced 4m ago · 0 rejections</span>
+              </div>
+              <form class="flex items-center gap-1.5" onsubmit="return false;">
+                <select aria-label="Data source kind" class="rounded-md border border-light-outline-variant bg-light-surface-container-low pl-2 pr-6 py-1 text-body-sm text-light-on-surface">
+                  <option>PostHog</option>
+                  <option>CSV / JSON Import</option>
+                </select>
+                <input type="text" aria-label="Data source name" placeholder="Source name..." class="w-32 rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 text-body-sm text-light-on-surface">
+                <button type="submit" class="px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">Sync</button>
+              </form>
+            </section>
+          </div>
+  
+          <!-- Section 2: Funnel & Retention -->
+          <div id="anl-view-funnel" hidden class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-4 shadow-sm flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Retention &amp; Feature Adoption</h2>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container bg-success-container px-2 py-0.5 rounded">74.6% Adoption</span>
+            </div>
+            <div class="grid grid-cols-5 gap-1.5 text-center">
+              <div class="p-2 rounded bg-light-primary text-light-on-primary"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">W0: 100%</span></div>
+              <div class="p-2 rounded bg-light-secondary text-light-on-primary"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">W1: 86%</span></div>
+              <div class="p-2 rounded bg-light-secondary-container text-light-on-secondary-container"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">W2: 79%</span></div>
+              <div class="p-2 rounded bg-light-secondary-container text-light-on-secondary-container"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">W3: 75%</span></div>
+              <div class="p-2 rounded bg-light-surface-container-low border border-light-outline-variant"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">W4: 73%</span></div>
+            </div>
+          </div>
+  
+          <!-- Section 3: Experiments & Segments -->
+          <div id="anl-view-experiments" hidden class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-4 shadow-sm flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">EXP-14 · 15% Token-Bucket Burst</h2>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-full bg-success-container text-on-success-container">Significant · p=0.008</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">95% CI [+1.1%, +3.4%] burst containment vs. fixed-window control. Privacy floor ≥ 25 subjects enforced.</p>
+          </div>
+  
+          <!-- Section 4: Quality & Import -->
+          <div id="anl-view-quality" hidden class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-4 shadow-sm flex flex-col gap-2">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Data Quality &amp; Import Provenance</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Coverage: 99.4% · Duplicates: 0 · Last CSV dry-run: 14,200 rows accepted, 0 rejected.</p>
+          </div>
+  
+          <!-- Section 5: Outcomes, Alerts, Learnings & Timeline -->
+          <div id="anl-view-outcomes" hidden class="flex flex-col gap-gutter-sm">
+            <section aria-label="Monitoring alerts" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 shadow-sm flex items-center justify-between gap-2">
+              <div>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-on-warning-container block">Alert: MET-402 burst threshold (&gt; 2.5ms)</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Triggered Apr 28 · Linked to DEC-019 drift</span>
+              </div>
+              <button type="button" class="px-2.5 py-1 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm">Acknowledge</button>
+            </section>
+            <section aria-label="Product learnings" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 shadow-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Product Learning · LRN-12</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">15% burst buffer cut false-positive 429s by 61% during webhook retries.</span>
+            </section>
+            <section aria-label="Outcome timeline" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3.5 shadow-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Outcome Timeline</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Apr 18 DEC-019 → Apr 22 EXP-14 → Apr 28 ANL-08</span>
+            </section>
+          </div>
+  
+          <!-- Section 6: Cross-Studio Reports & Collaboration -->
+          <div id="anl-view-reports" hidden class="flex flex-col gap-gutter-sm">
+            <section aria-label="Cross-studio reports" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-4 shadow-sm flex flex-col gap-2">
+              <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Cross-Studio Reports</span>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm">Draft Executive Presentation</button>
+                <button type="button" class="px-3 py-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">Draft Outcome Doc</button>
+                <button type="button" class="px-3 py-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">Create Follow-up Task</button>
+              </div>
+            </section>
+            <section aria-label="Analytics collaboration" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-4 shadow-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface block">Notebook &amp; Reviews</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Maya Ross bookmarked MET-402 · Outcome Review ANL-08 approved.</span>
+            </section>
+          </div>
+        </main>
+  
+        <!-- Right Rail: AI Analytics Assistant + Metric Inspector -->
+        <aside aria-label="AI analytics assistant" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col justify-between gap-3">
+          <div class="flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[17px] text-light-secondary" aria-hidden="true">smart_toy</span>
+                <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">AI Analytics</h2>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">Grounded</span>
+            </div>
+  
+            <!-- Causal Guard Notice -->
+            <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-start gap-1.5">
+              <span class="material-symbols-outlined text-[15px] text-light-secondary mt-0.5 shrink-0" aria-hidden="true">verified_user</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Causal claims guarded: answers cite deterministic series &amp; limitations.</span>
+            </div>
+  
+            <!-- Grounded Answer Card -->
+            <div class="p-2.5 rounded-xl bg-light-secondary-container/30 border border-light-outline-variant flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-secondary-container">Why did p99 drop 14.6%?</span>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface text-pretty">Edge p99 fell from 2.15ms to 1.84ms after EXP-14 enabled Redis Lua evalsha. Correlation observed; see EXP-14 for RCT confidence interval.</p>
+              <div class="flex flex-wrap gap-1 pt-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">MET-402</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">EXP-14</span>
+              </div>
+            </div>
+  
+            <!-- Metric Inspector Summary -->
+            <section aria-label="Metric inspector" class="pt-2 border-t border-light-outline-variant flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Metric Inspector</span>
+              <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Aggregation</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">p99 · Daily</span>
+              </div>
+              <div class="p-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Completeness</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">99.4%</span>
+              </div>
+            </section>
+          </div>
+  
+          <!-- Ask AI Analytics Agent Input -->
+          <form class="flex items-center gap-1.5 rounded-xl border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5" onsubmit="return false;">
+            <input type="text" aria-label="Ask AI analytics agent" placeholder="Ask about MET-402..." class="flex-1 min-w-0 bg-transparent border-0 p-0 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:ring-0">
+            <button type="submit" aria-label="Send question" class="w-7 h-7 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span>
+            </button>
+          </form>
+        </aside>
+      </div>
+  
+    </div>
+  
+    <script>
+      (function () {
+        const secBtns = document.querySelectorAll('.anl-sec-btn');
+        const views = {
+          overview: document.getElementById('anl-view-overview'),
+          funnel: document.getElementById('anl-view-funnel'),
+          experiments: document.getElementById('anl-view-experiments'),
+          quality: document.getElementById('anl-view-quality'),
+          outcomes: document.getElementById('anl-view-outcomes'),
+          reports: document.getElementById('anl-view-reports')
+        };
+  
+        function showSection(key) {
+          secBtns.forEach(function (b) {
+            const active = b.getAttribute('data-anl-sec') === key;
+            b.classList.toggle('bg-light-secondary-container', active);
+            b.classList.toggle('text-light-on-secondary-container', active);
+            b.classList.toggle('text-light-on-surface-variant', !active);
+          });
+          Object.keys(views).forEach(function (k) {
+            views[k].hidden = k !== key;
+          });
+        }
+  
+        secBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            showSection(btn.getAttribute('data-anl-sec'));
+          });
+        });
+  
+        document.getElementById('jump-reports-btn').addEventListener('click', function () {
+          showSection('reports');
+        });
+  
+        const createForm = document.getElementById('create-metric-form');
+        document.getElementById('toggle-create-metric-btn').addEventListener('click', function () {
+          createForm.hidden = !createForm.hidden;
+        });
+      })();
+    </script>
+  
+  
+  </body></html>

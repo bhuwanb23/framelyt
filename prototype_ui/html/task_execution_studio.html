@@ -1,0 +1,996 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Execution Studio</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div aria-label="Execution studio workspace" class="min-h-[1024px] flex flex-col gap-gutter-sm p-gutter-sm max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- 1. High-End Studio Top Header -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <a href="#ide-shell" aria-label="Back to IDE Shell" class="w-7 h-7 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline shrink-0">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2 min-w-0">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface whitespace-nowrap">Execution Studio</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0 whitespace-nowrap">SPRINT 14 · ACTIVE</span>
+          </div>
+          <!-- Command Search Pill (inspired by reference) -->
+          <div class="hidden xl:flex items-center gap-2 ml-2 px-2.5 py-1 rounded-lg bg-light-surface-container-low border border-light-outline-variant w-60">
+            <span class="material-symbols-outlined text-[15px] text-light-secondary shrink-0" aria-hidden="true">auto_awesome</span>
+            <input type="text" aria-label="Command or task search" placeholder="Ask agent or jump to TASK-..." class="w-full bg-transparent border-0 p-0 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:ring-0">
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant shrink-0">⌘K</span>
+          </div>
+        </div>
+  
+        <div class="flex flex-wrap items-center gap-1.5">
+          <!-- Collaborators & Agent Ready -->
+          <div class="hidden md:flex items-center gap-2 pr-2 mr-1 border-r border-light-outline-variant">
+            <span class="inline-flex items-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container whitespace-nowrap">Agents Ready</span>
+            </span>
+            <div class="flex items-center -space-x-1.5">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex" class="w-6 h-6 rounded-full object-cover border border-light-surface-container-lowest" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm w-6 h-6 rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-surface-container-lowest inline-flex items-center justify-center">MR</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface border border-light-surface-container-lowest inline-flex items-center justify-center">SK</span>
+            </div>
+          </div>
+  
+          <!-- Board / List Dual View Switcher -->
+          <div role="tablist" aria-label="Execution view mode" class="inline-flex items-center p-0.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant">
+            <button type="button" role="tab" aria-selected="true" data-exec-view="board" class="exec-view-btn px-2.5 py-1 rounded-md bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm inline-flex items-center gap-1">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">view_kanban</span>
+              <span data-design-text-token="label-sm">Board</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-exec-view="list" class="exec-view-btn px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm inline-flex items-center gap-1">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">format_list_bulleted</span>
+              <span data-design-text-token="label-sm">List</span>
+            </button>
+          </div>
+  
+          <!-- Duplicate Scan Drawer Trigger -->
+          <button type="button" id="open-dup-drawer-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-warning-container border border-light-outline-variant text-on-warning-container font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+            <span data-design-text-token="label-sm">Duplicates (2)</span>
+          </button>
+  
+          <!-- AI Decompose Drawer Trigger -->
+          <button type="button" id="open-decomp-drawer-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px] text-light-secondary" aria-hidden="true">account_tree</span>
+            <span data-design-text-token="label-sm">AI Decompose</span>
+          </button>
+  
+          <!-- Execution Agent Trigger -->
+          <button type="button" id="run-agent-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">smart_toy</span>
+            <span data-design-text-token="label-sm">Run Agent</span>
+          </button>
+        </div>
+      </header>
+  
+      <!-- 2. Slim Progress & Risks KPI Strip + Sprint Switcher -->
+      <section aria-label="Sprint progress and risk summary" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2 shadow-sm flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex flex-wrap items-center gap-gutter-md">
+          <!-- Sprint Switcher -->
+          <div class="flex items-center gap-1.5">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Sprint</span>
+            <select id="sprint-select" aria-label="Select sprint" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1 font-label text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+              <option value="sprint-14" selected>Sprint 14 · Apr 21 – May 4</option>
+              <option value="sprint-15">Sprint 15 · May 5 – May 18 (Empty)</option>
+              <option value="backlog">Unassigned Backlog (5)</option>
+            </select>
+          </div>
+  
+          <!-- Tactile Segmented Tick Progress Bar (inspired by reference) -->
+          <div class="flex items-center gap-2.5 pl-gutter-sm border-l border-light-outline-variant">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Progress</span>
+            <div class="flex items-center gap-0.5" aria-hidden="true">
+              <span class="w-1 h-3.5 rounded-full bg-light-secondary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-secondary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-secondary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-secondary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-primary"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-surface-container-high"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-surface-container-high"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-surface-container-high"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-surface-container-high"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-surface-container-high"></span>
+              <span class="w-1 h-3.5 rounded-full bg-light-surface-container-high"></span>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">68% · 19/28 pts</span>
+          </div>
+  
+          <!-- Risks & OCC KPI -->
+          <div class="flex items-center gap-1.5 pl-gutter-sm border-l border-light-outline-variant">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Risks</span>
+            <button type="button" id="jump-occ-btn" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm hover:opacity-90">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">sync_problem</span>
+              <span data-design-text-token="label-sm">1 OCC Conflict (TASK-002)</span>
+            </button>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container">1 Blocked</span>
+          </div>
+        </div>
+  
+        <!-- Execution Agent Status Pill -->
+        <div class="flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[15px] text-light-secondary" aria-hidden="true">bolt</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Agent Run #42 passed · 0 stale deps</span>
+        </div>
+      </section>
+  
+      <!-- 3. Three-Column Studio: Execution Explorer (3) | Board/List + Create (6) | Task Detail Editor (3) -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-sm min-w-0 items-start">
+  
+        <!-- Left Rail: Execution Explorer (Epic -> Task -> Subtask hierarchy) -->
+        <aside aria-label="Execution explorer" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface truncate">Explorer</h2>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums shrink-0">2 epics · 8 tasks</span>
+          </div>
+  
+          <div class="relative">
+            <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute left-2.5 top-2" aria-hidden="true">search</span>
+            <input type="text" aria-label="Filter tasks and backlog" placeholder="Filter by key, REQ, or title..." class="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-8 pr-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+          </div>
+  
+          <!-- Indented Hierarchy Tree -->
+          <nav aria-label="Epic and task hierarchy" class="flex flex-col gap-1 pt-1 border-t border-light-outline-variant">
+            <!-- Epic 1 -->
+            <div class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-light-surface-container-low">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="material-symbols-outlined text-[15px] text-light-secondary shrink-0" aria-hidden="true">folder_open</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface shrink-0">EPIC-01</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface truncate">Edge Rate Limiting</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0 tabular-nums">4/6</span>
+            </div>
+  
+            <!-- Task 1 (Selected) -->
+            <button type="button" data-task-id="TASK-001" class="task-select-btn ml-3 text-left px-2 py-1.5 rounded-lg border border-light-primary bg-light-secondary-container/50 flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-light-primary shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface shrink-0">TASK-001</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">Token-bucket Lua</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">5p</span>
+            </button>
+  
+            <!-- Subtasks under TASK-001 -->
+            <div class="ml-7 flex flex-col gap-0.5 border-l border-light-outline-variant pl-2">
+              <div class="flex items-center justify-between py-1 text-light-on-surface-variant">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm truncate">SUB-001a · Sliding window key</span>
+                <span class="material-symbols-outlined text-[14px] text-success shrink-0" aria-hidden="true">check_circle</span>
+              </div>
+              <div class="flex items-center justify-between py-1 text-light-on-surface-variant">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm truncate">SUB-001b · Burst cap config</span>
+                <span class="material-symbols-outlined text-[14px] text-success shrink-0" aria-hidden="true">check_circle</span>
+              </div>
+              <div class="flex items-center justify-between py-1 text-light-on-surface">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm truncate">SUB-001c · Redis fallback</span>
+                <span class="material-symbols-outlined text-[14px] text-light-on-surface-variant shrink-0" aria-hidden="true">radio_button_unchecked</span>
+              </div>
+            </div>
+  
+            <!-- Task 2 (OCC Conflict) -->
+            <button type="button" data-task-id="TASK-002" class="task-select-btn ml-3 text-left px-2 py-1.5 rounded-lg border border-transparent hover:bg-light-surface-container-low flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-light-error shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface shrink-0">TASK-002</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">Priority lane queue</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-error-container text-light-on-error-container shrink-0">OCC</span>
+            </button>
+  
+            <!-- Task 3 -->
+            <button type="button" data-task-id="TASK-003" class="task-select-btn ml-3 text-left px-2 py-1.5 rounded-lg border border-transparent hover:bg-light-surface-container-low flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-warning shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface shrink-0">TASK-003</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">429 Retry-After</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">3p</span>
+            </button>
+  
+            <!-- Epic 2 -->
+            <div class="flex items-center justify-between px-2 py-1.5 rounded-lg bg-light-surface-container-low mt-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="material-symbols-outlined text-[15px] text-light-secondary shrink-0" aria-hidden="true">folder</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface shrink-0">EPIC-02</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface truncate">Worker Drain &amp; DLQ</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0 tabular-nums">2/4</span>
+            </div>
+  
+            <button type="button" data-task-id="TASK-004" class="task-select-btn ml-3 text-left px-2 py-1.5 rounded-lg border border-transparent hover:bg-light-surface-container-low flex items-center justify-between gap-1">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-success shrink-0" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface shrink-0">TASK-004</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface truncate">Graceful SIGTERM</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">5p</span>
+            </button>
+          </nav>
+  
+          <!-- Backlog & Duplicate Guard Summary -->
+          <div class="pt-2 border-t border-light-outline-variant flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wide">Backlog &amp; Guards</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">5 open</span>
+            </div>
+            <div class="p-2 rounded-lg bg-warning-container/60 border border-light-outline-variant flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="material-symbols-outlined text-[15px] text-warning shrink-0" aria-hidden="true">warning</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-warning-container truncate">2 possible duplicates</span>
+              </div>
+              <button type="button" id="rail-dup-btn" class="px-2 py-0.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface shrink-0">
+                <span data-design-text-token="label-sm">Review</span>
+              </button>
+            </div>
+          </div>
+  
+          <!-- Sprint Lead Card (inspired by reference bottom profile card) -->
+          <div class="p-2.5 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex Rivera" class="w-8 h-8 rounded-lg object-cover border border-light-primary-container shrink-0" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-primary truncate">Alex Rivera</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-primary-container truncate">Sprint Lead · 28 pts cap</span>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-[16px] text-light-on-primary-container shrink-0" aria-hidden="true">verified</span>
+          </div>
+        </aside>
+  
+        <!-- Center Hero: Sprint Board / Hierarchy List + Quick Create -->
+        <main class="lg:col-span-6 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-3 min-w-0">
+  
+          <!-- Board View (Default) -->
+          <div id="exec-board-view" class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <!-- Column 1: To Do -->
+            <div class="bg-light-surface-container-low border border-light-outline-variant rounded-xl p-2 flex flex-col gap-2">
+              <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-light-outline" aria-hidden="true"></span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">To Do</span>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">2 · 6p</span>
+              </div>
+  
+              <!-- Card: TASK-003 -->
+              <div data-task-id="TASK-003" class="task-card cursor-pointer p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-outline flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">TASK-003</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container whitespace-nowrap">Blocked</span>
+                </div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-pretty">Emit 429 Retry-After headers on ingress</p>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-light-outline-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">REQ-105 · 3p</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm w-5 h-5 rounded-full bg-light-secondary-container text-light-on-secondary-container inline-flex items-center justify-center">SK</span>
+                </div>
+              </div>
+  
+              <!-- Card: TASK-005 -->
+              <div data-task-id="TASK-005" class="task-card cursor-pointer p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-outline flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">TASK-005</span>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">P1</span>
+                </div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-pretty">DLQ replay dry-run CLI command</p>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-light-outline-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-107 · 3p</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm w-5 h-5 rounded-full bg-light-surface-container text-light-on-surface inline-flex items-center justify-center">JL</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Column 2: In Progress -->
+            <div class="bg-light-surface-container-low border border-light-outline-variant rounded-xl p-2 flex flex-col gap-2">
+              <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-light-primary" aria-hidden="true"></span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">In Progress</span>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">2 · 10p</span>
+              </div>
+  
+              <!-- Card: TASK-001 (Active Selected) -->
+              <div data-task-id="TASK-001" class="task-card cursor-pointer p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-primary shadow-sm flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface whitespace-nowrap">TASK-001</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container">P0</span>
+                </div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-pretty">Token-bucket Lua limiter in Redis</p>
+                <div class="flex items-center gap-2">
+                  <div class="flex-1 h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                    <div class="h-full bg-success rounded-full" style="width: 66%;"></div>
+                  </div>
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant shrink-0">2/3</span>
+                </div>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-light-outline-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">REQ-104 · 5p</span>
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex" class="w-5 h-5 rounded-full object-cover border border-light-outline-variant" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+                </div>
+              </div>
+  
+              <!-- Card: TASK-002 (OCC Conflict) -->
+              <div data-task-id="TASK-002" class="task-card cursor-pointer p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-error flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface whitespace-nowrap shrink-0">TASK-002</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-light-error-container text-light-on-error-container whitespace-nowrap shrink-0">OCC</span>
+                </div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-pretty">Priority lane weighted fair queuing</p>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-light-outline-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">v14 vs v15 · 5p</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm w-5 h-5 rounded-full bg-light-secondary-container text-light-on-secondary-container inline-flex items-center justify-center">MR</span>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Column 3: Review & Done -->
+            <div class="bg-light-surface-container-low border border-light-outline-variant rounded-xl p-2 flex flex-col gap-2">
+              <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Done</span>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">2 · 12p</span>
+              </div>
+  
+              <!-- Card: TASK-004 -->
+              <div data-task-id="TASK-004" class="task-card cursor-pointer p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-outline flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">TASK-004</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">Done</span>
+                </div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-pretty">Graceful SIGTERM worker drain hook</p>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-light-outline-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-106 · 5p</span>
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex" class="w-5 h-5 rounded-full object-cover border border-light-outline-variant" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+                </div>
+              </div>
+  
+              <!-- Card: TASK-006 -->
+              <div data-task-id="TASK-006" class="task-card cursor-pointer p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-outline flex flex-col gap-2">
+                <div class="flex items-center justify-between gap-1">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">TASK-006</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">Done</span>
+                </div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-pretty">Burst metrics Prometheus exporter</p>
+                <div class="flex items-center justify-between gap-1 pt-1 border-t border-light-outline-variant">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-108 · 7p</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm w-5 h-5 rounded-full bg-light-surface-container text-light-on-surface inline-flex items-center justify-center">SK</span>
+                </div>
+              </div>
+            </div>
+          </div>
+  
+          <!-- List View (High-density hierarchy table, hidden by default) -->
+          <div id="exec-list-view" hidden class="border border-light-outline-variant rounded-xl overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="bg-light-surface-container-low border-b border-light-outline-variant">
+                  <th class="py-2 px-3 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Key &amp; Hierarchy</span></th>
+                  <th class="py-2 px-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Status</span></th>
+                  <th class="py-2 px-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Req</span></th>
+                  <th class="py-2 px-2 font-label text-label-sm text-light-on-surface-variant text-right"><span data-design-text-token="label-sm">Est</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant">
+                <tr class="bg-light-surface-container-low/50">
+                  <td class="py-2 px-3" colspan="4">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">EPIC-01</span>
+                    <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface ml-1.5">Edge Rate Limiting</span>
+                  </td>
+                </tr>
+                <tr data-task-id="TASK-001" class="task-row cursor-pointer bg-light-secondary-container/30 hover:bg-light-secondary-container/40">
+                  <td class="py-2 px-3 pl-6">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">TASK-001</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface ml-1.5">Token-bucket Lua limiter in Redis</span>
+                  </td>
+                  <td class="py-2 px-2"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">In Progress</span></td>
+                  <td class="py-2 px-2"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-104</span></td>
+                  <td class="py-2 px-2 text-right"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">5p</span></td>
+                </tr>
+                <tr data-task-id="TASK-002" class="task-row cursor-pointer hover:bg-light-surface-container-low">
+                  <td class="py-2 px-3 pl-6">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">TASK-002</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface ml-1.5">Priority lane weighted fair queuing</span>
+                  </td>
+                  <td class="py-2 px-2"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container">OCC Conflict</span></td>
+                  <td class="py-2 px-2"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-105</span></td>
+                  <td class="py-2 px-2 text-right"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">5p</span></td>
+                </tr>
+                <tr data-task-id="TASK-003" class="task-row cursor-pointer hover:bg-light-surface-container-low">
+                  <td class="py-2 px-3 pl-6">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">TASK-003</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface ml-1.5">Emit 429 Retry-After headers on ingress</span>
+                  </td>
+                  <td class="py-2 px-2"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container">Blocked</span></td>
+                  <td class="py-2 px-2"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-105</span></td>
+                  <td class="py-2 px-2 text-right"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">3p</span></td>
+                </tr>
+                <tr data-task-id="TASK-004" class="task-row cursor-pointer hover:bg-light-surface-container-low">
+                  <td class="py-2 px-3 pl-6">
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">TASK-004</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface ml-1.5">Graceful SIGTERM worker drain hook</span>
+                  </td>
+                  <td class="py-2 px-2"><span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-full bg-success-container text-on-success-container">Done</span></td>
+                  <td class="py-2 px-2"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-106</span></td>
+                  <td class="py-2 px-2 text-right"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface tabular-nums">5p</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+  
+          <!-- Empty Sprint Guidance (shown when Sprint 15 is selected) -->
+          <div id="exec-empty-view" hidden class="border border-dashed border-light-outline-variant rounded-xl p-8 flex flex-col items-center text-center gap-2 bg-light-surface-container-low/50">
+            <span class="material-symbols-outlined text-[28px] text-light-on-surface-variant" aria-hidden="true">upcoming</span>
+            <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Sprint 15 has no committed tasks yet</h3>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant max-w-md text-pretty">Pull prioritized items from the Backlog or capture tasks directly from approved requirements below.</p>
+          </div>
+  
+          <!-- Create Task Bar: Title + Task Template Picker + Capture from Requirement -->
+          <form class="pt-2 border-t border-light-outline-variant flex flex-wrap items-center gap-1.5" onsubmit="return false;">
+            <input type="text" aria-label="New task title" placeholder="New task title..." class="flex-1 min-w-[160px] rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+            <select aria-label="Task template" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2.5 pr-7 py-1.5 font-label text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+              <option>Template: API Endpoint</option>
+              <option>Template: UI Flow</option>
+              <option>Template: Infra Migration</option>
+              <option>Template: Bug Fix</option>
+            </select>
+            <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:border-light-outline">
+              <span class="material-symbols-outlined text-[14px] text-light-secondary" aria-hidden="true">link</span>
+              <span data-design-text-token="label-sm">From REQ</span>
+            </button>
+            <button type="submit" class="px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm">
+              <span data-design-text-token="label-sm">Create Task</span>
+            </button>
+          </form>
+        </main>
+  
+        <!-- Right Rail: Task Detail Editor (OCC-safe) + Agent & Runs -->
+        <aside aria-label="Task detail editor" class="lg:col-span-3 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span id="editor-task-key" data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">TASK-001</span>
+              <span id="editor-occ-badge" data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-success-container text-on-success-container">v14 · Clean</span>
+            </div>
+            <span id="editor-points-badge" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">5 pts</span>
+          </div>
+  
+          <!-- Inspector Segmented Pill Tabs (inspired by reference Agent/Settings switcher) -->
+          <div role="tablist" aria-label="Task inspector tabs" class="grid grid-cols-3 p-0.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant">
+            <button type="button" role="tab" aria-selected="true" data-insp-tab="detail" class="insp-tab-btn py-1 text-center rounded-md bg-light-surface-container-lowest shadow-sm font-label text-label-sm text-light-on-surface">
+              <span data-design-text-token="label-sm">Detail</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-insp-tab="subtasks" class="insp-tab-btn py-1 text-center rounded-md font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface">
+              <span data-design-text-token="label-sm">Subtasks (3)</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-insp-tab="runs" class="insp-tab-btn py-1 text-center rounded-md font-label text-label-sm text-light-on-surface-variant hover:text-light-on-surface">
+              <span data-design-text-token="label-sm">Runs (4)</span>
+            </button>
+          </div>
+  
+          <!-- Tab 1: Detail + OCC Conflict Resolution -->
+          <div id="insp-panel-detail" class="flex flex-col gap-2.5">
+            <!-- OCC Conflict Resolution Card (Shown when TASK-002 is selected) -->
+            <div id="occ-conflict-panel" hidden class="p-2.5 rounded-lg bg-light-error-container/50 border border-light-error flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[16px] text-light-error" aria-hidden="true">sync_problem</span>
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-error-container">OCC Conflict (v14 vs v15)</span>
+                </div>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-error-container">Maya · 2m ago</span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-error-container">Resolve each conflicted field before saving:</p>
+  
+              <!-- Field 1 conflict -->
+              <div class="p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Estimate</span>
+                <div class="grid grid-cols-2 gap-1">
+                  <button type="button" data-occ-field="est" class="occ-choice-btn px-2 py-1 rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm text-light-on-surface text-left">
+                    Mine: 5 pts
+                  </button>
+                  <button type="button" data-occ-field="est" class="occ-choice-btn px-2 py-1 rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm text-light-on-surface text-left">
+                    Theirs: 8 pts
+                  </button>
+                </div>
+              </div>
+  
+              <!-- Field 2 conflict -->
+              <div class="p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Status</span>
+                <div class="grid grid-cols-2 gap-1">
+                  <button type="button" data-occ-field="status" class="occ-choice-btn px-2 py-1 rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-sm text-light-on-surface text-left">
+                    Mine: In Progress
+                  </button>
+                  <button type="button" data-occ-field="status" class="occ-choice-btn px-2 py-1 rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-sm text-light-on-surface text-left">
+                    Theirs: In Review
+                  </button>
+                </div>
+              </div>
+            </div>
+  
+            <label class="flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Title</span>
+              <input id="editor-title-input" type="text" value="Token-bucket Lua limiter in Redis" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+            </label>
+  
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Status</span>
+                <select class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2 pr-7 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option>To Do</option>
+                  <option selected>In Progress</option>
+                  <option>In Review</option>
+                  <option>Done</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Estimate</span>
+                <input type="text" value="5 pts" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface font-mono focus:border-light-primary focus:ring-0">
+              </label>
+            </div>
+  
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Assignee</span>
+                <select class="rounded-lg border border-light-outline-variant bg-light-surface-container-low pl-2 pr-7 py-1.5 text-body-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option selected>Alex Rivera</option>
+                  <option>Maya Ross</option>
+                  <option>Samir Kulkarni</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Dependency</span>
+                <input type="text" value="TASK-004" class="rounded-lg border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface font-mono focus:border-light-primary focus:ring-0">
+              </label>
+            </div>
+  
+            <!-- Connections & Activity (inspired by reference Connections list) -->
+            <div class="p-2.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Traceability &amp; Checks</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container">REQ-104</span>
+              </div>
+              <div class="flex items-center justify-between py-1 px-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">GitHub PR #418</span>
+                <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Alex: Redis cluster evalsha benchmarked at 0.4ms p99.</p>
+            </div>
+  
+            <button type="button" id="save-task-btn" class="w-full py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm">
+              <span data-design-text-token="label-sm" id="save-task-label">Save Changes (v15)</span>
+            </button>
+          </div>
+  
+          <!-- Tab 2: Subtasks & AI Decompose Trigger -->
+          <div id="insp-panel-subtasks" hidden class="flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">3 subtasks · 2 done</span>
+              <button type="button" id="tab-decomp-btn" class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">
+                <span class="material-symbols-outlined text-[13px]" aria-hidden="true">auto_awesome</span>
+                <span data-design-text-token="label-sm">Decompose</span>
+              </button>
+            </div>
+            <div class="p-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">SUB-001a · Sliding window key</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-1.5 py-0.5 rounded">Done</span>
+            </div>
+            <div class="p-2 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">SUB-001b · Burst cap config</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-1.5 py-0.5 rounded">Done</span>
+            </div>
+            <div class="p-2 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">SUB-001c · Redis fallback</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-secondary-container bg-light-secondary-container px-1.5 py-0.5 rounded">Active</span>
+            </div>
+          </div>
+  
+          <!-- Tab 3: Execution Agent & Activity Runs -->
+          <div id="insp-panel-runs" hidden class="flex flex-col gap-2">
+            <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">RUN-042 · Agent</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-success-container text-on-success-container">Passed</span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Verified REQ-104 acceptance criteria &amp; dependency order.</p>
+            </div>
+            <div class="p-2.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">RUN-041 · OCC Guard</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded bg-light-error-container text-light-on-error-container">Conflict</span>
+              </div>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Blocked silent overwrite on TASK-002 (Maya v15).</p>
+            </div>
+          </div>
+        </aside>
+      </div>
+  
+      <!-- 4. Slide-Over Drawer: AI Decomposition Preview (Progressive Disclosure) -->
+      <div id="decomp-drawer" hidden role="dialog" aria-label="AI Task Decomposition" class="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-light-surface-container-lowest border-l border-light-outline-variant shadow-xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px] text-light-secondary" aria-hidden="true">account_tree</span>
+            <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">AI Decomposition Preview</h3>
+          </div>
+          <button type="button" id="close-decomp-drawer" aria-label="Close drawer" class="w-7 h-7 rounded-md border border-light-outline-variant flex items-center justify-center text-light-on-surface">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Proposed subtasks for <span class="font-mono text-light-on-surface">TASK-001</span> (depth-enforced: Epic → Task → Subtask):</p>
+        <div class="flex-1 flex flex-col gap-2 overflow-y-auto">
+          <label class="p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-start gap-2">
+            <input type="checkbox" checked class="mt-0.5 rounded border-light-outline text-light-primary focus:ring-0">
+            <div class="flex flex-col gap-0.5">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Add circuit-breaker bypass for healthchecks</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">1 pt · Template: API Endpoint</span>
+            </div>
+          </label>
+          <label class="p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-start gap-2">
+            <input type="checkbox" checked class="mt-0.5 rounded border-light-outline text-light-primary focus:ring-0">
+            <div class="flex flex-col gap-0.5">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Write k6 burst load test (10k RPS)</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">2 pts · Template: QA Verification</span>
+            </div>
+          </label>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-light-outline-variant">
+          <button type="button" id="discard-decomp-btn" class="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low font-label text-label-sm text-light-on-surface">
+            <span data-design-text-token="label-sm">Discard Preview</span>
+          </button>
+          <button type="button" id="accept-decomp-btn" class="px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span data-design-text-token="label-sm">Accept 2 Subtasks</span>
+          </button>
+        </div>
+      </div>
+  
+      <!-- 5. Slide-Over Drawer: Possible Duplicates Scan (409 Guard) -->
+      <div id="dup-drawer" hidden role="dialog" aria-label="Possible Duplicates Scan" class="fixed inset-y-0 right-0 z-40 w-full max-w-md bg-light-surface-container-lowest border-l border-light-outline-variant shadow-xl p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between pb-2 border-b border-light-outline-variant">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">content_copy</span>
+            <h3 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Possible Duplicates (409 Guard)</h3>
+          </div>
+          <button type="button" id="close-dup-drawer" aria-label="Close drawer" class="w-7 h-7 rounded-md border border-light-outline-variant flex items-center justify-center text-light-on-surface">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Normalized title + source requirement link matched existing open tasks:</p>
+        <div class="flex-1 flex flex-col gap-2 overflow-y-auto">
+          <div class="p-3 rounded-lg border border-light-outline-variant bg-warning-container/40 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container">409 · Matches TASK-004</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-106</span>
+            </div>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Worker SIGTERM graceful drain hook</p>
+            <div class="flex items-center gap-1.5 pt-1">
+              <button type="button" class="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">Link to TASK-004</button>
+              <button type="button" class="px-2.5 py-1 rounded-md border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface">Dismiss</button>
+            </div>
+          </div>
+        </div>
+      </div>
+  
+    </div>
+  
+    <script>
+      (function () {
+        const viewBtns = document.querySelectorAll('.exec-view-btn');
+        const boardView = document.getElementById('exec-board-view');
+        const listView = document.getElementById('exec-list-view');
+        const emptyView = document.getElementById('exec-empty-view');
+        const sprintSelect = document.getElementById('sprint-select');
+  
+        let activeView = 'board';
+  
+        function syncCenterView() {
+          if (sprintSelect.value === 'sprint-15') {
+            boardView.hidden = true;
+            listView.hidden = true;
+            emptyView.hidden = false;
+          } else {
+            emptyView.hidden = true;
+            boardView.hidden = activeView !== 'board';
+            listView.hidden = activeView !== 'list';
+          }
+        }
+  
+        viewBtns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            activeView = btn.getAttribute('data-exec-view');
+            viewBtns.forEach(function (b) {
+              const isSelected = b === btn;
+              b.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+              b.classList.toggle('bg-light-surface-container-lowest', isSelected);
+              b.classList.toggle('text-light-on-surface', isSelected);
+              b.classList.toggle('shadow-sm', isSelected);
+              b.classList.toggle('text-light-on-surface-variant', !isSelected);
+            });
+            syncCenterView();
+          });
+        });
+  
+        sprintSelect.addEventListener('change', syncCenterView);
+  
+        const inspTabs = document.querySelectorAll('.insp-tab-btn');
+        const inspPanels = {
+          detail: document.getElementById('insp-panel-detail'),
+          subtasks: document.getElementById('insp-panel-subtasks'),
+          runs: document.getElementById('insp-panel-runs')
+        };
+        inspTabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            const target = tab.getAttribute('data-insp-tab');
+            inspTabs.forEach(function (t) {
+              const active = t === tab;
+              t.setAttribute('aria-selected', active ? 'true' : 'false');
+              t.classList.toggle('bg-light-surface-container-lowest', active);
+              t.classList.toggle('shadow-sm', active);
+              t.classList.toggle('text-light-on-surface', active);
+              t.classList.toggle('text-light-on-surface-variant', !active);
+            });
+            Object.keys(inspPanels).forEach(function (k) {
+              inspPanels[k].hidden = k !== target;
+            });
+          });
+        });
+  
+        const taskData = {
+          'TASK-001': { title: 'Token-bucket Lua limiter in Redis', occ: false, ver: 'v14 · Clean', pts: '5 pts' },
+          'TASK-002': { title: 'Priority lane weighted fair queuing', occ: true, ver: 'v14 vs v15', pts: '5 pts' },
+          'TASK-003': { title: 'Emit 429 Retry-After headers on ingress', occ: false, ver: 'v9 · Clean', pts: '3 pts' },
+          'TASK-004': { title: 'Graceful SIGTERM worker drain hook', occ: false, ver: 'v21 · Clean', pts: '5 pts' }
+        };
+        const occPanel = document.getElementById('occ-conflict-panel');
+        const editorKey = document.getElementById('editor-task-key');
+        const editorOccBadge = document.getElementById('editor-occ-badge');
+        const editorPtsBadge = document.getElementById('editor-points-badge');
+        const editorTitle = document.getElementById('editor-title-input');
+        const saveBtn = document.getElementById('save-task-btn');
+        const saveLabel = document.getElementById('save-task-label');
+        const resolvedFields = { est: false, status: false };
+  
+        function selectTask(taskId) {
+          const info = taskData[taskId] || taskData['TASK-001'];
+          editorKey.textContent = taskId;
+          editorTitle.value = info.title;
+          editorOccBadge.textContent = info.ver;
+          editorPtsBadge.textContent = info.pts;
+  
+          if (info.occ) {
+            occPanel.hidden = false;
+            editorOccBadge.className = 'font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container';
+            saveBtn.disabled = !(resolvedFields.est && resolvedFields.status);
+            saveBtn.classList.toggle('opacity-50', saveBtn.disabled);
+            saveLabel.textContent = saveBtn.disabled ? 'Resolve OCC Conflicts to Save' : 'Save Merged Changes (v16)';
+          } else {
+            occPanel.hidden = true;
+            editorOccBadge.className = 'font-mono text-mono-sm px-2 py-0.5 rounded-full bg-success-container text-on-success-container';
+            saveBtn.disabled = false;
+            saveBtn.classList.remove('opacity-50');
+            saveLabel.textContent = 'Save Changes (v15)';
+          }
+        }
+  
+        document.querySelectorAll('[data-task-id]').forEach(function (el) {
+          el.addEventListener('click', function () {
+            selectTask(el.getAttribute('data-task-id'));
+          });
+        });
+  
+        document.getElementById('jump-occ-btn').addEventListener('click', function () {
+          selectTask('TASK-002');
+        });
+  
+        document.querySelectorAll('.occ-choice-btn').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const field = btn.getAttribute('data-occ-field');
+            document.querySelectorAll('.occ-choice-btn[data-occ-field="' + field + '"]').forEach(function (sib) {
+              sib.classList.remove('border-light-primary', 'bg-light-secondary-container/40');
+            });
+            btn.classList.add('border-light-primary', 'bg-light-secondary-container/40');
+            resolvedFields[field] = true;
+            selectTask('TASK-002');
+          });
+        });
+  
+        const decompDrawer = document.getElementById('decomp-drawer');
+        const dupDrawer = document.getElementById('dup-drawer');
+        document.getElementById('open-decomp-drawer-btn').addEventListener('click', function () {
+          dupDrawer.hidden = true;
+          decompDrawer.hidden = false;
+        });
+        document.getElementById('tab-decomp-btn').addEventListener('click', function () {
+          dupDrawer.hidden = true;
+          decompDrawer.hidden = false;
+        });
+        document.getElementById('close-decomp-drawer').addEventListener('click', function () { decompDrawer.hidden = true; });
+        document.getElementById('discard-decomp-btn').addEventListener('click', function () { decompDrawer.hidden = true; });
+        document.getElementById('accept-decomp-btn').addEventListener('click', function () { decompDrawer.hidden = true; });
+  
+        document.getElementById('open-dup-drawer-btn').addEventListener('click', function () {
+          decompDrawer.hidden = true;
+          dupDrawer.hidden = false;
+        });
+        document.getElementById('rail-dup-btn').addEventListener('click', function () {
+          decompDrawer.hidden = true;
+          dupDrawer.hidden = false;
+        });
+        document.getElementById('close-dup-drawer').addEventListener('click', function () { dupDrawer.hidden = true; });
+      })();
+    </script>
+  
+  
+  </body></html>

@@ -1,0 +1,735 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — Requirements Studio</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+  globalThis.tailwind = globalThis.tailwind || {};
+  globalThis.tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          'success': '#15803D',
+          'on-success': '#FFFFFF',
+          'success-container': '#DCFCE7',
+          'on-success-container': '#14532D',
+          'warning': '#B45309',
+          'on-warning': '#FFFFFF',
+          'warning-container': '#FEF3C7',
+          'on-warning-container': '#78350F',
+          'blush-tint': '#F7ECEB',
+          'light-primary': '#211A1A',
+          'light-on-primary': '#FFFFFF',
+          'light-primary-container': '#372E2E',
+          'light-on-primary-container': '#F5EDED',
+          'light-secondary': '#82514F',
+          'light-on-secondary': '#FFFFFF',
+          'light-secondary-container': '#F7ECEB',
+          'light-on-secondary-container': '#4C2524',
+          'light-tertiary': '#444844',
+          'light-on-tertiary': '#FFFFFF',
+          'light-tertiary-container': '#EFF2EC',
+          'light-on-tertiary-container': '#191D19',
+          'light-error': '#BA1A1A',
+          'light-on-error': '#FFFFFF',
+          'light-error-container': '#FFDAD6',
+          'light-on-error-container': '#93000A',
+          'light-background': '#F5F3F2',
+          'light-on-background': '#1F1B17',
+          'light-surface': '#F5F3F2',
+          'light-surface-dim': '#E8E3E0',
+          'light-surface-bright': '#FFFFFF',
+          'light-surface-container-lowest': '#FFFFFF',
+          'light-surface-container-low': '#FAF8F7',
+          'light-surface-container': '#F0ECEA',
+          'light-surface-container-high': '#E9E4E1',
+          'light-surface-container-highest': '#E1DBD7',
+          'light-on-surface': '#1F1B17',
+          'light-surface-variant': '#EEDFDF',
+          'light-on-surface-variant': '#5C5452',
+          'light-outline': '#7F7574',
+          'light-outline-variant': '#E6DFDC',
+          'light-inverse-surface': '#211A1A',
+          'light-inverse-on-surface': '#F9EFE8',
+          'light-inverse-primary': '#D1C3C3',
+          'light-shadow': '#1F1B17',
+          'light-scrim': '#1F1B17',
+          'dark-primary': '#D1C3C3',
+          'dark-on-primary': '#372E2E',
+          'dark-primary-container': '#1F1818',
+          'dark-on-primary-container': '#8B807F',
+          'dark-secondary': '#F6B7B4',
+          'dark-on-secondary': '#4C2524',
+          'dark-secondary-container': '#673A39',
+          'dark-on-secondary-container': '#FFEDEB',
+          'dark-tertiary': '#C4C7C2',
+          'dark-on-tertiary': '#2D312E',
+          'dark-tertiary-container': '#171B18',
+          'dark-on-tertiary-container': '#E0E3DE',
+          'dark-error': '#FFB4AB',
+          'dark-on-error': '#690005',
+          'dark-error-container': '#93000A',
+          'dark-on-error-container': '#FFDAD6',
+          'dark-background': '#17130F',
+          'dark-on-background': '#EAE1DA',
+          'dark-surface': '#17130F',
+          'dark-surface-dim': '#17130F',
+          'dark-surface-bright': '#3E3834',
+          'dark-surface-container-lowest': '#110D0A',
+          'dark-surface-container-low': '#1F1B17',
+          'dark-surface-container': '#231F1B',
+          'dark-surface-container-high': '#2E2925',
+          'dark-surface-container-highest': '#393430',
+          'dark-on-surface': '#EAE1DA',
+          'dark-surface-variant': '#4E4544',
+          'dark-on-surface-variant': '#D1C3C3',
+          'dark-outline': '#9A8E8E',
+          'dark-outline-variant': '#4E4544',
+          'dark-inverse-surface': '#EAE1DA',
+          'dark-inverse-on-surface': '#342F2B',
+          'dark-inverse-primary': '#665C5C',
+          'dark-shadow': '#000000',
+          'dark-scrim': '#000000',
+        },
+        borderRadius: {
+          'sm': '6px',
+          'DEFAULT': '10px',
+          'md': '12px',
+          'lg': '16px',
+          'xl': '22px',
+          'full': '9999px',
+        },
+        spacing: {
+          'gutter-xs': '4px',
+          'gutter-sm': '8px',
+          'gutter-md': '16px',
+          'gutter-lg': '24px',
+          'gutter-xl': '32px',
+          'section': '48px',
+          'page-margin': '16px',
+        },
+        fontFamily: {
+          'display': ['"Red Hat Text"', 'sans-serif'],
+          'headline': ['"Red Hat Text"', 'sans-serif'],
+          'title': ['"Instrument Sans"', 'sans-serif'],
+          'body': ['"Instrument Sans"', 'sans-serif'],
+          'label': ['"Instrument Sans"', 'sans-serif'],
+          'mono': ['"Red Hat Mono"', 'monospace'],
+        },
+        fontSize: {
+          'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+          'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+          'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+          'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+          'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+          'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+          'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+          'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+          'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+          'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+          'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+          'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+          'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        },
+        transitionDuration: {
+          'state-change': '120ms',
+          'surface-enter': '220ms',
+          'surface-exit': '150ms',
+        },
+        transitionDelay: {
+          'state-change': '0ms',
+          'surface-enter': '0ms',
+          'surface-exit': '0ms',
+        },
+        transitionTimingFunction: {
+          'state-change': 'ease-out',
+          'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+          'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+        },
+      },
+    },
+  };
+  if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+  </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+    <style>
+      .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div aria-label="Requirements workspace" class="min-h-[1024px] flex flex-col gap-gutter-sm p-gutter-sm max-w-[1440px] mx-auto" data-stitch-vh="min-h-[1024px]===min-h-screen">
+  
+      <!-- Top Studio Header (Matches DocumentEditor Studio Framing) -->
+      <header class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <a href="#ide-shell" aria-label="Back to IDE Shell" class="w-7 h-7 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface flex items-center justify-center hover:border-light-outline">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+          </a>
+          <div class="flex items-center gap-2 min-w-0">
+            <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Requirements Studio</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0">BASELINE v2.1</span>
+          </div>
+          <span class="hidden md:inline-flex items-center gap-1.5 pl-gutter-sm border-l border-light-outline-variant">
+            <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container">18 Tracked · 94% Verified</span>
+          </span>
+        </div>
+  
+        <div class="flex items-center gap-1.5">
+          <div class="hidden xl:flex items-center gap-1 pr-2 border-r border-light-outline-variant">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrD2KTIRGnpS4dFoK32HrGSq5JXWXBIGdk3pPgPlVn8v8Ygw7siBUYK_sgOn_8TgMOCD0H9Tfr0pEGtbZdaQDOrKbyvS5_FwGEy3XJVyMpHiQcWXKuzKaLBYu3rPLP1QpBWUosqazHmfKO-2NCjm8C6YYi77wtTqWb5ezeJv7Wb2UNkTJzbwk7sf2oCXwcqWrow1pVwLHCR413Qt9r7EifOPX3GHAGiJopJ4gcIB_HDXwFjPHis" alt="Alex" class="w-6 h-6 rounded-full object-cover border border-light-outline-variant" data-stitch-original-src="c26240d1e50715fb===../../images/avatar_alex.jpg">
+            <span class="w-6 h-6 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-label text-label-sm">SK</span>
+          </div>
+  
+          <button type="button" id="header-fullbleed-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">grid_on</span>
+            <span data-design-text-token="label-sm">Traceability Matrix</span>
+          </button>
+  
+          <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">bookmark_added</span>
+            <span data-design-text-token="label-sm">Create Baseline</span>
+          </button>
+  
+          <select aria-label="Export requirements" class="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+            <option>Export: ReqIF</option>
+            <option>Export: Markdown</option>
+            <option>Export: CSV Matrix</option>
+          </select>
+  
+          <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+            <span data-design-text-token="label-sm">AI Generate</span>
+          </button>
+        </div>
+      </header>
+  
+      <!-- Two-Column List-Detail Workspace -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-sm min-w-0 items-start">
+  
+        <!-- Left Navigator: Sticky Filter Bar + Capture + Requirement List (4 cols) -->
+        <aside id="requirements-navigator" aria-label="Requirements navigator" class="lg:col-span-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col gap-3">
+          <!-- Sticky Filter Header -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Requirements</h2>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">5 shown</span>
+              </div>
+              <div class="flex items-center gap-1">
+                <select aria-label="Saved filters" class="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 text-label-sm text-light-on-surface focus:border-light-primary focus:ring-0">
+                  <option>Filter: Q2 Core</option>
+                  <option>Unverified P0s</option>
+                  <option>Scope Warnings</option>
+                </select>
+                <button type="button" id="density-toggle" aria-label="Toggle list density" class="w-7 h-7 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant flex items-center justify-center hover:border-light-outline" title="Toggle compact density">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">density_medium</span>
+                </button>
+              </div>
+            </div>
+  
+            <!-- Search + Quick Status Chips -->
+            <div class="relative">
+              <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute left-2.5 top-2" aria-hidden="true">search</span>
+              <input type="text" aria-label="Filter requirements" placeholder="Search ID, title, or tag..." class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low pl-8 pr-3 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+            </div>
+  
+            <div class="flex flex-wrap items-center gap-1">
+              <button type="button" data-req-filter="all" class="req-filter-chip px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm">
+                <span data-design-text-token="label-sm">All</span>
+              </button>
+              <button type="button" data-req-filter="approved" class="req-filter-chip px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm">
+                <span data-design-text-token="label-sm">Approved</span>
+              </button>
+              <button type="button" data-req-filter="review" class="req-filter-chip px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm">
+                <span data-design-text-token="label-sm">In Review</span>
+              </button>
+              <button type="button" data-req-filter="p0" class="req-filter-chip px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm">
+                <span data-design-text-token="label-sm">P0 Only</span>
+              </button>
+            </div>
+          </div>
+  
+          <!-- Quick Capture Form -->
+          <form class="flex gap-1.5 pt-2 border-t border-light-outline-variant" onsubmit="return false;">
+            <input type="text" aria-label="New requirement title" placeholder="Capture requirement..." class="flex-1 min-w-0 rounded-md border border-light-outline-variant bg-light-surface-container-low px-2.5 py-1.5 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-0">
+            <button type="submit" class="px-2.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm shrink-0">
+              <span data-design-text-token="label-sm">Add</span>
+            </button>
+          </form>
+  
+          <!-- Requirement List -->
+          <div aria-label="Requirement list" class="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant" id="requirement-list">
+            <button type="button" data-status="approved" data-priority="p0" class="req-row text-left p-2.5 rounded-lg border border-light-primary bg-light-secondary-container/40 flex flex-col gap-1 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container">REQ-104</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded-sm bg-light-primary text-light-on-primary">P0</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Approved</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Adaptive Token-Bucket Ingress</span>
+              <div class="req-meta flex items-center justify-between gap-2">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">DEC-019 · 3 tests</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container tabular-nums">94%</span>
+              </div>
+            </button>
+  
+            <button type="button" data-status="review" data-priority="p0" class="req-row text-left p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low hover:border-light-outline flex flex-col gap-1 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-105</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container">P0</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-warning-container bg-warning-container px-2 py-0.5 rounded-full">In Review</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Per-Tenant Priority Lane Isolation</span>
+              <div class="req-meta flex items-center justify-between gap-2">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Scope warning · 2 tests</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-warning-container tabular-nums">81%</span>
+              </div>
+            </button>
+  
+            <button type="button" data-status="approved" data-priority="p1" class="req-row text-left p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low hover:border-light-outline flex flex-col gap-1 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-106</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant">P1</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Approved</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Graceful Worker Drain Pre-Hook</span>
+              <div class="req-meta flex items-center justify-between gap-2">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Missing test link</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">88%</span>
+              </div>
+            </button>
+  
+            <button type="button" data-status="approved" data-priority="p0" class="req-row text-left p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low hover:border-light-outline flex flex-col gap-1 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-107</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded-sm bg-light-secondary-container text-light-on-secondary-container">P0</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Approved</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Dead-Letter Replay Idempotency</span>
+              <div class="req-meta flex items-center justify-between gap-2">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">DEC-019 · 2 tests</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container tabular-nums">96%</span>
+              </div>
+            </button>
+  
+            <button type="button" data-status="draft" data-priority="p1" class="req-row text-left p-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-low hover:border-light-outline flex flex-col gap-1 transition-colors duration-state-change">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                  <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">REQ-108</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm px-1.5 py-0.5 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface-variant">P1</span>
+                </div>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant bg-light-surface-container-lowest border border-light-outline-variant px-2 py-0.5 rounded-full">Draft</span>
+              </div>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Burst Telemetry Prometheus Export</span>
+              <div class="req-meta flex items-center justify-between gap-2">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Unlinked · Drafted by SK</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">72%</span>
+              </div>
+            </button>
+          </div>
+        </aside>
+  
+        <!-- Right Workbench: Tabbed Inspector (8 cols, expands to 12 cols in Full-Bleed Matrix) -->
+        <main id="requirements-workbench" aria-label="Requirements workbench" class="lg:col-span-8 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl shadow-sm flex flex-col min-w-0">
+  
+          <!-- Selected Requirement Header -->
+          <div class="p-gutter-md border-b border-light-outline-variant flex flex-wrap items-start justify-between gap-gutter-sm">
+            <div class="flex flex-col gap-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container bg-light-secondary-container px-2 py-0.5 rounded-full">REQ-104</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Approved · v2.1</span>
+                <span data-design-text-token="label-sm" class="font-label text-label-sm bg-light-secondary-container text-light-on-secondary-container px-2 py-0.5 rounded-full">P0 Critical</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Branch: main</span>
+              </div>
+              <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface text-balance">Adaptive Token-Bucket Ingress</h1>
+            </div>
+  
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">call_split</span>
+                <span data-design-text-token="label-sm">Branch</span>
+              </button>
+              <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm hover:border-light-outline">
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">fact_check</span>
+                <span data-design-text-token="label-sm">Request Review</span>
+              </button>
+              <button type="button" id="toggle-fullbleed-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_full</span>
+                <span data-design-text-token="label-sm" id="fullbleed-label">Full-bleed Matrix</span>
+              </button>
+            </div>
+          </div>
+  
+          <!-- Tabbed Inspector Bar -->
+          <div role="tablist" aria-label="Requirement inspector tabs" class="px-gutter-md py-2 border-b border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center gap-1">
+            <button type="button" role="tab" aria-selected="true" data-tab="detail" class="wb-tab px-3 py-1.5 rounded-md bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm">
+              <span data-design-text-token="label-sm">Detail</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="hierarchy" class="wb-tab px-3 py-1.5 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+              <span data-design-text-token="label-sm">Hierarchy (3)</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="dependencies" class="wb-tab px-3 py-1.5 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+              <span data-design-text-token="label-sm">Dependencies (2)</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="traceability" class="wb-tab px-3 py-1.5 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm inline-flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">grid_on</span>
+              <span data-design-text-token="label-sm">Traceability</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="quality" class="wb-tab px-3 py-1.5 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm inline-flex items-center gap-1.5">
+              <span data-design-text-token="label-sm">Quality &amp; Scope</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-1.5 py-0.5 rounded-full bg-warning-container text-on-warning-container">2</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="history" class="wb-tab px-3 py-1.5 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+              <span data-design-text-token="label-sm">History</span>
+            </button>
+          </div>
+  
+          <!-- TAB 1: DETAIL (Active on load) -->
+          <div id="panel-detail" role="tabpanel" class="p-gutter-md flex flex-col gap-gutter-md">
+            <!-- Specification & Acceptance Criteria -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md">
+              <div class="xl:col-span-8 flex flex-col gap-3">
+                <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Requirement Statement</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Owner: Alex · Q2-R2</span>
+                  </div>
+                  <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface leading-relaxed text-pretty">
+                    The edge ingestion gateway shall enforce an adaptive token-bucket rate limiter per tenant workspace, absorbing 10x burst spikes for up to 30 seconds while maintaining p95 enqueue latency below 25ms.
+                  </p>
+                </div>
+  
+                <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Acceptance Criteria</span>
+                  <ul class="flex flex-col gap-1.5">
+                    <li class="flex items-start gap-2">
+                      <span class="material-symbols-outlined text-[16px] text-success mt-0.5 shrink-0" aria-hidden="true">check_circle</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface text-pretty">AC-1: Given a 10x webhook burst, tokens refill smoothly without dropping HTTP 202 acknowledgments.</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                      <span class="material-symbols-outlined text-[16px] text-success mt-0.5 shrink-0" aria-hidden="true">check_circle</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface text-pretty">AC-2: Backpressure headers (Retry-After) return within 14ms p95 when tenant quota is exhausted.</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                      <span class="material-symbols-outlined text-[16px] text-warning mt-0.5 shrink-0" aria-hidden="true">pending</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface text-pretty">AC-3: Stale worker drain completes within 5s before bucket state handoff.</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+  
+              <!-- Right Mini-Column: Prioritization & Impact -->
+              <div class="xl:col-span-4 flex flex-col gap-3">
+                <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+                  <div class="flex items-center justify-between">
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Priority Score</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full tabular-nums">WSJF 86</span>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2 pt-1">
+                    <div class="flex flex-col">
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Reach</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface tabular-nums">100% Tenants</span>
+                    </div>
+                    <div class="flex flex-col">
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Effort</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface tabular-nums">2 Weeks</span>
+                    </div>
+                  </div>
+                </div>
+  
+                <div class="p-3.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-2">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Change Impact</span>
+                  <div class="flex flex-col gap-1.5">
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">architecture-spec.md</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Canvas: Token-Bucket Queue</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">TEST-402 · Burst Load Suite</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+  
+            <!-- Actionable Analysis Findings (Quality + Scope + Dedupe) -->
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase">Actionable Analysis Findings</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Computed 2m ago · Fresh</span>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+                <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-start justify-between gap-2">
+                  <div class="flex items-start gap-2 min-w-0">
+                    <span class="material-symbols-outlined text-[18px] text-light-secondary mt-0.5 shrink-0" aria-hidden="true">auto_awesome</span>
+                    <div class="flex flex-col gap-0.5">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Quality Check · 94%</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-pretty">Specify exact HTTP 429 vs 503 fallback in AC-2 for client SDK retries.</span>
+                    </div>
+                  </div>
+                  <button type="button" class="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm shrink-0">
+                    <span data-design-text-token="label-sm">Apply</span>
+                  </button>
+                </div>
+  
+                <div class="p-3 rounded-lg bg-warning-container/40 border border-light-outline-variant flex items-start justify-between gap-2">
+                  <div class="flex items-start gap-2 min-w-0">
+                    <span class="material-symbols-outlined text-[18px] text-warning mt-0.5 shrink-0" aria-hidden="true">warning</span>
+                    <div class="flex flex-col gap-0.5">
+                      <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Scope Warning · DEC-022</span>
+                      <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant text-pretty">Child REQ-105 mentions EU shard routing, which is deferred to Q3.</span>
+                    </div>
+                  </div>
+                  <button type="button" class="px-2.5 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm shrink-0">
+                    <span data-design-text-token="label-sm">Trim</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+  
+          <!-- TAB 2: HIERARCHY -->
+          <div id="panel-hierarchy" role="tabpanel" hidden class="p-gutter-md flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Parent / Child Decomposition</h2>
+              <button type="button" class="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+                <span data-design-text-token="label-sm">+ Add Child</span>
+              </button>
+            </div>
+            <div class="flex flex-col gap-2">
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Parent: STRAT-Q2 · Platform Reliability &amp; Edge Throughput</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-secondary-container bg-light-secondary-container px-2 py-0.5 rounded-full">Strategy</span>
+              </div>
+              <div class="pl-6 flex flex-col gap-2 border-l-2 border-light-outline-variant ml-3">
+                <div class="p-3 rounded-lg bg-light-secondary-container/40 border border-light-primary flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">REQ-104 · Adaptive Token-Bucket Ingress</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Approved</span>
+                </div>
+                <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">REQ-105 · Per-Tenant Priority Lane Isolation</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-warning-container bg-warning-container px-2 py-0.5 rounded-full">In Review</span>
+                </div>
+                <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">REQ-107 · Dead-Letter Replay Idempotency</span>
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Approved</span>
+                </div>
+              </div>
+            </div>
+          </div>
+  
+          <!-- TAB 3: DEPENDENCIES -->
+          <div id="panel-dependencies" role="tabpanel" hidden class="p-gutter-md flex flex-col gap-3">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Upstream &amp; Downstream Dependencies</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">DEPENDS ON</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">DEC-019 · Adopt Token-Bucket Ingress</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Accepted architecture decision</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">BLOCKS</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">REQ-106 · Graceful Worker Drain Pre-Hook</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Requires bucket state handoff</span>
+              </div>
+            </div>
+          </div>
+  
+          <!-- TAB 4: TRACEABILITY MATRIX (Signature View) -->
+          <div id="panel-traceability" role="tabpanel" hidden class="p-gutter-md flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-col">
+                <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Traceability Matrix</h2>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">End-to-end coverage across decisions, canvas diagrams, specs, and verification tests.</span>
+              </div>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-success-container bg-success-container px-2.5 py-1 rounded-full tabular-nums">75% Full Chain</span>
+            </div>
+  
+            <div class="overflow-x-auto border border-light-outline-variant rounded-lg">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-light-surface-container-low border-b border-light-outline-variant">
+                    <th class="px-3 py-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Requirement</span></th>
+                    <th class="px-3 py-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Decision</span></th>
+                    <th class="px-3 py-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Design / Canvas</span></th>
+                    <th class="px-3 py-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Spec Doc</span></th>
+                    <th class="px-3 py-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Verification</span></th>
+                    <th class="px-3 py-2 font-label text-label-sm text-light-on-surface-variant"><span data-design-text-token="label-sm">Coverage</span></th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-light-outline-variant">
+                  <tr class="bg-light-secondary-container/25">
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-surface"><span data-design-text-token="mono-sm">REQ-104</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-secondary-container"><span data-design-text-token="mono-sm">DEC-019</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">Token-Bucket Queue</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">architecture-spec.md</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-success-container"><span data-design-text-token="mono-sm">TEST-402 Pass</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-success-container tabular-nums"><span data-design-text-token="mono-sm">100%</span></td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-surface"><span data-design-text-token="mono-sm">REQ-105</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-secondary-container"><span data-design-text-token="mono-sm">DEC-019</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">API Gateway Lanes</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">architecture-spec.md</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-success-container"><span data-design-text-token="mono-sm">TEST-405 Pass</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-success-container tabular-nums"><span data-design-text-token="mono-sm">100%</span></td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-surface"><span data-design-text-token="mono-sm">REQ-106</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-secondary-container"><span data-design-text-token="mono-sm">DEC-022</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">BullMQ Workers</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">drain-runbook.md</span></td>
+                    <td class="px-3 py-2.5 font-label text-label-sm text-on-warning-container"><span data-design-text-token="label-sm">Missing Test</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-warning-container tabular-nums"><span data-design-text-token="mono-sm">75%</span></td>
+                  </tr>
+                  <tr>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-surface"><span data-design-text-token="mono-sm">REQ-107</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-light-on-secondary-container"><span data-design-text-token="mono-sm">DEC-019</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">DLQ Replay Flow</span></td>
+                    <td class="px-3 py-2.5 font-body text-body-sm text-light-on-surface"><span data-design-text-token="body-sm">architecture-spec.md</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-success-container"><span data-design-text-token="mono-sm">TEST-409 Pass</span></td>
+                    <td class="px-3 py-2.5 font-mono text-mono-sm text-on-success-container tabular-nums"><span data-design-text-token="mono-sm">100%</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+  
+          <!-- TAB 5: QUALITY & SCOPE -->
+          <div id="panel-quality" role="tabpanel" hidden class="p-gutter-md flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Quality, Dedupe &amp; Scope Warnings</h2>
+              <button type="button" class="px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm">
+                <span data-design-text-token="label-sm">Re-run Checks</span>
+              </button>
+            </div>
+            <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Clarity &amp; Completeness: 94% — 1 actionable HTTP retry detail suggested.</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Fresh</span>
+            </div>
+            <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Dedupe Scan: 12% semantic overlap with REQ-089 (no conflict).</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant bg-light-surface-container-lowest border border-light-outline-variant px-2 py-0.5 rounded-full">Clear</span>
+            </div>
+          </div>
+  
+          <!-- TAB 6: HISTORY -->
+          <div id="panel-history" role="tabpanel" hidden class="p-gutter-md flex flex-col gap-3">
+            <h2 data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface">Version &amp; Baseline History</h2>
+            <div class="flex flex-col gap-2">
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">v2.1 · Frozen in Baseline Q2-R2</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">Alex · 2h ago</span>
+              </div>
+              <div class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">v2.0 · Added AC-3 worker drain gate</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">SK · Yesterday</span>
+              </div>
+            </div>
+          </div>
+  
+        </main>
+      </div>
+    </div>
+  
+    <script>
+      (function () {
+        const tabs = document.querySelectorAll('.wb-tab');
+        const panels = document.querySelectorAll('[role="tabpanel"]');
+        const navigatorEl = document.getElementById('requirements-navigator');
+        const workbenchEl = document.getElementById('requirements-workbench');
+        const fullbleedBtn = document.getElementById('toggle-fullbleed-btn');
+        const headerFullbleedBtn = document.getElementById('header-fullbleed-btn');
+        const fullbleedLabel = document.getElementById('fullbleed-label');
+        const filterChips = document.querySelectorAll('.req-filter-chip');
+        const rows = document.querySelectorAll('.req-row');
+        const densityBtn = document.getElementById('density-toggle');
+        let isFullbleed = false;
+        let isCompact = false;
+  
+        function activateTab(tabName) {
+          tabs.forEach((t) => {
+            const active = t.getAttribute('data-tab') === tabName;
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.className = active
+              ? 'wb-tab px-3 py-1.5 rounded-md bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-sm inline-flex items-center gap-1.5'
+              : 'wb-tab px-3 py-1.5 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm inline-flex items-center gap-1.5';
+          });
+          panels.forEach((p) => {
+            p.hidden = p.id !== 'panel-' + tabName;
+          });
+        }
+  
+        tabs.forEach((tab) => {
+          tab.addEventListener('click', () => activateTab(tab.getAttribute('data-tab')));
+        });
+  
+        function toggleFullbleed(forceTraceability) {
+          isFullbleed = !isFullbleed;
+          if (forceTraceability && isFullbleed) {
+            activateTab('traceability');
+          }
+          navigatorEl.hidden = isFullbleed;
+          workbenchEl.classList.toggle('lg:col-span-8', !isFullbleed);
+          workbenchEl.classList.toggle('lg:col-span-12', isFullbleed);
+          fullbleedLabel.textContent = isFullbleed ? 'Exit Full-bleed' : 'Full-bleed Matrix';
+        }
+  
+        fullbleedBtn.addEventListener('click', () => toggleFullbleed(true));
+        headerFullbleedBtn.addEventListener('click', () => {
+          activateTab('traceability');
+          if (!isFullbleed) toggleFullbleed(true);
+        });
+  
+        filterChips.forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const filter = chip.getAttribute('data-req-filter');
+            filterChips.forEach((c) => {
+              const active = c === chip;
+              c.className = active
+                ? 'req-filter-chip px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm'
+                : 'req-filter-chip px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm';
+            });
+            rows.forEach((row) => {
+              const st = row.getAttribute('data-status');
+              const pr = row.getAttribute('data-priority');
+              const show = filter === 'all' || (filter === 'p0' ? pr === 'p0' : st === filter);
+              row.hidden = !show;
+            });
+          });
+        });
+  
+        rows.forEach((row) => {
+          row.addEventListener('click', () => {
+            rows.forEach((r) => {
+              r.classList.remove('border-light-primary', 'bg-light-secondary-container/40');
+              r.classList.add('border-light-outline-variant', 'bg-light-surface-container-low');
+            });
+            row.classList.remove('border-light-outline-variant', 'bg-light-surface-container-low');
+            row.classList.add('border-light-primary', 'bg-light-secondary-container/40');
+          });
+        });
+  
+        densityBtn.addEventListener('click', () => {
+          isCompact = !isCompact;
+          document.querySelectorAll('.req-meta').forEach((m) => {
+            m.hidden = isCompact;
+          });
+        });
+      })();
+    </script>
+  
+  
+  </body></html>

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Framelyt — IDE Shell (Command Center)</title>
+    <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+    <script id="tailwind-config" data-stitch-original-src="ae2ea8f196676dd9===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+        globalThis.tailwind = globalThis.tailwind || {};
+        globalThis.tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        'success': '#15803D',
+                        'on-success': '#FFFFFF',
+                        'success-container': '#DCFCE7',
+                        'on-success-container': '#14532D',
+                        'warning': '#B45309',
+                        'on-warning': '#FFFFFF',
+                        'warning-container': '#FEF3C7',
+                        'on-warning-container': '#78350F',
+                        'blush-tint': '#F7ECEB',
+                        'light-primary': '#211A1A',
+                        'light-on-primary': '#FFFFFF',
+                        'light-primary-container': '#372E2E',
+                        'light-on-primary-container': '#F5EDED',
+                        'light-secondary': '#82514F',
+                        'light-on-secondary': '#FFFFFF',
+                        'light-secondary-container': '#F7ECEB',
+                        'light-on-secondary-container': '#4C2524',
+                        'light-tertiary': '#444844',
+                        'light-on-tertiary': '#FFFFFF',
+                        'light-tertiary-container': '#EFF2EC',
+                        'light-on-tertiary-container': '#191D19',
+                        'light-error': '#BA1A1A',
+                        'light-on-error': '#FFFFFF',
+                        'light-error-container': '#FFDAD6',
+                        'light-on-error-container': '#93000A',
+                        'light-background': '#F5F3F2',
+                        'light-on-background': '#1F1B17',
+                        'light-surface': '#F5F3F2',
+                        'light-surface-dim': '#E8E3E0',
+                        'light-surface-bright': '#FFFFFF',
+                        'light-surface-container-lowest': '#FFFFFF',
+                        'light-surface-container-low': '#FAF8F7',
+                        'light-surface-container': '#F0ECEA',
+                        'light-surface-container-high': '#E9E4E1',
+                        'light-surface-container-highest': '#E1DBD7',
+                        'light-on-surface': '#1F1B17',
+                        'light-surface-variant': '#EEDFDF',
+                        'light-on-surface-variant': '#5C5452',
+                        'light-outline': '#7F7574',
+                        'light-outline-variant': '#E6DFDC',
+                        'light-inverse-surface': '#211A1A',
+                        'light-inverse-on-surface': '#F9EFE8',
+                        'light-inverse-primary': '#D1C3C3',
+                        'light-shadow': '#1F1B17',
+                        'light-scrim': '#1F1B17',
+                        'dark-primary': '#D1C3C3',
+                        'dark-on-primary': '#372E2E',
+                        'dark-primary-container': '#1F1818',
+                        'dark-on-primary-container': '#8B807F',
+                        'dark-secondary': '#F6B7B4',
+                        'dark-on-secondary': '#4C2524',
+                        'dark-secondary-container': '#673A39',
+                        'dark-on-secondary-container': '#FFEDEB',
+                        'dark-tertiary': '#C4C7C2',
+                        'dark-on-tertiary': '#2D312E',
+                        'dark-tertiary-container': '#171B18',
+                        'dark-on-tertiary-container': '#E0E3DE',
+                        'dark-error': '#FFB4AB',
+                        'dark-on-error': '#690005',
+                        'dark-error-container': '#93000A',
+                        'dark-on-error-container': '#FFDAD6',
+                        'dark-background': '#17130F',
+                        'dark-on-background': '#EAE1DA',
+                        'dark-surface': '#17130F',
+                        'dark-surface-dim': '#17130F',
+                        'dark-surface-bright': '#3E3834',
+                        'dark-surface-container-lowest': '#110D0A',
+                        'dark-surface-container-low': '#1F1B17',
+                        'dark-surface-container': '#231F1B',
+                        'dark-surface-container-high': '#2E2925',
+                        'dark-surface-container-highest': '#393430',
+                        'dark-on-surface': '#EAE1DA',
+                        'dark-surface-variant': '#4E4544',
+                        'dark-on-surface-variant': '#D1C3C3',
+                        'dark-outline': '#9A8E8E',
+                        'dark-outline-variant': '#4E4544',
+                        'dark-inverse-surface': '#EAE1DA',
+                        'dark-inverse-on-surface': '#342F2B',
+                        'dark-inverse-primary': '#665C5C',
+                        'dark-shadow': '#000000',
+                        'dark-scrim': '#000000',
+                    },
+                    borderRadius: {
+                        'sm': '6px',
+                        'DEFAULT': '10px',
+                        'md': '12px',
+                        'lg': '16px',
+                        'xl': '22px',
+                        'full': '9999px',
+                    },
+                    spacing: {
+                        'gutter-xs': '4px',
+                        'gutter-sm': '8px',
+                        'gutter-md': '16px',
+                        'gutter-lg': '24px',
+                        'gutter-xl': '32px',
+                        'section': '48px',
+                        'page-margin': '16px',
+                    },
+                    fontFamily: {
+                        'display': ['"Red Hat Text"', 'sans-serif'],
+                        'headline': ['"Red Hat Text"', 'sans-serif'],
+                        'title': ['"Instrument Sans"', 'sans-serif'],
+                        'body': ['"Instrument Sans"', 'sans-serif'],
+                        'label': ['"Instrument Sans"', 'sans-serif'],
+                        'mono': ['"Red Hat Mono"', 'monospace'],
+                    },
+                    fontSize: {
+                        'display-lg': ['44px', { lineHeight: '52px', letterSpacing: '-0.9px', fontWeight: '600' }],
+                        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+                        'display-md': ['34px', { lineHeight: '42px', letterSpacing: '-0.6px', fontWeight: '600' }],
+                        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+                        'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+                        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+                        'title-lg': ['17px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+                        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+                        'body-lg': ['15px', { lineHeight: '23px', letterSpacing: '0px', fontWeight: '400' }],
+                        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+                        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+                        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+                        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+                        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '600' }],
+                        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+                        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+                    },
+                    transitionDuration: {
+                        'state-change': '120ms',
+                        'surface-enter': '220ms',
+                        'surface-exit': '150ms',
+                    },
+                    transitionDelay: {
+                        'state-change': '0ms',
+                        'surface-enter': '0ms',
+                        'surface-exit': '0ms',
+                    },
+                    transitionTimingFunction: {
+                        'state-change': 'ease-out',
+                        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+                        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+                    },
+                },
+            },
+        };
+        if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;display=swap"
+        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap"
+        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block"
+        rel="stylesheet">
+    <style>
+        .material-symbols-outlined {
+            display: inline-block;
+            width: 1em;
+            height: 1em;
+            line-height: 1 !important;
+            box-sizing: content-box;
+            overflow: hidden;
+            white-space: nowrap;
+            direction: ltr;
+            vertical-align: middle;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+    <div aria-label="IDE shell" class="min-h-[1024px] flex flex-col gap-gutter-sm p-gutter-sm max-w-[1440px] mx-auto"
+        data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+        <!-- TopBar: Workspace/Project Selectors, Breadcrumb, Command Actions & Profile -->
+        <header
+            class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-sm shadow-sm">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+                <!-- Brand Mark -->
+                <span
+                    class="w-7 h-7 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0">
+                    <span data-design-text-token="label-lg">F</span>
+                </span>
+
+                <!-- Workspace & Project Selectors -->
+                <div class="flex items-center gap-1">
+                    <button type="button"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-outline">
+                        <span data-design-text-token="label-sm" class="font-label text-label-sm">Core Engineering</span>
+                        <span class="material-symbols-outlined text-[14px] text-light-on-surface-variant"
+                            aria-hidden="true">expand_more</span>
+                    </button>
+                    <span data-design-text-token="body-sm"
+                        class="font-body text-body-sm text-light-on-surface-variant">/</span>
+                    <button type="button"
+                        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+                        <span data-design-text-token="label-sm" class="font-label text-label-sm">Foundation Shell</span>
+                        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">expand_more</span>
+                    </button>
+                </div>
+
+                <!-- Breadcrumb -->
+                <nav aria-label="Breadcrumb"
+                    class="hidden xl:flex items-center gap-1.5 pl-gutter-sm border-l border-light-outline-variant">
+                    <span data-design-text-token="body-sm"
+                        class="font-body text-body-sm text-light-on-surface-variant">Documents</span>
+                    <span data-design-text-token="body-sm"
+                        class="font-body text-body-sm text-light-on-surface-variant">/</span>
+                    <span data-design-text-token="mono-sm"
+                        class="font-mono text-mono-sm text-light-on-surface">architecture-spec.md</span>
+                </nav>
+            </div>
+
+            <!-- Right Grouped Command Actions -->
+            <div class="flex items-center gap-1.5">
+                <button type="button" title="Global Search (Ctrl+Shift+F)"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">search</span>
+                    <span data-design-text-token="mono-sm" class="hidden md:inline font-mono text-mono-sm">⌘⇧F</span>
+                </button>
+
+                <button type="button" title="Command Palette (Ctrl+K)"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface">
+                    <span class="material-symbols-outlined text-[16px] text-light-secondary"
+                        aria-hidden="true">terminal</span>
+                    <span data-design-text-token="label-sm" class="font-label text-label-sm">Commands</span>
+                    <span data-design-text-token="mono-sm"
+                        class="font-mono text-mono-sm px-1 rounded-sm bg-light-surface-container-lowest border border-light-outline-variant">⌘K</span>
+                </button>
+
+                <button type="button" aria-label="Notifications (8 unread)" title="Open Activity Panel"
+                    class="relative inline-flex items-center justify-center w-8 h-8 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low">
+                    <span class="material-symbols-outlined text-[17px]" aria-hidden="true">notifications</span>
+                    <span
+                        class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-label text-label-sm tabular-nums">8</span>
+                </button>
+
+                <button type="button" title="Toggle AI Panel (Ctrl+J)"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm shadow-sm hover:bg-light-primary-container">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">auto_awesome</span>
+                    <span data-design-text-token="label-sm">AI Dock</span>
+                </button>
+
+                <button type="button" aria-label="Reset layout" title="Reset layout"
+                    class="w-8 h-8 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface">
+                    <span class="material-symbols-outlined text-[17px]" aria-hidden="true">restart_alt</span>
+                </button>
+
+                <button type="button" aria-label="Fullscreen focus" title="Fullscreen"
+                    class="w-8 h-8 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface">
+                    <span class="material-symbols-outlined text-[17px]" aria-hidden="true">fullscreen</span>
+                </button>
+
+                <button type="button" aria-label="Profile menu for Alex"
+                    class="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-md bg-light-surface-container-low border border-light-outline-variant hover:border-light-outline">
+                    <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNlsuPyJmQ-9x7bpdbk3q6LDhnlwIGa9nuw7gVrpSezaZYI2fkhfhetG49qhB1FUBa7OvEX09VYKG9tc0TtDDwF9RQdzY8dmal2S9IJKeTeG0-ArK8_phaqyTVHK5PvQgfEgM1uTz28DQqTUxlF-3KPrsyjgpTiesGDH5HQ1Qz37Yzo0L7YrwGz4XFqaAQoy-egs4w4CJPepcNAiokqGwTk2SkCcO0seeeK_VkgGr42xZA6Jg"
+                        alt="Alex" class="w-6 h-6 rounded-sm object-cover"
+                        data-stitch-original-src="bb8716aa1508ce14===../../images/avatar_alex.jpg">
+                    <span data-design-text-token="label-sm"
+                        class="hidden sm:inline font-label text-label-sm text-light-on-surface">Alex</span>
+                    <span class="material-symbols-outlined text-[14px] text-light-on-surface-variant"
+                        aria-hidden="true">expand_more</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Middle Resizable Workspace: Left Sidebar + Editor Area + Right AI Dock -->
+        <div class="flex-1 flex flex-col lg:flex-row gap-1.5 min-w-0">
+
+            <!-- Left Project Sidebar -->
+            <aside aria-label="Project sidebar"
+                class="w-full lg:w-60 shrink-0 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col justify-between gap-gutter-md">
+                <div class="flex flex-col gap-gutter-md">
+                    <!-- Feature Navigation (13 sections) -->
+                    <nav aria-label="Feature navigation" class="flex flex-col gap-1">
+                        <div class="flex items-center justify-between px-2 pb-1">
+                            <span data-design-text-token="label-sm"
+                                class="font-label text-label-sm text-light-on-surface-variant uppercase">Features</span>
+                            <span data-design-text-token="mono-sm"
+                                class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">13</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1">
+                            <a href="#sec-overview"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">dashboard</span>
+                                <span data-design-text-token="label-sm" class="font-label text-label-sm">Overview</span>
+                            </a>
+                            <a href="#sec-docs"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-light-secondary-container text-light-on-secondary-container">
+                                <span class="material-symbols-outlined text-[15px]"
+                                    style="font-variation-settings: &#39;FILL&#39; 1;"
+                                    aria-hidden="true">description</span>
+                                <span data-design-text-token="label-sm"
+                                    class="font-label text-label-sm">Documents</span>
+                            </a>
+                            <a href="#sec-canvas"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">draw</span>
+                                <span data-design-text-token="label-sm" class="font-label text-label-sm">Canvas</span>
+                            </a>
+                            <a href="#sec-brain"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">psychology</span>
+                                <span data-design-text-token="label-sm" class="font-label text-label-sm">Brain</span>
+                            </a>
+                            <a href="#sec-tasks"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md min-w-0 text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px] shrink-0"
+                                    aria-hidden="true">account_tree</span>
+                                <span data-design-text-token="label-sm" class="font-label text-label-sm truncate">Task
+                                    Graph</span>
+                            </a>
+                            <a href="#sec-research"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">science</span>
+                                <span data-design-text-token="label-sm" class="font-label text-label-sm">Research</span>
+                            </a>
+                        </div>
+                    </nav>
+
+                    <!-- Project Explorer -->
+                    <div class="pt-gutter-sm border-t border-light-outline-variant flex flex-col gap-1.5">
+                        <span data-design-text-token="label-sm"
+                            class="px-2 font-label text-label-sm text-light-on-surface-variant uppercase">Project
+                            Explorer</span>
+                        <div class="flex flex-col gap-1">
+                            <a href="#art-1"
+                                class="flex items-center justify-between px-2 py-1.5 rounded-md bg-light-surface-container-low text-light-on-surface">
+                                <span class="flex items-center gap-1.5 min-w-0">
+                                    <span class="material-symbols-outlined text-[15px] text-light-secondary"
+                                        aria-hidden="true">description</span>
+                                    <span data-design-text-token="mono-sm"
+                                        class="font-mono text-mono-sm truncate">architecture-spec.md</span>
+                                </span>
+                                <span class="w-1.5 h-1.5 rounded-full bg-warning shrink-0"
+                                    title="Unsaved changes"></span>
+                            </a>
+                            <a href="#art-2"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">code</span>
+                                <span data-design-text-token="mono-sm"
+                                    class="font-mono text-mono-sm truncate">ide-shell.tsx</span>
+                            </a>
+                            <a href="#ent-1"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]"
+                                    aria-hidden="true">lock_outline</span>
+                                <span data-design-text-token="body-sm" class="font-body text-body-sm truncate">Composite
+                                    Index Req</span>
+                            </a>
+                            <a href="#res-1"
+                                class="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface">
+                                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">biotech</span>
+                                <span data-design-text-token="body-sm" class="font-body text-body-sm truncate">Research
+                                    #42</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Team & Collaboration -->
+                    <div class="pt-gutter-sm border-t border-light-outline-variant flex flex-col gap-2 px-2">
+                        <div class="flex items-center justify-between">
+                            <span data-design-text-token="label-sm"
+                                class="font-label text-label-sm text-light-on-surface-variant uppercase">Collaboration</span>
+                            <span data-design-text-token="label-sm"
+                                class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">3
+                                live</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-1.5">
+                                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCNlsuPyJmQ-9x7bpdbk3q6LDhnlwIGa9nuw7gVrpSezaZYI2fkhfhetG49qhB1FUBa7OvEX09VYKG9tc0TtDDwF9RQdzY8dmal2S9IJKeTeG0-ArK8_phaqyTVHK5PvQgfEgM1uTz28DQqTUxlF-3KPrsyjgpTiesGDH5HQ1Qz37Yzo0L7YrwGz4XFqaAQoy-egs4w4CJPepcNAiokqGwTk2SkCcO0seeeK_VkgGr42xZA6Jg"
+                                    alt="Alex"
+                                    class="w-6 h-6 rounded-full object-cover border border-light-outline-variant"
+                                    data-stitch-original-src="bb8716aa1508ce14===../../images/avatar_alex.jpg">
+                                <span
+                                    class="w-6 h-6 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-label text-label-sm">SK</span>
+                                <span
+                                    class="w-6 h-6 rounded-full bg-light-surface-container text-light-on-surface flex items-center justify-center font-label text-label-sm">JL</span>
+                            </div>
+                            <span data-design-text-token="mono-sm"
+                                class="font-mono text-mono-sm text-light-on-surface-variant">Alt+C</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hide Sidebar Footer -->
+                <button type="button"
+                    class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:text-light-on-surface">
+                    <span class="flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[15px]" aria-hidden="true">dock_to_right</span>
+                        <span data-design-text-token="label-sm" class="font-label text-label-sm">Hide sidebar</span>
+                    </span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">⌘B</span>
+                </button>
+            </aside>
+
+            <!-- Resize Handle (Sidebar <-> Editor) -->
+            <div role="separator" aria-orientation="vertical" aria-label="Resize project sidebar"
+                class="hidden lg:flex w-1.5 items-center justify-center cursor-col-resize group">
+                <span
+                    class="w-1 h-10 rounded-full bg-light-outline-variant group-hover:bg-light-secondary transition-colors"></span>
+            </div>
+
+            <!-- Center Editor Area (TabBar + Split Editor) -->
+            <main aria-label="Editor"
+                class="flex-1 min-w-0 bg-light-surface-container-lowest border border-light-outline-variant rounded-xl shadow-sm flex flex-col overflow-hidden">
+                <!-- TabBar -->
+                <div
+                    class="flex items-center justify-between gap-2 px-3 py-2 bg-light-surface-container-low border-b border-light-outline-variant">
+                    <div role="tablist" aria-label="Open editor tabs"
+                        class="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+                        <!-- Active Artifact Tab (Pinned + Dirty) -->
+                        <button role="tab" aria-selected="true" type="button"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface shadow-sm shrink-0">
+                            <span class="w-2 h-2 rounded-full bg-warning" title="Unsaved changes"></span>
+                            <span data-design-text-token="mono-sm"
+                                class="font-mono text-mono-sm">architecture-spec.md</span>
+                            <span class="material-symbols-outlined text-[13px] text-light-secondary"
+                                aria-hidden="true">keep</span>
+                            <span class="material-symbols-outlined text-[14px] text-light-on-surface-variant"
+                                aria-hidden="true">close</span>
+                        </button>
+
+                        <!-- Section Tab -->
+                        <button role="tab" aria-selected="false" type="button"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container shrink-0">
+                            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">dashboard</span>
+                            <span data-design-text-token="label-sm" class="font-label text-label-sm">Overview</span>
+                            <span class="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+                        </button>
+
+                        <!-- Entity Tab (Read-Only) -->
+                        <button role="tab" aria-selected="false" type="button"
+                            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-light-on-surface-variant hover:bg-light-surface-container min-w-0">
+                            <span class="material-symbols-outlined text-[14px] shrink-0"
+                                aria-hidden="true">lock_outline</span>
+                            <span data-design-text-token="label-sm" class="font-label text-label-sm truncate">Composite
+                                Index</span>
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" title="Toggle Split Pane"
+                            class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">
+                            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">vertical_split</span>
+                            <span data-design-text-token="label-sm">Split</span>
+                        </button>
+                        <button type="button" title="Save (Ctrl+S)"
+                            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+                            <span data-design-text-token="label-sm">Save</span>
+                            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm opacity-80">⌘S</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Split Editor Panes -->
+                <div class="flex-1 grid grid-cols-1 md:grid-cols-12 min-w-0">
+                    <!-- Primary Pane: DocumentEditor -->
+                    <div
+                        class="md:col-span-7 p-gutter-md flex flex-col gap-gutter-md border-b md:border-b-0 md:border-r border-light-outline-variant">
+                        <div class="flex items-center justify-between">
+                            <span data-design-text-token="label-sm"
+                                class="font-label text-label-sm text-light-on-surface-variant uppercase">DocumentEditor
+                                · Dirty</span>
+                            <span data-design-text-token="mono-sm"
+                                class="font-mono text-mono-sm text-light-on-surface-variant">Ln 24, Col 18</span>
+                        </div>
+
+                        <div
+                            class="flex flex-col gap-gutter-sm font-mono text-mono-sm bg-light-surface-container-low border border-light-outline-variant rounded-lg p-gutter-md">
+                            <div class="flex gap-3">
+                                <span data-design-text-token="mono-sm"
+                                    class="text-light-on-surface-variant select-none tabular-nums">01</span>
+                                <span data-design-text-token="mono-sm" class="text-light-on-surface"># Framelyt PM
+                                    Foundation Shell</span>
+                            </div>
+                            <div class="flex gap-3">
+                                <span data-design-text-token="mono-sm"
+                                    class="text-light-on-surface-variant select-none tabular-nums">02</span>
+                                <span data-design-text-token="mono-sm" class="text-light-on-surface-variant">Route:
+                                    /workspace/[ws]/projects/[pr]</span>
+                            </div>
+                            <div class="flex gap-3">
+                                <span data-design-text-token="mono-sm"
+                                    class="text-light-on-surface-variant select-none tabular-nums">03</span>
+                                <span data-design-text-token="mono-sm" class="text-light-on-surface">CREATE INDEX
+                                    idx_ws_events ON workspace_events(workspace_id, created_at DESC);</span>
+                            </div>
+                            <div class="flex gap-3">
+                                <span data-design-text-token="mono-sm"
+                                    class="text-light-on-surface-variant select-none tabular-nums">04</span>
+                                <span data-design-text-token="mono-sm" class="text-light-on-surface-variant">BullMQ
+                                    retry: exponential(500ms, max 8000ms)</span>
+                            </div>
+                        </div>
+
+                        <!-- Inline Agent Proposal Callout -->
+                        <div
+                            class="p-3 rounded-lg bg-light-secondary-container border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span
+                                    class="material-symbols-outlined text-[18px] text-light-on-secondary-container shrink-0"
+                                    aria-hidden="true">auto_awesome</span>
+                                <span data-design-text-token="body-sm"
+                                    class="font-body text-body-sm text-light-on-secondary-container truncate">Architect
+                                    Agent: Add partial index WHERE archived_at IS NULL?</span>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button"
+                                    class="px-2.5 py-1 rounded-md bg-light-primary text-light-on-primary font-label text-label-sm">
+                                    <span data-design-text-token="label-sm">Accept</span>
+                                </button>
+                                <button type="button"
+                                    class="px-2 py-1 rounded-md bg-light-surface-container-lowest text-light-on-surface font-label text-label-sm">
+                                    <span data-design-text-token="label-sm">Dismiss</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Split Pane: EntityPreview (Read-only) -->
+                    <div class="md:col-span-5 p-gutter-md bg-light-surface-container-low flex flex-col gap-gutter-md">
+                        <div class="flex items-center justify-between">
+                            <span data-design-text-token="label-sm"
+                                class="font-label text-label-sm text-light-on-surface-variant uppercase">EntityPreview</span>
+                            <span data-design-text-token="label-sm"
+                                class="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant">Read-only</span>
+                        </div>
+
+                        <div
+                            class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-3.5 flex flex-col gap-2">
+                            <span data-design-text-token="title-md"
+                                class="font-headline text-title-md text-light-on-surface">Composite Index Req</span>
+                            <p data-design-text-token="body-sm"
+                                class="font-body text-body-sm text-light-on-surface-variant">Timeline queries must
+                                resolve under 25ms p95 across active workspaces without sequential scans.</p>
+                            <div class="pt-2 border-t border-light-outline-variant flex items-center justify-between">
+                                <span data-design-text-token="mono-sm"
+                                    class="font-mono text-mono-sm text-light-on-surface-variant">REQ-104 · v1.4</span>
+                                <span data-design-text-token="label-sm"
+                                    class="font-label text-label-sm text-on-success-container bg-success-container px-2 py-0.5 rounded-full">Verified</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Resize Handle (Editor <-> AI Dock) -->
+            <div role="separator" aria-orientation="vertical" aria-label="Resize AI dock"
+                class="hidden lg:flex w-1.5 items-center justify-center cursor-col-resize group">
+                <span
+                    class="w-1 h-10 rounded-full bg-light-outline-variant group-hover:bg-light-secondary transition-colors"></span>
+            </div>
+
+            <!-- Right AI Assistant Dock -->
+            <aside aria-label="AI assistant dock"
+                class="w-full lg:w-72 shrink-0 relative overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant rounded-xl p-3 shadow-sm flex flex-col justify-between gap-gutter-md">
+                <div class="pointer-events-none -top-12 -right-12 absolute w-44 h-44 rounded-full bg-blush-tint opacity-75 blur-2xl"
+                    aria-hidden="true"></div>
+
+                <div class="relative z-10 flex flex-col gap-gutter-md">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBtWy1V2eoWe4rVfu_2m4hK-GOYBhaebmRqu-pAw6Ov3gp-dBsFy9XCurewAvmim-mnQa44BPQavQvgX0I3UYZn504C1_LnNrfUABOhGVdEA8R8a-Glyv5j_s3pTmsnk1SctIYEoAcKp4wLJk6clI7uWE05Oug2CiDA4n0dcAAq9Q7G9l7tC77HJxkt3lVDvqFICGpg8lUDeUWqU72mJUZY8ZUcf15guK0Yz7IZBnfTKCcMBWqn8Z3eIK8"
+                                alt="Framelyt AI"
+                                class="w-7 h-7 rounded-md object-cover border border-light-outline-variant"
+                                data-stitch-original-src="39d8e4bb7a057c2d===../../images/ai_companion_orb.jpg">
+                            <span data-design-text-token="title-md"
+                                class="font-headline text-title-md text-light-on-surface">AI Dock</span>
+                        </div>
+                        <span data-design-text-token="label-sm"
+                            class="font-label text-label-sm px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container">Claude
+                            5.1</span>
+                    </div>
+
+                    <div
+                        class="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant flex flex-col gap-1">
+                        <span data-design-text-token="label-sm"
+                            class="font-label text-label-sm text-light-on-surface">Schema Audit</span>
+                        <p data-design-text-token="body-sm"
+                            class="font-body text-body-sm text-light-on-surface-variant">Verified 3 index constraints
+                            against `workspace_events`. Ready to stage migration.</p>
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                        <span data-design-text-token="label-sm"
+                            class="font-label text-label-sm text-light-on-surface-variant uppercase">Quick
+                            Shortcuts</span>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button type="button"
+                                class="px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm flex items-center justify-between">
+                                <span data-design-text-token="label-sm">Comment</span>
+                                <span data-design-text-token="mono-sm"
+                                    class="font-mono text-mono-sm text-light-on-surface-variant">⌥C</span>
+                            </button>
+                            <button type="button"
+                                class="px-2.5 py-1.5 rounded-md bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-sm flex items-center justify-between">
+                                <span data-design-text-token="label-sm">Review</span>
+                                <span data-design-text-token="mono-sm"
+                                    class="font-mono text-mono-sm text-light-on-surface-variant">⌥R</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Prompt Composer -->
+                <div
+                    class="relative z-10 bg-light-surface-container-low border border-light-outline-variant rounded-lg p-2.5 flex flex-col gap-2">
+                    <textarea rows="2" aria-label="Ask AI Dock" placeholder="Ask Framelyt AI..."
+                        class="w-full resize-none border-0 bg-transparent p-0 text-body-sm text-light-on-surface placeholder:text-light-on-surface-variant focus:ring-0"></textarea>
+                    <div class="flex items-center justify-between pt-1.5 border-t border-light-outline-variant">
+                        <span data-design-text-token="mono-sm"
+                            class="font-mono text-mono-sm text-light-on-surface-variant">⌘J to toggle</span>
+                        <button type="button" aria-label="Send to AI"
+                            class="w-7 h-7 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center">
+                            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">send</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+
+        </div>
+
+        <!-- Bottom Panel: Agent logs · Background jobs · Activity history · Diagnostics -->
+        <section aria-label="Bottom activity panel"
+            class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl shadow-sm overflow-hidden">
+            <div
+                class="flex flex-wrap items-center justify-between gap-2 px-gutter-md py-2 bg-light-surface-container-low border-b border-light-outline-variant">
+                <div class="flex items-center gap-1.5">
+                    <button type="button"
+                        class="px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+                        <span data-design-text-token="label-sm">Agent logs</span>
+                    </button>
+                    <button type="button"
+                        class="px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm inline-flex items-center gap-1.5">
+                        <span data-design-text-token="label-sm">Background jobs</span>
+                        <span data-design-text-token="mono-sm"
+                            class="font-mono text-mono-sm px-1.5 rounded-full bg-light-secondary-container text-light-on-secondary-container tabular-nums">2</span>
+                    </button>
+                    <button type="button"
+                        class="px-2.5 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+                        <span data-design-text-token="label-sm">Activity history</span>
+                    </button>
+                    <button type="button"
+                        class="px-2.5 py-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-label text-label-sm shadow-sm">
+                        <span data-design-text-token="label-sm">Diagnostics</span>
+                    </button>
+                </div>
+
+                <button type="button"
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-light-on-surface-variant hover:text-light-on-surface font-label text-label-sm">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span>
+                    <span data-design-text-token="label-sm">Refresh</span>
+                </button>
+            </div>
+
+            <div class="px-gutter-md py-2.5 flex flex-col gap-1 font-mono text-mono-sm">
+                <div class="flex items-center justify-between gap-4">
+                    <span data-design-text-token="mono-sm" class="text-light-on-surface">[07:12:04] API health probe 200
+                        OK · Core Engineering</span>
+                    <span data-design-text-token="mono-sm"
+                        class="text-on-success-container bg-success-container px-2 py-0.5 rounded-full tabular-nums">14ms</span>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                    <span data-design-text-token="mono-sm" class="text-light-on-surface-variant">[07:12:08] BullMQ
+                        worker-01 healthy · 2 active jobs · 0 failed</span>
+                    <span data-design-text-token="mono-sm" class="text-light-on-surface-variant tabular-nums">Redis
+                        OK</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Status Bar -->
+        <footer aria-label="Status bar"
+            class="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl px-gutter-md py-1.5 flex flex-wrap items-center justify-between gap-gutter-md shadow-sm">
+            <div class="flex items-center gap-gutter-md">
+                <a href="#diagnostics" class="inline-flex items-center gap-1.5 text-light-on-surface hover:underline">
+                    <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">API: OK
+                        (14ms)</span>
+                </a>
+                <a href="#jobs"
+                    class="inline-flex items-center gap-1.5 text-light-on-surface-variant hover:text-light-on-surface">
+                    <span class="material-symbols-outlined text-[14px]" aria-hidden="true">bolt</span>
+                    <span data-design-text-token="mono-sm" class="font-mono text-mono-sm tabular-nums">BullMQ · 2
+                        jobs</span>
+                </a>
+            </div>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">⌘K
+                Palette · ⌘⇧F Search · ⌘S Save · ⌘W Close · ⌘B Sidebar · ⌘J AI</span>
+        </footer>
+
+    </div>
+
+
+</body>
+
+</html>
