@@ -3,7 +3,7 @@
 import { useEffect, useState, type JSX } from "react";
 import Link from "next/link";
 import type { ProductEntityType, ProjectDto, WorkspaceDto } from "@onesource/shared";
-import { ArrowLeftRight, ArrowRight, FileText, Play, Search } from "lucide-react";
+import { Activity, ArrowLeftRight, ArrowRight, FileText, Play, Search } from "lucide-react";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ import { useBrain } from "@/features/ide/hooks/use-ide-brain";
 import { useKnowledge } from "@/features/ide/hooks/use-ide-knowledge";
 import { useProjects } from "@/features/ide/hooks/use-ide-projects";
 import { LAST_PROJECT_KEY } from "@/features/ide/state/ide-context";
+import { listProjectEvents, type ProjectEventRow } from "@/lib/api/activity";
 
 const panelClass =
   "flex flex-col gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm";
@@ -139,6 +140,28 @@ export function WorkspaceShell({
     agentError,
     ask: runAskHook,
   } = useKnowledge(brainProjectId);
+
+  // IDE wave: real project activity feed for the Overview tab
+  // (product_overview.html "Recent Activity"), same events the bottom
+  // panel Activity history tab reads. Empty project = empty state.
+  const [activityEvents, setActivityEvents] = useState<ProjectEventRow[]>([]);
+  useEffect(() => {
+    let alive = true;
+    if (!brainProjectId) {
+      setActivityEvents([]);
+      return;
+    }
+    void listProjectEvents(brainProjectId)
+      .then((rows) => {
+        if (alive) setActivityEvents(rows.slice(0, 8));
+      })
+      .catch(() => {
+        if (alive) setActivityEvents([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [brainProjectId]);
 
   const createProject = async (): Promise<void> => {
     const name = projectName.trim();
@@ -393,6 +416,21 @@ export function WorkspaceShell({
 
         {/* CENTER: metrics, approvals, product brain, artifacts */}
         <div className="flex flex-col gap-4 lg:col-span-5">
+          {!showHeaderStrip ? (
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  {selectedProject
+                    ? `${selectedProject.name} — Project Overview`
+                    : "Project Overview"}
+                </h2>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Health, approvals and activity for this project.
+                </p>
+              </div>
+              {selectedProject ? statusBadge(selectedProject) : null}
+            </div>
+          ) : null}
           <section aria-label="Workspace metrics" className="grid grid-cols-3 gap-2">
             <article className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm">
               <span className="font-label text-label-sm text-on-surface-variant">
@@ -401,11 +439,15 @@ export function WorkspaceShell({
               <span className="font-headline text-headline-lg tabular-nums text-on-surface">
                 {brainEntities.length}
               </span>
+              <span className="font-mono text-mono-sm text-on-surface-variant">Brain records</span>
             </article>
             <article className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm">
               <span className="font-label text-label-sm text-on-surface-variant">Artifacts</span>
               <span className="font-headline text-headline-lg tabular-nums text-on-surface">
                 {artifacts.length}
+              </span>
+              <span className="font-mono text-mono-sm text-on-surface-variant">
+                In this project
               </span>
             </article>
             <article className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-3.5 shadow-sm">
@@ -418,6 +460,9 @@ export function WorkspaceShell({
                 }
               >
                 {pendingApprovals}
+              </span>
+              <span className="font-mono text-mono-sm text-on-surface-variant">
+                {pendingApprovals > 0 ? "Awaiting review" : "Inbox ready"}
               </span>
             </article>
           </section>
@@ -570,6 +615,38 @@ export function WorkspaceShell({
                 No approval requests in this project yet.
               </div>
             ) : null}
+          </section>
+
+          <section aria-label="Project activity" className={panelClass}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-headline text-title-md text-on-surface">
+                <Activity size={17} aria-hidden="true" className="text-on-surface-variant" />
+                Recent Activity
+              </h2>
+              <span className="font-body text-body-sm text-on-surface-variant">Latest first</span>
+            </div>
+            {activityEvents.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-outline-variant p-4 text-center font-body text-body-sm text-on-surface-variant">
+                No activity events yet for this project.
+              </div>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {activityEvents.map((event) => (
+                  <li
+                    key={event.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2"
+                  >
+                    <span className="font-body text-body-sm text-on-surface">
+                      {event.type}
+                      {event.title ? ` · ${event.title}` : ""}
+                    </span>
+                    <span className="shrink-0 font-mono text-mono-sm text-on-surface-variant">
+                      {new Date(event.createdAt).toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           <section aria-labelledby="brain-heading" className={panelClass}>

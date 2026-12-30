@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type JSX } from "react";
 import { useRouter } from "next/navigation";
+import { Bell, Command, Maximize2, Minimize2, RotateCcw, Search, Sparkles } from "lucide-react";
 import type { ProjectDto } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -75,12 +76,24 @@ export function TopBar(): JSX.Element {
 
   const userLabel = session?.user?.name ?? session?.user?.email ?? "Signed in";
 
+  const initials = userLabel
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+
   return (
-    <header
-      className="flex flex-wrap items-center gap-2 border-b px-3 py-2"
-      style={{ borderColor: "var(--border)" }}
-    >
-      <span className="text-sm font-semibold">Framelyt</span>
+    <header className="flex flex-wrap items-center gap-2 border-b border-outline-variant bg-surface-container-lowest px-3 py-2">
+      <span className="flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary font-headline text-sm font-semibold text-on-primary"
+        >
+          F
+        </span>
+        <span className="font-headline text-sm font-semibold text-on-surface">Framelyt</span>
+      </span>
 
       <label className="sr-only" htmlFor="ide-workspace-select">
         Workspace
@@ -89,7 +102,7 @@ export function TopBar(): JSX.Element {
         id="ide-workspace-select"
         value={ide.workspaceId}
         onChange={(event) => switchWorkspace(event.target.value)}
-        className="max-w-44 rounded border px-2 py-1 text-sm"
+        className="max-w-44 rounded-lg border border-outline-variant bg-surface-container-low px-2 py-1.5 text-label-md text-on-surface"
         disabled={wsLoading && workspaces.length === 0}
       >
         {workspaces.length === 0 ? (
@@ -110,7 +123,7 @@ export function TopBar(): JSX.Element {
         id="ide-project-select"
         value={ide.projectId}
         onChange={(event) => switchProject(event.target.value)}
-        className="max-w-44 rounded border px-2 py-1 text-sm"
+        className="max-w-44 rounded-lg border border-outline-variant bg-surface-container-low px-2 py-1.5 text-label-md text-on-surface"
         disabled={prLoading && projects.length === 0}
       >
         {ide.projectId === "" ? <option value="">No project</option> : null}
@@ -121,35 +134,41 @@ export function TopBar(): JSX.Element {
         ))}
       </select>
 
-      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1 text-sm md:flex">
-        <a className="truncate underline" href={`/workspace/${ide.workspaceId}`}>
+      <nav
+        aria-label="Breadcrumb"
+        className="hidden min-w-0 items-center gap-1.5 text-label-md text-on-surface-variant md:flex"
+      >
+        <a
+          className="truncate rounded px-1 py-0.5 hover:bg-surface-container-low hover:text-on-surface"
+          href={`/workspace/${ide.workspaceId}`}
+        >
           {workspaces.find((workspace) => workspace.id === ide.workspaceId)?.name ?? "Workspace"}
         </a>
-        <span aria-hidden="true" style={{ color: "var(--muted)" }}>
+        <span aria-hidden="true" className="text-outline">
           /
         </span>
-        <span className="truncate">{activeProject?.name ?? "No project"}</span>
+        <span className="truncate px-1 py-0.5">{activeProject?.name ?? "No project"}</span>
         {activeTab ? (
           <>
-            <span aria-hidden="true" style={{ color: "var(--muted)" }}>
+            <span aria-hidden="true" className="text-outline">
               /
             </span>
             {activeTabIsDocument ? (
               <>
-                <span className="truncate">Documents</span>
-                <span aria-hidden="true" style={{ color: "var(--muted)" }}>
+                <span className="truncate px-1 py-0.5">Documents</span>
+                <span aria-hidden="true" className="text-outline">
                   /
                 </span>
               </>
             ) : null}
-            <span className="truncate" aria-current="page">
+            <span className="truncate px-1 py-0.5 font-medium text-on-surface" aria-current="page">
               {activeTab.title}
             </span>
           </>
         ) : null}
       </nav>
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-1.5">
         <button
           type="button"
           title="Open global search (Ctrl+Shift+F)"
@@ -164,8 +183,9 @@ export function TopBar(): JSX.Element {
               }),
             );
           }}
-          className="hidden rounded border px-2 py-1 text-sm sm:block"
+          className="hidden items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface sm:flex"
         >
+          <Search size={15} aria-hidden="true" />
           Search
         </button>
         <button
@@ -181,19 +201,27 @@ export function TopBar(): JSX.Element {
               }),
             );
           }}
-          className="hidden rounded border px-2 py-1 text-sm md:block"
+          className="hidden items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface md:flex"
         >
+          <Command size={15} aria-hidden="true" />
           Commands
         </button>
         <button
           type="button"
           onClick={() => ide.openBottomPanel("activity")}
-          className="hidden rounded border px-2 py-1 text-sm md:block"
+          className="relative hidden items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1.5 text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface md:flex"
           aria-label={`Notifications, ${pending} pending approvals`}
         >
-          Notifications{pending > 0 ? ` (${pending})` : ""}
+          <Bell size={15} aria-hidden="true" />
+          Notifications
+          {pending > 0 ? (
+            <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-error px-1 font-label text-[10px] font-semibold text-on-error tabular-nums">
+              {pending}
+            </span>
+          ) : null}
         </button>
-        <Button onClick={ide.toggleAiPanel} aria-pressed={ide.session.aiPanelOpen}>
+        <Button onClick={ide.toggleAiPanel} aria-pressed={ide.session.aiPanelOpen} size="sm">
+          <Sparkles size={15} aria-hidden="true" />
           {ide.session.aiPanelOpen ? "Hide AI panel" : "Show AI panel"}
         </Button>
         <button
@@ -201,17 +229,24 @@ export function TopBar(): JSX.Element {
           onClick={ide.toggleFullscreen}
           aria-pressed={ide.session.fullscreenOpen}
           title="Toggle fullscreen editor"
-          className="hidden rounded border px-2 py-1 text-sm sm:block"
+          className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface sm:flex"
         >
+          {ide.session.fullscreenOpen ? (
+            <Minimize2 size={15} aria-hidden="true" />
+          ) : (
+            <Maximize2 size={15} aria-hidden="true" />
+          )}
           {ide.session.fullscreenOpen ? "Exit fullscreen" : "Fullscreen"}
         </button>
         <button
           type="button"
           onClick={ide.resetLayout}
           title="Reset layout to defaults"
-          className="rounded border px-2 py-1 text-sm"
+          aria-label="Reset layout"
+          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-label-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
         >
-          Reset layout
+          <RotateCcw size={15} aria-hidden="true" />
+          <span className="hidden lg:inline">Reset layout</span>
         </button>
 
         <div className="relative" ref={menuRef}>
@@ -220,16 +255,21 @@ export function TopBar(): JSX.Element {
             onClick={() => setMenuOpen((open) => !open)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="rounded border px-2 py-1 text-sm"
+            className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-2 py-1.5 text-label-md text-on-surface hover:bg-surface-container-high"
           >
-            {userLabel}
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-label text-[11px] font-semibold text-on-primary"
+            >
+              {initials || "?"}
+            </span>
+            <span className="max-w-36 truncate">{userLabel}</span>
           </button>
           {menuOpen ? (
             <div
               role="menu"
               aria-label="Profile menu"
-              className="absolute right-0 z-30 mt-1 w-52 rounded border bg-[var(--background)] p-2 shadow-lg"
-              style={{ borderColor: "var(--border)" }}
+              className="absolute right-0 z-30 mt-1 w-56 rounded-xl border border-outline-variant bg-surface-container-lowest p-2 shadow-lg"
             >
               <p className="px-2 py-1 text-sm font-medium">{session?.user?.name ?? "User"}</p>
               <p className="px-2 pb-2 text-xs" style={{ color: "var(--muted)" }}>
@@ -255,11 +295,13 @@ export function TopBar(): JSX.Element {
               <button
                 type="button"
                 role="menuitem"
-                className="w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="w-full rounded-lg px-2 py-1 text-left text-sm text-error hover:bg-error-container hover:text-on-error-container"
                 onClick={() => {
+                  // Full reload (like the AppFrame sign-out): a client-side
+                  // push to /login can race the stale session atom and get
+                  // bounced back to /workspace by the login redirect.
                   void signOut().finally(() => {
-                    router.push("/login");
-                    router.refresh();
+                    window.location.href = "/login";
                   });
                 }}
               >

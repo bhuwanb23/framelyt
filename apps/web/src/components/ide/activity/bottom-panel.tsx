@@ -173,12 +173,13 @@ export function BottomPanel(): JSX.Element {
   return (
     <section
       aria-label="Bottom panel"
-      className={cn("flex shrink-0 flex-col border-t", !open && "hidden")}
-      style={{ borderColor: "var(--border)" }}
+      className={cn(
+        "flex shrink-0 flex-col border-t border-outline-variant bg-surface-container-lowest",
+        !open && "hidden",
+      )}
     >
       <div
-        className="flex items-center gap-1 border-b px-2 py-1"
-        style={{ borderColor: "var(--border)" }}
+        className="flex items-center gap-1 border-b border-outline-variant bg-surface-container-low px-2 py-1.5"
         role="tablist"
         aria-label="Bottom panel tabs"
       >
@@ -190,10 +191,10 @@ export function BottomPanel(): JSX.Element {
             aria-selected={tab === item.id}
             onClick={() => ide.setBottomTab(item.id)}
             className={cn(
-              "rounded px-2 py-1 text-sm",
+              "rounded-full px-3 py-1 text-label-md",
               tab === item.id
-                ? "bg-neutral-200 font-medium dark:bg-neutral-800"
-                : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                ? "bg-secondary-container font-medium text-on-secondary-container"
+                : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface",
             )}
           >
             {item.label}
@@ -202,7 +203,7 @@ export function BottomPanel(): JSX.Element {
         <button
           type="button"
           onClick={() => void load()}
-          className="rounded border px-2 py-1 text-xs"
+          className="rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1 text-label-md text-on-surface-variant hover:text-on-surface"
           aria-label="Refresh activity"
           disabled={loading}
         >
@@ -211,7 +212,7 @@ export function BottomPanel(): JSX.Element {
         <button
           type="button"
           onClick={ide.toggleBottom}
-          className="ml-auto rounded border px-2 py-1 text-xs"
+          className="ml-auto rounded-lg px-2.5 py-1 text-label-md text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
           aria-label="Close bottom panel"
         >
           Close
@@ -220,12 +221,12 @@ export function BottomPanel(): JSX.Element {
 
       <div className="overflow-y-auto p-3 text-sm" style={{ height: ide.session.bottomHeight }}>
         {error ? (
-          <p role="alert" className="text-red-600">
+          <p role="alert" className="text-error">
             {error}
           </p>
         ) : null}
         {actionError ? (
-          <p role="alert" className="text-red-600">
+          <p role="alert" className="text-error">
             {actionError}
           </p>
         ) : null}
@@ -243,8 +244,7 @@ export function BottomPanel(): JSX.Element {
                 return (
                   <li
                     key={run.id}
-                    className="rounded border p-2"
-                    style={{ borderColor: "var(--border)" }}
+                    className="rounded-xl border border-outline-variant bg-surface-container-low p-3"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{RUN_LABELS[run.state] ?? run.state}</span>
@@ -283,7 +283,7 @@ export function BottomPanel(): JSX.Element {
                     <p className="mt-1 truncate" title={run.prompt}>
                       {run.prompt}
                     </p>
-                    {run.error ? <p className="mt-1 text-red-600">{run.error}</p> : null}
+                    {run.error ? <p className="mt-1 text-error">{run.error}</p> : null}
                     {expanded ? (
                       detail ? (
                         <div className="mt-2">
@@ -309,7 +309,7 @@ export function BottomPanel(): JSX.Element {
                             </ul>
                           )}
                           {detail.state === "FAILED" && detail.error ? (
-                            <p role="alert" className="mt-2 text-red-600">
+                            <p role="alert" className="mt-2 text-error">
                               {detail.error}
                             </p>
                           ) : null}
@@ -362,7 +362,7 @@ export function BottomPanel(): JSX.Element {
                         {timeText(job.createdAt)}
                         {job.completedAt ? ` · done ${timeText(job.completedAt)}` : ""}
                       </span>
-                      {job.error ? <span className="text-red-600">{job.error}</span> : null}
+                      {job.error ? <span className="text-error">{job.error}</span> : null}
                       {job.status === "failed" ? (
                         <button
                           type="button"

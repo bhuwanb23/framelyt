@@ -48,3 +48,24 @@ you land on.
   active experiments) fed by existing APIs — no new backend needed.
 - Keep section landmarks; upgrade forms to floating-label inputs with
   inline validation but preserve test-driving labels.
+
+## As built — IDE wave (2026-12-30)
+
+`product_overview.html` convergence inside the existing Overview tab
+(`WorkspaceShell`, IDE context only where noted):
+
+- **Health strip header (IDE context):** "{project} — Project Overview"
+  with the real project status badge; hidden on the workspace-home route
+  where the header strip already carries context.
+- **KPI sublabels:** Brain Entities ("Brain records"), Artifacts ("In
+  this project"), Approvals ("Awaiting review" / "Inbox ready") — real
+  counts only; the prototype's Open Decisions / Active Experiments
+  metrics were dropped (no backing data).
+- **Approvals:** already fully wired (Approve / Apply / Reject /
+  Request revision / Cancel / Submit via `useApprovals.act`); kept.
+- **Recent Activity (new):** real project events via
+  `listProjectEvents` (same feed as the bottom panel), dashed empty
+  state "No activity events yet for this project."
+- All form ids/labels/button texts preserved (brain/artifact forms,
+  knowledge search, context/agent prompts, approval note/Refresh).
+- Verified by `tests/e2e/ide-shell-redesign.spec.ts`.

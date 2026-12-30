@@ -200,7 +200,7 @@ export function IdeShell({ children }: { children: ReactNode }): JSX.Element {
         <TopBar />
       </ShellErrorBoundary>
 
-      <div className="min-h-0 flex flex-1">
+      <div className="min-h-0 flex flex-1 bg-surface-container-low">
         {sidebarOpen ? (
           <>
             <div

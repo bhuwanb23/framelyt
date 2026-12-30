@@ -2,7 +2,9 @@
 
 import { useEffect, useState, type JSX } from "react";
 import { useParams } from "next/navigation";
+import { Lock, SearchX } from "lucide-react";
 import type { ProjectDto, WorkspaceDto } from "@onesource/shared";
+import { buttonClassName } from "@/components/ui/button";
 import { WorkspaceShell } from "@/components/ide/workspace-shell";
 import { IdeShell } from "@/components/ide/shell/ide-shell";
 import { IdeProvider } from "@/features/ide/state/ide-context";
@@ -89,28 +91,41 @@ export default function ProjectIdePage(): JSX.Element {
   }
   if (gate.kind === "signin") {
     return (
-      <div className="p-6">
-        <h1 className="text-xl font-semibold">Sign in required</h1>
-        <p className="mt-2 text-sm">Please sign in to open this project.</p>
-        <a className="mt-3 inline-block text-sm font-medium underline" href="/login">
-          Go to sign in
-        </a>
+      <div className="flex min-h-dvh items-center justify-center p-6">
+        <section className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-8 text-center shadow-sm">
+          <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-secondary-container text-on-secondary-container">
+            <Lock size={22} aria-hidden="true" />
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-headline text-headline-md text-on-surface">Sign in required</h1>
+            <p className="font-body text-body-md text-on-surface-variant">
+              Please sign in to open this project.
+            </p>
+          </div>
+          <a href="/login" className={buttonClassName("primary", "default")}>
+            Go to sign in
+          </a>
+        </section>
       </div>
     );
   }
   if (gate.kind === "notfound") {
     return (
-      <div className="p-6">
-        <h1 className="text-xl font-semibold">Project not found</h1>
-        <p className="mt-2 text-sm">
-          This project does not exist here, or you do not have access to it.
-        </p>
-        <a
-          className="mt-3 inline-block text-sm font-medium underline"
-          href={`/workspace/${workspaceId}`}
-        >
-          Back to workspace
-        </a>
+      <div className="flex min-h-dvh items-center justify-center p-6">
+        <section className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-8 text-center shadow-sm">
+          <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-secondary-container text-on-secondary-container">
+            <SearchX size={22} aria-hidden="true" />
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-headline text-headline-md text-on-surface">Project not found</h1>
+            <p className="font-body text-body-md text-on-surface-variant">
+              This project does not exist here, or you do not have access to it.
+            </p>
+          </div>
+          <a href={`/workspace/${workspaceId}`} className={buttonClassName("primary", "default")}>
+            Back to workspace
+          </a>
+        </section>
       </div>
     );
   }
@@ -129,18 +144,22 @@ export default function ProjectIdePage(): JSX.Element {
 
 function GateErrorMessage({ message }: { message: string }): JSX.Element {
   return (
-    <div className="p-6">
-      <h1 className="text-xl font-semibold">Could not open project</h1>
-      <p role="alert" className="mt-2 text-sm text-red-600">
-        {message}
-      </p>
-      <button
-        type="button"
-        className="mt-3 rounded border px-3 py-1 text-sm"
-        onClick={() => window.location.reload()}
-      >
-        Try again
-      </button>
+    <div className="flex min-h-dvh items-center justify-center p-6">
+      <section className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-8 text-center shadow-sm">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="font-headline text-headline-md text-on-surface">Could not open project</h1>
+          <p role="alert" className="font-body text-body-md text-error">
+            {message}
+          </p>
+        </div>
+        <button
+          type="button"
+          className={buttonClassName("primary", "default")}
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </button>
+      </section>
     </div>
   );
 }

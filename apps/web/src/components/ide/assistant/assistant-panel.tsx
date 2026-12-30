@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type JSX } from "react";
+import { Sparkles } from "lucide-react";
 import type { ConversationMemoryDto, ModelsResponse } from "@onesource/shared";
 import { modelCanServeMode, requiredCapabilityForMode } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
@@ -279,12 +280,19 @@ export function AssistantPanel(): JSX.Element {
     <aside
       ref={panelRef}
       aria-label="AI assistant panel"
-      className="flex h-full flex-col border-l"
-      style={{ borderColor: "var(--border)" }}
+      className="flex h-full flex-col border-l border-outline-variant bg-surface-container-lowest"
     >
+      <div className="flex items-center gap-2 border-b border-outline-variant px-3 pt-3">
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-on-primary"
+        >
+          <Sparkles size={15} />
+        </span>
+        <span className="font-headline text-title-md text-on-surface">AI Dock</span>
+      </div>
       <div
-        className="flex items-center gap-1 border-b p-2"
-        style={{ borderColor: "var(--border)" }}
+        className="flex items-center gap-1 border-b border-outline-variant bg-surface-container-low px-2 py-2"
         role="group"
         aria-label="Chat mode"
       >
@@ -295,10 +303,10 @@ export function AssistantPanel(): JSX.Element {
             onClick={() => ide.setChatMode(mode)}
             aria-pressed={ide.session.chatMode === mode}
             className={cn(
-              "rounded px-3 py-1 text-sm",
+              "rounded-full px-3 py-1 text-label-md",
               ide.session.chatMode === mode
-                ? "bg-neutral-900 font-medium text-white dark:bg-neutral-100 dark:text-neutral-900"
-                : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                ? "bg-primary font-medium text-on-primary"
+                : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface",
             )}
           >
             {mode}
@@ -308,7 +316,7 @@ export function AssistantPanel(): JSX.Element {
           value={selectedModel}
           onChange={(event) => setSelectedModel(event.target.value)}
           aria-label="Model selector"
-          className="ml-auto min-w-0 rounded border px-2 py-1 text-xs"
+          className="ml-auto min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1 text-label-md text-on-surface"
           title="Configured models only. Ask needs text, Plan needs structured output, Agent needs tool-calling."
         >
           {modelOptions.length === 0 ? (

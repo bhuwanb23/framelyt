@@ -127,3 +127,14 @@ Implemented from the `prototype_ui/html` Stitch design system:
   `projectId`) — never a self-loop fallback. Mobile chip nav row under
   the top bar mirrors the same items. Sign-out lives in the rail
   profile card, not the top bar.
+
+## IDE wave additions (2026-12-30)
+
+- **Command-centre chrome model:** breadcrumb top bar with icon actions
+  (aria-labels are the contract; icons are decorative), icon sidebar nav
+  with `aria-current` pills, kind-icon tab strip, dark primary status
+  bar with health dot, AI dock with mode pills, pill-tab bottom panel.
+  Section-panel interiors intentionally untouched — they inherit tokens.
+- **Gate visual language reuse:** IDE route gates/cards match
+  `WorkspaceGate` (icon tile + primary button) while keeping their own
+  copy ("Project not found", "Back to workspace" → workspace home).

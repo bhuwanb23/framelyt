@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type JSX } from "react";
+import { Box, Columns2, FileText, FlaskConical, LayoutGrid, Pin, X } from "lucide-react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { cn } from "@/lib/utils";
 
@@ -51,16 +52,26 @@ export function TabBar(): JSX.Element {
     });
   };
 
+  const tabIcon = (kind: string) =>
+    kind === "artifact"
+      ? FileText
+      : kind === "entity"
+        ? Box
+        : kind === "research"
+          ? FlaskConical
+          : LayoutGrid;
+
   return (
     <div
       aria-label="Open tabs. Drag a tab to reorder."
-      className="flex items-center gap-1 overflow-x-auto border-b px-2 py-1"
-      style={{ borderColor: "var(--border)" }}
+      className="flex items-center gap-1 overflow-x-auto border-b border-outline-variant bg-surface-container-low px-2 py-1.5"
     >
       <div role="tablist" aria-label="Open tabs" className="flex items-center gap-1">
         {ide.tabs.map((tab, index) => {
           const dirty = ide.dirtyTabIds.includes(tab.id);
           const pinned = ide.pinnedTabIds.includes(tab.id);
+          const TabIcon = tabIcon(tab.kind);
+          const isActive = activeId === tab.id;
           return (
             <button
               key={tab.id}
@@ -86,16 +97,23 @@ export function TabBar(): JSX.Element {
               onClick={() => ide.setActiveTabId(tab.id)}
               onKeyDown={(event) => onTabKeyDown(event, index)}
               className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-sm",
-                activeId === tab.id
-                  ? "bg-neutral-200 font-medium dark:bg-neutral-800"
-                  : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-label-md",
+                isActive
+                  ? "bg-surface-container-lowest font-medium text-on-surface shadow-sm ring-1 ring-outline-variant"
+                  : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface",
               )}
             >
               {dirty ? (
-                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-warning" />
               ) : null}
-              <span aria-hidden="true">{pinned ? "📌 " : ""}</span>
+              <TabIcon
+                size={14}
+                aria-hidden="true"
+                className={cn("shrink-0", isActive ? "text-primary" : "text-outline")}
+              />
+              {pinned ? (
+                <Pin size={12} aria-hidden="true" className="shrink-0 text-on-surface-variant" />
+              ) : null}
               <span className={cn("truncate", pinned && "max-w-20")}>{tab.title}</span>
             </button>
           );
@@ -112,9 +130,9 @@ export function TabBar(): JSX.Element {
               aria-label={`Unpin ${tab.title}`}
               title="Unpin"
               onClick={() => ide.toggleTabPinned(tab.id)}
-              className="shrink-0 rounded px-1 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
             >
-              ×
+              <X size={13} aria-hidden="true" />
             </button>
           ) : (
             <button
@@ -122,9 +140,9 @@ export function TabBar(): JSX.Element {
               type="button"
               aria-label={`Close ${tab.title}`}
               onClick={() => ide.closeTab(tab.id)}
-              className="shrink-0 rounded px-1 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="shrink-0 rounded-md p-1 text-on-surface-variant hover:bg-error-container hover:text-on-error-container"
             >
-              ×
+              <X size={13} aria-hidden="true" />
             </button>
           );
         })}
@@ -134,9 +152,10 @@ export function TabBar(): JSX.Element {
         type="button"
         onClick={ide.toggleSplit}
         aria-pressed={ide.session.splitOpen}
-        className="ml-auto shrink-0 rounded border px-2 py-1 text-xs"
+        className="ml-auto flex shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-label-md text-on-surface-variant hover:text-on-surface"
         title="Show the previous artifact tab in a second pane"
       >
+        <Columns2 size={14} aria-hidden="true" />
         {ide.session.splitOpen ? "Close split" : "Split editor"}
       </button>
 
@@ -145,8 +164,8 @@ export function TabBar(): JSX.Element {
           role="menu"
           aria-label="Tab actions"
           data-tab-menu
-          className="fixed z-40 w-48 rounded border bg-[var(--background)] p-1 shadow-lg"
-          style={{ left: menu.x, top: menu.y, borderColor: "var(--border)" }}
+          className="fixed z-40 w-48 rounded-xl border border-outline-variant bg-surface-container-lowest p-1 shadow-lg"
+          style={{ left: menu.x, top: menu.y }}
         >
           <button
             type="button"

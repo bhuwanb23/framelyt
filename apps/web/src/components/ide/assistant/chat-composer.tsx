@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { Send } from "lucide-react";
 import type { ArtifactSummaryDto, ProductEntityDto } from "@onesource/shared";
 import { Button } from "@/components/ui/button";
 import type { AssistantReference } from "@/features/ide/hooks/use-ide-assistant";
@@ -372,8 +373,7 @@ export function ChatComposer({
           <button
             key={chip}
             type="button"
-            className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-            style={{ borderColor: "var(--border)" }}
+            className="rounded-full border border-outline-variant bg-surface-container-low px-2.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
             onClick={() => applyQuickChip(chip)}
           >
             {chip}
@@ -396,8 +396,7 @@ export function ChatComposer({
               <button
                 key={action}
                 type="button"
-                className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                style={{ borderColor: "var(--border)" }}
+                className="rounded-full border border-outline-variant bg-surface-container-low px-2.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                 aria-label={`${action} selection`}
                 onClick={() => startSelectionAction(action)}
               >
@@ -406,8 +405,7 @@ export function ChatComposer({
             ))}
             <button
               type="button"
-              className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-full border border-outline-variant bg-surface-container-low px-2.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
               aria-label="Convert selection to requirement"
               disabled={!projectId || conversionBusy}
               onClick={() => void convertSelection("requirement")}
@@ -416,8 +414,7 @@ export function ChatComposer({
             </button>
             <button
               type="button"
-              className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-full border border-outline-variant bg-surface-container-low px-2.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
               aria-label="Create task candidates from selection"
               disabled={!projectId || conversionBusy}
               onClick={() => void convertSelection("tasks")}
@@ -439,8 +436,7 @@ export function ChatComposer({
             id={`chat-menu-${menuLabel.replace(/\s+/g, "-").toLowerCase()}`}
             role="listbox"
             aria-label={menuLabel}
-            className="absolute bottom-full left-0 z-10 mb-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow dark:bg-neutral-900"
-            style={{ borderColor: "var(--border)" }}
+            className="absolute bottom-full left-0 z-10 mb-1 max-h-48 w-full overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest shadow-lg"
           >
             {menuOptions.map((option, index) => {
               const label =
@@ -452,7 +448,7 @@ export function ChatComposer({
                   id={`chat-menu-${menuLabel.replace(/\s+/g, "-").toLowerCase()}-${index}`}
                   role="option"
                   aria-selected={index === activeIndex}
-                  className={`cursor-pointer px-2 py-1.5 text-xs ${index === activeIndex ? "bg-neutral-100 dark:bg-neutral-800" : ""}`}
+                  className={`cursor-pointer px-2 py-1.5 text-xs ${index === activeIndex ? "bg-surface-container-high" : ""}`}
                   onMouseDown={(event) => {
                     event.preventDefault();
                     if (menu === "at") chooseAt(option as AtOption);
@@ -478,8 +474,7 @@ export function ChatComposer({
           aria-activedescendant={activeId}
           placeholder={`Message in ${mode} mode…  (@ for context, / for commands)`}
           disabled={running}
-          className="w-full resize-y rounded border px-2 py-1.5 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="w-full resize-y rounded-xl border border-outline-variant bg-surface-container-low px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-outline focus:outline-none"
           onChange={(event) =>
             onChange(event.target.value, event.target.selectionStart ?? event.target.value.length)
           }
@@ -495,6 +490,7 @@ export function ChatComposer({
           <Button onClick={onStop}>Stop</Button>
         ) : (
           <Button onClick={onSend} disabled={running || !draft.trim()}>
+            <Send size={14} aria-hidden="true" />
             Send
           </Button>
         )}

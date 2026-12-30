@@ -297,8 +297,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="w-[36rem] max-w-[92vw] rounded border bg-[var(--background)] shadow-xl"
-        style={{ borderColor: "var(--border)" }}
+        className="w-[36rem] max-w-[92vw] overflow-hidden rounded-2xl border border-outline-variant bg-surface-container-lowest shadow-xl"
       >
         <label className="sr-only" htmlFor="command-palette-input">
           Search commands
@@ -313,8 +312,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           autoComplete="off"
           aria-controls="command-palette-list"
           aria-activedescendant={visible[activeIndex] ? `command-option-${activeIndex}` : undefined}
-          className="w-full rounded-t border-b px-4 py-3 text-base"
-          style={{ borderColor: "var(--border)" }}
+          className="w-full border-b border-outline-variant bg-surface-container-lowest px-4 py-3 text-base text-on-surface placeholder:text-on-surface-variant focus:outline-none"
         />
         <div
           ref={listRef}
@@ -351,10 +349,10 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => void runCommand(command)}
                     className={cn(
-                      "flex w-full cursor-pointer items-center justify-between rounded px-3 py-2 text-left text-sm",
+                      "flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-sm",
                       index === activeIndex
-                        ? "bg-neutral-200 dark:bg-neutral-800"
-                        : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                        ? "bg-secondary-container font-medium text-on-secondary-container"
+                        : "text-on-surface hover:bg-surface-container-low",
                     )}
                   >
                     <span>{command.label}</span>

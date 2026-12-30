@@ -64,3 +64,37 @@ Esc close dialog · Alt+C comment composer · Alt+R review inbox.
   on them. Keep gated-route states verbatim.
 - Mobile: sidebar collapses below the explorer; ensure TopBar wraps
   without horizontal scroll (breadcrumb already hides on small screens).
+
+## As built — IDE wave (2026-12-30)
+
+Prototype convergence (`ide_shell.html` + `ide_shell_command_centre.html`),
+chrome only — layout state, shortcuts, resize handles and error boundaries
+unchanged; every aria-label/text contract preserved:
+
+- **TopBar:** brand tile, token-styled workspace/project selects, icon
+  actions (Search, Commands, Notifications with real pending-approval
+  badge, AI toggle, Fullscreen, Reset layout), initials avatar on the
+  profile menu button.
+- **LeftSidebar:** lucide icon per section (Overview compass, Research
+  flask, Ideation lightbulb, Canvas pen-tool, Documents file-text,
+  Strategy target, Requirements list-checks, Roadmaps map, Tasks kanban,
+  Decisions scale, Presentations presentation, Analytics chart, Graph
+  network); active item is a secondary-container pill with `aria-current`.
+- **TabBar:** kind icons (section/artifact/entity/research), pin icon
+  replaces the 📌 glyph, Lucide X close buttons, split-editor icon;
+  dirty dot, drag reorder, context menu unchanged.
+- **AI dock:** "AI Dock" header with Sparkles tile; Ask/Plan/Agent mode
+  pills; composer chips/textarea/menu/send restyled to tokens (real
+  @-reference and /-command behavior unchanged; no voice/attach decor).
+- **BottomPanel:** pill tabs (Agent logs / Background jobs / Activity
+  history / Diagnostics), token cards; still toggle-open, polled feed.
+- **StatusBar:** dark primary footer with live health dot (ok/warning/
+  error from the existing diagnostics poll), project, pending approvals,
+  agent state, jobs — same texts/aria-labels.
+- **CommandPalette:** rounded-2xl token panel, secondary-container
+  active row; keyboard behavior unchanged.
+- IDE route gate blocks restyled to the shared gate card language
+  (texts/links unchanged: "Sign in required"/"Go to sign in",
+  "Project not found"/"Back to workspace").
+- Verified by `tests/e2e/ide-shell-redesign.spec.ts` + regressions;
+  screenshots `brag-output/work/ide-*.png`.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type JSX, type ReactNode } from "react";
+import { Maximize2, Minimize2 } from "lucide-react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { useDialogFocus } from "@/features/ide/hooks/use-dialog-focus";
 import { useArtifacts } from "@/features/ide/hooks/use-ide-artifacts";
@@ -162,8 +163,13 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           onClick={ide.toggleFullscreen}
           aria-pressed={ide.session.fullscreenOpen}
           title="Toggle fullscreen editor"
-          className="shrink-0 self-center rounded border px-2 py-1 text-xs"
+          className="mr-2 flex shrink-0 items-center gap-1.5 self-center rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-label-md text-on-surface-variant hover:text-on-surface"
         >
+          {ide.session.fullscreenOpen ? (
+            <Minimize2 size={14} aria-hidden="true" />
+          ) : (
+            <Maximize2 size={14} aria-hidden="true" />
+          )}
           {ide.session.fullscreenOpen ? "Exit fullscreen" : "Fullscreen"}
         </button>
       </div>

@@ -69,37 +69,55 @@ export function StatusBar(): JSX.Element {
   const projectName =
     projects.find((project) => project.id === ide.projectId)?.name ?? "No project";
 
+  const dotClass =
+    apiStatus === "ok"
+      ? "bg-success"
+      : apiStatus === "unreachable"
+        ? "bg-error-container"
+        : "bg-warning";
+
   return (
     <footer
-      className="flex flex-wrap items-center gap-3 border-t px-3 py-1 text-xs"
-      style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+      className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-primary px-3 py-1.5 text-label-sm text-on-primary"
       aria-label="Status bar"
     >
       <button
         type="button"
-        className="underline"
+        className="flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-white/10"
         onClick={() => ide.openBottomPanel("diagnostics")}
         aria-label={`API: ${apiStatus}${queueText ? `, ${queueText}` : ""}. Open diagnostics`}
       >
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dotClass}`} />
         API: {apiStatus}
         {queueText ? ` · ${queueText}` : ""}
       </button>
+      <span aria-hidden="true" className="text-on-primary opacity-50">
+        |
+      </span>
       <span>{projectName}</span>
-      <button type="button" className="underline" onClick={() => ide.openBottomPanel("activity")}>
+      <button
+        type="button"
+        className="rounded px-1 py-0.5 hover:bg-white/10"
+        onClick={() => ide.openBottomPanel("activity")}
+      >
         Pending approvals: {pending}
       </button>
-      <button type="button" className="underline" onClick={() => ide.openBottomPanel("logs")}>
+      <button
+        type="button"
+        className="rounded px-1 py-0.5 hover:bg-white/10"
+        onClick={() => ide.openBottomPanel("logs")}
+      >
         Agent: {runningCount > 0 ? `${runningCount} running` : latestRun}
       </button>
       <button
         type="button"
-        className="underline"
+        className="rounded px-1 py-0.5 hover:bg-white/10"
         onClick={() => ide.openBottomPanel("jobs")}
         aria-label={`Jobs: ${jobCount}. Open background jobs`}
       >
         Jobs: {jobCount}
       </button>
-      <span className="ml-auto">Framelyt shell · 3.1.10</span>
+      <span className="ml-auto text-on-primary opacity-80">Framelyt shell · 3.1.10</span>
     </footer>
   );
 }

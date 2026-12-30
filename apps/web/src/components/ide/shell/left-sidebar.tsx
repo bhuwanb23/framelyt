@@ -1,6 +1,22 @@
 "use client";
 
 import type { JSX } from "react";
+import {
+  BarChart3,
+  Compass,
+  FileText,
+  FlaskConical,
+  KanbanSquare,
+  Lightbulb,
+  Map,
+  Network,
+  PenTool,
+  Presentation,
+  Scale,
+  Target,
+  ListChecks,
+  type LucideIcon,
+} from "lucide-react";
 import { useIde } from "@/features/ide/state/ide-context";
 import { ProjectExplorer } from "@/components/ide/explorer";
 import { TeamPanel } from "@/components/ide/collaboration/team-panel";
@@ -23,6 +39,23 @@ const SECTIONS = [
   "Graph",
 ] as const;
 
+/** Command-centre prototype: one lucide icon per feature section. */
+const SECTION_ICONS: Record<(typeof SECTIONS)[number], LucideIcon> = {
+  Overview: Compass,
+  Research: FlaskConical,
+  Ideation: Lightbulb,
+  Canvas: PenTool,
+  Documents: FileText,
+  Strategy: Target,
+  Requirements: ListChecks,
+  Roadmaps: Map,
+  Tasks: KanbanSquare,
+  Decisions: Scale,
+  Presentations: Presentation,
+  Analytics: BarChart3,
+  Graph: Network,
+};
+
 /**
  * 3.1.2 + 3.1.3: left sidebar frame.
  * Feature navigation opens center tabs for real. The explorer below shows
@@ -33,14 +66,19 @@ export function LeftSidebar(): JSX.Element {
   const activeId = ide.session.activeTabId;
 
   return (
-    <aside aria-label="Project sidebar" className="flex h-full flex-col gap-4 overflow-y-auto p-3">
+    <aside
+      aria-label="Project sidebar"
+      className="flex h-full flex-col gap-4 overflow-y-auto bg-surface-container-lowest p-3"
+    >
       <div>
-        <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+        <p className="px-2 text-label-sm font-semibold tracking-wide text-on-surface-variant">
           FEATURES
         </p>
-        <nav aria-label="Feature navigation" className="mt-1 flex flex-wrap gap-1 sm:block">
+        <nav aria-label="Feature navigation" className="mt-1.5 flex flex-wrap gap-1 sm:block">
           {SECTIONS.map((section) => {
             const tabId = `section:${section}`;
+            const Icon = SECTION_ICONS[section];
+            const isActive = activeId === tabId;
             return (
               <button
                 key={section}
@@ -57,14 +95,15 @@ export function LeftSidebar(): JSX.Element {
                     window.dispatchEvent(new CustomEvent("framelyt:reveal-canvas-section"));
                   }
                 }}
-                aria-current={activeId === tabId ? "page" : undefined}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "rounded px-2 py-1 text-left text-sm sm:block sm:w-full",
-                  activeId === tabId
-                    ? "bg-neutral-200 font-medium dark:bg-neutral-800"
-                    : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                  "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-label-md sm:w-full",
+                  isActive
+                    ? "bg-secondary-container font-medium text-on-secondary-container"
+                    : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface",
                 )}
               >
+                <Icon size={16} aria-hidden="true" className="shrink-0" />
                 {section}
               </button>
             );
