@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState, type JSX } from "react";
 import Link from "next/link";
 import type { WorkspaceDto } from "@onesource/shared";
-import { Archive, FolderOpen, Search } from "lucide-react";
+import { FolderOpen, Layers, Pencil, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { AppFrame } from "@/components/workspace/app-frame";
-import { apiFetch } from "@/lib/api-client";
+import { WorkspaceGate } from "@/components/workspace/workspace-gate";
+import { apiFetch, ApiError } from "@/lib/api-client";
 
 /**
  * Phase 2.1.5: real workspace list. Create, rename, archive here.
@@ -23,14 +24,21 @@ export default function WorkspacePage(): JSX.Element {
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [unauthorized, setUnauthorized] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
       const rows = await apiFetch<WorkspaceDto[]>("/workspaces");
       setWorkspaces(rows);
       setError("");
+      setUnauthorized(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load workspaces");
+      if (err instanceof ApiError && err.status === 401) {
+        setUnauthorized(true);
+      } else {
+        setError(err instanceof Error ? err.message : "Could not load workspaces");
+      }
     } finally {
       setLoading(false);
     }
@@ -86,7 +94,6 @@ export default function WorkspacePage(): JSX.Element {
   };
 
   const activeCount = workspaces.filter((w) => !w.archivedAt).length;
-  const archivedCount = workspaces.length - activeCount;
   const visible = workspaces.filter((w) =>
     w.name.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -96,36 +103,24 @@ export default function WorkspacePage(): JSX.Element {
     "bg-surface-container text-on-surface-variant",
   ];
 
+  if (unauthorized) {
+    return (
+      <AppFrame onNewWorkspaceAction={focusCreate}>
+        <div className="flex justify-center py-16">
+          <WorkspaceGate variant="signin" />
+        </div>
+      </AppFrame>
+    );
+  }
+
   return (
     <AppFrame onNewWorkspaceAction={focusCreate}>
       <section className="flex flex-col gap-6 rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm md:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="font-headline text-headline-lg text-on-surface">Workspace List</h1>
-            <p className="font-body text-body-md text-on-surface-variant">
-              Select an engineering environment to launch the Framelyt IDE shell.
-            </p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="workspace-search-input" className="sr-only">
-              Filter workspaces
-            </label>
-            <span className="relative flex items-center">
-              <Search
-                size={16}
-                className="pointer-events-none absolute left-3 text-on-surface-variant"
-                aria-hidden="true"
-              />
-              <Input
-                id="workspace-search-input"
-                type="search"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-                placeholder="Filter workspaces…"
-                className="w-56 pl-9"
-              />
-            </span>
-          </div>
+        <div className="flex flex-col gap-1">
+          <h1 className="font-headline text-headline-lg text-on-surface">Workspace List</h1>
+          <p className="font-body text-body-md text-on-surface-variant">
+            Select an engineering environment to launch the Framelyt IDE shell.
+          </p>
         </div>
 
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2" aria-label="Workspace summary">
@@ -145,55 +140,83 @@ export default function WorkspacePage(): JSX.Element {
           <article className="flex items-center justify-between rounded-lg border border-outline-variant bg-surface-container-low p-6">
             <div className="flex flex-col gap-1">
               <span className="font-label text-label-sm uppercase text-on-surface-variant">
-                Archived Workspaces
+                Total Workspaces
               </span>
               <span className="font-headline text-display-md tabular-nums text-on-surface">
-                {archivedCount}
+                {workspaces.length}
               </span>
             </div>
             <span className="flex h-11 w-11 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface">
-              <Archive size={22} aria-hidden="true" />
+              <Layers size={22} aria-hidden="true" />
             </span>
           </article>
         </section>
 
         <form
-          className="flex flex-col gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low p-3"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-3"
           onSubmit={(event) => {
             event.preventDefault();
             void createWorkspace();
           }}
         >
-          <label htmlFor="new-workspace" className="font-label text-label-sm text-on-surface">
+          <label
+            htmlFor="new-workspace"
+            className="shrink-0 font-label text-label-md text-on-surface"
+          >
             New workspace name
           </label>
-          <div className="flex items-center gap-1.5">
+          <span className="min-w-48 flex-1">
             <Input
               id="new-workspace"
               value={newName}
               onChange={(event) => setNewName(event.target.value)}
               placeholder="New workspace name"
             />
-            <Button type="submit" size="sm" className="shrink-0 self-stretch">
-              Create workspace
-            </Button>
-          </div>
+          </span>
+          <Button type="submit" className="shrink-0">
+            Create workspace
+          </Button>
         </form>
 
         {error ? (
-          <p role="alert" className="font-body text-body-sm text-error">
-            {error}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert" className="flex-1 font-body text-body-sm text-error">
+              {error}
+            </p>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
+              Retry
+            </Button>
+          </div>
         ) : null}
 
         <section className="flex flex-col gap-4" aria-label="Team workspaces">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-label text-label-sm uppercase text-on-surface-variant">
               Team Workspaces
             </h2>
-            <span className="font-body text-body-sm tabular-nums text-on-surface-variant">
-              {visible.length} environments
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="relative flex items-center">
+                <label htmlFor="workspace-search-input" className="sr-only">
+                  Filter workspaces
+                </label>
+                <Search
+                  size={16}
+                  className="pointer-events-none absolute left-3 text-on-surface-variant"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="workspace-search-input"
+                  type="search"
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                  placeholder="Filter workspaces…"
+                  className="w-52 pl-9"
+                />
+              </span>
+              <span className="whitespace-nowrap font-body text-body-sm tabular-nums text-on-surface-variant">
+                {visible.length} environments
+              </span>
+            </div>
           </div>
 
           {loading ? (
@@ -251,34 +274,89 @@ export default function WorkspacePage(): JSX.Element {
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant pt-3">
-                    <label className="sr-only" htmlFor={`rename-${workspace.id}`}>
-                      Rename {workspace.name}
-                    </label>
-                    <Input
-                      id={`rename-${workspace.id}`}
-                      value={renameDraft[workspace.id] ?? ""}
-                      onChange={(event) =>
-                        setRenameDraft((prev) => ({ ...prev, [workspace.id]: event.target.value }))
-                      }
-                      placeholder="New name"
-                      className="w-44 py-1.5 text-body-sm"
-                    />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => void renameWorkspace(workspace)}
-                    >
-                      Rename
-                    </Button>
-                    {!workspace.archivedAt ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void archiveWorkspace(workspace)}
-                      >
-                        Archive
-                      </Button>
-                    ) : null}
+                    {editingId === workspace.id ? (
+                      <>
+                        <label className="sr-only" htmlFor={`rename-${workspace.id}`}>
+                          Rename {workspace.name}
+                        </label>
+                        <Input
+                          id={`rename-${workspace.id}`}
+                          autoFocus
+                          value={renameDraft[workspace.id] ?? ""}
+                          onChange={(event) =>
+                            setRenameDraft((prev) => ({
+                              ...prev,
+                              [workspace.id]: event.target.value,
+                            }))
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              void renameWorkspace(workspace);
+                              setEditingId(null);
+                            } else if (event.key === "Escape") {
+                              setRenameDraft((prev) => ({
+                                ...prev,
+                                [workspace.id]: workspace.name,
+                              }));
+                              setEditingId(null);
+                            }
+                          }}
+                          placeholder="New name"
+                          className="w-44 py-1.5 text-body-sm"
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            void renameWorkspace(workspace);
+                            setEditingId(null);
+                          }}
+                        >
+                          Rename
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setRenameDraft((prev) => ({
+                              ...prev,
+                              [workspace.id]: workspace.name,
+                            }));
+                            setEditingId(null);
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Rename ${workspace.name}`}
+                          onClick={() => {
+                            setRenameDraft((prev) => ({
+                              ...prev,
+                              [workspace.id]: workspace.name,
+                            }));
+                            setEditingId(workspace.id);
+                          }}
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          Rename
+                        </Button>
+                        {!workspace.archivedAt ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void archiveWorkspace(workspace)}
+                          >
+                            Archive
+                          </Button>
+                        ) : null}
+                      </>
+                    )}
                   </div>
                 </li>
               ))}

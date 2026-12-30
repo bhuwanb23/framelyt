@@ -75,3 +75,18 @@ Production landing now follows the prototype layout with real data:
   tiles — every tile a real destination, no dead `#` links.
 - Verified by `tests/e2e/landing-login-redesign.spec.ts` + smoke; the
   smoke landing-heading expectation updated to the new H1.
+
+## Fix pass (2026-12-30)
+
+- **One health fetch:** `ApiHealthProvider` (`components/site/health-context.tsx`)
+  in the root layout; header pill, telemetry card and hero button share a
+  single `useApiHealth()` instance (Wave 1 fired three).
+- **CTA hierarchy:** primary "Open Workspace" → `/workspace`; "Check API
+  health" demoted to a secondary button with live status dot. The
+  misleading "Launch IDE Shell" label (it linked to the list) is gone.
+- **Copy:** hero subcopy no longer claims BullMQ telemetry; describes the
+  actual lifecycle (research → requirements → decisions → analytics).
+- **Features grid** replaces the filler Product/System directory: six
+  studio cards (Research, Canvas, Documents, Requirements, Roadmaps,
+  Decisions) linking `/workspace`. `#status` anchor preserved.
+- Verified by `tests/e2e/redesign-fixes.spec.ts`.

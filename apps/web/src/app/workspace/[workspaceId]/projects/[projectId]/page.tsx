@@ -121,7 +121,7 @@ export default function ProjectIdePage(): JSX.Element {
   return (
     <IdeProvider workspaceId={workspaceId} projectId={projectId}>
       <IdeShell>
-        <WorkspaceShell workspaceId={workspaceId} projectId={projectId} />
+        <WorkspaceShell workspaceId={workspaceId} projectId={projectId} showHeaderStrip={false} />
       </IdeShell>
     </IdeProvider>
   );

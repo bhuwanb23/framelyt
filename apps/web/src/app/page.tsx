@@ -1,66 +1,90 @@
 import type { JSX } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import {
+  ArrowUpRight,
+  FileText,
+  FlaskConical,
+  ListChecks,
+  Map,
+  PenTool,
+  Scale,
+} from "lucide-react";
 import { LandingHero } from "@/components/landing/landing-hero";
-import { StatusBadge } from "@/components/site/status-badge";
 
-/** Wave 1 redesign landing: prototype hero + directory, all links real routes. */
+const FEATURES: Array<{
+  title: string;
+  description: string;
+  Icon: typeof FlaskConical;
+}> = [
+  {
+    title: "Research",
+    description: "Capture sources and synthesize findings into product insight.",
+    Icon: FlaskConical,
+  },
+  {
+    title: "Canvas",
+    description: "Sketch flows and concepts on an infinite visual board.",
+    Icon: PenTool,
+  },
+  {
+    title: "Documents",
+    description: "Write specs with AI assistance, gated by approval workflows.",
+    Icon: FileText,
+  },
+  {
+    title: "Requirements",
+    description: "Structure, trace and govern what your product must do.",
+    Icon: ListChecks,
+  },
+  {
+    title: "Roadmaps",
+    description: "Plan horizons with scenarios, dependencies and risk.",
+    Icon: Map,
+  },
+  {
+    title: "Decisions",
+    description: "Record trade-offs and measure their outcomes over time.",
+    Icon: Scale,
+  },
+];
+
+/** Wave 1 redesign landing; fix pass: honest CTA hierarchy + studio grid. */
 export default function HomePage(): JSX.Element {
   return (
     <div className="flex flex-col gap-6">
       <LandingHero />
 
-      <section className="grid grid-cols-1 gap-8 rounded-xl border border-outline-variant bg-surface-container-lowest p-8 shadow-sm md:grid-cols-2">
-        <div className="flex flex-col gap-4">
-          <span className="font-label text-label-sm uppercase text-on-surface-variant">
-            Product
-          </span>
-          <div className="grid grid-cols-1 gap-2">
-            <DirectoryTile href="/workspace" title="Workspace" />
-            <DirectoryTile href="/settings" title="Settings" />
-            <DirectoryTile href="/login" title="Login" />
-          </div>
+      <section
+        aria-labelledby="studios-heading"
+        className="flex flex-col gap-5 rounded-xl border border-outline-variant bg-surface-container-lowest p-8 shadow-sm"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 id="studios-heading" className="font-headline text-headline-md text-on-surface">
+            Everything between idea and launch
+          </h2>
+          <p className="font-body text-body-md text-on-surface-variant">
+            One IDE-shaped workspace for the whole product lifecycle.
+          </p>
         </div>
-
-        <div className="flex flex-col gap-4">
-          <span className="font-label text-label-sm uppercase text-on-surface-variant">System</span>
-          <div className="grid grid-cols-1 gap-2">
-            <DirectoryTile href="#status" title="API Health">
-              <StatusBadge />
-            </DirectoryTile>
-            <DirectoryTile href="#theme" title="Theme">
-              <span className="font-mono text-mono-sm text-on-surface-variant">
-                System / Light / Dark
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map(({ title, description, Icon }) => (
+            <Link
+              key={title}
+              href="/workspace"
+              className="group flex flex-col gap-3 rounded-lg border border-outline-variant bg-surface-container-low p-5 transition-colors duration-state-change ease-state-change hover:border-outline hover:bg-secondary-container"
+            >
+              <span className="flex items-center justify-between">
+                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-secondary-container text-on-secondary-container transition-colors duration-state-change ease-state-change group-hover:bg-surface-container-lowest">
+                  <Icon size={20} aria-hidden="true" />
+                </span>
+                <ArrowUpRight size={18} className="text-on-surface-variant" aria-hidden="true" />
               </span>
-            </DirectoryTile>
-            <DirectoryTile href="/login" title="Session">
-              <span className="font-mono text-mono-sm text-on-surface-variant">Sign in</span>
-            </DirectoryTile>
-          </div>
+              <span className="font-body text-title-md text-on-surface">{title}</span>
+              <span className="font-body text-body-sm text-on-surface-variant">{description}</span>
+            </Link>
+          ))}
         </div>
       </section>
     </div>
-  );
-}
-
-function DirectoryTile({
-  href,
-  title,
-  children,
-}: {
-  href: string;
-  title: string;
-  children?: React.ReactNode;
-}): JSX.Element {
-  return (
-    <Link
-      href={href}
-      className="flex items-center justify-between gap-3 rounded-lg bg-surface-container-low p-3 transition-colors duration-state-change ease-state-change hover:bg-secondary-container"
-    >
-      <span className="font-body text-title-md text-on-surface">{title}</span>
-      {children ?? (
-        <ArrowUpRight size={18} className="text-on-surface-variant" aria-hidden="true" />
-      )}
-    </Link>
   );
 }

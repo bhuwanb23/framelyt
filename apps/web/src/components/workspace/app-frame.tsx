@@ -7,14 +7,13 @@ import {
   ChevronsUpDown,
   Code,
   Folder,
-  Home,
   LayoutDashboard,
+  LogOut,
   PanelRight,
   Plus,
   Search,
   Settings,
   Sparkles,
-  User,
 } from "lucide-react";
 import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
@@ -22,22 +21,26 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { StatusBadge } from "@/components/site/status-badge";
 
 /**
- * Wave 2 shared shell for the workspace pages (prototype_ui/html
- * workspace_list.html / workspace_home.html "Shared Shell"): left rail
- * (brand switcher, search, primary nav, dark profile card) + top bar
- * (ask/command, live status, New Workspace). Used by /workspace and
- * /workspace/[workspaceId]; the IDE keeps its own shell.
+ * Shared shell for the workspace pages (prototype_ui/html workspace_list /
+ * workspace_home "Shared Shell"): collapsible left rail + top bar.
+ *
+ * Fix pass: the rail nav is CONTEXTUAL — Workspaces always; Workspace Home
+ * only with a workspaceId; Open IDE only with a projectId. No Landing/Login
+ * items and no self-loop fallbacks (the Wave 2 bug: both linked to the
+ * current page). Mobile gets a chip nav row since the rail is md+.
  */
 export function AppFrame({
   children,
   workspaceId,
   projectId,
+  workspaceName,
   onNewWorkspaceAction,
   searchTargetId = "workspace-search-input",
 }: {
   children: ReactNode;
   workspaceId?: string;
   projectId?: string;
+  workspaceName?: string;
   /** Focuses the page's create-workspace field; defaults to linking /workspace. */
   onNewWorkspaceAction?: () => void;
   /** Id of the in-page search input the ⌘K/search controls focus. */
@@ -69,38 +72,51 @@ export function AppFrame({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-    // focusSearch reads a stable prop; re-binding per render is harmless.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchTargetId]);
 
-  const workspaceHomeHref = workspaceId ? `/workspace/${workspaceId}` : "/workspace";
-  const ideHref =
-    workspaceId && projectId
-      ? `/workspace/${workspaceId}/projects/${projectId}`
-      : workspaceHomeHref;
+  const handleSignOut = async (): Promise<void> => {
+    await signOut();
+    window.location.href = "/login";
+  };
+
   const navItems: Array<{
     href: string;
     label: string;
-    Icon: typeof Home;
+    Icon: typeof Folder;
     active: boolean;
   }> = [
-    { href: "/", label: "Landing", Icon: Home, active: pathname === "/" },
-    { href: "/login", label: "Login", Icon: User, active: pathname === "/login" },
     {
       href: "/workspace",
-      label: "Workspace List",
+      label: "Workspaces",
       Icon: Folder,
       active: pathname === "/workspace",
     },
-    {
-      href: workspaceHomeHref,
+  ];
+  if (workspaceId) {
+    navItems.push({
+      href: `/workspace/${workspaceId}`,
       label: "Workspace Home",
       Icon: LayoutDashboard,
-      active: pathname.startsWith("/workspace/") && !pathname.includes("/projects/"),
-    },
-    { href: ideHref, label: "IDE Shell", Icon: Code, active: pathname.includes("/projects/") },
-    { href: "/settings", label: "Settings", Icon: Settings, active: pathname === "/settings" },
-  ];
+      active:
+        pathname === `/workspace/${workspaceId}` ||
+        (pathname.startsWith(`/workspace/${workspaceId}/`) && !pathname.includes("/projects/")),
+    });
+  }
+  if (workspaceId && projectId) {
+    navItems.push({
+      href: `/workspace/${workspaceId}/projects/${projectId}`,
+      label: "Open IDE",
+      Icon: Code,
+      active: pathname.includes("/projects/"),
+    });
+  }
+  navItems.push({
+    href: "/settings",
+    label: "Settings",
+    Icon: Settings,
+    active: pathname === "/settings",
+  });
 
   return (
     <div className="flex items-start gap-4">
@@ -128,25 +144,14 @@ export function AppFrame({
                 <span className="font-headline text-title-md text-on-surface">Framelyt</span>
               ) : null}
             </Link>
-            {!collapsed ? (
-              <button
-                type="button"
-                aria-label="Collapse sidebar"
-                onClick={() => setCollapsed(true)}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-low hover:text-on-surface"
-              >
-                <PanelRight size={18} aria-hidden="true" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                aria-label="Expand sidebar"
-                onClick={() => setCollapsed(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-low hover:text-on-surface"
-              >
-                <PanelRight size={18} aria-hidden="true" />
-              </button>
-            )}
+            <button
+              type="button"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              onClick={() => setCollapsed((v) => !v)}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-surface-container-low hover:text-on-surface"
+            >
+              <PanelRight size={18} aria-hidden="true" />
+            </button>
           </div>
 
           <button
@@ -169,6 +174,17 @@ export function AppFrame({
               </span>
             ) : null}
           </button>
+
+          {workspaceName && !collapsed ? (
+            <div className="flex flex-col gap-0.5 px-3">
+              <span className="font-label text-label-sm uppercase text-on-surface-variant">
+                Current workspace
+              </span>
+              <span className="truncate font-body text-title-md text-on-surface">
+                {workspaceName}
+              </span>
+            </div>
+          ) : null}
 
           <nav aria-label="Workspace navigation" className="flex flex-col gap-1">
             {navItems.map(({ href, label, Icon, active }) => (
@@ -193,16 +209,18 @@ export function AppFrame({
           </nav>
         </div>
 
-        {/* Dark espresso profile card */}
-        <Link
-          href="/settings"
-          aria-label="Account settings"
+        {/* Dark espresso profile card: identity link + sign-out */}
+        <div
           className={cn(
             "flex items-center rounded-lg bg-primary p-3 text-on-primary shadow-sm",
-            collapsed ? "justify-center" : "justify-between gap-2",
+            collapsed ? "justify-center" : "gap-2",
           )}
         >
-          <span className={cn("flex min-w-0 items-center", !collapsed && "gap-2")}>
+          <Link
+            href="/settings"
+            aria-label="Account settings"
+            className={cn("flex min-w-0 items-center", !collapsed && "flex-1 gap-2")}
+          >
             <span
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary-container font-headline text-label-md text-on-primary-container"
               aria-hidden="true"
@@ -217,18 +235,30 @@ export function AppFrame({
                 </span>
               </span>
             ) : null}
-          </span>
+          </Link>
           {!collapsed ? (
-            <ChevronsUpDown
-              size={18}
-              className="shrink-0 text-on-primary-container"
-              aria-hidden="true"
-            />
+            <>
+              <ChevronsUpDown
+                size={16}
+                className="shrink-0 text-on-primary-container"
+                aria-hidden="true"
+              />
+              {user ? (
+                <button
+                  type="button"
+                  aria-label="Sign out"
+                  onClick={() => void handleSignOut()}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-on-primary-container transition-colors duration-state-change ease-state-change hover:bg-primary-container hover:text-on-primary"
+                >
+                  <LogOut size={16} aria-hidden="true" />
+                </button>
+              ) : null}
+            </>
           ) : null}
-        </Link>
+        </div>
       </aside>
 
-      {/* Main column: top bar + page content */}
+      {/* Main column: top bar + mobile nav + page content */}
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <header className="flex items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-6 py-3 shadow-sm">
           <button
@@ -275,21 +305,29 @@ export function AppFrame({
             >
               <span aria-hidden="true">{initials || "A"}</span>
             </Link>
-            {user ? (
-              <button
-                type="button"
-                aria-label="Sign out"
-                onClick={async () => {
-                  await signOut();
-                  window.location.href = "/login";
-                }}
-                className="hidden font-label text-label-md text-on-surface-variant transition-colors duration-state-change ease-state-change hover:text-on-surface lg:block"
-              >
-                Sign out
-              </button>
-            ) : null}
           </div>
         </header>
+
+        <nav
+          aria-label="Workspace navigation"
+          className="flex gap-2 overflow-x-auto pb-1 md:hidden"
+        >
+          {navItems.map(({ href, label, active }) => (
+            <Link
+              key={label}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "shrink-0 rounded-full border px-3 py-1.5 font-label text-label-sm transition-colors duration-state-change ease-state-change",
+                active
+                  ? "border-transparent bg-secondary-container text-on-secondary-container"
+                  : "border-outline-variant bg-surface-container-lowest text-on-surface-variant",
+              )}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
 
         {children}
       </div>

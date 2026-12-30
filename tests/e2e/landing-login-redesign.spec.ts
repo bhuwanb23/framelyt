@@ -18,9 +18,9 @@ test("landing: hero, real health telemetry, theme switch persists", async ({ pag
   await page.getByRole("button", { name: /check api health/i }).click();
   await expect(page.getByText(/^\d+ms$/).first()).toBeVisible({ timeout: 15000 });
 
-  // Directory tiles point at real routes.
-  await expect(page.getByRole("link", { name: /api health/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /theme/i })).toBeVisible();
+  // Fix pass: studio features grid replaced the directory tiles.
+  await expect(page.getByRole("link", { name: /research/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /roadmaps/i })).toBeVisible();
 
   // 3-way theme: dark applies, persists across reload.
   await page.getByRole("button", { name: /dark theme/i }).click();

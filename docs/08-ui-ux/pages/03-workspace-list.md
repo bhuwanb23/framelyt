@@ -71,3 +71,23 @@ archive actions announced via `aria-live` polite region.
   destinations on these routes yet).
 - Verified by `tests/e2e/workspace-redesign.spec.ts` (KPIs, create,
   filter, rename, rail collapse) + smoke/workspace-ops regression.
+
+## Fix pass (2026-12-30)
+
+- **Contextual rail nav:** Landing/Login items removed; Workspace Home /
+  Open IDE render only with context (they previously self-looped to
+  `/workspace` — the reported "path not working" bug). Mobile gets a
+  chip nav row under the top bar (rail is `md+` only; mobile previously
+  had no navigation). Sign-out moved into the profile card (LogOut icon).
+- **Sign-in gate:** a 401 load failure renders the shared
+  `WorkspaceGate` sign-in block instead of a bare alert; other failures
+  keep the alert plus a Retry button re-running `load()`.
+- **Inline rename:** pencil button (`aria-label="Rename {name}"`) toggles
+  the rename input (Enter/button saves via the existing OCC rename, Esc
+  cancels) — rows no longer permanently show inputs. Save button text
+  "Rename" preserved.
+- **Toolbar create row** replaces the stacked card (label/input/Create
+  on one row, same `new-workspace` contract); **Total Workspaces** KPI
+  replaces the permanent Archived-0 card; filter moved into the list
+  toolbar beside the "{n} environments" count.
+- Verified by `tests/e2e/redesign-fixes.spec.ts` + updated Wave 2 spec.

@@ -34,7 +34,8 @@ test("workspace list: KPI counts, create, filter, rename, rail collapse", async 
   await page.getByLabel(/filter workspaces/i).fill("");
   await expect(page.getByRole("link", { name: /redesign workspace/i })).toBeVisible();
 
-  // Rename flow preserved.
+  // Fix pass: rename is inline-edit behind the pencil button.
+  await page.getByRole("button", { name: /rename redesign workspace/i }).click();
   await page.getByLabel(/rename redesign workspace/i).fill("Renamed Workspace");
   await page
     .getByRole("button", { name: /^rename$/i })
@@ -42,11 +43,11 @@ test("workspace list: KPI counts, create, filter, rename, rail collapse", async 
     .click();
   await expect(page.getByRole("link", { name: /renamed workspace/i })).toBeVisible();
 
-  // Rail: Workspace List is current; collapse/expand works.
+  // Rail: Workspaces is current; collapse/expand works.
   await expect(
     page
       .getByRole("navigation", { name: /workspace navigation/i })
-      .getByRole("link", { name: /workspace list/i }),
+      .getByRole("link", { name: /workspaces/i }),
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: /collapse sidebar/i }).click();
   await expect(page.getByRole("button", { name: /expand sidebar/i })).toBeVisible();

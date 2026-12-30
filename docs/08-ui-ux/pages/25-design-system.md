@@ -112,3 +112,18 @@ Implemented from the `prototype_ui/html` Stitch design system:
   the interactive control on landing/login/settings chrome.
 - **Button:** `whitespace-nowrap` added to base classes (top-bar
   actions never wrap).
+
+## Fix pass additions (2026-12-30)
+
+- **ApiHealthProvider** (`components/site/health-context.tsx`): one
+  health fetch per page load shared via context (header pill, landing
+  telemetry, hero recheck button always agree).
+- **WorkspaceGate** (`components/workspace/workspace-gate.tsx`): shared
+  sign-in / not-found blocks for workspace-area routes (401/404),
+  modeled on the IDE project-route gate. Home gate lives in
+  `WorkspaceHomeFrame`; list gate on load-401.
+- **Contextual rail nav model:** items render only with their context
+  (Workspaces always; Workspace Home with `workspaceId`; Open IDE with
+  `projectId`) — never a self-loop fallback. Mobile chip nav row under
+  the top bar mirrors the same items. Sign-out lives in the rail
+  profile card, not the top bar.

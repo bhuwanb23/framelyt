@@ -41,10 +41,20 @@ function statusBadge(project: ProjectDto): JSX.Element {
 export function WorkspaceShell({
   workspaceId,
   projectId: routeProjectId,
+  workspaceData,
+  showHeaderStrip = true,
 }: {
   workspaceId: string;
   /** 3.1.1: active project from the route. On the workspace route the panels pick one. */
   projectId?: string;
+  /**
+   * Fix pass: workspace detail owned by WorkspaceHomeFrame (which also
+   * gates 401/404). `undefined` (IDE Overview context) = fetch here for
+   * the header strip; `null` = loaded-but-failed, fall back to generic copy.
+   */
+  workspaceData?: WorkspaceDto | null;
+  /** False inside the IDE Overview tab, where the strip duplicates context. */
+  showHeaderStrip?: boolean;
 }): JSX.Element {
   const {
     projects,
@@ -65,18 +75,22 @@ export function WorkspaceShell({
   const [searchQuery, setSearchQuery] = useState("");
   const [contextPrompt, setContextPrompt] = useState("");
   const [agentPrompt, setAgentPrompt] = useState("");
-  const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
+  const [fetchedWorkspace, setFetchedWorkspace] = useState<WorkspaceDto | null>(null);
+  const workspace = workspaceData !== undefined ? workspaceData : fetchedWorkspace;
 
   useEffect(() => {
     if (routeProjectId) setBrainProjectId(routeProjectId);
   }, [routeProjectId]);
 
-  // Wave 2: header strip shows the real workspace name/role.
+  // Wave 2: header strip shows the real workspace name/role. Skipped when
+  // the home frame owns the fetch (workspaceData provided) or the strip is
+  // hidden (IDE Overview context).
   useEffect(() => {
+    if (workspaceData !== undefined || !showHeaderStrip) return;
     let cancelled = false;
     void apiFetch<WorkspaceDto>(`/workspaces/${workspaceId}`)
       .then((row) => {
-        if (!cancelled) setWorkspace(row);
+        if (!cancelled) setFetchedWorkspace(row);
       })
       .catch(() => {
         // Header falls back to generic copy; panels carry their own errors.
@@ -84,7 +98,7 @@ export function WorkspaceShell({
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [workspaceId, workspaceData, showHeaderStrip]);
 
   // 3.1.9: on the workspace route, pre-select the last opened IDE project.
   // Only fills the empty default; an in-page choice is never overwritten.
@@ -173,6 +187,19 @@ export function WorkspaceShell({
     ? workspace.role[0].toUpperCase() + workspace.role.slice(1)
     : "Member";
 
+  // Fix pass: selecting a project on the home route persists it (the
+  // preselect effect above reads LAST_PROJECT_KEY), so reload keeps context.
+  const selectProject = (id: string): void => {
+    setBrainProjectId(id);
+    if (id) {
+      try {
+        window.localStorage.setItem(LAST_PROJECT_KEY(workspaceId), id);
+      } catch {
+        // Storage unavailable: selection still applies for this view.
+      }
+    }
+  };
+
   const focusProjectSelect = (): void => {
     const target = document.getElementById("brain-project");
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -181,47 +208,55 @@ export function WorkspaceShell({
 
   return (
     <div>
-      {/* Workspace header strip */}
-      <section
-        aria-labelledby="workspace-title"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-6 py-4 shadow-sm"
-      >
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 id="workspace-title" className="font-headline text-headline-lg text-on-surface">
-              {workspace?.name ?? "Workspace"}
-            </h1>
-            {workspace?.archivedAt ? (
-              <Badge variant="neutral">Archived</Badge>
-            ) : (
-              <Badge variant="success">Active</Badge>
-            )}
+      {/* Workspace header strip (hidden in IDE Overview context) */}
+      {showHeaderStrip ? (
+        <section
+          aria-labelledby="workspace-title"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-6 py-4 shadow-sm"
+        >
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 id="workspace-title" className="font-headline text-headline-lg text-on-surface">
+                {workspace?.name ?? "Workspace"}
+              </h1>
+              {workspace?.archivedAt ? (
+                <Badge variant="neutral">Archived</Badge>
+              ) : (
+                <Badge variant="success">Active</Badge>
+              )}
+            </div>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              {roleLabel} · Auto-bound to{" "}
+              <span className="font-medium text-on-surface">
+                {selectedProject ? selectedProject.name : "no project selected"}
+              </span>
+            </p>
           </div>
-          <p className="font-body text-body-sm text-on-surface-variant">
-            {roleLabel} · Auto-bound to{" "}
-            <span className="font-medium text-on-surface">
-              {selectedProject ? selectedProject.name : "no project selected"}
-            </span>
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" onClick={focusProjectSelect}>
-            <ArrowLeftRight size={16} aria-hidden="true" />
-            Switch Project
-          </Button>
-          {selectedProject && selectedProject.status !== "ARCHIVED" ? (
-            <Link
-              href={`/workspace/${workspaceId}/projects/${selectedProject.id}`}
-              className={buttonClassName("primary", "default")}
-            >
-              Open IDE
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          ) : null}
-        </div>
-      </section>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={focusProjectSelect}>
+              <ArrowLeftRight size={16} aria-hidden="true" />
+              Switch Project
+            </Button>
+            {selectedProject && selectedProject.status !== "ARCHIVED" ? (
+              <Link
+                href={`/workspace/${workspaceId}/projects/${selectedProject.id}`}
+                className={buttonClassName("primary", "default")}
+              >
+                Open IDE
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
-      <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+      <div
+        className={
+          showHeaderStrip
+            ? "mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+            : "grid grid-cols-1 items-start gap-4 lg:grid-cols-12"
+        }
+      >
         {/* LEFT: Projects */}
         <section aria-labelledby="projects-heading" className={`${panelClass} lg:col-span-3`}>
           <div className="flex items-center justify-between">
@@ -243,18 +278,16 @@ export function WorkspaceShell({
             <label htmlFor="new-project" className="font-label text-label-sm text-on-surface">
               New project name
             </label>
-            <div className="flex items-center gap-1.5">
-              <Input
-                id="new-project"
-                value={projectName}
-                onChange={(event) => setProjectName(event.target.value)}
-                placeholder="e.g. Billing API"
-                className="min-w-0"
-              />
-              <Button type="submit" size="sm" className="shrink-0 self-stretch">
-                Create project
-              </Button>
-            </div>
+            <Input
+              id="new-project"
+              value={projectName}
+              onChange={(event) => setProjectName(event.target.value)}
+              placeholder="e.g. Billing API"
+              className="w-full"
+            />
+            <Button type="submit" size="sm" className="w-full">
+              Create project
+            </Button>
           </form>
 
           {projectError ? (
@@ -285,7 +318,7 @@ export function WorkspaceShell({
                       <button
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setBrainProjectId(project.id)}
+                        onClick={() => selectProject(project.id)}
                         className={
                           selected
                             ? "text-left font-label text-label-md text-on-secondary-container hover:underline"
@@ -533,9 +566,9 @@ export function WorkspaceShell({
               ))}
             </div>
             {brainProjectId && approvals.length === 0 ? (
-              <p className="font-body text-body-sm text-on-surface-variant">
+              <div className="rounded-lg border border-dashed border-outline-variant p-4 text-center font-body text-body-sm text-on-surface-variant">
                 No approval requests in this project yet.
-              </p>
+              </div>
             ) : null}
           </section>
 
@@ -558,7 +591,7 @@ export function WorkspaceShell({
               <select
                 id="brain-project"
                 value={brainProjectId}
-                onChange={(event) => setBrainProjectId(event.target.value)}
+                onChange={(event) => selectProject(event.target.value)}
                 className={selectClass}
               >
                 <option value="">Choose a project</option>
@@ -601,7 +634,7 @@ export function WorkspaceShell({
               </select>
             </div>
             <form
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-col gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 void createBrainEntity();
@@ -615,7 +648,7 @@ export function WorkspaceShell({
                 value={brainTitle}
                 onChange={(event) => setBrainTitle(event.target.value)}
                 placeholder="Capture insight or requirement..."
-                className="min-w-40 flex-1"
+                className="w-full"
               />
               <label className="sr-only" htmlFor="brain-body">
                 Entity detail
@@ -625,11 +658,13 @@ export function WorkspaceShell({
                 value={brainBody}
                 onChange={(event) => setBrainBody(event.target.value)}
                 placeholder="Detail (required field per type)"
-                className="min-w-40 flex-1"
+                className="w-full"
               />
-              <Button type="submit" size="sm" className="shrink-0 self-stretch">
-                Add to Product Brain
-              </Button>
+              <div className="flex justify-end">
+                <Button type="submit" size="sm">
+                  Add to Product Brain
+                </Button>
+              </div>
             </form>
             {brainError ? (
               <p role="alert" className={errorClass}>
@@ -671,7 +706,7 @@ export function WorkspaceShell({
               Versioned documents for the chosen project above.
             </p>
             <form
-              className="flex flex-wrap items-center gap-2"
+              className="flex flex-col gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 void createArtifact();
@@ -685,7 +720,7 @@ export function WorkspaceShell({
                 value={artifactTitle}
                 onChange={(event) => setArtifactTitle(event.target.value)}
                 placeholder="Artifact title"
-                className="min-w-40 flex-1"
+                className="w-full"
               />
               <label className="sr-only" htmlFor="artifact-content">
                 Artifact content
@@ -695,11 +730,13 @@ export function WorkspaceShell({
                 value={artifactContent}
                 onChange={(event) => setArtifactContent(event.target.value)}
                 placeholder="Content"
-                className="min-w-40 flex-1"
+                className="w-full"
               />
-              <Button type="submit" size="sm" className="shrink-0 self-stretch">
-                Create artifact
-              </Button>
+              <div className="flex justify-end">
+                <Button type="submit" size="sm">
+                  Create artifact
+                </Button>
+              </div>
             </form>
             {artifactError ? (
               <p role="alert" className={errorClass}>

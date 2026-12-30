@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type FormEvent, type JSX } from "react";
+import { useEffect, useState, type FormEvent, type JSX } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
-import { signIn, signUp } from "@/lib/auth-client";
+import { signIn, signUp, useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -11,6 +11,12 @@ import { Input } from "@/components/ui/input";
 // prototype floating auth card (prototype_ui/html/login.html).
 export default function LoginPage(): JSX.Element {
   const router = useRouter();
+  const { data: session } = useSession();
+
+  // Fix pass: already-signed-in visitors bounce straight to /workspace.
+  useEffect(() => {
+    if (session?.user) router.replace("/workspace");
+  }, [session, router]);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -35,11 +41,19 @@ export default function LoginPage(): JSX.Element {
       router.push("/workspace");
       router.refresh();
     } catch {
-      setError("Could not reach the API. Start it with: pnpm --filter @onesource/api dev");
+      setError("Can't reach Framelyt right now. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
   };
+
+  if (session?.user) {
+    return (
+      <p role="status" className="py-16 text-center font-body text-body-md text-on-surface-variant">
+        Redirecting to your workspaces…
+      </p>
+    );
+  }
 
   return (
     <div className="relative flex flex-col items-center">
@@ -182,12 +196,6 @@ export default function LoginPage(): JSX.Element {
           </div>
         </section>
       </div>
-
-      <footer className="relative z-10 text-center">
-        <span className="font-mono text-mono-sm text-on-surface-variant">
-          Framelyt PM Foundation Shell · Encrypted Session
-        </span>
-      </footer>
     </div>
   );
 }

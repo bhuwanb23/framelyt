@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Instrument_Sans, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "./globals.css";
 import { IdeChrome } from "@/components/ide/shell/ide-chrome";
+import { ApiHealthProvider } from "@/components/site/health-context";
 import { SiteFooter } from "@/components/site/site-footer";
 import { SiteHeader } from "@/components/site/site-header";
 
@@ -56,11 +57,13 @@ export default function RootLayout({ children }: { children: ReactNode }): React
         />
       </head>
       <body>
-        <IdeChrome>
-          <SiteHeader />
-          <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6">{children}</main>
-          <SiteFooter />
-        </IdeChrome>
+        <ApiHealthProvider>
+          <IdeChrome>
+            <SiteHeader />
+            <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6">{children}</main>
+            <SiteFooter />
+          </IdeChrome>
+        </ApiHealthProvider>
       </body>
     </html>
   );

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, Zap } from "lucide-react";
 import { TelemetryCard } from "@/components/health-check";
-import { useApiHealth } from "@/components/site/use-api-health";
+import { useApiHealthContext } from "@/components/site/health-context";
 import { Button, buttonClassName } from "@/components/ui/button";
 
 /**
@@ -12,7 +12,7 @@ import { Button, buttonClassName } from "@/components/ui/button";
  * because the health check is interactive state.
  */
 export function LandingHero(): React.JSX.Element {
-  const health = useApiHealth();
+  const health = useApiHealthContext();
   const checking = health.state === "checking";
 
   return (
@@ -35,25 +35,36 @@ export function LandingHero(): React.JSX.Element {
             AI-Native Product Development IDE
           </h1>
           <p className="max-w-prose text-pretty font-body text-body-lg text-on-surface-variant">
-            Inspect the foundation shell and verify API health before launching Core Engineering.
-            Real-time architecture specs, BullMQ telemetry, and AI-assisted reviews in one calm
-            workspace.
+            From first research note to shipped roadmap — requirements, decisions, documents and
+            analytics in one calm workspace, with AI assistance grounded in your own product
+            knowledge.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
+          <Link href="/workspace" className={buttonClassName("primary", "lg")}>
+            Open Workspace
+            <ArrowRight size={18} aria-hidden="true" />
+          </Link>
           <Button
+            variant="secondary"
             size="lg"
             onClick={health.recheck}
             disabled={checking}
             aria-label="Check API health"
           >
+            <span
+              className={
+                health.state === "operational"
+                  ? "h-1.5 w-1.5 rounded-full bg-success"
+                  : health.state === "unreachable"
+                    ? "h-1.5 w-1.5 rounded-full bg-error"
+                    : "h-1.5 w-1.5 animate-pulse rounded-full bg-outline"
+              }
+              aria-hidden="true"
+            />
             {checking ? "Checking…" : "Check API health"}
-            <ArrowRight size={18} aria-hidden="true" />
           </Button>
-          <Link href="/workspace" className={buttonClassName("secondary", "lg")}>
-            Launch IDE Shell
-          </Link>
         </div>
       </div>
 

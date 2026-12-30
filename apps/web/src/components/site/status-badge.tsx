@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { useApiHealth } from "./use-api-health";
+import { useApiHealthContext } from "./health-context";
 
 /** Live API status pill (prototype "Agents Ready" / "All systems operational", real data). */
 export function StatusBadge({
@@ -11,7 +11,7 @@ export function StatusBadge({
   className?: string;
   operationalLabel?: string;
 }): React.JSX.Element {
-  const { state } = useApiHealth();
+  const { state } = useApiHealthContext();
   if (state === "operational") {
     return (
       <Badge variant="success" role="status" className={className}>

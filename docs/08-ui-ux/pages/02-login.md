@@ -73,3 +73,15 @@ first invalid field, autocomplete attributes (`name`, `email`,
   Name/Email/Password. Sign-in button renamed Login → Sign in after
   grepping specs (no button-name dependency on /login/i).
 - Verified by `tests/e2e/landing-login-redesign.spec.ts` + smoke.
+
+## Fix pass (2026-12-30)
+
+- **Signed-in redirect:** `useSession()` — visitors with a session are
+  bounced to `/workspace` (`router.replace`) instead of seeing the form.
+- **Deduped footer:** the page-level mono line is removed; the site
+  footer is the single footer on this route.
+- **Honest network-error copy:** "Can't reach Framelyt right now. Check
+  your connection and try again." (was a `pnpm --filter` dev instruction
+  shown to end users). Credential/API errors still surface verbatim.
+- Verified by `tests/e2e/redesign-fixes.spec.ts` (redirect) and the
+  Wave 1 login spec (toggle/sign-up flow unchanged).

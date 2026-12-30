@@ -87,3 +87,24 @@ component stacks to one column below `lg`.
   chip dropped, "Run Ask" preserved, result box).
 - Verified by `tests/e2e/workspace-redesign.spec.ts` + smoke +
   workspace-ops + document flows (IDE Overview context).
+
+## Fix pass (2026-12-30)
+
+- **Route gate:** the home route now goes through
+  `WorkspaceHomeFrame` (`components/workspace/workspace-home-frame.tsx`),
+  which owns the single `GET /workspaces/:id` fetch: 401 → shared
+  sign-in gate, 404 → not-found gate, other failures → dashboard with
+  inline panel errors (unchanged). The fetched workspace feeds the
+  rail's "Current workspace" label and the header strip (one fetch).
+- **Selection persistence:** picking a project (card or Brain select)
+  writes `LAST_PROJECT_KEY(workspaceId)`, so reload keeps the
+  Brain/Artifacts context (previously only the IDE preselect read it).
+- **Form stacking:** Projects create form stacks (full-width input +
+  button — no more truncated placeholder at rail width); Brain and
+  Artifacts forms stack full-width with right-aligned submit buttons.
+- **Approvals empty state:** dashed-border box (copy preserved).
+- **IDE context:** new `showHeaderStrip` prop (default `true`); the IDE
+  project page passes `false` so Overview doesn't duplicate workspace
+  context, and the strip's workspace fetch is skipped there.
+- Verified by `tests/e2e/redesign-fixes.spec.ts` (gates, persistence,
+  contextual rail) + smoke/workspace-ops/document flows.
