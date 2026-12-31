@@ -11,7 +11,7 @@ import { explainMetricChart, getMetricInspector } from "@/lib/api/analytics";
  */
 
 const btnClass =
-  "rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900";
+  "rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50";
 
 interface Props {
   projectId: string;
@@ -53,12 +53,12 @@ export function InspectorPanel({ projectId, metric }: Props): JSX.Element {
   return (
     <section aria-label="Metric inspector" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Metric Inspector</h3>
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Definition, calculation, source, freshness, goals, and version history for the selected
         metric in one place.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -112,11 +112,11 @@ export function InspectorPanel({ projectId, metric }: Props): JSX.Element {
       {explanation ? (
         <div aria-label="Chart explanation" className="text-sm">
           <p>{explanation.explanation}</p>
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Evidence: {explanation.evidence.map((e) => `${e.tool} (${e.summary})`).join(" · ")}
           </p>
           {explanation.limitations.map((l) => (
-            <p key={l} className="text-xs" style={{ color: "var(--muted)" }}>
+            <p key={l} className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               {l}
             </p>
           ))}

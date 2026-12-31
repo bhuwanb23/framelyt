@@ -18,7 +18,7 @@ import { listProjectRoadmaps, listRoadmapItems } from "../../../lib/api/roadmaps
  */
 
 const panelStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 8,
   padding: 12,
   display: "flex",
@@ -26,7 +26,7 @@ const panelStyle: React.CSSProperties = {
   gap: 8,
 };
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 13,
@@ -37,7 +37,7 @@ const btnStyle: React.CSSProperties = {
 };
 const selectStyle: React.CSSProperties = { ...btnStyle, alignSelf: "auto" };
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   width: 90,
@@ -118,7 +118,7 @@ export function DecisionsSimulationPanel({ projectId }: { projectId: string | nu
       <h4 className="text-sm font-semibold" style={{ margin: 0 }}>
         Change simulation
       </h4>
-      <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+      <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
         What-if over an isolated roadmap clone — canonical state is never modified.
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -193,7 +193,7 @@ export function DecisionsSimulationPanel({ projectId }: { projectId: string | nu
       {result ? (
         <div
           style={{
-            border: "1px solid var(--border, #e4e4e7)",
+            border: "1px solid var(--outline-variant)",
             borderRadius: 6,
             padding: 10,
             display: "flex",
@@ -205,7 +205,7 @@ export function DecisionsSimulationPanel({ projectId }: { projectId: string | nu
             Simulation — finish shifts by {result.output.deltas.finishShiftWorkingDays} working
             day(s)
           </p>
-          <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
             Baseline finish {result.output.deltas.baselineFinish ?? "—"} → scenario finish{" "}
             {result.output.deltas.scenarioFinish ?? "—"} · delayed items:{" "}
             {result.output.deltas.delayedItemIds.length} · critical path changed:{" "}

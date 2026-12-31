@@ -16,7 +16,7 @@ import {
  * selected metric's measurements.
  */
 
-const inputClass = "rounded border px-2 py-1 text-sm";
+const inputClass = "rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 
 interface Props {
@@ -101,7 +101,7 @@ export function ConnectorPanel({ projectId, metric, onSynced }: Props): JSX.Elem
     <div aria-label="Connectors" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Connectors</h3>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -131,7 +131,7 @@ export function ConnectorPanel({ projectId, metric, onSynced }: Props): JSX.Elem
           type="button"
           disabled={!sourceId || busy}
           onClick={() => void handleValidate()}
-          className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+          className="rounded-lg border border-outline-variant px-3 py-1.5 text-sm disabled:opacity-50"
         >
           Validate connection
         </button>
@@ -172,13 +172,13 @@ export function ConnectorPanel({ projectId, metric, onSynced }: Props): JSX.Elem
           type="button"
           disabled={!metric || !sourceId || !syncFrom || !syncTo || busy}
           onClick={() => void handleSync()}
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
         >
           Sync measurements
         </button>
       </div>
       {resultText ? <p className="text-sm">{resultText}</p> : null}
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Credentials are read from server environment variables named on the data source — secrets
         are never stored in OneSource.
       </p>

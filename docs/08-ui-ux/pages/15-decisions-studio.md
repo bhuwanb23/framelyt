@@ -51,3 +51,17 @@ two-column grammar.
   status, date, owner), evidence rail, drift banner when context
   moved, simulation as an interactive panel. Detection matches as
   diff cards (this vs. candidate) side by side.
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Frame:** the explorer (search, status/category filters, grouped
+  register, capture form) renders as a token card via the workspace
+  style consts (`--outline-variant` borders, surface-container
+  backgrounds); Create decision is a primary button; register rows are
+  token buttons with secondary-container selection.
+- **Panels:** all 14 panels converged on the semantic tokens —
+  `var(--border)` fallbacks → `--outline-variant` (23 spots),
+  `var(--muted)` → `--on-surface-variant` (33), `#dc2626` → `--error`
+  (8), and legacy `muted-foreground`/`destructive`/`primary-foreground`
+  classes swapped (28). Panels remain stacked below the workbench row;
+  behavior, landmarks, and every action are unchanged.

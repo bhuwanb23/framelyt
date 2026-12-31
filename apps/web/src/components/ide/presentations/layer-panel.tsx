@@ -11,7 +11,7 @@ import type { SlideElement } from "@onesource/shared";
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "2px 8px",
   fontSize: 11,
@@ -79,11 +79,14 @@ export function LayerPanel({
 
   return (
     <section aria-label="Slide layers" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         LAYERS
       </h3>
       {elements.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No elements on this slide yet.
         </p>
       ) : (
@@ -96,7 +99,7 @@ export function LayerPanel({
                 key={el.id}
                 className="flex items-center gap-1 rounded border px-1 py-0.5 text-xs"
                 style={{
-                  borderColor: active ? "#2563eb" : "var(--border)",
+                  borderColor: active ? "var(--primary)" : "var(--outline-variant)",
                   borderWidth: active ? 2 : 1,
                 }}
               >
@@ -114,7 +117,10 @@ export function LayerPanel({
                 >
                   {label}
                   {el.groupId ? (
-                    <span style={{ color: "var(--muted)" }}> · group {el.groupId.slice(0, 8)}</span>
+                    <span style={{ color: "var(--on-surface-variant)" }}>
+                      {" "}
+                      · group {el.groupId.slice(0, 8)}
+                    </span>
                   ) : null}
                 </button>
                 <button
@@ -158,7 +164,7 @@ export function LayerPanel({
           Ungroup selected
         </button>
       </div>
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Grouped elements drag, nudge, and delete together.
       </p>
     </section>

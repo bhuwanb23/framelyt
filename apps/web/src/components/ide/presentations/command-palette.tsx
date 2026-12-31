@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -20,7 +20,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "6px 10px",
   fontSize: 13,
@@ -72,11 +72,15 @@ export function CommandPalette({
     >
       <div
         className="mt-24 flex w-[min(560px,92vw)] flex-col gap-2 rounded-lg border p-4 shadow-xl"
-        style={{ background: "var(--panel, #fff)", borderColor: "var(--border)", color: "inherit" }}
+        style={{
+          background: "var(--panel, #fff)",
+          borderColor: "var(--outline-variant)",
+          color: "inherit",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="text-sm font-semibold">AI command</h3>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Applies to {slideLabel ?? "no slide selected"}. Describe the change, e.g. &ldquo;make the
           title larger and centered&rdquo;.
         </p>

@@ -73,7 +73,7 @@ export function DecisionsAgentPanel({ projectId }: { projectId: string }) {
     <section aria-label="Decisions agent" className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold">Decisions agent</h3>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Mode-gated tools for analysis and drafts. The agent can never approve or apply a change —
           governance stays human.
         </p>
@@ -133,13 +133,13 @@ export function DecisionsAgentPanel({ projectId }: { projectId: string }) {
           type="button"
           disabled={busy}
           onClick={() => void run()}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary disabled:opacity-50"
         >
           Run tool
         </button>
       </div>
       {summary ? <p className="text-sm">{summary}</p> : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-error">{error}</p> : null}
     </section>
   );
 }

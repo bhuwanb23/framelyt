@@ -26,10 +26,10 @@ import {
  * creation; there is no edit path.
  */
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 const btnClass =
-  "self-start rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900";
+  "self-start rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50";
 
 interface Props {
   projectId: string;
@@ -163,12 +163,12 @@ export function ExperimentsPanel({ projectId, metric }: Props): JSX.Element {
   return (
     <section aria-label="Experiments" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Experiments</h3>
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Predefined hypothesis, variants, and metrics are frozen at creation; lifecycle moves forward
         only. Analysis only — no traffic allocation.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -322,7 +322,7 @@ export function ExperimentsPanel({ projectId, metric }: Props): JSX.Element {
                 {evaluation.ciLower}…{evaluation.ciUpper}) · p={evaluation.pValue}
               </p>
               {evaluation.warnings.map((w) => (
-                <p key={w} className="text-xs" style={{ color: "var(--muted)" }}>
+                <p key={w} className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {w}
                 </p>
               ))}

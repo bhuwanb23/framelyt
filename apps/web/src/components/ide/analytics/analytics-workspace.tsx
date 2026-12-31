@@ -98,8 +98,9 @@ const DATA_SOURCE_KINDS = [
 ] as const;
 const TIME_GRAINS = ["HOUR", "DAY", "WEEK", "MONTH", "QUARTER"] as const;
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
-const labelClass = "block text-xs font-medium";
+const inputClass =
+  "w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40";
+const labelClass = "block text-xs font-medium text-on-surface-variant";
 
 export function AnalyticsWorkspace(): JSX.Element {
   const ide = useIde();
@@ -245,28 +246,31 @@ export function AnalyticsWorkspace(): JSX.Element {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto p-4">
       <div>
         <h2 className="text-xl font-semibold">Product Analytics</h2>
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Metrics, measurements, and data connections for this project.
         </p>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
 
       <div className="grid min-w-0 gap-3 lg:grid-cols-[220px_minmax(0,1fr)_260px]">
-        <aside aria-label="Analytics explorer" className="flex min-w-0 flex-col gap-3">
+        <aside
+          aria-label="Analytics explorer"
+          className="flex min-w-0 flex-col gap-3 self-start rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm"
+        >
           <nav aria-label="Analytics sections" className="flex flex-col gap-1">
             {EXPLORER_SECTIONS.map((section) => (
               <span
                 key={section}
                 className={
                   section === "Metrics"
-                    ? "rounded bg-neutral-200 px-2 py-1 text-sm font-medium dark:bg-neutral-800"
-                    : "rounded px-2 py-1 text-sm"
+                    ? "rounded-lg bg-secondary-container px-2 py-1 text-sm font-medium text-on-secondary-container"
+                    : "rounded-lg px-2 py-1 text-sm"
                 }
-                style={section === "Metrics" ? undefined : { color: "var(--muted)" }}
+                style={section === "Metrics" ? undefined : { color: "var(--on-surface-variant)" }}
               >
                 {section}
               </span>
@@ -275,7 +279,7 @@ export function AnalyticsWorkspace(): JSX.Element {
           <div>
             <h3 className="text-sm font-semibold">Metrics</h3>
             {metrics.length === 0 ? (
-              <p className="text-sm" style={{ color: "var(--muted)" }}>
+              <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 No metrics yet. Create the first one in the workbench.
               </p>
             ) : (
@@ -288,13 +292,13 @@ export function AnalyticsWorkspace(): JSX.Element {
                       aria-current={metric.id === selectedId ? "true" : undefined}
                       className={
                         metric.id === selectedId
-                          ? "w-full rounded bg-neutral-200 px-2 py-1 text-left text-sm font-medium dark:bg-neutral-800"
-                          : "w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                          ? "w-full rounded-lg bg-secondary-container px-2 py-1 text-left text-sm font-medium text-on-secondary-container"
+                          : "w-full rounded-lg px-2 py-1 text-left text-sm text-on-surface hover:bg-surface-container"
                       }
                     >
                       {metric.name}
                       {metric.key ? (
-                        <span style={{ color: "var(--muted)" }}> ({metric.key})</span>
+                        <span style={{ color: "var(--on-surface-variant)" }}> ({metric.key})</span>
                       ) : null}
                     </button>
                   </li>
@@ -306,10 +310,13 @@ export function AnalyticsWorkspace(): JSX.Element {
 
         <main aria-label="Analytics workbench" className="flex min-w-0 flex-col gap-4">
           {selected ? (
-            <section aria-label="Selected metric" className="flex flex-col gap-1">
+            <section
+              aria-label="Selected metric"
+              className="flex flex-col gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
+            >
               <h3 className="font-semibold">{selected.name}</h3>
               <p className="text-sm">{selected.definition}</p>
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
+              <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 {[
                   selected.key,
                   selected.category,
@@ -418,7 +425,7 @@ export function AnalyticsWorkspace(): JSX.Element {
               type="button"
               disabled={creating || !mKey.trim() || !mName.trim() || !mDefinition.trim()}
               onClick={() => void handleCreateMetric()}
-              className="self-start rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+              className="self-start rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
             >
               Create metric
             </button>
@@ -480,12 +487,12 @@ export function AnalyticsWorkspace(): JSX.Element {
                   type="button"
                   disabled={recording || !periodStart || value.trim() === ""}
                   onClick={() => void handleRecordMeasurement()}
-                  className="self-start rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+                  className="self-start rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
                 >
                   Record measurement
                 </button>
                 {measurements.length === 0 ? (
-                  <p className="text-sm" style={{ color: "var(--muted)" }}>
+                  <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                     No measurements recorded yet for this metric.
                   </p>
                 ) : (
@@ -516,7 +523,7 @@ export function AnalyticsWorkspace(): JSX.Element {
                 )}
               </>
             ) : (
-              <p className="text-sm" style={{ color: "var(--muted)" }}>
+              <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 Select or create a metric to record measurements.
               </p>
             )}
@@ -535,9 +542,12 @@ export function AnalyticsWorkspace(): JSX.Element {
           <CalcPanel projectId={projectId} metric={selected} />
         </main>
 
-        <aside aria-label="AI analytics assistant" className="flex min-w-0 flex-col gap-2">
+        <aside
+          aria-label="AI analytics assistant"
+          className="flex min-w-0 flex-col gap-2 self-start rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm"
+        >
           <h3 className="text-sm font-semibold">AI analytics assistant</h3>
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Ask questions, explain metrics, and investigate anomalies here. The analytics agent
             arrives in subphase 3.14.17.
           </p>
@@ -572,7 +582,7 @@ export function AnalyticsWorkspace(): JSX.Element {
       <section aria-label="Data activity" className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">Data connections</h3>
         {dataSources.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             No data sources yet.
           </p>
         ) : (
@@ -614,7 +624,7 @@ export function AnalyticsWorkspace(): JSX.Element {
             type="button"
             disabled={!dsName.trim()}
             onClick={() => void handleCreateDataSource()}
-            className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+            className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
           >
             Add data source
           </button>

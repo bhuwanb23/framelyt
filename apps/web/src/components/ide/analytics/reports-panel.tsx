@@ -11,10 +11,10 @@ import { createAnalyticsReport } from "@/lib/api/analytics";
  * is approved, sent, or changed automatically.
  */
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 const btnClass =
-  "rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900";
+  "rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50";
 
 interface Props {
   projectId: string;
@@ -50,13 +50,13 @@ export function ReportsPanel({ projectId, metric }: Props): JSX.Element {
   return (
     <section aria-label="Cross-studio reports" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Cross-studio reports</h3>
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Draft a connected artifact from an analytics source. Drafts preserve lineage and are never
         auto-approved or sent.
         {metric ? ` Selected metric: ${metric.name}.` : ""}
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}

@@ -163,3 +163,17 @@ bg-surface-container-lowest p-4 shadow-sm` with headline headings —
   (duplicate "Generate with AI" explorer buttons, the collab dock's
   second "Focus mode" toggle, duplicated reference chips) were repaired
   by scoping spec locators — no product contracts changed.
+- **Execution/Decisions/Presentations/Analytics wave (2026-12-31):**
+  explorer/navigator/inspector frames became token cards across the
+  four remaining wired studios (Strategy was the only build-new); the
+  Execution view switcher is a segmented pill bar over its monolith,
+  Decisions panels converged their inline CSS vars and legacy tokens,
+  Presentations cardified its three grid columns (margin-free — grid
+  child margins shift scrollable-grid geometry and broke slide drag
+  precision, caught and fixed via the editor spec), and Analytics
+  panels swapped neutral/red/legacy classes for semantic tokens.
+  Meaning-encoding colors stay hex by design: risk severities
+  (Execution), slide content fills (Presentations), and chart series
+  palettes (Analytics). Full existing suites re-verified end-to-end:
+  execution 2/2, decision-* 24/24, presentation-* 24/24, analytics-*
+  22/22, plus smoke/ide-shell spot-checks.

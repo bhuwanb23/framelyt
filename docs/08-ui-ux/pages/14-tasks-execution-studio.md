@@ -44,3 +44,19 @@ editing.
   and decomposition previews as slide-over drawers.
 - Keep hierarchy indentation + template/capture entry points; task
   keys (e.g. TASK-001) are the stable identifiers in UI copy.
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Frame:** the Execution Explorer is now a token card; the view
+  switcher (List/Board/Backlog/Calendar/Timeline/Sprint Board/My
+  Tasks/Focus) is a segmented pill bar with secondary-container active
+  states; the sprints panel and task editor are token cards; Create
+  task / Create sprint are primary buttons.
+- **Token sweep:** 127 bordered surfaces gained `border-outline-variant`,
+  106 inline `var(--muted)` styles converged on `--on-surface-variant`,
+  neutral chips/tracks became surface tokens, and the verified badge
+  uses success-container tokens. Risk-severity colors (critical→low)
+  intentionally stay hex — they encode meaning, not theme.
+- The 2,495-line studio monolith was edited region-by-region only; no
+  logic, state, or API changes. Sprint data (including burndown) was
+  already real and remains wired to the same endpoints.

@@ -86,7 +86,7 @@ export function DecisionsTimeTravelPanel({ projectId }: { projectId: string }) {
     <section aria-label="Decision time travel" className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold">Decision time travel</h3>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Reconstruct decisions from recorded revisions only. Unrecorded versions are listed as gaps
           — nothing is invented. Restore drafts a change proposal; it never rewrites history.
         </p>
@@ -124,7 +124,7 @@ export function DecisionsTimeTravelPanel({ projectId }: { projectId: string }) {
           type="button"
           disabled={busy || !selectedId}
           onClick={() => void reconstruct()}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary disabled:opacity-50"
         >
           Reconstruct
         </button>
@@ -146,7 +146,7 @@ export function DecisionsTimeTravelPanel({ projectId }: { projectId: string }) {
         </button>
       </div>
       {message ? <p className="text-sm">{message}</p> : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-error">{error}</p> : null}
       {reconstruction ? (
         <div className="space-y-2 rounded-md border p-3 text-sm">
           <p>
@@ -154,17 +154,17 @@ export function DecisionsTimeTravelPanel({ projectId }: { projectId: string }) {
             {reconstruction.exact ? " (exact record)" : " (nearest earlier record)"}
             {snapTitle ? ` — “${snapTitle}”` : ""}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-on-surface-variant">
             Recorded versions: {reconstruction.availableVersions.join(", ") || "none"}
           </p>
           {reconstruction.gaps.length > 0 ? (
-            <ul className="list-disc pl-5 text-destructive">
+            <ul className="list-disc pl-5 text-error">
               {reconstruction.gaps.map((g) => (
                 <li key={g}>{g}</li>
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">No gaps.</p>
+            <p className="text-xs text-on-surface-variant">No gaps.</p>
           )}
         </div>
       ) : null}
@@ -175,7 +175,7 @@ export function DecisionsTimeTravelPanel({ projectId }: { projectId: string }) {
             {diff.category ? ` · ${diff.category}` : ""}
           </p>
           {diff.fieldChanges.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No field changes between records.</p>
+            <p className="text-xs text-on-surface-variant">No field changes between records.</p>
           ) : (
             <ul className="list-disc pl-5">
               {diff.fieldChanges.map((f) => (

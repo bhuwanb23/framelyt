@@ -15,7 +15,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -25,7 +25,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -109,7 +109,10 @@ export function ExportPanel({ deckId }: ExportPanelProps): JSX.Element {
 
   return (
     <section aria-label="Export presentation" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         EXPORT
       </h3>
       <div className="flex flex-wrap items-center gap-1">

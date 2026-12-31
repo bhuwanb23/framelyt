@@ -70,3 +70,19 @@ export — then present fullscreen.
   Notes / Layers). Presenter mode: clicker-friendly, notes +
   next-slide preview.
 - Keep landmark labels (studio/navigator/editor/inspector/presenter).
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Frame:** Slide navigator, Slide editor, and Presentation inspector
+  are now token cards (surface-container backgrounds, outline-variant
+  borders) flush in the three-column grid — deliberately margin-free:
+  margin on grid children inside the scrollable grid shifted the slide
+  stage geometry and broke drag precision (caught by
+  `presentation-editor.spec.ts`, fixed by removing the margins).
+- **Tokens:** workspace button/input style consts tokenized; 77
+  `var(--muted)` styles → `--on-surface-variant`, 28 border vars →
+  `--outline-variant`, `#dc2626` → `--error` (6), and selection chrome
+  `#2563eb` → `var(--primary)` (6, including renderer/editor outlines
+  and the new-shape default fill).
+- Slide visual/data colors that encode deck content stay untouched;
+  only studio chrome was tokenized.

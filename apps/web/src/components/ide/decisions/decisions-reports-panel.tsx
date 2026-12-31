@@ -98,7 +98,7 @@ export function DecisionsReportsPanel({ projectId }: { projectId: string }) {
     <section aria-label="Decision reports" className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold">Reports &amp; digest</h3>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Generated from recorded state only — nothing here implies an approval. Export is
           download-only.
         </p>
@@ -145,13 +145,13 @@ export function DecisionsReportsPanel({ projectId }: { projectId: string }) {
           type="button"
           disabled={!report}
           onClick={downloadMarkdown}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary disabled:opacity-50"
         >
           Download .md
         </button>
       </div>
       {message ? <p className="text-sm">{message}</p> : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-error">{error}</p> : null}
       {pending.length > 0 ? (
         <ul className="space-y-1 rounded-md border p-3 text-sm">
           {pending.map((p) => (

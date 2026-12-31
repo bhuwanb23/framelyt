@@ -27,7 +27,7 @@ const KINDS = [
 const STANCES = ["SUPPORTING", "OPPOSING", "CONTEXT"] as const;
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   background: "transparent",
@@ -37,7 +37,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const sectionStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 8,
   padding: 12,
   display: "flex",
@@ -126,13 +126,13 @@ export function DecisionsEvidencePanel({
         Evidence &amp; rationale — {decision.decisionKey ?? decision.title}
       </h4>
       {completeCount !== null ? (
-        <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
           Rationale completeness: {completeCount}/6 sections
           {missing.length > 0 ? ` · missing: ${missing.join(", ")}` : " · complete"}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)", margin: 0 }}>
           {error}
         </p>
       ) : null}
@@ -140,7 +140,8 @@ export function DecisionsEvidencePanel({
         {evidence.map((ev) => (
           <li key={ev.id} className="flex items-center gap-2">
             <span className="text-sm">
-              [{ev.stance}] {ev.title} <span style={{ color: "var(--muted)" }}>({ev.kind})</span>
+              [{ev.stance}] {ev.title}{" "}
+              <span style={{ color: "var(--on-surface-variant)" }}>({ev.kind})</span>
               {ev.summary ? ` — ${ev.summary}` : ""}
             </span>
             <button
@@ -150,7 +151,7 @@ export function DecisionsEvidencePanel({
               style={{
                 background: "transparent",
                 border: "none",
-                color: "#dc2626",
+                color: "var(--error)",
                 cursor: "pointer",
                 padding: 0,
               }}
@@ -162,7 +163,7 @@ export function DecisionsEvidencePanel({
         ))}
       </ul>
       {evidence.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
           No evidence recorded yet.
         </p>
       ) : null}

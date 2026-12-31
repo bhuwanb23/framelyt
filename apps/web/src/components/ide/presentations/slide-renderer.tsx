@@ -155,7 +155,7 @@ export function SlideRenderer({
       width: pct(element.width, SLIDE_WIDTH),
       height: pct(element.height, SLIDE_HEIGHT),
       transform: element.rotation ? `rotate(${element.rotation}deg)` : undefined,
-      outline: selected ? "2px solid #2563eb" : undefined,
+      outline: selected ? "2px solid var(--primary)" : undefined,
       display: element.visible === false ? "none" : undefined,
       cursor: onMoveElement ? "move" : onSelectElement ? "pointer" : undefined,
     };

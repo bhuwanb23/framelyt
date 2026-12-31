@@ -19,7 +19,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -29,7 +29,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -135,10 +135,16 @@ export function CommentsPanel({
 
   const renderComment = (comment: PresentationComment, isReply: boolean): JSX.Element => (
     <div key={comment.id} className={isReply ? "pl-4" : ""}>
-      <p className="text-xs" style={comment.resolvedAt ? { color: "var(--muted)" } : undefined}>
+      <p
+        className="text-xs"
+        style={comment.resolvedAt ? { color: "var(--on-surface-variant)" } : undefined}
+      >
         {comment.body}
       </p>
-      <div className="flex flex-wrap items-center gap-1 text-xs" style={{ color: "var(--muted)" }}>
+      <div
+        className="flex flex-wrap items-center gap-1 text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         {comment.slideId ? (
           <button
             type="button"
@@ -177,7 +183,10 @@ export function CommentsPanel({
 
   return (
     <section aria-label="Review comments" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         REVIEW &amp; COMMENTS
       </h3>
 
@@ -238,7 +247,7 @@ export function CommentsPanel({
       </div>
 
       {comments.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No comments yet — start the review thread.
         </p>
       ) : (
@@ -247,10 +256,10 @@ export function CommentsPanel({
 
       {activity.length > 0 ? (
         <div>
-          <h4 className="text-xs font-medium" style={{ color: "var(--muted)" }}>
+          <h4 className="text-xs font-medium" style={{ color: "var(--on-surface-variant)" }}>
             ACTIVITY
           </h4>
-          <ul className="text-xs" style={{ color: "var(--muted)" }}>
+          <ul className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             {activity.slice(0, 20).map((entry) => (
               <li key={entry.id}>
                 {entry.action} · {entry.createdAt.slice(0, 16).replace("T", " ")}

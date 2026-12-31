@@ -44,7 +44,7 @@ const NEXT_LABELS: Record<ChangeRequestStatus, string> = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   background: "transparent",
@@ -54,7 +54,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "2px 8px",
   fontSize: 12,
@@ -64,7 +64,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const boxStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: 10,
   display: "flex",
@@ -204,7 +204,7 @@ export function DecisionsChangesPanel({
     <section
       aria-label="Change requests"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -216,7 +216,7 @@ export function DecisionsChangesPanel({
         Change requests
       </h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)", margin: 0 }}>
           {error}
         </p>
       ) : null}
@@ -272,7 +272,7 @@ export function DecisionsChangesPanel({
             ))}
           </ul>
           {proposal.droppedTargetIds.length > 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
               Dropped unknown targets: {proposal.droppedTargetIds.length}
             </p>
           ) : null}
@@ -314,7 +314,7 @@ export function DecisionsChangesPanel({
             </p>
           ) : null}
           {report.nodes.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
               No affected artifacts found in the recorded graph.
             </p>
           ) : null}
@@ -342,7 +342,7 @@ export function DecisionsChangesPanel({
         </div>
       ) : null}
       {requests.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
           No change requests yet.
         </p>
       ) : null}

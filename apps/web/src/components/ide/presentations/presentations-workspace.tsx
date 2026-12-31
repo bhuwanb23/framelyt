@@ -69,22 +69,22 @@ import { SlideRenderer } from "./slide-renderer";
 import { ElementInspector, SlideEditorStage, newSlideElementId } from "./slide-editor";
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
-  borderRadius: 6,
-  padding: "4px 10px",
+  border: "1px solid var(--outline-variant)",
+  borderRadius: 8,
+  padding: "6px 10px",
   fontSize: 12,
   cursor: "pointer",
-  background: "transparent",
+  background: "var(--surface-container-lowest)",
   color: "inherit",
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
-  borderRadius: 6,
-  padding: "4px 8px",
+  border: "1px solid var(--outline-variant)",
+  borderRadius: 8,
+  padding: "6px 8px",
   fontSize: 12,
   width: "100%",
-  background: "transparent",
+  background: "var(--surface-container-lowest)",
   color: "inherit",
 };
 
@@ -608,7 +608,7 @@ export function PresentationsWorkspace(): JSX.Element {
             width: 300,
             height: 160,
             shape: "RECT",
-            fill: "#2563eb",
+            fill: "var(--primary)",
           };
     pushElementHistory();
     guard("add-element", async () => {
@@ -875,10 +875,10 @@ export function PresentationsWorkspace(): JSX.Element {
       >
         <div
           aria-label="Slide navigator"
-          className="flex min-h-0 flex-col gap-2 overflow-y-auto border-r p-3"
+          className="flex min-h-0 flex-col gap-2 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm"
           style={focusMode ? { display: "none" } : undefined}
         >
-          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <label className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
             Deck
             <select
               aria-label="Presentation deck"
@@ -894,7 +894,7 @@ export function PresentationsWorkspace(): JSX.Element {
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <label className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
             New deck title
             <input
               aria-label="New presentation title"
@@ -912,7 +912,7 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             Create presentation
           </button>
-          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <label className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
             Template
             <select
               aria-label="Presentation template"
@@ -936,7 +936,7 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             Create from template
           </button>
-          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <label className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
             Document
             <select
               aria-label="Conversion document"
@@ -960,7 +960,7 @@ export function PresentationsWorkspace(): JSX.Element {
           >
             Convert document
           </button>
-          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <label className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
             Source studio
             <select
               aria-label="Source studio"
@@ -985,7 +985,7 @@ export function PresentationsWorkspace(): JSX.Element {
               ))}
             </select>
           </label>
-          <label className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <label className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
             Anchor entity id (optional)
             <input
               aria-label="Source entity id"
@@ -1012,7 +1012,7 @@ export function PresentationsWorkspace(): JSX.Element {
             placeholder="Search slide text…"
           />
           {slideSearch.trim() ? (
-            <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+            <p className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
               {summaries.filter(matchesSlideSearch).length} of {summaries.length} slides match
             </p>
           ) : null}
@@ -1040,7 +1040,7 @@ export function PresentationsWorkspace(): JSX.Element {
                     onDropSlide(summary.id);
                   }}
                   style={{
-                    borderColor: active ? "#2563eb" : "var(--border)",
+                    borderColor: active ? "var(--primary)" : "var(--outline-variant)",
                     borderWidth: active ? 2 : 1,
                     opacity: draggedSlideId === summary.id ? 0.5 : undefined,
                   }}
@@ -1114,7 +1114,10 @@ export function PresentationsWorkspace(): JSX.Element {
           </div>
         </div>
 
-        <div aria-label="Slide editor" className="flex min-h-0 flex-col gap-2 overflow-y-auto p-4">
+        <div
+          aria-label="Slide editor"
+          className="flex min-h-0 flex-col gap-2 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
+        >
           {deck ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
@@ -1186,13 +1189,13 @@ export function PresentationsWorkspace(): JSX.Element {
                   alignGuides={alignGuides}
                 />
               ) : (
-                <p className="text-sm" style={{ color: "var(--muted)" }}>
+                <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                   No slide selected. Add a slide to begin.
                 </p>
               )}
             </>
           ) : (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               Create a presentation to open the studio.
             </p>
           )}
@@ -1200,11 +1203,14 @@ export function PresentationsWorkspace(): JSX.Element {
 
         <div
           aria-label="Presentation inspector"
-          className="flex min-h-0 flex-col gap-3 overflow-y-auto border-l p-3"
+          className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm"
           style={focusMode ? { display: "none" } : undefined}
         >
           <div>
-            <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <h3
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               DECK
             </h3>
             {deck ? (
@@ -1233,13 +1239,16 @@ export function PresentationsWorkspace(): JSX.Element {
                 <div>Description: {deck.description ?? "—"}</div>
               </dl>
             ) : (
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
+              <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 No deck selected.
               </p>
             )}
           </div>
           <div>
-            <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <h3
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               SLIDE ELEMENTS
             </h3>
             {selectedSlide ? (
@@ -1254,7 +1263,7 @@ export function PresentationsWorkspace(): JSX.Element {
                 onDuplicateElement={onDuplicateElement}
               />
             ) : (
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
+              <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 No slide selected.
               </p>
             )}
@@ -1282,12 +1291,15 @@ export function PresentationsWorkspace(): JSX.Element {
             </div>
           ) : null}
           <div className="flex flex-col gap-2 border-t pt-2">
-            <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <h3
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               AI EDIT
             </h3>
             <label
               className="flex flex-col gap-1 text-xs font-semibold"
-              style={{ color: "var(--muted)" }}
+              style={{ color: "var(--on-surface-variant)" }}
             >
               Instruction
               <input
@@ -1320,7 +1332,7 @@ export function PresentationsWorkspace(): JSX.Element {
           </div>
           <label
             className="flex flex-col gap-1 text-xs font-semibold"
-            style={{ color: "var(--muted)" }}
+            style={{ color: "var(--on-surface-variant)" }}
           >
             Speaker notes
             <textarea
@@ -1349,11 +1361,11 @@ export function PresentationsWorkspace(): JSX.Element {
               Save notes
             </button>
             {autosaving ? (
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Autosaving…
               </span>
             ) : lastAutosaveAt ? (
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Autosaved {lastAutosaveAt}
               </span>
             ) : null}
@@ -1403,7 +1415,10 @@ export function PresentationsWorkspace(): JSX.Element {
 
       <div aria-label="Presenter panel" className="border-t p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+          <span
+            className="text-xs font-semibold tracking-wide"
+            style={{ color: "var(--on-surface-variant)" }}
+          >
             PRESENTER
           </span>
           <span className="text-xs">
@@ -1432,7 +1447,7 @@ export function PresentationsWorkspace(): JSX.Element {
           {notice ? <span className="text-xs">{notice}</span> : null}
         </div>
         {error ? (
-          <p role="alert" className="mt-1 text-xs" style={{ color: "#dc2626" }}>
+          <p role="alert" className="mt-1 text-xs" style={{ color: "var(--error)" }}>
             {error}
           </p>
         ) : null}

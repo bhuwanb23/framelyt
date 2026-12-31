@@ -25,29 +25,31 @@ import { DecisionsDetailPanel } from "./decisions-detail-panel";
  */
 
 const panelStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
-  borderRadius: 8,
-  padding: 12,
+  border: "1px solid var(--outline-variant)",
+  borderRadius: 12,
+  padding: 16,
+  background: "var(--surface-container-lowest)",
   display: "flex",
   flexDirection: "column",
   gap: 8,
 };
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
-  borderRadius: 6,
-  padding: "4px 8px",
+  border: "1px solid var(--outline-variant)",
+  borderRadius: 8,
+  padding: "6px 8px",
   width: "100%",
-  background: "transparent",
+  background: "var(--surface-container-lowest)",
   color: "inherit",
 };
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
-  borderRadius: 6,
-  padding: "4px 10px",
+  border: "1px solid transparent",
+  borderRadius: 8,
+  padding: "6px 12px",
   fontSize: 13,
+  fontWeight: 500,
   cursor: "pointer",
-  background: "transparent",
-  color: "inherit",
+  background: "var(--primary)",
+  color: "var(--on-primary)",
   alignSelf: "flex-start",
 };
 
@@ -134,12 +136,16 @@ export function DecisionsWorkspace() {
     <div className="flex flex-col gap-4" style={{ padding: 4 }}>
       <h3 className="text-base font-semibold">Decision Intelligence</h3>
       {message ? (
-        <p role="status" className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p
+          role="status"
+          className="text-sm"
+          style={{ color: "var(--on-surface-variant)", margin: 0 }}
+        >
           {message}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)", margin: 0 }}>
           {error}
         </p>
       ) : null}
@@ -196,7 +202,7 @@ export function DecisionsWorkspace() {
               <div key={bucket}>
                 <p
                   className="text-xs font-semibold"
-                  style={{ color: "var(--muted)", margin: "4px 0" }}
+                  style={{ color: "var(--on-surface-variant)", margin: "4px 0" }}
                 >
                   {bucket}
                 </p>
@@ -208,16 +214,11 @@ export function DecisionsWorkspace() {
                     <li key={d.id}>
                       <button
                         type="button"
-                        className="text-sm"
-                        style={{
-                          fontWeight: d.id === selectedId ? 600 : 400,
-                          background: "transparent",
-                          border: "none",
-                          color: "inherit",
-                          cursor: "pointer",
-                          padding: 0,
-                          textAlign: "left",
-                        }}
+                        className={`w-full rounded-lg border px-2 py-1.5 text-left text-sm ${
+                          d.id === selectedId
+                            ? "border-primary bg-secondary-container font-semibold text-on-secondary-container"
+                            : "border-outline-variant text-on-surface hover:bg-surface-container"
+                        }`}
                         onClick={() => void select(d.id)}
                       >
                         {d.decisionKey ?? "—"} · {d.title} · {d.status}
@@ -230,7 +231,7 @@ export function DecisionsWorkspace() {
             );
           })}
           {decisions.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
               No decisions yet — capture the first one below.
             </p>
           ) : null}

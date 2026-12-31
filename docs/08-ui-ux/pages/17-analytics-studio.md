@@ -70,3 +70,17 @@ reports, collaborate, inspect and explain — one workbench.
   metric header (definition popover, freshness pill, owner).
 - Keep landmark labels (`Analytics explorer/sections/workbench`,
   `Selected metric`, per-panel labels) — E2E depends on them.
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Frame:** Analytics explorer, Selected metric header, and the AI
+  analytics assistant rail are token cards; the explorer section chips
+  and metric rows use secondary-container selection; the shared
+  `inputClass`/`labelClass` consts are now full token fields.
+- **Panels:** all 19 panels tokenized — 47 `var(--muted)` styles →
+  `--on-surface-variant`, 21 `text-red-600` → `text-error`, 23 neutral
+  primary buttons → `bg-primary text-on-primary`, and 25 bordered
+  surfaces gained `border-outline-variant`.
+- Chart series colors (`SERIES_COLORS`) intentionally stay hex — they
+  encode data series, not theme. All computations, panels, and flows
+  are unchanged.

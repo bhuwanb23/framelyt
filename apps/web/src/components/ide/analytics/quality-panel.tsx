@@ -37,7 +37,7 @@ export function QualityPanel({ projectId, metric }: Props): JSX.Element {
     <section aria-label="Data quality" className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">Data quality</h3>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -45,7 +45,7 @@ export function QualityPanel({ projectId, metric }: Props): JSX.Element {
         type="button"
         disabled={!metric || busy}
         onClick={() => void handleLoad()}
-        className="self-start rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+        className="self-start rounded-lg border border-outline-variant px-3 py-1.5 text-sm disabled:opacity-50"
       >
         Load data quality
       </button>
@@ -59,7 +59,7 @@ export function QualityPanel({ projectId, metric }: Props): JSX.Element {
           </p>
           <p>Missing periods: {report.missingPeriodStarts.length}</p>
           {report.missingPeriodStarts.length > 0 ? (
-            <p style={{ color: "var(--muted)" }}>
+            <p style={{ color: "var(--on-surface-variant)" }}>
               Missing:{" "}
               {report.missingPeriodStarts
                 .slice(0, 5)

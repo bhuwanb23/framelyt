@@ -277,7 +277,11 @@ export function TaskEditorPanel({
   }
 
   return (
-    <section aria-label="Task editor" data-testid="task-editor" className="mt-6 rounded border p-3">
+    <section
+      aria-label="Task editor"
+      data-testid="task-editor"
+      className="mt-6 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
+    >
       <div className="flex items-center gap-2">
         <p className="font-medium">
           {task.key} — {task.kind}
@@ -295,7 +299,7 @@ export function TaskEditorPanel({
                     setError(err instanceof Error ? err.message : "Archive failed"),
                   );
               }}
-              className="rounded border px-2 py-1 text-xs"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
             >
               Archive
             </button>
@@ -304,19 +308,19 @@ export function TaskEditorPanel({
       </div>
 
       {/* 3.10.18: "Why this exists" traceability — Brain chain, read-only. */}
-      <div data-testid="trace-panel" className="mt-3 rounded border p-3">
+      <div data-testid="trace-panel" className="mt-3 rounded-lg border border-outline-variant p-3">
         <p className="font-medium">Why this exists</p>
         {trace ? (
           <div className="mt-1 space-y-1 text-sm">
             {trace.requirement ? (
               <p data-testid="trace-requirement">
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Requirement:{" "}
                 </span>
                 {trace.requirement.title} — {trace.requirement.statement}
               </p>
             ) : (
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
+              <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 No linked requirement.
               </p>
             )}
@@ -328,14 +332,14 @@ export function TaskEditorPanel({
                   trace.requirement &&
                   openEntityInGraph(ide, trace.requirement.id, "Task Management")
                 }
-                className="mt-1 rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="mt-1 rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
               >
                 Open in Impact Graph
               </button>
             ) : null}
             {trace.decision ? (
               <p data-testid="trace-decision">
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Decision:{" "}
                 </span>
                 {trace.decision.title} → {trace.decision.choice}
@@ -344,7 +348,7 @@ export function TaskEditorPanel({
             ) : null}
             {trace.milestone ? (
               <p data-testid="trace-milestone">
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Milestone:{" "}
                 </span>
                 {trace.milestone.title} — {Math.round(trace.milestone.progress * 100)}% (
@@ -353,7 +357,7 @@ export function TaskEditorPanel({
             ) : null}
             {trace.roadmapItem ? (
               <p data-testid="trace-roadmap">
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Roadmap item:{" "}
                 </span>
                 {trace.roadmapItem.title}
@@ -378,18 +382,18 @@ export function TaskEditorPanel({
                 ))}
               </p>
             ) : (
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
+              <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 No downstream dependents.
               </p>
             )}
             {trace.rationale ? (
-              <p className="text-xs" style={{ color: "var(--muted)" }}>
+              <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Rationale: {trace.rationale}
               </p>
             ) : null}
           </div>
         ) : (
-          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+          <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
             No traceability data.
           </p>
         )}
@@ -397,18 +401,18 @@ export function TaskEditorPanel({
 
       <div className="mt-3 grid grid-cols-2 gap-3">
         <label className="col-span-2 block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Title
           </span>
           <input
             data-testid="editor-title"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           />
         </label>
         <label className="col-span-2 block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Description
           </span>
           <textarea
@@ -416,18 +420,18 @@ export function TaskEditorPanel({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={4}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           />
         </label>
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Type
           </span>
           <select
             data-testid="editor-type"
             value={type}
             onChange={(e) => setType(e.target.value as TaskDto["type"])}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           >
             {TASK_TYPE_VALUES.map((t) => (
               <option key={t} value={t}>
@@ -437,14 +441,14 @@ export function TaskEditorPanel({
           </select>
         </label>
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Priority
           </span>
           <select
             data-testid="editor-priority"
             value={priority}
             onChange={(e) => setPriority(e.target.value as TaskDto["priority"])}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           >
             {TASK_PRIORITY_VALUES.map((p) => (
               <option key={p} value={p}>
@@ -454,14 +458,14 @@ export function TaskEditorPanel({
           </select>
         </label>
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Status
           </span>
           <select
             data-testid="editor-status"
             value={status}
             onChange={(e) => setStatus(e.target.value as TaskStatus)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           >
             {TASK_STATUS_VALUES.map((s) => {
               const allowed =
@@ -477,26 +481,26 @@ export function TaskEditorPanel({
         </label>
         {status === "CANCELLED" ? (
           <label className="block">
-            <span className="text-xs" style={{ color: "var(--muted)" }}>
+            <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               Cancellation reason (required)
             </span>
             <input
               data-testid="editor-cancel-reason"
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              className="mt-0.5 w-full rounded border px-2 py-1.5"
+              className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
             />
           </label>
         ) : null}
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Assignee
           </span>
           <select
             data-testid="editor-assignee"
             value={assigneeId}
             onChange={(e) => setAssigneeId(e.target.value)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           >
             <option value="">Unassigned</option>
             {members.map((m) => (
@@ -508,7 +512,7 @@ export function TaskEditorPanel({
         </label>
         {suggestions.length > 0 ? (
           <div className="col-span-2" data-testid="assignment-suggestions">
-            <p className="text-xs" style={{ color: "var(--muted)" }}>
+            <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               Suggested (recorded skills + capacity only — you choose):
             </p>
             <ul className="mt-1 flex flex-col gap-1">
@@ -520,7 +524,7 @@ export function TaskEditorPanel({
                       type="button"
                       data-testid={`suggestion-${s.userId}`}
                       onClick={() => setAssigneeId(s.userId)}
-                      className="rounded border px-2 py-1 text-left text-xs"
+                      className="rounded-lg border border-outline-variant px-2 py-1 text-left text-xs"
                     >
                       {member?.name ?? s.userId} (score {s.score})
                       {s.reasons.length ? ` — ${s.reasons.join("; ")}` : ""}
@@ -533,14 +537,14 @@ export function TaskEditorPanel({
           </div>
         ) : null}
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Parent / Epic
           </span>
           <select
             data-testid="editor-parent"
             value={parentId}
             onChange={(e) => setParentId(e.target.value)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           >
             <option value="">None</option>
             {parentOptions.map((t) => (
@@ -551,14 +555,14 @@ export function TaskEditorPanel({
           </select>
         </label>
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Sprint
           </span>
           <select
             data-testid="editor-sprint"
             value={sprintId}
             onChange={(e) => setSprintId(e.target.value)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           >
             <option value="">None (backlog)</option>
             {sprints.map((s) => (
@@ -570,7 +574,7 @@ export function TaskEditorPanel({
         </label>
         <div className="flex items-end gap-2">
           <label className="block flex-1">
-            <span className="text-xs" style={{ color: "var(--muted)" }}>
+            <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               Estimate
             </span>
             <input
@@ -580,14 +584,14 @@ export function TaskEditorPanel({
               step="any"
               value={estimateValue}
               onChange={(e) => setEstimateValue(e.target.value)}
-              className="mt-0.5 w-full rounded border px-2 py-1.5"
+              className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
             />
           </label>
           <select
             data-testid="editor-estimate-unit"
             value={estimateUnit}
             onChange={(e) => setEstimateUnit(e.target.value as EstimateUnit)}
-            className="rounded border px-2 py-1.5"
+            className="rounded-lg border border-outline-variant px-2 py-1.5"
           >
             {ESTIMATE_UNIT_VALUES.map((u) => (
               <option key={u} value={u}>
@@ -605,7 +609,7 @@ export function TaskEditorPanel({
           </label>
         </div>
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Due date
           </span>
           <input
@@ -613,11 +617,11 @@ export function TaskEditorPanel({
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           />
         </label>
         <label className="block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Start date
           </span>
           <input
@@ -625,11 +629,11 @@ export function TaskEditorPanel({
             type="date"
             value={startDate}
             onChange={(e) => setStartDate(e.target.value)}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           />
         </label>
         <label className="col-span-2 block">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Acceptance criteria (one per line)
           </span>
           <textarea
@@ -637,19 +641,21 @@ export function TaskEditorPanel({
             value={criteriaText}
             onChange={(e) => setCriteriaText(e.target.value)}
             rows={3}
-            className="mt-0.5 w-full rounded border px-2 py-1.5"
+            className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
           />
         </label>
       </div>
 
       <div className="mt-3">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           SOURCE LINKS
         </p>
         <ul className="mt-1 flex flex-col gap-1">
           {task.sourceLinks.map((l) => (
             <li key={`${l.kind}:${l.id}`} className="flex items-center gap-2 text-sm">
-              <span className="rounded border px-1 text-xs">{l.kind}</span>
+              <span className="rounded-lg border border-outline-variant px-1 text-xs">
+                {l.kind}
+              </span>
               <span className="min-w-0 flex-1 truncate">{l.label ?? l.id}</span>
               <button
                 type="button"
@@ -661,7 +667,7 @@ export function TaskEditorPanel({
                       setError(err instanceof Error ? err.message : "Unlink failed"),
                     );
                 }}
-                className="rounded border px-1.5 text-xs"
+                className="rounded-lg border border-outline-variant px-1.5 text-xs"
               >
                 Unlink
               </button>
@@ -673,7 +679,7 @@ export function TaskEditorPanel({
             data-testid="editor-link-kind"
             value={linkKind}
             onChange={(e) => setLinkKind(e.target.value as TaskSourceKind)}
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant px-2 py-1"
           >
             {TASK_SOURCE_KIND_VALUES.map((k) => (
               <option key={k} value={k}>
@@ -686,7 +692,7 @@ export function TaskEditorPanel({
             value={linkId}
             onChange={(e) => setLinkId(e.target.value)}
             placeholder="Source id"
-            className="flex-1 rounded border px-2 py-1"
+            className="flex-1 rounded-lg border border-outline-variant px-2 py-1"
           />
           <button
             type="button"
@@ -702,7 +708,7 @@ export function TaskEditorPanel({
                   setError(err instanceof Error ? err.message : "Link failed"),
                 );
             }}
-            className="rounded border px-2 py-1 disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-2 py-1 disabled:opacity-50"
           >
             Link
           </button>
@@ -711,7 +717,7 @@ export function TaskEditorPanel({
 
       {/* 3.10.21: context (parent epic / sprint) + AI task brief + attachments. */}
       <div className="mt-4" data-testid="editor-context">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           CONTEXT
         </p>
         <p className="mt-1 text-xs">
@@ -740,13 +746,16 @@ export function TaskEditorPanel({
         <button
           type="button"
           data-testid="brief-generate"
-          className="mt-1 rounded border px-2 py-1 text-xs"
+          className="mt-1 rounded-lg border border-outline-variant px-2 py-1 text-xs"
           onClick={() => void handleGenerateBrief()}
         >
           Generate brief
         </button>
         {brief ? (
-          <div data-testid="brief-panel" className="mt-1 rounded border p-2 text-xs">
+          <div
+            data-testid="brief-panel"
+            className="mt-1 rounded-lg border border-outline-variant p-2 text-xs"
+          >
             <p className="font-medium">{brief.summary}</p>
             <ul className="mt-1 list-disc pl-4">
               {brief.bullets.map((b) => (
@@ -758,7 +767,7 @@ export function TaskEditorPanel({
       </div>
 
       <div className="mt-4" data-testid="editor-attachments">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           ATTACHMENTS
         </p>
         <ul className="mt-1 flex flex-col gap-1">
@@ -766,7 +775,7 @@ export function TaskEditorPanel({
             <li
               key={a.id}
               data-testid="attachment-row"
-              className="flex items-center gap-2 rounded bg-neutral-50 px-2 py-1 text-xs dark:bg-neutral-900"
+              className="flex items-center gap-2 rounded bg-surface-container px-2 py-1 text-xs"
             >
               <span>
                 {a.fileName} ({a.mimeType}, {a.sizeBytes}B)
@@ -774,7 +783,7 @@ export function TaskEditorPanel({
               <button
                 type="button"
                 data-testid="attachment-delete"
-                className="ml-auto rounded border px-1.5"
+                className="ml-auto rounded-lg border border-outline-variant px-1.5"
                 onClick={() => void handleDeleteAttachment(a.id)}
               >
                 Delete
@@ -788,26 +797,26 @@ export function TaskEditorPanel({
             value={attachName}
             onChange={(e) => setAttachName(e.target.value)}
             placeholder="file-name.txt"
-            className="rounded border px-2 py-1 text-xs"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
           />
           <input
             data-testid="attachment-mime"
             value={attachMime}
             onChange={(e) => setAttachMime(e.target.value)}
-            className="w-36 rounded border px-2 py-1 text-xs"
+            className="w-36 rounded-lg border border-outline-variant px-2 py-1 text-xs"
           />
           <input
             data-testid="attachment-size"
             value={attachSize}
             onChange={(e) => setAttachSize(e.target.value)}
             inputMode="numeric"
-            className="w-20 rounded border px-2 py-1 text-xs"
+            className="w-20 rounded-lg border border-outline-variant px-2 py-1 text-xs"
           />
           <button
             type="button"
             data-testid="attachment-add-button"
             disabled={!attachName.trim()}
-            className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs disabled:opacity-50"
             onClick={() => void handleAddAttachment()}
           >
             Attach
@@ -816,21 +825,21 @@ export function TaskEditorPanel({
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           COMMENTS
         </p>
         <ul className="mt-1 flex flex-col gap-1" data-testid="editor-comments">
           {buildThreads(comments).map((thread) => (
             <li key={thread.comment.id}>
-              <div className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900">
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <div className="rounded bg-surface-container px-2 py-1">
+                <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {new Date(thread.comment.createdAt).toLocaleString()}
                 </span>{" "}
                 {thread.comment.body}{" "}
                 <button
                   type="button"
                   data-testid="comment-reply"
-                  className="rounded border px-1.5 text-xs"
+                  className="rounded-lg border border-outline-variant px-1.5 text-xs"
                   onClick={() => setReplyToId(thread.comment.id)}
                 >
                   Reply
@@ -839,17 +848,17 @@ export function TaskEditorPanel({
               {thread.replies.map((r) => (
                 <div
                   key={r.id}
-                  className="ml-4 mt-1 rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900"
+                  className="ml-4 mt-1 rounded bg-surface-container px-2 py-1"
                   data-testid="comment-reply-row"
                 >
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     {new Date(r.createdAt).toLocaleString()}
                   </span>{" "}
                   {r.body}{" "}
                   <button
                     type="button"
                     data-testid="comment-reply"
-                    className="rounded border px-1.5 text-xs"
+                    className="rounded-lg border border-outline-variant px-1.5 text-xs"
                     onClick={() => setReplyToId(thread.comment.id)}
                   >
                     Reply
@@ -872,7 +881,7 @@ export function TaskEditorPanel({
             data-testid="comment-mention-target"
             value={mentionTarget}
             onChange={(e) => setMentionTarget(e.target.value)}
-            className="rounded border px-2 py-1 text-xs"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
           >
             <option value="">Mention…</option>
             {members.map((m) => (
@@ -885,7 +894,7 @@ export function TaskEditorPanel({
             type="button"
             data-testid="comment-mention-insert"
             disabled={!mentionTarget}
-            className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs disabled:opacity-50"
             onClick={() => {
               setCommentText(
                 (prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}@${mentionTarget} `,
@@ -901,14 +910,14 @@ export function TaskEditorPanel({
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}
             placeholder="Add a comment…"
-            className="flex-1 rounded border px-2 py-1"
+            className="flex-1 rounded-lg border border-outline-variant px-2 py-1"
           />
           <button
             type="button"
             data-testid="editor-comment-add"
             disabled={!commentText.trim()}
             onClick={() => void handleAddComment()}
-            className="rounded border px-2 py-1 disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-2 py-1 disabled:opacity-50"
           >
             Comment
           </button>
@@ -916,13 +925,13 @@ export function TaskEditorPanel({
       </div>
 
       <div className="mt-4">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           ACTIVITY
         </p>
         <ul
           className="mt-1 flex flex-col gap-0.5 text-xs"
           data-testid="editor-activity"
-          style={{ color: "var(--muted)" }}
+          style={{ color: "var(--on-surface-variant)" }}
         >
           {activity
             .slice()
@@ -956,19 +965,19 @@ export function TaskEditorPanel({
 
       {/* 3.10.9: verification records. DONE ≠ VERIFIED — evidence is recorded, never inferred. */}
       <div className="mt-4" data-testid="verification-panel">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           VERIFICATION {task.verified ? "· VERIFIED" : "· not verified"}
         </p>
         <ul className="mt-1 flex flex-col gap-1">
           {verifications.map((v) => (
-            <li key={v.id} className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900">
+            <li key={v.id} className="rounded bg-surface-container px-2 py-1">
               <span className="text-xs font-medium">{v.result}</span>{" "}
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 {v.method} · {new Date(v.createdAt).toLocaleString()}
               </span>
               <span className="block text-sm">{v.evidence}</span>
               {v.criteriaSnapshot.length > 0 ? (
-                <span className="block text-xs" style={{ color: "var(--muted)" }}>
+                <span className="block text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Criteria: {v.criteriaSnapshot.join("; ")}
                 </span>
               ) : null}
@@ -980,7 +989,7 @@ export function TaskEditorPanel({
             data-testid="verification-method"
             value={verMethod}
             onChange={(e) => setVerMethod(e.target.value as VerificationMethod)}
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant px-2 py-1"
           >
             {VERIFICATION_METHOD_VALUES.map((m) => (
               <option key={m} value={m}>
@@ -992,7 +1001,7 @@ export function TaskEditorPanel({
             data-testid="verification-result"
             value={verResult}
             onChange={(e) => setVerResult(e.target.value as TaskVerificationResult)}
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant px-2 py-1"
           >
             {TASK_VERIFICATION_RESULT_VALUES.map((r) => (
               <option key={r} value={r}>
@@ -1004,7 +1013,7 @@ export function TaskEditorPanel({
             data-testid="verification-reviewer"
             value={verReviewer}
             onChange={(e) => setVerReviewer(e.target.value)}
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant px-2 py-1"
           >
             <option value="">Reviewer (required for WAIVED)</option>
             {members.map((m) => (
@@ -1018,7 +1027,7 @@ export function TaskEditorPanel({
             value={verEvidence}
             onChange={(e) => setVerEvidence(e.target.value)}
             placeholder="Evidence (link, test result, note…)"
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant px-2 py-1"
           />
         </div>
         <button
@@ -1042,7 +1051,7 @@ export function TaskEditorPanel({
                 setError(err instanceof Error ? err.message : "Could not record verification"),
               );
           }}
-          className="mt-2 rounded border px-2 py-1 disabled:opacity-50"
+          className="mt-2 rounded-lg border border-outline-variant px-2 py-1 disabled:opacity-50"
         >
           Record verification
         </button>
@@ -1050,7 +1059,7 @@ export function TaskEditorPanel({
 
       {/* 3.10.10: dependencies + advisory blocked propagation (never auto-status). */}
       <div className="mt-4" data-testid="dependencies-panel">
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
           DEPENDENCIES
         </p>
         {(() => {
@@ -1094,7 +1103,7 @@ export function TaskEditorPanel({
                         ),
                       );
                   }}
-                  className="rounded border px-1.5 text-xs"
+                  className="rounded-lg border border-outline-variant px-1.5 text-xs"
                 >
                   Remove
                 </button>
@@ -1107,7 +1116,7 @@ export function TaskEditorPanel({
             data-testid="dep-direction"
             value={depDirection}
             onChange={(e) => setDepDirection(e.target.value as typeof depDirection)}
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant px-2 py-1"
           >
             <option value="BLOCKED_BY">Blocked by</option>
             <option value="BLOCKS">Blocks</option>
@@ -1119,7 +1128,7 @@ export function TaskEditorPanel({
             data-testid="dep-target"
             value={depTargetId}
             onChange={(e) => setDepTargetId(e.target.value)}
-            className="flex-1 rounded border px-2 py-1"
+            className="flex-1 rounded-lg border border-outline-variant px-2 py-1"
           >
             <option value="">Select task…</option>
             {allTasks
@@ -1152,7 +1161,7 @@ export function TaskEditorPanel({
                 }
               })();
             }}
-            className="rounded border px-2 py-1 disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-2 py-1 disabled:opacity-50"
           >
             Add
           </button>
@@ -1160,7 +1169,7 @@ export function TaskEditorPanel({
       </div>
 
       {error ? (
-        <p role="alert" className="mt-2 text-red-600">
+        <p role="alert" className="mt-2 text-error">
           {error}
           {conflict ? (
             <>
@@ -1169,7 +1178,7 @@ export function TaskEditorPanel({
                 type="button"
                 data-testid="editor-reload"
                 onClick={() => void onReload()}
-                className="rounded border px-2 py-0.5 text-xs"
+                className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
               >
                 Reload latest
               </button>
@@ -1184,7 +1193,7 @@ export function TaskEditorPanel({
         data-testid="editor-save"
         disabled={saving}
         onClick={() => void handleSave()}
-        className="mt-3 rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+        className="mt-3 rounded-lg border border-outline-variant px-3 py-1.5 font-medium disabled:opacity-50"
       >
         {saving ? "Saving…" : "Save changes"}
       </button>

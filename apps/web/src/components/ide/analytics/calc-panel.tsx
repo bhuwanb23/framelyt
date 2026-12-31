@@ -42,7 +42,7 @@ export function CalcPanel({ projectId, metric }: Props): JSX.Element {
     <section aria-label="Calculation" className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">Calculation</h3>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -50,7 +50,7 @@ export function CalcPanel({ projectId, metric }: Props): JSX.Element {
         type="button"
         disabled={!metric || busy}
         onClick={() => void handleCalculate()}
-        className="self-start rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="self-start rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
       >
         Calculate metric
       </button>
@@ -59,13 +59,13 @@ export function CalcPanel({ projectId, metric }: Props): JSX.Element {
           <p className="text-sm">
             Value: {latest === null ? "—" : latest}
             {metric?.unit ? ` ${metric.unit}` : ""}
-            <span style={{ color: "var(--muted)" }}>
+            <span style={{ color: "var(--on-surface-variant)" }}>
               {" "}
               ({series.aggregation}, engine v{series.calculationVersion}, {series.rowCount} rows)
             </span>
           </p>
           {tail.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No calculated points yet.
             </p>
           ) : (

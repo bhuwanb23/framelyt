@@ -18,7 +18,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -28,7 +28,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -184,12 +184,15 @@ export function NarrativeOutlinePanel({
 
   return (
     <div className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         AI OUTLINE
       </h3>
       <label
         className="flex flex-col gap-1 text-xs font-semibold"
-        style={{ color: "var(--muted)" }}
+        style={{ color: "var(--on-surface-variant)" }}
       >
         Outline goal
         <input
@@ -202,7 +205,7 @@ export function NarrativeOutlinePanel({
       </label>
       <label
         className="flex flex-col gap-1 text-xs font-semibold"
-        style={{ color: "var(--muted)" }}
+        style={{ color: "var(--on-surface-variant)" }}
       >
         Audience
         <input
@@ -222,7 +225,7 @@ export function NarrativeOutlinePanel({
         Generate outline
       </button>
       {error ? (
-        <p role="alert" className="text-xs" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-xs" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
@@ -231,7 +234,10 @@ export function NarrativeOutlinePanel({
           <p className="text-xs font-semibold">{outline.title}</p>
           {outline.sections.map((section) => (
             <div key={section.id} className="flex flex-col gap-1">
-              <p className="text-[11px] font-semibold" style={{ color: "var(--muted)" }}>
+              <p
+                className="text-[11px] font-semibold"
+                style={{ color: "var(--on-surface-variant)" }}
+              >
                 {section.title}
               </p>
               {section.slides.map((slide) => {
@@ -245,7 +251,7 @@ export function NarrativeOutlinePanel({
                       value={slide.title}
                       onChange={(e) => setSlideTitle(section.id, slide.id, e.target.value)}
                     />
-                    <p className="text-[11px]" style={{ color: "var(--muted)" }}>
+                    <p className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
                       {slide.suggestedLayoutId ?? "freeform"} · {slide.intent.slice(0, 90)}
                       {slide.evidenceEntityIds.length > 0
                         ? ` · evidence: ${slide.evidenceEntityIds.length}`

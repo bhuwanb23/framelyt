@@ -15,7 +15,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -25,7 +25,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -91,7 +91,10 @@ export function SharePanel({ deckId }: SharePanelProps): JSX.Element {
 
   return (
     <section aria-label="Presentation sharing" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         SHARE
       </h3>
       <div className="flex flex-wrap items-center gap-1">
@@ -123,7 +126,7 @@ export function SharePanel({ deckId }: SharePanelProps): JSX.Element {
             value={createdUrl}
             onFocus={(e) => e.target.select()}
           />
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Copy this link now — the token is shown only once.
           </p>
         </div>
@@ -134,7 +137,7 @@ export function SharePanel({ deckId }: SharePanelProps): JSX.Element {
           {shares.map((share) => (
             <li key={share.id} className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{share.status}</span>
-              <span style={{ color: "var(--muted)" }}>
+              <span style={{ color: "var(--on-surface-variant)" }}>
                 {share.expiresAt ? `expires ${share.expiresAt.slice(0, 10)}` : "never expires"}
               </span>
               <button
@@ -150,7 +153,7 @@ export function SharePanel({ deckId }: SharePanelProps): JSX.Element {
           ))}
         </ul>
       ) : (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No share links yet.
         </p>
       )}

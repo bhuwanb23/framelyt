@@ -39,7 +39,7 @@ import {
  * update); templates instantiate by metric key.
  */
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 const SERIES_COLORS = ["#2563eb", "#16a34a", "#ea580c", "#9333ea", "#0891b2", "#db2777"];
 const WIDGET_KINDS: DashboardWidgetKind[] = ["KPI_CARD", "LINE_CHART", "BAR_CHART", "TABLE"];
@@ -203,7 +203,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
     <section aria-label="Dashboards" className="flex flex-col gap-3 border-t pt-3">
       <h3 className="text-sm font-semibold">Dashboards</h3>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -232,7 +232,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
               key={template.id}
               type="button"
               onClick={() => handleTemplate(template.id)}
-              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
             >
               {template.name}
             </button>
@@ -251,7 +251,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
               <article
                 key={widget.id}
                 aria-label={`Widget ${widgetLabel}`}
-                className="flex min-w-0 flex-col gap-2 rounded border p-3"
+                className="flex min-w-0 flex-col gap-2 rounded-lg border border-outline-variant p-3"
               >
                 <h4 className="text-sm font-semibold">{widgetLabel}</h4>
                 {widget.kind === "KPI_CARD" ? (
@@ -260,7 +260,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
                       {latest && latest.value !== null ? latest.value : "—"}
                       {metric?.unit ? <span className="text-sm"> {metric.unit}</span> : null}
                     </p>
-                    <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       {latest?.period ? `Latest period ${latest.period}` : "No data yet"}
                     </p>
                   </div>
@@ -287,7 +287,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
                       </tbody>
                     </table>
                   ) : (
-                    <p className="text-sm" style={{ color: "var(--muted)" }}>
+                    <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                       Loading…
                     </p>
                   )
@@ -330,12 +330,12 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <p className="text-sm" style={{ color: "var(--muted)" }}>
+                  <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                     Loading…
                   </p>
                 )}
                 {metric ? (
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     {metric.definition}
                   </p>
                 ) : null}
@@ -344,7 +344,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
           })}
         </div>
       ) : (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           No dashboard selected. Build one below.
         </p>
       )}
@@ -417,7 +417,7 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
             type="button"
             disabled={!widgetMetricId}
             onClick={handleAddWidget}
-            className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-3 py-1.5 text-sm disabled:opacity-50"
           >
             Add widget
           </button>
@@ -425,13 +425,13 @@ export function DashboardPanel({ projectId }: Props): JSX.Element {
             type="button"
             disabled={busy || !title.trim() || pendingWidgets.length === 0}
             onClick={() => void handleSave()}
-            className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+            className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
           >
             Save dashboard
           </button>
         </div>
         {pendingWidgets.length > 0 ? (
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Pending widgets:{" "}
             {pendingWidgets
               .map((w) => `${w.kind} (${metricById.get(w.metricId)?.name ?? "?"})`)

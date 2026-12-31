@@ -23,7 +23,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   background: "transparent",
@@ -36,7 +36,10 @@ function ListBlock({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
     <div>
-      <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: "4px 0" }}>
+      <p
+        className="text-xs font-semibold"
+        style={{ color: "var(--on-surface-variant)", margin: "4px 0" }}
+      >
         {title}
       </p>
       <ul style={{ margin: 0, paddingLeft: 16 }}>
@@ -142,7 +145,7 @@ export function DecisionsAssistantPanel({
     <section
       aria-label="AI Decision Assistant"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -154,7 +157,7 @@ export function DecisionsAssistantPanel({
       <h4 className="text-sm font-semibold" style={{ margin: 0 }}>
         AI Decision Assistant
       </h4>
-      <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+      <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
         {decision
           ? "Explain is grounded in the recorded rationale, evidence, and history."
           : "Select a decision to unlock assistant actions."}
@@ -204,12 +207,16 @@ export function DecisionsAssistantPanel({
         Generate change proposal
       </button>
       {changeDraft ? (
-        <p role="status" className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p
+          role="status"
+          className="text-sm"
+          style={{ color: "var(--on-surface-variant)", margin: 0 }}
+        >
           {changeDraft}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)", margin: 0 }}>
           {error}
         </p>
       ) : null}
@@ -224,7 +231,11 @@ export function DecisionsAssistantPanel({
               items={analysis.rationaleSummary ? [analysis.rationaleSummary] : []}
             />
           ) : (
-            <p role="status" className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+            <p
+              role="status"
+              className="text-sm"
+              style={{ color: "var(--on-surface-variant)", margin: 0 }}
+            >
               Rationale was not recorded for this decision.
             </p>
           )}
@@ -240,7 +251,10 @@ export function DecisionsAssistantPanel({
       ) : null}
       {comparison ? (
         <div aria-label="Alternative comparison" className="flex flex-col gap-2">
-          <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: 0 }}>
+          <p
+            className="text-xs font-semibold"
+            style={{ color: "var(--on-surface-variant)", margin: 0 }}
+          >
             Alternative trade-offs
           </p>
           <ul style={{ margin: 0, paddingLeft: 16 }}>
@@ -265,7 +279,10 @@ export function DecisionsAssistantPanel({
       ) : null}
       {critique ? (
         <div aria-label="Decision critique" className="flex flex-col gap-2">
-          <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: 0 }}>
+          <p
+            className="text-xs font-semibold"
+            style={{ color: "var(--on-surface-variant)", margin: 0 }}
+          >
             Critique ({critique.mode})
           </p>
           <p className="text-sm" style={{ margin: 0 }}>

@@ -56,17 +56,20 @@ export function SourcePreview({ documentId, projectId }: SourcePreviewProps): JS
     <section
       aria-label="Source document preview"
       className="flex max-h-72 flex-col gap-1 overflow-y-auto rounded border p-2"
-      style={{ borderColor: "var(--border)" }}
+      style={{ borderColor: "var(--outline-variant)" }}
     >
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         SOURCE DOCUMENT{title ? `: ${title}` : ""}
       </h3>
       {error ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {error}
         </p>
       ) : text === null ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Loading source…
         </p>
       ) : (

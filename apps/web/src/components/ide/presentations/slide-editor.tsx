@@ -22,7 +22,7 @@ import { SlideRenderer } from "./slide-renderer";
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -32,7 +32,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -96,7 +96,10 @@ export function SlideEditorStage({
         >
           Add shape element
         </button>
-        <label className="flex items-center gap-1 text-xs" style={{ color: "var(--muted)" }}>
+        <label
+          className="flex items-center gap-1 text-xs"
+          style={{ color: "var(--on-surface-variant)" }}
+        >
           Layout
           <select
             aria-label="Slide layout"
@@ -128,7 +131,7 @@ export function SlideEditorStage({
         onMoveEnd={onMoveEnd}
         alignGuides={alignGuides}
       />
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Slide {slide.order + 1} · layout {slide.layoutId ?? "freeform"} · {draftElements.length}{" "}
         elements
       </p>
@@ -188,7 +191,7 @@ export function ElementInspector({
                 ...btnStyle,
                 width: "100%",
                 textAlign: "left",
-                outline: el.id === selectedElementId ? "2px solid #2563eb" : undefined,
+                outline: el.id === selectedElementId ? "2px solid var(--primary)" : undefined,
               }}
               onClick={() => onSelectElement(el.id)}
             >
@@ -197,7 +200,7 @@ export function ElementInspector({
           </li>
         ))}
         {elements.length === 0 ? (
-          <li className="text-xs" style={{ color: "var(--muted)" }}>
+          <li className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             No elements yet.
           </li>
         ) : null}
@@ -205,14 +208,14 @@ export function ElementInspector({
 
       {selected ? (
         <div className="flex flex-col gap-2 border-t pt-2">
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Selected: {selected.kind} · {selected.id}
           </p>
           {selected.kind === "TEXT" ? (
             <>
               <label
                 className="flex flex-col gap-1 text-xs font-semibold"
-                style={{ color: "var(--muted)" }}
+                style={{ color: "var(--on-surface-variant)" }}
               >
                 Element text
                 <textarea
@@ -235,7 +238,7 @@ export function ElementInspector({
           <div className="flex gap-1">
             <label
               className="flex flex-1 flex-col gap-1 text-xs font-semibold"
-              style={{ color: "var(--muted)" }}
+              style={{ color: "var(--on-surface-variant)" }}
             >
               Element X
               <input
@@ -248,7 +251,7 @@ export function ElementInspector({
             </label>
             <label
               className="flex flex-1 flex-col gap-1 text-xs font-semibold"
-              style={{ color: "var(--muted)" }}
+              style={{ color: "var(--on-surface-variant)" }}
             >
               Element Y
               <input
@@ -281,7 +284,7 @@ export function ElementInspector({
           </button>
         </div>
       ) : (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Select an element on the slide or in the list.
         </p>
       )}

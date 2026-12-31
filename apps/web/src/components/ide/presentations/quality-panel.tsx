@@ -13,7 +13,7 @@ import { getPresentationQuality, runQualityReview } from "@/lib/api/presentation
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -23,7 +23,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -34,9 +34,9 @@ const inputStyle: React.CSSProperties = {
 
 const SEVERITY_ORDER = ["error", "warning", "info"] as const;
 const SEVERITY_COLORS: Record<string, string> = {
-  error: "#dc2626",
+  error: "var(--error)",
   warning: "#d97706",
-  info: "#2563eb",
+  info: "var(--primary)",
 };
 
 interface QualityPanelProps {
@@ -72,7 +72,10 @@ export function QualityPanel({ deckId, onSelectSlide }: QualityPanelProps): JSX.
 
   return (
     <section aria-label="Presentation quality" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         QUALITY
       </h3>
       <div className="flex gap-1">
@@ -83,7 +86,7 @@ export function QualityPanel({ deckId, onSelectSlide }: QualityPanelProps): JSX.
           AI critique
         </button>
       </div>
-      <label className="text-[11px]" style={{ color: "var(--muted)" }}>
+      <label className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
         Audience (AI critique)
         <input
           aria-label="Quality audience"
@@ -94,7 +97,7 @@ export function QualityPanel({ deckId, onSelectSlide }: QualityPanelProps): JSX.
         />
       </label>
       {error ? (
-        <p className="text-xs" style={{ color: "#dc2626" }} role="alert">
+        <p className="text-xs" style={{ color: "var(--error)" }} role="alert">
           {error}
         </p>
       ) : null}
@@ -130,7 +133,7 @@ export function QualityPanel({ deckId, onSelectSlide }: QualityPanelProps): JSX.
                       </span>
                     )}
                     <br />
-                    <span style={{ color: "var(--muted)" }}>{finding.suggestion}</span>
+                    <span style={{ color: "var(--on-surface-variant)" }}>{finding.suggestion}</span>
                   </li>
                 ))}
               </ul>

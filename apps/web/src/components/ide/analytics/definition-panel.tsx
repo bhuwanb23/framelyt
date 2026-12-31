@@ -35,7 +35,7 @@ const AGGREGATIONS = [
 const TIME_GRAINS = ["HOUR", "DAY", "WEEK", "MONTH", "QUARTER"] as const;
 const MISSING_BEHAVIORS = ["EXCLUDE", "ZERO", "CARRY_FORWARD", "NULL"] as const;
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 
 interface Props {
@@ -155,20 +155,20 @@ export function DefinitionPanel({
                 const input = instantiateMetricTemplate(template.id);
                 if (input && onApplyTemplate) onApplyTemplate(input);
               }}
-              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
             >
               {template.name}
             </button>
           ))}
         </div>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Applying a template fills the create-metric form; review the definition before saving.
         </p>
       </div>
 
       <h3 className="text-sm font-semibold">Definition builder</h3>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -294,7 +294,7 @@ export function DefinitionPanel({
           type="button"
           disabled={!metric || saving}
           onClick={() => void handleSave()}
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
         >
           Save definition
         </button>
@@ -302,7 +302,7 @@ export function DefinitionPanel({
           type="button"
           disabled={!metric}
           onClick={() => void handleLoadReport()}
-          className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+          className="rounded-lg border border-outline-variant px-3 py-1.5 text-sm disabled:opacity-50"
         >
           Load definition report
         </button>
@@ -315,7 +315,7 @@ export function DefinitionPanel({
           </p>
           {report.missing.length > 0 ? <p>Missing: {report.missing.join(", ")}</p> : null}
           {report.warnings.map((warning) => (
-            <p key={warning} style={{ color: "var(--muted)" }}>
+            <p key={warning} style={{ color: "var(--on-surface-variant)" }}>
               {warning}
             </p>
           ))}
@@ -331,7 +331,7 @@ export function DefinitionPanel({
       <div className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Definition versions</h3>
         {versions.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             No versions recorded yet.
           </p>
         ) : (
@@ -366,7 +366,7 @@ export function DefinitionPanel({
             </div>
             {versionA && versionB ? (
               diffRows.length === 0 ? (
-                <p className="text-sm" style={{ color: "var(--muted)" }}>
+                <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                   No differences between selected versions.
                 </p>
               ) : (

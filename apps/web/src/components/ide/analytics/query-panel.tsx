@@ -12,7 +12,7 @@ import { createAnalysis, listAnalyses, queryMetric, runAnalysis } from "@/lib/ap
  * there is no free-form SQL surface.
  */
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 
 interface Props {
@@ -105,7 +105,7 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
     <section aria-label="Query engine" className="flex flex-col gap-2">
       <h3 className="text-sm font-semibold">Query</h3>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -155,7 +155,7 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
           type="button"
           disabled={!metric || busy}
           onClick={() => void handleRunQuery()}
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
         >
           Run query
         </button>
@@ -172,7 +172,7 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
           type="button"
           disabled={!metric || busy || !title.trim()}
           onClick={() => void handleSaveAnalysis()}
-          className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+          className="rounded-lg border border-outline-variant px-3 py-1.5 text-sm disabled:opacity-50"
         >
           Save analysis
         </button>
@@ -195,7 +195,7 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
 
       <h4 className="text-sm font-semibold">Saved analyses</h4>
       {analyses.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           No saved analyses yet.
         </p>
       ) : (
@@ -209,7 +209,7 @@ export function QueryPanel({ projectId, metric }: Props): JSX.Element {
                 type="button"
                 disabled={busy}
                 onClick={() => void handleRunSaved(analysis.id)}
-                className="rounded border px-2 py-0.5 text-xs disabled:opacity-50"
+                className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs disabled:opacity-50"
               >
                 Run: {analysis.title}
               </button>

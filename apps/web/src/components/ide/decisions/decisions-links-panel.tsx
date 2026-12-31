@@ -34,7 +34,7 @@ interface EntityLite {
 }
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   background: "transparent",
@@ -118,7 +118,7 @@ export function DecisionsLinksPanel({
     <section
       aria-label="Decision links"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -130,12 +130,15 @@ export function DecisionsLinksPanel({
         Links — {decision.decisionKey ?? decision.title}
       </h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626", margin: 0 }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)", margin: 0 }}>
           {error}
         </p>
       ) : null}
       <div>
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: "4px 0" }}>
+        <p
+          className="text-xs font-semibold"
+          style={{ color: "var(--on-surface-variant)", margin: "4px 0" }}
+        >
           Outgoing
         </p>
         <ul style={{ margin: 0, paddingLeft: 16 }}>
@@ -146,13 +149,16 @@ export function DecisionsLinksPanel({
           ))}
         </ul>
         {(view?.outgoing.length ?? 0) === 0 ? (
-          <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
             No outgoing links.
           </p>
         ) : null}
       </div>
       <div>
-        <p className="text-xs font-semibold" style={{ color: "var(--muted)", margin: "4px 0" }}>
+        <p
+          className="text-xs font-semibold"
+          style={{ color: "var(--on-surface-variant)", margin: "4px 0" }}
+        >
           Incoming
         </p>
         <ul style={{ margin: 0, paddingLeft: 16 }}>
@@ -163,7 +169,7 @@ export function DecisionsLinksPanel({
           ))}
         </ul>
         {(view?.incoming.length ?? 0) === 0 ? (
-          <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
             No incoming links.
           </p>
         ) : null}
@@ -216,12 +222,12 @@ export function DecisionsLinksPanel({
         missing.decisionsWithoutSelectedAlternative.length > 0) ? (
         <div aria-label="Missing links">
           {missing.unlinkedApproved.length > 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
               Approved with no links: {missing.unlinkedApproved.map((d) => d.title).join(", ")}
             </p>
           ) : null}
           {missing.decisionsWithoutSelectedAlternative.length > 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
               Alternatives without a selection:{" "}
               {missing.decisionsWithoutSelectedAlternative.map((d) => d.title).join(", ")}
             </p>

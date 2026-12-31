@@ -12,7 +12,7 @@ import { runFunnel } from "@/lib/api/analytics";
  * conversion, and median time-to-convert.
  */
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 
 interface Props {
@@ -64,12 +64,12 @@ export function FunnelPanel({ projectId, metric }: Props): JSX.Element {
   return (
     <section aria-label="Funnel analysis" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Funnel</h3>
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Ordered steps over the selected metric&apos;s event measurements (dimensions event +
         subject). Events must occur in order within the conversion window.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -113,7 +113,7 @@ export function FunnelPanel({ projectId, metric }: Props): JSX.Element {
         type="button"
         disabled={!metric || busy}
         onClick={() => void handleRun()}
-        className="self-start rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="self-start rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
       >
         Run funnel
       </button>

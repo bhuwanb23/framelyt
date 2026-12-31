@@ -727,18 +727,18 @@ export function ExecutionStudio(): JSX.Element {
         data-testid={`task-card-${task.key}`}
         onClick={() => setSelectedId(task.id)}
         className={cn(
-          "block w-full rounded border px-2 py-1.5 text-left text-sm",
+          "block w-full rounded-lg border border-outline-variant px-2 py-1.5 text-left text-sm",
           task.id === selectedId
-            ? "border-neutral-500 bg-neutral-100 dark:bg-neutral-800"
-            : "border-neutral-200 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900",
+            ? "border-primary bg-secondary-container"
+            : "hover:bg-surface-container",
         )}
       >
-        <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
+        <span className="font-mono text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {task.key}
         </span>{" "}
         {task.title}
         {task.verified ? (
-          <span className="ml-2 rounded bg-emerald-100 px-1 text-xs text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
+          <span className="ml-2 rounded-lg bg-success-container px-1 text-xs font-medium text-on-success-container">
             verified
           </span>
         ) : null}
@@ -749,15 +749,23 @@ export function ExecutionStudio(): JSX.Element {
   return (
     <div data-testid="execution-studio" className="flex min-h-0 flex-1 text-sm">
       {/* Execution Explorer */}
-      <div className="w-56 shrink-0 overflow-y-auto border-r p-3" aria-label="Execution Explorer">
-        <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <div
+        className="m-3 w-56 shrink-0 self-start overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3 shadow-sm"
+        aria-label="Execution Explorer"
+      >
+        <p
+          className="text-xs font-semibold tracking-wide"
+          style={{ color: "var(--on-surface-variant)" }}
+        >
           EXECUTION EXPLORER
         </p>
         {["Epics", "Backlog", "Active", "Done", "Archived", "Sprints"].map((name) => (
           <div key={name} className="mt-3" data-testid={`explorer-group-${name.toLowerCase()}`}>
             <p className="font-medium">
               {name}{" "}
-              <span style={{ color: "var(--muted)" }}>({groups.get(name)?.length ?? 0})</span>
+              <span style={{ color: "var(--on-surface-variant)" }}>
+                ({groups.get(name)?.length ?? 0})
+              </span>
             </p>
             <div className="mt-1 flex flex-col gap-1">
               {(groups.get(name) ?? []).map((t) => (
@@ -765,14 +773,17 @@ export function ExecutionStudio(): JSX.Element {
                   key={t.id}
                   type="button"
                   onClick={() => setSelectedId(t.id)}
-                  className="truncate rounded px-1 py-0.5 text-left hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  className="truncate rounded px-1 py-0.5 text-left hover:bg-surface-container"
                 >
-                  <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
+                  <span
+                    className="font-mono text-xs"
+                    style={{ color: "var(--on-surface-variant)" }}
+                  >
                     {t.key}
                   </span>{" "}
                   {t.title}
                   {t.kind === "EPIC" && rollupFor(t.id).total > 0 ? (
-                    <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       {" "}
                       ({rollupFor(t.id).percent}%)
                     </span>
@@ -793,7 +804,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-list"
               onClick={() => setView("list")}
-              className={cn("rounded border px-2 py-1", view === "list" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "list" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               List
             </button>
@@ -801,7 +816,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-board"
               onClick={() => setView("board")}
-              className={cn("rounded border px-2 py-1", view === "board" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "board" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               Board
             </button>
@@ -809,7 +828,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-backlog"
               onClick={() => setView("backlog")}
-              className={cn("rounded border px-2 py-1", view === "backlog" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "backlog" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               Backlog
             </button>
@@ -817,7 +840,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-calendar"
               onClick={() => setView("calendar")}
-              className={cn("rounded border px-2 py-1", view === "calendar" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "calendar" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               Calendar
             </button>
@@ -825,7 +852,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-timeline"
               onClick={() => setView("timeline")}
-              className={cn("rounded border px-2 py-1", view === "timeline" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "timeline" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               Timeline
             </button>
@@ -833,7 +864,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-sprint-board"
               onClick={() => setView("sprintboard")}
-              className={cn("rounded border px-2 py-1", view === "sprintboard" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "sprintboard" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               Sprint Board
             </button>
@@ -841,7 +876,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="view-my-tasks"
               onClick={() => setView("mytasks")}
-              className={cn("rounded border px-2 py-1", view === "mytasks" && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                view === "mytasks" &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               My Tasks
             </button>
@@ -849,7 +888,11 @@ export function ExecutionStudio(): JSX.Element {
               type="button"
               data-testid="focus-mode-toggle"
               onClick={() => setFocusMode((v) => !v)}
-              className={cn("rounded border px-2 py-1", focusMode && "font-semibold")}
+              className={cn(
+                "rounded-lg border border-outline-variant px-2.5 py-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
+                focusMode &&
+                  "border-transparent bg-secondary-container font-semibold text-on-secondary-container",
+              )}
             >
               Focus
             </button>
@@ -859,15 +902,15 @@ export function ExecutionStudio(): JSX.Element {
         {/* 3.10.16: deterministic progress & delivery intelligence. */}
         <div
           data-testid="progress-panel"
-          className="mt-3 rounded border p-3"
+          className="mt-3 rounded-lg border border-outline-variant p-3"
           style={focusMode ? { display: "none" } : undefined}
         >
           <p className="font-medium">Progress</p>
           {progress ? (
             <div className="mt-2 space-y-2 text-sm">
               <div className="grid grid-cols-3 gap-2" data-testid="progress-kpis">
-                <div className="rounded border p-2">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <div className="rounded-lg border border-outline-variant p-2">
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Completion
                   </p>
                   <p data-testid="progress-completion">
@@ -875,8 +918,8 @@ export function ExecutionStudio(): JSX.Element {
                     {progress.totalTasks - progress.cancelledTasks})
                   </p>
                 </div>
-                <div className="rounded border p-2">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <div className="rounded-lg border border-outline-variant p-2">
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Weighted
                   </p>
                   <p data-testid="progress-weighted">
@@ -885,16 +928,16 @@ export function ExecutionStudio(): JSX.Element {
                       : `${Math.round(progress.weightedCompletionRate * 100)}%`}
                   </p>
                 </div>
-                <div className="rounded border p-2">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <div className="rounded-lg border border-outline-variant p-2">
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Remaining / WIP / Blocked
                   </p>
                   <p data-testid="progress-remaining">
                     {progress.remainingTasks} / {progress.wipTasks} / {progress.blockedTasks}
                   </p>
                 </div>
-                <div className="rounded border p-2">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <div className="rounded-lg border border-outline-variant p-2">
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Cycle / Lead (avg h)
                   </p>
                   <p data-testid="progress-cycle">
@@ -902,8 +945,8 @@ export function ExecutionStudio(): JSX.Element {
                     {progress.avgLeadHours === null ? "n/a" : Math.round(progress.avgLeadHours)}
                   </p>
                 </div>
-                <div className="rounded border p-2">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <div className="rounded-lg border border-outline-variant p-2">
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Est vs actual cycle
                   </p>
                   <p data-testid="progress-est-actual">
@@ -911,8 +954,8 @@ export function ExecutionStudio(): JSX.Element {
                     h
                   </p>
                 </div>
-                <div className="rounded border p-2">
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <div className="rounded-lg border border-outline-variant p-2">
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Throughput / week
                   </p>
                   <p data-testid="progress-throughput">
@@ -957,14 +1000,14 @@ export function ExecutionStudio(): JSX.Element {
               ) : null}
               <div>
                 <label className="block">
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Sprint burndown
                   </span>
                   <select
                     data-testid="progress-burndown-sprint"
                     value={burndownSprintId}
                     onChange={(e) => setBurndownSprintId(e.target.value)}
-                    className="mt-0.5 rounded border px-2 py-1.5"
+                    className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
                   >
                     <option value="">Select sprint</option>
                     {sprints.map((s) => (
@@ -995,14 +1038,14 @@ export function ExecutionStudio(): JSX.Element {
                 <p
                   data-testid="progress-limitations"
                   className="text-xs"
-                  style={{ color: "var(--muted)" }}
+                  style={{ color: "var(--on-surface-variant)" }}
                 >
                   {progress.limitations.join(" ")}
                 </p>
               ) : null}
             </div>
           ) : (
-            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
               No progress data yet.
             </p>
           )}
@@ -1011,12 +1054,12 @@ export function ExecutionStudio(): JSX.Element {
         {/* 3.10.17: deterministic blocker & risk intelligence with ownership/review state. */}
         <div
           data-testid="risks-panel"
-          className="mt-3 rounded border p-3"
+          className="mt-3 rounded-lg border border-outline-variant p-3"
           style={focusMode ? { display: "none" } : undefined}
         >
           <p className="font-medium">Risks</p>
           {risks.length === 0 ? (
-            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
               No risks detected.
             </p>
           ) : (
@@ -1026,7 +1069,7 @@ export function ExecutionStudio(): JSX.Element {
                   key={risk.riskKey}
                   data-testid="risk-row"
                   data-risk-key={risk.riskKey}
-                  className="rounded border p-2 text-sm"
+                  className="rounded-lg border border-outline-variant p-2 text-sm"
                 >
                   <p>
                     <span
@@ -1046,13 +1089,13 @@ export function ExecutionStudio(): JSX.Element {
                       {risk.severity}
                     </span>
                     <span className="font-medium">{risk.title}</span>
-                    <span className="ml-1 text-xs" style={{ color: "var(--muted)" }}>
+                    <span className="ml-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       ({risk.status}
                       {risk.ownerId ? " · owned" : ""})
                     </span>
                   </p>
                   <p className="mt-0.5 text-xs">{risk.explanation}</p>
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Mitigation: {risk.mitigation}
                   </p>
                   {risk.impactedTaskIds.length > 0 ? (
@@ -1078,7 +1121,7 @@ export function ExecutionStudio(): JSX.Element {
                       <button
                         type="button"
                         data-testid="risk-ack-button"
-                        className="rounded border px-2 py-0.5 text-xs"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
                         onClick={() =>
                           void handleRiskUpdate(risk.riskKey, { status: "ACKNOWLEDGED" })
                         }
@@ -1090,7 +1133,7 @@ export function ExecutionStudio(): JSX.Element {
                       <button
                         type="button"
                         data-testid="risk-resolve-button"
-                        className="rounded border px-2 py-0.5 text-xs"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
                         onClick={() => void handleRiskUpdate(risk.riskKey, { status: "RESOLVED" })}
                       >
                         Resolve
@@ -1106,12 +1149,12 @@ export function ExecutionStudio(): JSX.Element {
         {/* 3.10.19: Living Tasks — requirement change impacts awaiting human approval. */}
         <div
           data-testid="living-panel"
-          className="mt-3 rounded border p-3"
+          className="mt-3 rounded-lg border border-outline-variant p-3"
           style={focusMode ? { display: "none" } : undefined}
         >
           <p className="font-medium">Living Tasks — pending changes</p>
           {impacts.filter((i) => i.status === "PENDING").length === 0 ? (
-            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
               No pending requirement-change impacts.
             </p>
           ) : (
@@ -1124,7 +1167,7 @@ export function ExecutionStudio(): JSX.Element {
                       type="button"
                       data-testid="impact-row"
                       className={cn(
-                        "w-full rounded border px-2 py-1 text-left text-sm",
+                        "w-full rounded-lg border border-outline-variant px-2 py-1 text-left text-sm",
                         impact.id === selectedImpactId && "font-semibold",
                       )}
                       onClick={() => handleSelectImpact(impact)}
@@ -1147,16 +1190,16 @@ export function ExecutionStudio(): JSX.Element {
             return (
               <div
                 data-testid="impact-detail"
-                className="mt-2 space-y-2 rounded border p-2 text-sm"
+                className="mt-2 space-y-2 rounded-lg border border-outline-variant p-2 text-sm"
               >
                 <p>
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     Before:{" "}
                   </span>
                   {impact.beforeText}
                 </p>
                 <p>
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>
+                  <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     After:{" "}
                   </span>
                   {impact.afterText}
@@ -1173,7 +1216,7 @@ export function ExecutionStudio(): JSX.Element {
                   </p>
                 ))}
                 {impact.report.proposedChanges.length === 0 ? (
-                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                  <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     No proposed task changes — nothing to apply.
                   </p>
                 ) : (
@@ -1199,10 +1242,14 @@ export function ExecutionStudio(): JSX.Element {
                           ({change.tier}, confidence {Math.round(change.confidence * 100)}%)
                           {change.inActiveSprint ? " · ACTIVE sprint task" : ""}
                           <br />
-                          <span style={{ color: "var(--muted)" }}>− {change.before}</span>
+                          <span style={{ color: "var(--on-surface-variant)" }}>
+                            − {change.before}
+                          </span>
                           <br />+ {change.after}
                           <br />
-                          <span style={{ color: "var(--muted)" }}>{change.rationale}</span>
+                          <span style={{ color: "var(--on-surface-variant)" }}>
+                            {change.rationale}
+                          </span>
                         </span>
                       </li>
                     ))}
@@ -1212,7 +1259,7 @@ export function ExecutionStudio(): JSX.Element {
                   <button
                     type="button"
                     data-testid="impact-approve-button"
-                    className="rounded border px-2 py-1 text-xs font-medium"
+                    className="rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium"
                     onClick={() => void handleApproveImpact(impact)}
                   >
                     Approve selected
@@ -1220,7 +1267,7 @@ export function ExecutionStudio(): JSX.Element {
                   <button
                     type="button"
                     data-testid="impact-reject-button"
-                    className="rounded border px-2 py-1 text-xs"
+                    className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
                     onClick={() => void handleRejectImpact(impact)}
                   >
                     Reject
@@ -1234,7 +1281,7 @@ export function ExecutionStudio(): JSX.Element {
         {/* 3.10.20: in-app notifications inbox + preferences + derived weekly report. */}
         <div
           data-testid="notifications-panel"
-          className="mt-3 rounded border p-3"
+          className="mt-3 rounded-lg border border-outline-variant p-3"
           style={focusMode ? { display: "none" } : undefined}
         >
           <p className="font-medium">
@@ -1242,7 +1289,7 @@ export function ExecutionStudio(): JSX.Element {
             <span
               data-testid="notifications-unread"
               className="text-xs"
-              style={{ color: "var(--muted)" }}
+              style={{ color: "var(--on-surface-variant)" }}
             >
               ({notifications?.unreadCount ?? 0} unread)
             </span>
@@ -1255,23 +1302,25 @@ export function ExecutionStudio(): JSX.Element {
                     type="button"
                     data-testid="notification-row"
                     className={cn(
-                      "w-full rounded border px-2 py-1 text-left text-sm",
+                      "w-full rounded-lg border border-outline-variant px-2 py-1 text-left text-sm",
                       !n.readAt && "font-semibold",
                     )}
                     onClick={() => void handleMarkNotificationRead(n.id, n.entityKind, n.entityId)}
                   >
-                    <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       {n.kind} · {n.createdAt.slice(0, 16).replace("T", " ")}
                     </span>
                     <br />
                     {n.title}
-                    {n.body ? <span style={{ color: "var(--muted)" }}> — {n.body}</span> : null}
+                    {n.body ? (
+                      <span style={{ color: "var(--on-surface-variant)" }}> — {n.body}</span>
+                    ) : null}
                   </button>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+            <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
               No notifications yet.
             </p>
           )}
@@ -1279,7 +1328,7 @@ export function ExecutionStudio(): JSX.Element {
             <button
               type="button"
               data-testid="notifications-read-all"
-              className="rounded border px-2 py-1 text-xs"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
               onClick={() => {
                 if (!projectId) return;
                 void markAllNotificationsReadApi(projectId)
@@ -1292,7 +1341,7 @@ export function ExecutionStudio(): JSX.Element {
             <button
               type="button"
               data-testid="weekly-report-button"
-              className="rounded border px-2 py-1 text-xs font-medium"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs font-medium"
               onClick={() => void handleLoadWeeklyReport()}
             >
               Weekly report
@@ -1312,14 +1361,17 @@ export function ExecutionStudio(): JSX.Element {
             ))}
           </div>
           {weeklyReport ? (
-            <div data-testid="weekly-report" className="mt-2 rounded border p-2 text-sm">
+            <div
+              data-testid="weekly-report"
+              className="mt-2 rounded-lg border border-outline-variant p-2 text-sm"
+            >
               <p className="font-medium">{weeklyReport.summary}</p>
               <ul className="mt-1 list-disc pl-4 text-xs">
                 {weeklyReport.bullets.map((b) => (
                   <li key={b}>{b}</li>
                 ))}
               </ul>
-              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Risks: {weeklyReport.risks.total} · Digest:{" "}
                 {weeklyReport.digest.map((d) => `${d.kind}×${d.count}`).join(", ") || "empty"}
               </p>
@@ -1328,11 +1380,11 @@ export function ExecutionStudio(): JSX.Element {
         </div>
 
         {/* 3.10.21: bulk edit + saved filters. */}
-        <div data-testid="bulk-panel" className="mt-3 rounded border p-3">
+        <div data-testid="bulk-panel" className="mt-3 rounded-lg border border-outline-variant p-3">
           <p className="font-medium">Bulk edit & saved filters</p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Task keys/ids (comma separated)
               </span>
               <input
@@ -1340,18 +1392,18 @@ export function ExecutionStudio(): JSX.Element {
                 value={bulkIdsText}
                 onChange={(e) => setBulkIdsText(e.target.value)}
                 placeholder="TASK-001, TASK-002"
-                className="mt-0.5 w-52 rounded border px-2 py-1.5"
+                className="mt-0.5 w-52 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Priority
               </span>
               <select
                 data-testid="bulk-priority"
                 value={bulkPriority}
                 onChange={(e) => setBulkPriority(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               >
                 <option value="">—</option>
                 {TASK_PRIORITY_VALUES.map((p) => (
@@ -1362,14 +1414,14 @@ export function ExecutionStudio(): JSX.Element {
               </select>
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Status
               </span>
               <select
                 data-testid="bulk-status"
                 value={bulkStatus}
                 onChange={(e) => setBulkStatus(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               >
                 <option value="">—</option>
                 {TASK_STATUS_VALUES.map((st) => (
@@ -1382,7 +1434,7 @@ export function ExecutionStudio(): JSX.Element {
             <button
               type="button"
               data-testid="bulk-apply-button"
-              className="rounded border px-2 py-1.5 text-sm font-medium"
+              className="rounded-lg border border-outline-variant px-2 py-1.5 text-sm font-medium"
               onClick={() => void handleBulkApply()}
             >
               Apply
@@ -1395,7 +1447,7 @@ export function ExecutionStudio(): JSX.Element {
           ) : null}
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Search
               </span>
               <input
@@ -1403,18 +1455,18 @@ export function ExecutionStudio(): JSX.Element {
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder="Title contains…"
-                className="mt-0.5 w-40 rounded border px-2 py-1.5"
+                className="mt-0.5 w-40 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Status
               </span>
               <select
                 data-testid="filter-status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               >
                 <option value="">All</option>
                 {TASK_STATUS_VALUES.map((st) => (
@@ -1425,7 +1477,7 @@ export function ExecutionStudio(): JSX.Element {
               </select>
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Filter name
               </span>
               <input
@@ -1433,13 +1485,13 @@ export function ExecutionStudio(): JSX.Element {
                 value={saveFilterName}
                 onChange={(e) => setSaveFilterName(e.target.value)}
                 placeholder="My filter"
-                className="mt-0.5 w-32 rounded border px-2 py-1.5"
+                className="mt-0.5 w-32 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <button
               type="button"
               data-testid="filter-save-button"
-              className="rounded border px-2 py-1.5 text-sm"
+              className="rounded-lg border border-outline-variant px-2 py-1.5 text-sm"
               onClick={() => void handleSaveCurrentFilter()}
             >
               Save filter
@@ -1450,7 +1502,7 @@ export function ExecutionStudio(): JSX.Element {
               {savedFilters.map((f) => (
                 <span
                   key={f.id}
-                  className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs"
+                  className="inline-flex items-center gap-1 rounded-lg border border-outline-variant px-1.5 py-0.5 text-xs"
                 >
                   <button
                     type="button"
@@ -1475,7 +1527,7 @@ export function ExecutionStudio(): JSX.Element {
         {/* 3.10.15: AI execution agent — ASK reads, PLAN proposes, AGENT drafts. */}
         <div
           data-testid="io-panel"
-          className="mt-3 rounded border p-3"
+          className="mt-3 rounded-lg border border-outline-variant p-3"
           style={focusMode ? { display: "none" } : undefined}
         >
           <p className="font-medium">Import / Export &amp; Integrations</p>
@@ -1485,7 +1537,7 @@ export function ExecutionStudio(): JSX.Element {
                 key={fmt}
                 type="button"
                 data-testid={`export-${fmt}`}
-                className="rounded border px-2 py-1 text-xs"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
                 onClick={() => void handleExport(fmt)}
               >
                 Export {fmt.toUpperCase()}
@@ -1503,7 +1555,7 @@ export function ExecutionStudio(): JSX.Element {
               data-testid="import-format"
               value={importFormat}
               onChange={(e) => setImportFormat(e.target.value as TaskExportFormat)}
-              className="rounded border px-2 py-1 text-xs"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
             >
               {(["csv", "json", "md"] as TaskExportFormat[]).map((f) => (
                 <option key={f} value={f}>
@@ -1518,13 +1570,13 @@ export function ExecutionStudio(): JSX.Element {
             onChange={(e) => setImportContent(e.target.value)}
             rows={4}
             placeholder="Paste CSV/JSON/MD rows here, or pick a file above"
-            className="mt-1 w-full rounded border px-2 py-1 text-xs"
+            className="mt-1 w-full rounded-lg border border-outline-variant px-2 py-1 text-xs"
           />
           <button
             type="button"
             data-testid="import-preview-button"
             disabled={!importContent.trim()}
-            className="mt-1 rounded border px-2 py-1 text-xs disabled:opacity-50"
+            className="mt-1 rounded-lg border border-outline-variant px-2 py-1 text-xs disabled:opacity-50"
             onClick={() => void handleImportPreview()}
           >
             Preview import
@@ -1548,7 +1600,7 @@ export function ExecutionStudio(): JSX.Element {
                 type="button"
                 data-testid="import-confirm-button"
                 disabled={importPreview.errors.length > 0}
-                className="mt-1 rounded border px-2 py-1 disabled:opacity-50"
+                className="mt-1 rounded-lg border border-outline-variant px-2 py-1 disabled:opacity-50"
                 onClick={() => void handleImportConfirm()}
               >
                 Confirm import
@@ -1567,7 +1619,7 @@ export function ExecutionStudio(): JSX.Element {
               onChange={(e) =>
                 setIntegrationProvider(e.target.value as IntegrationContractDto["provider"])
               }
-              className="rounded border px-2 py-1 text-xs"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
             >
               {INTEGRATION_PROVIDER_VALUES.map((p) => (
                 <option key={p} value={p}>
@@ -1580,13 +1632,13 @@ export function ExecutionStudio(): JSX.Element {
               value={integrationKey}
               onChange={(e) => setIntegrationKey(e.target.value)}
               placeholder="External project key"
-              className="rounded border px-2 py-1 text-xs"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
             />
             <button
               type="button"
               data-testid="integration-create"
               disabled={!integrationKey.trim()}
-              className="rounded border px-2 py-1 text-xs disabled:opacity-50"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs disabled:opacity-50"
               onClick={() => void handleCreateIntegration()}
             >
               Add integration contract
@@ -1597,7 +1649,7 @@ export function ExecutionStudio(): JSX.Element {
               <li
                 key={it.id}
                 data-testid="integration-card"
-                className="rounded bg-neutral-50 px-2 py-1 dark:bg-neutral-900"
+                className="rounded bg-surface-container px-2 py-1"
               >
                 <span>
                   {it.provider} · {it.externalProjectKey}
@@ -1613,7 +1665,7 @@ export function ExecutionStudio(): JSX.Element {
                     key={s}
                     type="button"
                     data-testid={`integration-transition-${s}`}
-                    className="ml-1 rounded border px-1.5"
+                    className="ml-1 rounded-lg border border-outline-variant px-1.5"
                     onClick={() => void handleTransitionIntegration(it.id, s)}
                   >
                     {s}
@@ -1622,27 +1674,27 @@ export function ExecutionStudio(): JSX.Element {
               </li>
             ))}
           </ul>
-          <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+          <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Contracts only — no live sync runs from here.
           </p>
         </div>
 
         <div
           data-testid="agent-panel"
-          className="mt-3 rounded border p-3"
+          className="mt-3 rounded-lg border border-outline-variant p-3"
           style={focusMode ? { display: "none" } : undefined}
         >
           <p className="font-medium">Execution Agent</p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Mode
               </span>
               <select
                 data-testid="agent-mode"
                 value={agentMode}
                 onChange={(e) => setAgentMode(e.target.value as ExecutionAgentMode)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               >
                 {AGENT_MODE_VALUES.map((m) => (
                   <option key={m} value={m}>
@@ -1652,14 +1704,14 @@ export function ExecutionStudio(): JSX.Element {
               </select>
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Tool
               </span>
               <select
                 data-testid="agent-tool"
                 value={agentTool}
                 onChange={(e) => setAgentTool(e.target.value as ExecutionAgentTool)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               >
                 {AGENT_TOOL_VALUES.map((t) => (
                   <option key={t} value={t}>
@@ -1669,14 +1721,14 @@ export function ExecutionStudio(): JSX.Element {
               </select>
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Task
               </span>
               <select
                 data-testid="agent-task-id"
                 value={agentTaskId}
                 onChange={(e) => setAgentTaskId(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               >
                 <option value="">—</option>
                 {tasks
@@ -1689,18 +1741,18 @@ export function ExecutionStudio(): JSX.Element {
               </select>
             </label>
             <label className="block flex-1">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Input (title / requirement / sprint name)
               </span>
               <input
                 data-testid="agent-input"
                 value={agentInput}
                 onChange={(e) => setAgentInput(e.target.value)}
-                className="mt-0.5 w-full rounded border px-2 py-1.5"
+                className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Capacity (h)
               </span>
               <input
@@ -1710,7 +1762,7 @@ export function ExecutionStudio(): JSX.Element {
                 step="any"
                 value={agentCapacity}
                 onChange={(e) => setAgentCapacity(e.target.value)}
-                className="mt-0.5 w-24 rounded border px-2 py-1.5"
+                className="mt-0.5 w-24 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="flex items-center gap-1 pb-1.5 text-xs">
@@ -1727,16 +1779,19 @@ export function ExecutionStudio(): JSX.Element {
               data-testid="agent-run-button"
               disabled={agentBusy}
               onClick={() => void handleRunAgent()}
-              className="rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+              className="rounded-lg border border-outline-variant px-3 py-1.5 font-medium disabled:opacity-50"
             >
               Run agent
             </button>
           </div>
           {agentResult ? (
-            <div data-testid="agent-result" className="mt-2 rounded border px-2 py-1.5 text-xs">
+            <div
+              data-testid="agent-result"
+              className="mt-2 rounded-lg border border-outline-variant px-2 py-1.5 text-xs"
+            >
               <p>
                 {agentResult.summary}{" "}
-                <span style={{ color: "var(--muted)" }}>
+                <span style={{ color: "var(--on-surface-variant)" }}>
                   ({agentResult.tool} · {agentResult.mode} ·{" "}
                   {agentResult.applied ? "applied" : "not applied"})
                 </span>
@@ -1755,7 +1810,7 @@ export function ExecutionStudio(): JSX.Element {
           {agentCalls.length > 0 ? (
             <ul data-testid="agent-history" className="mt-2 flex flex-col gap-0.5 text-xs">
               {agentCalls.slice(0, 8).map((c) => (
-                <li key={c.id} style={{ color: "var(--muted)" }}>
+                <li key={c.id} style={{ color: "var(--on-surface-variant)" }}>
                   {c.tool} · {c.mode} · {c.status} · {c.createdAt.slice(0, 16).replace("T", " ")}
                 </li>
               ))}
@@ -1764,7 +1819,10 @@ export function ExecutionStudio(): JSX.Element {
         </div>
 
         {/* 3.10.13: optional sprint planning/lifecycle. */}
-        <div data-testid="sprints-panel" className="mt-3 rounded border p-3">
+        <div
+          data-testid="sprints-panel"
+          className="mt-3 rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
+        >
           <p className="font-medium">Sprints</p>
           <form
             className="mt-2 flex flex-wrap items-end gap-2"
@@ -1774,29 +1832,29 @@ export function ExecutionStudio(): JSX.Element {
             }}
           >
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Name
               </span>
               <input
                 data-testid="sprint-name-input"
                 value={sprintName}
                 onChange={(e) => setSprintName(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block flex-1">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Goal
               </span>
               <input
                 data-testid="sprint-goal-input"
                 value={sprintGoal}
                 onChange={(e) => setSprintGoal(e.target.value)}
-                className="mt-0.5 w-full rounded border px-2 py-1.5"
+                className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Start
               </span>
               <input
@@ -1804,11 +1862,11 @@ export function ExecutionStudio(): JSX.Element {
                 type="date"
                 value={sprintStart}
                 onChange={(e) => setSprintStart(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 End
               </span>
               <input
@@ -1816,11 +1874,11 @@ export function ExecutionStudio(): JSX.Element {
                 type="date"
                 value={sprintEnd}
                 onChange={(e) => setSprintEnd(e.target.value)}
-                className="mt-0.5 rounded border px-2 py-1.5"
+                className="mt-0.5 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <label className="block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Capacity (h)
               </span>
               <input
@@ -1830,14 +1888,14 @@ export function ExecutionStudio(): JSX.Element {
                 step="any"
                 value={sprintCapacity}
                 onChange={(e) => setSprintCapacity(e.target.value)}
-                className="mt-0.5 w-24 rounded border px-2 py-1.5"
+                className="mt-0.5 w-24 rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
             <button
               type="submit"
               data-testid="sprint-create-button"
               disabled={!sprintName.trim() || !sprintStart || !sprintEnd}
-              className="rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+              className="rounded-lg bg-primary px-3 py-1.5 font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
             >
               Create sprint
             </button>
@@ -1850,14 +1908,14 @@ export function ExecutionStudio(): JSX.Element {
                 <div
                   key={s.sprint.id}
                   data-testid={`sprint-row-${s.sprint.id}`}
-                  className="rounded border px-2 py-1.5"
+                  className="rounded-lg border border-outline-variant px-2 py-1.5"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{s.sprint.name}</span>
-                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-xs dark:bg-neutral-800">
+                    <span className="rounded-lg bg-secondary-container px-1.5 py-0.5 text-xs font-medium text-on-secondary-container">
                       {s.sprint.status}
                     </span>
-                    <span className="text-xs" style={{ color: "var(--muted)" }}>
+                    <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       {s.sprint.startDate.slice(0, 10)} → {s.sprint.endDate.slice(0, 10)}
                     </span>
                     <span className="text-xs">
@@ -1869,7 +1927,7 @@ export function ExecutionStudio(): JSX.Element {
                         type="button"
                         data-testid={`sprint-start-${s.sprint.id}`}
                         onClick={() => void handleSprintAction(s.sprint.id, "start")}
-                        className="rounded border px-2 py-0.5 text-xs font-medium"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs font-medium"
                       >
                         Start sprint
                       </button>
@@ -1879,7 +1937,7 @@ export function ExecutionStudio(): JSX.Element {
                         type="button"
                         data-testid={`sprint-complete-${s.sprint.id}`}
                         onClick={() => void handleSprintAction(s.sprint.id, "complete")}
-                        className="rounded border px-2 py-0.5 text-xs font-medium"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs font-medium"
                       >
                         Complete sprint
                       </button>
@@ -1889,25 +1947,25 @@ export function ExecutionStudio(): JSX.Element {
                         type="button"
                         data-testid={`sprint-cancel-${s.sprint.id}`}
                         onClick={() => void handleSprintAction(s.sprint.id, "cancel")}
-                        className="rounded border px-2 py-0.5 text-xs"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
                       >
                         Cancel
                       </button>
                     ) : null}
                   </div>
-                  <div className="mt-1 h-1.5 rounded bg-neutral-200 dark:bg-neutral-700">
+                  <div className="mt-1 h-1.5 rounded-full bg-surface-container-highest">
                     <div
                       className="h-1.5 rounded bg-emerald-500"
                       style={{ width: `${percent}%` }}
                     />
                   </div>
                   {s.sprint.goal ? (
-                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       Goal: {s.sprint.goal}
                     </p>
                   ) : null}
                   {s.sprint.retrospective ? (
-                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                    <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       Retrospective: {s.sprint.retrospective}
                     </p>
                   ) : null}
@@ -1918,14 +1976,14 @@ export function ExecutionStudio(): JSX.Element {
               );
             })}
             {sprints.length === 0 ? (
-              <p style={{ color: "var(--muted)" }}>
+              <p style={{ color: "var(--on-surface-variant)" }}>
                 No sprints yet — sprints are optional; backlog and board work without them.
               </p>
             ) : null}
           </div>
           {sprints.some((s) => s.sprint.status === "ACTIVE") ? (
             <label className="mt-2 block">
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Retrospective (saved when the active sprint completes)
               </span>
               <textarea
@@ -1933,7 +1991,7 @@ export function ExecutionStudio(): JSX.Element {
                 value={retrospective}
                 onChange={(e) => setRetrospective(e.target.value)}
                 rows={2}
-                className="mt-0.5 w-full rounded border px-2 py-1.5"
+                className="mt-0.5 w-full rounded-lg border border-outline-variant px-2 py-1.5"
               />
             </label>
           ) : null}
@@ -1952,14 +2010,14 @@ export function ExecutionStudio(): JSX.Element {
             onChange={(e) => setTitle(e.target.value)}
             placeholder="New task title…"
             aria-label="New task title"
-            className="flex-1 rounded border px-2 py-1.5"
+            className="flex-1 rounded-lg border border-outline-variant px-2 py-1.5"
           />
           <select
             data-testid="task-template-select"
             value={templateId}
             onChange={(e) => setTemplateId(e.target.value)}
             aria-label="Task template"
-            className="rounded border px-2 py-1.5"
+            className="rounded-lg border border-outline-variant px-2 py-1.5"
           >
             <option value="">No template</option>
             {TASK_TEMPLATES.map((t) => (
@@ -1972,7 +2030,7 @@ export function ExecutionStudio(): JSX.Element {
             type="submit"
             data-testid="task-create-button"
             disabled={creating || !title.trim()}
-            className="rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+            className="rounded-lg bg-primary px-3 py-1.5 font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
           >
             Create task
           </button>
@@ -1985,7 +2043,7 @@ export function ExecutionStudio(): JSX.Element {
             value={captureReqId}
             onChange={(e) => setCaptureReqId(e.target.value)}
             aria-label="Requirement to capture from"
-            className="flex-1 rounded border px-2 py-1.5"
+            className="flex-1 rounded-lg border border-outline-variant px-2 py-1.5"
           >
             <option value="">Capture from requirement…</option>
             {requirements.map((r) => (
@@ -2014,16 +2072,19 @@ export function ExecutionStudio(): JSX.Element {
                 }
               })();
             }}
-            className="rounded border px-3 py-1.5 disabled:opacity-50"
+            className="rounded-lg border border-outline-variant px-3 py-1.5 disabled:opacity-50"
           >
             Capture task
           </button>
         </div>
 
         {/* 3.10.5: AI decomposition preview-first panel. */}
-        <div className="mt-4 rounded border p-3" data-testid="decompose-panel">
+        <div
+          className="mt-4 rounded-lg border border-outline-variant p-3"
+          data-testid="decompose-panel"
+        >
           <p className="font-medium">AI decomposition</p>
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Preview proposes tasks from the selected requirement — nothing is created until you
             confirm. AI-invented owners/deadlines are stripped server-side.
           </p>
@@ -2055,7 +2116,7 @@ export function ExecutionStudio(): JSX.Element {
                 }
               })();
             }}
-            className="mt-2 rounded border px-3 py-1.5 disabled:opacity-50"
+            className="mt-2 rounded-lg border border-outline-variant px-3 py-1.5 disabled:opacity-50"
           >
             Preview decomposition
           </button>
@@ -2063,7 +2124,10 @@ export function ExecutionStudio(): JSX.Element {
           {preview ? (
             <div data-testid="decompose-preview" className="mt-3">
               {preview.assumptions.length > 0 ? (
-                <ul className="list-disc pl-5 text-xs" style={{ color: "var(--muted)" }}>
+                <ul
+                  className="list-disc pl-5 text-xs"
+                  style={{ color: "var(--on-surface-variant)" }}
+                >
                   {preview.assumptions.map((a, i) => (
                     <li key={i}>{a}</li>
                   ))}
@@ -2074,7 +2138,7 @@ export function ExecutionStudio(): JSX.Element {
                   <label
                     key={i}
                     data-testid={`proposal-${i}`}
-                    className="flex items-start gap-2 rounded border px-2 py-1"
+                    className="flex items-start gap-2 rounded-lg border border-outline-variant px-2 py-1"
                   >
                     <input
                       type="checkbox"
@@ -2091,13 +2155,17 @@ export function ExecutionStudio(): JSX.Element {
                     />
                     <span>
                       {p.title}{" "}
-                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                      <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                         {p.type} · {p.required ? "required" : "suggested"}
                         {p.uncertainEstimate ? " · estimate uncertain" : ""}
                         {p.duplicateOfKey ? ` · duplicate of ${p.duplicateOfKey}` : ""}
                       </span>
                       {p.notes.map((n, j) => (
-                        <span key={j} className="block text-xs" style={{ color: "var(--muted)" }}>
+                        <span
+                          key={j}
+                          className="block text-xs"
+                          style={{ color: "var(--on-surface-variant)" }}
+                        >
                           {n}
                         </span>
                       ))}
@@ -2132,7 +2200,7 @@ export function ExecutionStudio(): JSX.Element {
                     }
                   })();
                 }}
-                className="mt-2 rounded border px-3 py-1.5 font-medium disabled:opacity-50"
+                className="mt-2 rounded-lg border border-outline-variant px-3 py-1.5 font-medium disabled:opacity-50"
               >
                 Create {acceptedIdx.size} task{acceptedIdx.size === 1 ? "" : "s"}
               </button>
@@ -2142,8 +2210,11 @@ export function ExecutionStudio(): JSX.Element {
 
         {/* 3.10.11: team capacity at a glance. */}
         {capacityRows.length > 0 ? (
-          <div className="mt-4 rounded border p-3" data-testid="capacity-panel">
-            <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>
+          <div
+            className="mt-4 rounded-lg border border-outline-variant p-3"
+            data-testid="capacity-panel"
+          >
+            <p className="text-xs font-semibold" style={{ color: "var(--on-surface-variant)" }}>
               TEAM CAPACITY (READY/IN_PROGRESS load)
             </p>
             <ul className="mt-1 flex flex-col gap-0.5 text-sm">
@@ -2153,9 +2224,12 @@ export function ExecutionStudio(): JSX.Element {
                   {r.capacityHoursPerWeek != null
                     ? ` of ${r.capacityHoursPerWeek}h`
                     : " (no capacity recorded)"}
-                  {r.overAllocated ? <span className="text-red-600"> · over capacity</span> : null}
+                  {r.overAllocated ? <span className="text-error"> · over capacity</span> : null}
                   {r.skills.length ? (
-                    <span style={{ color: "var(--muted)" }}> · {r.skills.join(", ")}</span>
+                    <span style={{ color: "var(--on-surface-variant)" }}>
+                      {" "}
+                      · {r.skills.join(", ")}
+                    </span>
                   ) : null}
                 </li>
               ))}
@@ -2164,7 +2238,7 @@ export function ExecutionStudio(): JSX.Element {
         ) : null}
 
         {error ? (
-          <p role="alert" className="mt-2 text-red-600">
+          <p role="alert" className="mt-2 text-error">
             {error}
           </p>
         ) : null}
@@ -2179,13 +2253,15 @@ export function ExecutionStudio(): JSX.Element {
                 style={{ paddingLeft: `${(depthById.get(t.id) ?? 0) * 18}px` }}
               >
                 <div className="min-w-0 flex-1">{renderCard(t)}</div>
-                <span className="text-xs" style={{ color: "var(--muted)" }}>
+                <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {t.status}
                 </span>
               </div>
             ))}
             {viewTasks.length === 0 ? (
-              <p style={{ color: "var(--muted)" }}>No tasks yet. Create the first one above.</p>
+              <p style={{ color: "var(--on-surface-variant)" }}>
+                No tasks yet. Create the first one above.
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -2198,11 +2274,11 @@ export function ExecutionStudio(): JSX.Element {
                 data-testid={`board-column-${status}`}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => void handleBoardDrop(status)}
-                className="w-52 shrink-0 rounded border p-2"
+                className="w-52 shrink-0 rounded-lg border border-outline-variant p-2"
               >
                 <p
                   className="text-xs font-semibold tracking-wide"
-                  style={{ color: "var(--muted)" }}
+                  style={{ color: "var(--on-surface-variant)" }}
                 >
                   {status.replace("_", " ")}
                 </p>
@@ -2215,7 +2291,7 @@ export function ExecutionStudio(): JSX.Element {
         ) : null}
 
         {view === "sprintboard" && !activeSprint ? (
-          <p className="mt-3" style={{ color: "var(--muted)" }}>
+          <p className="mt-3" style={{ color: "var(--on-surface-variant)" }}>
             No active sprint. Create a sprint above and start it to use the Sprint Board.
           </p>
         ) : null}
@@ -2226,7 +2302,7 @@ export function ExecutionStudio(): JSX.Element {
               <button
                 type="button"
                 data-testid="calendar-prev"
-                className="rounded border px-2 py-1"
+                className="rounded-lg border border-outline-variant px-2 py-1"
                 onClick={() => setCalMonth(new Date(calYear, calMon - 1, 1))}
               >
                 ‹
@@ -2237,7 +2313,7 @@ export function ExecutionStudio(): JSX.Element {
               <button
                 type="button"
                 data-testid="calendar-next"
-                className="rounded border px-2 py-1"
+                className="rounded-lg border border-outline-variant px-2 py-1"
                 onClick={() => setCalMonth(new Date(calYear, calMon + 1, 1))}
               >
                 ›
@@ -2245,7 +2321,11 @@ export function ExecutionStudio(): JSX.Element {
             </div>
             <div className="mt-2 grid grid-cols-7 gap-1">
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-                <p key={d} className="text-center text-xs" style={{ color: "var(--muted)" }}>
+                <p
+                  key={d}
+                  className="text-center text-xs"
+                  style={{ color: "var(--on-surface-variant)" }}
+                >
                   {d}
                 </p>
               ))}
@@ -2260,9 +2340,9 @@ export function ExecutionStudio(): JSX.Element {
                   <div
                     key={dayStr}
                     data-testid={`calendar-day-${dayStr}`}
-                    className="min-h-16 rounded border p-1"
+                    className="min-h-16 rounded-lg border border-outline-variant p-1"
                   >
-                    <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                       {dayNum}
                     </p>
                     <div className="mt-1 flex flex-col gap-0.5">
@@ -2284,7 +2364,7 @@ export function ExecutionStudio(): JSX.Element {
             </div>
             {calGrouped.undated.length > 0 ? (
               <div data-testid="calendar-undated" className="mt-3">
-                <p className="text-xs font-medium" style={{ color: "var(--muted)" }}>
+                <p className="text-xs font-medium" style={{ color: "var(--on-surface-variant)" }}>
                   No due date
                 </p>
                 <div className="mt-1 flex flex-wrap gap-1">
@@ -2294,7 +2374,7 @@ export function ExecutionStudio(): JSX.Element {
                       type="button"
                       data-testid={`calendar-task-${t.key}`}
                       onClick={() => setSelectedId(t.id)}
-                      className="rounded border px-2 py-0.5 text-xs"
+                      className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
                     >
                       {t.key} {t.title}
                     </button>
@@ -2308,7 +2388,7 @@ export function ExecutionStudio(): JSX.Element {
         {view === "timeline" ? (
           <div data-testid="timeline-view" className="mt-4 flex w-full flex-col gap-1">
             {timeline === null ? (
-              <p style={{ color: "var(--muted)" }}>
+              <p style={{ color: "var(--on-surface-variant)" }}>
                 No dated tasks yet. Add a start or due date to see the timeline.
               </p>
             ) : (
@@ -2333,12 +2413,12 @@ export function ExecutionStudio(): JSX.Element {
                     className="flex w-full items-center gap-2 text-left"
                   >
                     <span className="w-36 shrink-0 truncate text-xs">
-                      <span className="font-mono" style={{ color: "var(--muted)" }}>
+                      <span className="font-mono" style={{ color: "var(--on-surface-variant)" }}>
                         {t.key}
                       </span>{" "}
                       {t.title}
                     </span>
-                    <span className="relative h-5 flex-1 rounded bg-neutral-100 dark:bg-neutral-800">
+                    <span className="relative h-5 flex-1 rounded-full bg-surface-container">
                       {range.kind === "span" ? (
                         <span
                           data-testid={`timeline-bar-${t.key}`}
@@ -2353,7 +2433,10 @@ export function ExecutionStudio(): JSX.Element {
                         />
                       )}
                     </span>
-                    <span className="w-24 shrink-0 text-xs" style={{ color: "var(--muted)" }}>
+                    <span
+                      className="w-24 shrink-0 text-xs"
+                      style={{ color: "var(--on-surface-variant)" }}
+                    >
                       {(range.start ?? "").slice(0, 10)} → {(range.end ?? "").slice(0, 10)}
                     </span>
                   </button>
@@ -2367,7 +2450,7 @@ export function ExecutionStudio(): JSX.Element {
           <div data-testid="my-tasks-view" className="mt-4 flex flex-col gap-1">
             {viewTasks.map((t) => renderCard(t))}
             {viewTasks.length === 0 ? (
-              <p style={{ color: "var(--muted)" }}>No tasks assigned to you.</p>
+              <p style={{ color: "var(--on-surface-variant)" }}>No tasks assigned to you.</p>
             ) : null}
           </div>
         ) : null}
@@ -2382,9 +2465,9 @@ export function ExecutionStudio(): JSX.Element {
                 onChange={(e) => setBacklogSearch(e.target.value)}
                 placeholder="Filter backlog…"
                 aria-label="Filter backlog"
-                className="rounded border px-2 py-1 text-sm"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-sm"
               />
-              <span className="text-xs" style={{ color: "var(--muted)" }}>
+              <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Drag rows to reorder. Not-ready tasks list their unmet Definition of Ready items.
               </span>
             </div>
@@ -2419,20 +2502,23 @@ export function ExecutionStudio(): JSX.Element {
                           .catch(() => undefined);
                       });
                     }}
-                    className="flex cursor-grab items-center gap-2 rounded border px-2 py-1.5"
+                    className="flex cursor-grab items-center gap-2 rounded-lg border border-outline-variant px-2 py-1.5"
                   >
                     <button
                       type="button"
                       onClick={() => setSelectedId(entry.task.id)}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
+                      <span
+                        className="font-mono text-xs"
+                        style={{ color: "var(--on-surface-variant)" }}
+                      >
                         {entry.task.key}
                       </span>{" "}
                       {entry.task.title}
                     </button>
                     {entry.readiness.ready ? (
-                      <span className="rounded bg-emerald-100 px-1 text-xs text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200">
+                      <span className="rounded-lg bg-success-container px-1 text-xs font-medium text-on-success-container">
                         Ready
                       </span>
                     ) : (
@@ -2444,7 +2530,7 @@ export function ExecutionStudio(): JSX.Element {
                 ))}
             </ol>
             {backlogItems.length === 0 ? (
-              <p style={{ color: "var(--muted)" }}>No backlog tasks.</p>
+              <p style={{ color: "var(--on-surface-variant)" }}>No backlog tasks.</p>
             ) : null}
             {duplicateClusters.length > 0 ? (
               <div className="mt-4" data-testid="duplicate-clusters">

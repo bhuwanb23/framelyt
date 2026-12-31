@@ -21,7 +21,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -31,7 +31,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -124,12 +124,15 @@ export function EvidencePanel({
 
   return (
     <section aria-label="Slide evidence" className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         SLIDE EVIDENCE
       </h3>
 
       {references.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No evidence attached to this slide yet.
         </p>
       ) : (
@@ -138,11 +141,11 @@ export function EvidencePanel({
             <li
               key={ref.entityId}
               className="flex items-start justify-between gap-2 rounded border p-2"
-              style={{ borderColor: "var(--border)" }}
+              style={{ borderColor: "var(--outline-variant)" }}
             >
               <div className="flex min-w-0 flex-col">
                 <span className="truncate text-xs font-medium">{ref.title ?? ref.entityId}</span>
-                <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+                <span className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
                   {ref.entityType} · captured v{ref.capturedVersion ?? "?"} · current v
                   {ref.currentVersion ?? "?"}
                 </span>
@@ -171,7 +174,7 @@ export function EvidencePanel({
       )}
 
       <div className="flex flex-col gap-1">
-        <label className="text-[11px]" style={{ color: "var(--muted)" }}>
+        <label className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           Entity id
           <input
             aria-label="Evidence entity id"
@@ -181,7 +184,7 @@ export function EvidencePanel({
             placeholder="requirement / decision / roadmap id"
           />
         </label>
-        <label className="text-[11px]" style={{ color: "var(--muted)" }}>
+        <label className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           Entity type (optional)
           <input
             aria-label="Evidence entity type (optional)"
@@ -202,16 +205,19 @@ export function EvidencePanel({
       </div>
 
       {error ? (
-        <p className="text-xs" style={{ color: "#dc2626" }} role="alert">
+        <p className="text-xs" style={{ color: "var(--error)" }} role="alert">
           {error}
         </p>
       ) : null}
 
-      <h4 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h4
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         DECK SOURCES
       </h4>
       {sources.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No sources across this deck yet.
         </p>
       ) : (
@@ -219,7 +225,7 @@ export function EvidencePanel({
           {sources.map((source) => (
             <li key={source.entityId} className="flex items-center justify-between gap-2 text-xs">
               <span className="truncate">{source.title ?? source.entityId}</span>
-              <span style={{ color: "var(--muted)" }}>
+              <span style={{ color: "var(--on-surface-variant)" }}>
                 {source.entityType} · on {source.slideIds.length} slide
                 {source.slideIds.length === 1 ? "" : "s"}
                 {source.stale ? " · stale" : ""}

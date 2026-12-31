@@ -47,19 +47,19 @@ export function DecisionsCommentsPanel({
     <section aria-label="Decision comments" className="space-y-3">
       <div>
         <h3 className="text-sm font-semibold">Comments</h3>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Mention teammates with @email to notify them. The decision owner and reviewer are notified
           of new comments.
         </p>
       </div>
       {comments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No comments yet.</p>
+        <p className="text-sm text-on-surface-variant">No comments yet.</p>
       ) : (
         <ul className="space-y-2">
           {comments.map((c) => (
             <li key={c.id} className="rounded-md border p-3 text-sm">
               <p>{c.body}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-xs text-on-surface-variant">
                 {new Date(c.createdAt).toLocaleString()}
                 {c.mentions.length > 0 ? ` · mentions: ${c.mentions.length}` : ""}
               </p>
@@ -82,12 +82,12 @@ export function DecisionsCommentsPanel({
           type="button"
           disabled={busy || !body.trim()}
           onClick={() => void submit()}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary disabled:opacity-50"
         >
           Comment
         </button>
       </div>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-error">{error}</p> : null}
     </section>
   );
 }

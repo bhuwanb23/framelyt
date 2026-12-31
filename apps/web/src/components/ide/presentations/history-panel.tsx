@@ -18,7 +18,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -28,7 +28,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -160,12 +160,15 @@ export function HistoryPanel({
 
   return (
     <section aria-label="Presentation history" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         VERSIONS &amp; BRANCHES
       </h3>
 
       {history.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No recorded versions yet.
         </p>
       ) : (
@@ -173,7 +176,7 @@ export function HistoryPanel({
           {history.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-1 text-xs">
               <span className="font-medium">v{r.version}</span>
-              <span style={{ color: "var(--muted)" }}>{r.summary ?? "change"}</span>
+              <span style={{ color: "var(--on-surface-variant)" }}>{r.summary ?? "change"}</span>
               {r.label ? <span className="font-medium">“{r.label}”</span> : null}
               <input
                 aria-label={`Label for version ${r.version}`}
@@ -262,7 +265,9 @@ export function HistoryPanel({
           diff.addedSlideIds.length === 0 &&
           diff.removedSlideIds.length === 0 &&
           diff.changedSlides.length === 0 ? (
-            <p style={{ color: "var(--muted)" }}>No differences between these versions.</p>
+            <p style={{ color: "var(--on-surface-variant)" }}>
+              No differences between these versions.
+            </p>
           ) : null}
         </div>
       ) : null}

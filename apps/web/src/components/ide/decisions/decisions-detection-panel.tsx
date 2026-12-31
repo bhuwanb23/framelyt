@@ -17,7 +17,7 @@ import {
  */
 
 const panelStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 8,
   padding: 12,
   display: "flex",
@@ -25,7 +25,7 @@ const panelStyle: React.CSSProperties = {
   gap: 8,
 };
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 13,
@@ -89,7 +89,7 @@ export function DecisionsDetectionPanel({ projectId }: { projectId: string | nul
       <h4 className="text-sm font-semibold" style={{ margin: 0 }}>
         Change detections
       </h4>
-      <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+      <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
         Deterministic scan of recorded decision revisions — cosmetic edits are filtered out;
         material changes wait here for review.
       </p>
@@ -97,7 +97,7 @@ export function DecisionsDetectionPanel({ projectId }: { projectId: string | nul
         Scan for changes
       </button>
       {message ? (
-        <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
           {message}
         </p>
       ) : null}
@@ -107,7 +107,7 @@ export function DecisionsDetectionPanel({ projectId }: { projectId: string | nul
         </p>
       ) : null}
       {detections.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)", margin: 0 }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)", margin: 0 }}>
           No detections yet — run a scan after editing a decision.
         </p>
       ) : (
@@ -115,18 +115,24 @@ export function DecisionsDetectionPanel({ projectId }: { projectId: string | nul
           {detections.map((d) => (
             <li
               key={d.id}
-              style={{ border: "1px solid var(--border, #e4e4e7)", borderRadius: 6, padding: 8 }}
+              style={{ border: "1px solid var(--outline-variant)", borderRadius: 6, padding: 8 }}
             >
               <p className="text-sm" style={{ margin: 0 }}>
                 <strong>{d.materiality}</strong>
                 {d.category ? ` · ${d.category}` : ""} · {d.status} · {d.fieldChanges.length} field
                 change(s)
               </p>
-              <p className="text-sm" style={{ color: "var(--muted)", margin: "4px 0" }}>
+              <p
+                className="text-sm"
+                style={{ color: "var(--on-surface-variant)", margin: "4px 0" }}
+              >
                 {d.fieldChanges.map((c) => `${c.field} (${c.kind})`).join(", ")}
               </p>
               {d.aiClassification?.note ? (
-                <p className="text-sm" style={{ color: "var(--muted)", margin: "4px 0" }}>
+                <p
+                  className="text-sm"
+                  style={{ color: "var(--on-surface-variant)", margin: "4px 0" }}
+                >
                   AI suggestion: {d.aiClassification.materiality ?? "—"} — {d.aiClassification.note}
                 </p>
               ) : null}

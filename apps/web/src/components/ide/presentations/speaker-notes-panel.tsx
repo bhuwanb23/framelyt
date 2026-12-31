@@ -15,7 +15,7 @@ import { generateSpeakerNotes } from "@/lib/api/presentations";
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -25,7 +25,7 @@ const btnStyle: React.CSSProperties = {
 };
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 12,
@@ -82,10 +82,13 @@ export function SpeakerNotesPanel({
 
   return (
     <section aria-label="AI speaker notes" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         SPEAKER NOTES
       </h3>
-      <label className="text-[11px]" style={{ color: "var(--muted)" }}>
+      <label className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
         Audience
         <input
           aria-label="Notes audience"
@@ -95,7 +98,7 @@ export function SpeakerNotesPanel({
           placeholder="Executives"
         />
       </label>
-      <label className="text-[11px]" style={{ color: "var(--muted)" }}>
+      <label className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
         Duration (minutes)
         <input
           aria-label="Notes duration minutes"
@@ -105,7 +108,7 @@ export function SpeakerNotesPanel({
           onChange={(e) => setDuration(e.target.value)}
         />
       </label>
-      <label className="text-[11px]" style={{ color: "var(--muted)" }}>
+      <label className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
         Tone (optional)
         <input
           aria-label="Notes tone"
@@ -119,7 +122,7 @@ export function SpeakerNotesPanel({
         Generate speaker notes
       </button>
       {error ? (
-        <p className="text-xs" style={{ color: "#dc2626" }} role="alert">
+        <p className="text-xs" style={{ color: "var(--error)" }} role="alert">
           {error}
         </p>
       ) : null}

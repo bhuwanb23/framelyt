@@ -11,7 +11,7 @@ import { askAnalyticsAgent } from "@/lib/api/analytics";
  * must pass numeric grounding + causal-claim verification).
  */
 
-const inputClass = "w-full rounded border px-2 py-1 text-sm";
+const inputClass = "w-full rounded-lg border border-outline-variant px-2 py-1 text-sm";
 const labelClass = "block text-xs font-medium";
 
 interface Props {
@@ -45,12 +45,12 @@ export function AgentPanel({ projectId, metric }: Props): JSX.Element {
   return (
     <section aria-label="AI analytics agent" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Ask the analytics agent</h3>
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Answers are built from actual tool results over the selected metric — every number traces to
         evidence below. Correlations are reported as correlations, never as causes.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -68,7 +68,7 @@ export function AgentPanel({ projectId, metric }: Props): JSX.Element {
         type="button"
         disabled={busy}
         onClick={() => void handleAsk()}
-        className="self-start rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+        className="self-start rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-50"
       >
         Ask agent
       </button>
@@ -84,7 +84,7 @@ export function AgentPanel({ projectId, metric }: Props): JSX.Element {
             ))}
           </ul>
           {result.limitations.map((l) => (
-            <p key={l} className="text-xs" style={{ color: "var(--muted)" }}>
+            <p key={l} className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               {l}
             </p>
           ))}

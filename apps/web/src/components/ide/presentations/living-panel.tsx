@@ -18,7 +18,7 @@ import {
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 12,
@@ -111,7 +111,10 @@ export function LivingPanel({ deckId, onChanged }: LivingPanelProps): JSX.Elemen
 
   return (
     <section aria-label="Living presentations" className="flex flex-col gap-2 border-t pt-2">
-      <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <h3
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         LIVING PRESENTATION
       </h3>
       {report ? (
@@ -121,7 +124,7 @@ export function LivingPanel({ deckId, onChanged }: LivingPanelProps): JSX.Elemen
             since this deck captured it.
           </p>
         ) : (
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             All cited sources are current.
           </p>
         )
@@ -156,7 +159,7 @@ export function LivingPanel({ deckId, onChanged }: LivingPanelProps): JSX.Elemen
             />
             <span className="font-medium">{proposal.reason}</span>
           </label>
-          <ul className="pl-6" style={{ color: "var(--muted)" }}>
+          <ul className="pl-6" style={{ color: "var(--on-surface-variant)" }}>
             {proposal.staleReferences.map((ref) => (
               <li key={ref.entityId}>
                 {ref.title ?? ref.entityId}: captured v{ref.capturedVersion ?? "?"} → current v

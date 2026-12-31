@@ -13,7 +13,7 @@ import { getPresentationActivity } from "@/lib/api/presentations";
  */
 
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "2px 8px",
   fontSize: 11,
@@ -64,7 +64,10 @@ export function OpsFeedPanel({ deckId }: OpsFeedPanelProps): JSX.Element {
   return (
     <section aria-label="Agent operations" className="flex flex-col gap-2 border-t pt-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+        <h3
+          className="text-xs font-semibold tracking-wide"
+          style={{ color: "var(--on-surface-variant)" }}
+        >
           AGENT OPERATIONS
         </h3>
         <button
@@ -77,7 +80,7 @@ export function OpsFeedPanel({ deckId }: OpsFeedPanelProps): JSX.Element {
         </button>
       </div>
       {entries.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No operations recorded yet.
         </p>
       ) : (
@@ -88,12 +91,12 @@ export function OpsFeedPanel({ deckId }: OpsFeedPanelProps): JSX.Element {
               {isAiOperation(entry.action) ? (
                 <span
                   className="rounded px-1"
-                  style={{ background: "var(--panel)", color: "var(--muted)" }}
+                  style={{ background: "var(--panel)", color: "var(--on-surface-variant)" }}
                 >
                   AI
                 </span>
               ) : null}
-              <span style={{ color: "var(--muted)" }}>
+              <span style={{ color: "var(--on-surface-variant)" }}>
                 {entry.createdAt.slice(0, 19).replace("T", " ")}
               </span>
             </li>

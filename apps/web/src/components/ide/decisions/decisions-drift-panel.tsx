@@ -73,7 +73,7 @@ export function DecisionsDriftPanel({ projectId }: { projectId: string }) {
       <div className="flex items-center gap-3">
         <div>
           <h3 className="text-sm font-semibold">Drift &amp; conflicts</h3>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-on-surface-variant">
             Deterministic checks between approved decisions and artifacts. Findings never rewrite
             anything — acknowledge or resolve them here.
           </p>
@@ -82,22 +82,22 @@ export function DecisionsDriftPanel({ projectId }: { projectId: string }) {
           type="button"
           disabled={busy}
           onClick={() => void scan()}
-          className="ml-auto rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-50"
+          className="ml-auto rounded-md bg-primary px-3 py-1.5 text-sm text-on-primary disabled:opacity-50"
         >
           Scan for drift
         </button>
       </div>
       {message ? <p className="text-sm">{message}</p> : null}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p className="text-sm text-error">{error}</p> : null}
       {open.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No open drift findings.</p>
+        <p className="text-sm text-on-surface-variant">No open drift findings.</p>
       ) : (
         <ul className="space-y-2">
           {open.map((f) => (
             <li key={f.id} className="rounded-md border p-3 text-sm">
               <p>
                 <strong>{KIND_LABEL[f.kind] ?? f.kind}</strong>
-                <span className="ml-2 text-xs text-muted-foreground">
+                <span className="ml-2 text-xs text-on-surface-variant">
                   {f.status} · {new Date(f.detectedAt).toLocaleDateString()}
                 </span>
               </p>
