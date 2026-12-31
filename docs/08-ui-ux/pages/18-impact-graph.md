@@ -59,3 +59,9 @@ proposals, and browse history.
   minimap, zoom-to-fit, keyboard traversal. Mode tabs → segmented
   control; Impact Lens as a radial highlight with legend chips.
   Inspector should preview the entity (reuse EntityPreview, doc 22).
+
+## As built — visual replacement wave (2026-12-31)
+
+- Frame convergence (no interaction/layout-engine changes): `graph-explorer` renders a **Graph modes segmented card** (`Explore/Trace/Analyze/Scenario/Compare/Proposals/History`, visible count text), a **Graph controls card** (`graph-filter-toolbar` — search, kind filter, expansion filters), the canvas frame, legend/error states, zoom controls, minimap chrome, inspector + all seven mode panels tokenized via bulk maps (`var(--muted)`→on-surface-variant ×40, borders/neutrals→outline-variant surfaces, errors→`text-error` ×13).
+- **Data colors kept deliberately:** node-kind accent colors (`GRAPH_KIND_ACCENTS`) and export/risk palettes (`graph-export`/`graph-flow`) are semantic encodings, not chrome — untouched. The layout engine, node/edge model, and shared `graph-contracts` are unchanged (kind length remains 17).
+- Specs: `impact-graph` green; new `wave4-surfaces.spec.ts` (mode switch via `graph-mode-*` testids, search → select → inspector). Screenshots `wave4-graph-{light,dark}.png`.

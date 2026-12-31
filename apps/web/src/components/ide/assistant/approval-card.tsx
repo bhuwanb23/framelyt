@@ -103,9 +103,12 @@ export function ApprovalCard({
 
   if (error && !approval) {
     return (
-      <div className="mt-2 rounded border p-2 text-xs" style={{ borderColor: "var(--border)" }}>
+      <div
+        className="mt-2 rounded-lg border border-outline-variant p-2 text-xs"
+        style={{ borderColor: "var(--outline-variant)" }}
+      >
         <span className="font-semibold">Proposed change</span>{" "}
-        <span style={{ color: "var(--muted)" }}>could not be loaded ({error}).</span>{" "}
+        <span style={{ color: "var(--on-surface-variant)" }}>could not be loaded ({error}).</span>{" "}
         <button type="button" className="underline" onClick={() => void load()}>
           Retry
         </button>
@@ -121,8 +124,8 @@ export function ApprovalCard({
 
   return (
     <div
-      className="mt-2 rounded border p-2"
-      style={{ borderColor: "var(--border)" }}
+      className="mt-2 rounded-lg border border-outline-variant p-2"
+      style={{ borderColor: "var(--outline-variant)" }}
       aria-label="Proposed change review"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -133,13 +136,13 @@ export function ApprovalCard({
             approval.state === "APPLIED"
               ? "bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100"
               : approval.state === "REJECTED" || approval.state === "CANCELLED"
-                ? "bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100"
+                ? "bg-error-container text-on-error-container"
                 : "bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
           )}
         >
           {approval.state.replace(/_/g, " ")}
         </span>
-        <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+        <span className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           based on v{approval.baseVersion}
         </span>
       </div>
@@ -161,7 +164,7 @@ export function ApprovalCard({
         {onPreviewArtifact ? (
           <button
             type="button"
-            className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-[11px] hover:bg-surface-container"
             aria-label={`Preview affected artifact ${approval.targetTitle}`}
             onClick={() => onPreviewArtifact(approval.targetArtifactId, approval.targetTitle)}
           >
@@ -170,20 +173,20 @@ export function ApprovalCard({
         ) : null}
       </p>
       {approval.preview ? (
-        <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+        <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {approval.preview}
         </p>
       ) : null}
       {approval.note ? (
         <p className="mt-1 text-xs">
-          Note: <span style={{ color: "var(--muted)" }}>{approval.note}</span>
+          Note: <span style={{ color: "var(--on-surface-variant)" }}>{approval.note}</span>
         </p>
       ) : null}
 
       <div className="mt-2 flex flex-wrap gap-1">
         <button
           type="button"
-          className="rounded border px-2 py-1 text-xs"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
           onClick={() => setShowDiff((v) => !v)}
           aria-expanded={showDiff}
         >
@@ -191,7 +194,7 @@ export function ApprovalCard({
         </button>
         <button
           type="button"
-          className="rounded border px-2 py-1 text-xs"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
           onClick={() => void toggleHistory()}
           aria-expanded={showHistory}
         >
@@ -202,25 +205,25 @@ export function ApprovalCard({
       {showDiff ? (
         <div className="mt-2 grid gap-2">
           <div>
-            <p className="text-[11px] font-semibold" style={{ color: "var(--muted)" }}>
+            <p className="text-[11px] font-semibold" style={{ color: "var(--on-surface-variant)" }}>
               Before (v{approval.baseVersion})
             </p>
-            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-neutral-50 p-2 text-[11px] dark:bg-neutral-900">
+            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-container p-2 text-[11px]">
               {approval.beforeContent || "(empty)"}
             </pre>
           </div>
           <div>
-            <p className="text-[11px] font-semibold" style={{ color: "var(--muted)" }}>
+            <p className="text-[11px] font-semibold" style={{ color: "var(--on-surface-variant)" }}>
               Proposed
             </p>
-            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-neutral-50 p-2 text-[11px] dark:bg-neutral-900">
+            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-container p-2 text-[11px]">
               {approval.afterContent || "(empty)"}
             </pre>
           </div>
           {approval.textDiff.removedLines.length > 0 || approval.textDiff.addedLines.length > 0 ? (
             <div className="text-[11px]">
               {approval.textDiff.removedLines.map((line, i) => (
-                <p key={`r-${i}`} className="text-red-600 dark:text-red-400">
+                <p key={`r-${i}`} className="text-error">
                   − {line}
                 </p>
               ))}
@@ -235,7 +238,7 @@ export function ApprovalCard({
       ) : null}
 
       {showHistory ? (
-        <ul className="mt-2 space-y-1 text-[11px]" style={{ color: "var(--muted)" }}>
+        <ul className="mt-2 space-y-1 text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           {(history ?? []).map((h) => (
             <li key={h.id}>
               {h.action} · {new Date(h.at).toLocaleString()}
@@ -250,15 +253,15 @@ export function ApprovalCard({
         <div className="mt-2">
           <label
             className="text-[11px]"
-            style={{ color: "var(--muted)" }}
+            style={{ color: "var(--on-surface-variant)" }}
             htmlFor={`approval-note-${approval.id}`}
           >
             Decision note (optional)
           </label>
           <input
             id={`approval-note-${approval.id}`}
-            className="mt-1 w-full rounded border px-2 py-1 text-xs"
-            style={{ borderColor: "var(--border)" }}
+            className="mt-1 w-full rounded-lg border border-outline-variant px-2 py-1 text-xs"
+            style={{ borderColor: "var(--outline-variant)" }}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Why approve, reject, or revise?"
@@ -267,7 +270,7 @@ export function ApprovalCard({
             {approval.state === "DRAFT" ? (
               <button
                 type="button"
-                className="rounded bg-neutral-900 px-2 py-1 text-xs text-white dark:bg-neutral-100 dark:text-neutral-900"
+                className="rounded-lg bg-primary px-2 py-1 text-xs font-medium text-on-primary hover:bg-primary/90"
                 disabled={busy}
                 onClick={() => void act("submit")}
               >
@@ -278,7 +281,7 @@ export function ApprovalCard({
               <>
                 <button
                   type="button"
-                  className="rounded bg-neutral-900 px-2 py-1 text-xs text-white dark:bg-neutral-100 dark:text-neutral-900"
+                  className="rounded-lg bg-primary px-2 py-1 text-xs font-medium text-on-primary hover:bg-primary/90"
                   disabled={busy}
                   onClick={() => void act("approve")}
                 >
@@ -286,7 +289,7 @@ export function ApprovalCard({
                 </button>
                 <button
                   type="button"
-                  className="rounded border px-2 py-1 text-xs"
+                  className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
                   disabled={busy}
                   onClick={() => void act("reject")}
                 >
@@ -294,7 +297,7 @@ export function ApprovalCard({
                 </button>
                 <button
                   type="button"
-                  className="rounded border px-2 py-1 text-xs"
+                  className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
                   disabled={busy}
                   onClick={() => void act("revision")}
                 >
@@ -305,7 +308,7 @@ export function ApprovalCard({
             {approval.state === "APPROVED" ? (
               <button
                 type="button"
-                className="rounded bg-neutral-900 px-2 py-1 text-xs text-white dark:bg-neutral-100 dark:text-neutral-900"
+                className="rounded-lg bg-primary px-2 py-1 text-xs font-medium text-on-primary hover:bg-primary/90"
                 disabled={busy}
                 onClick={() => void act("apply")}
               >
@@ -315,7 +318,7 @@ export function ApprovalCard({
           </div>
         </div>
       ) : (
-        <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
+        <p className="mt-2 text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           {approval.state === "APPLIED"
             ? "Applied. The artifact has a new version; this record is its history."
             : "Closed without applying. Canonical state was not changed."}
@@ -324,7 +327,7 @@ export function ApprovalCard({
 
       {error ? (
         <div role="alert" className="mt-2">
-          <p className="text-xs text-red-600 dark:text-red-400">{error}</p>
+          <p className="text-xs text-error">{error}</p>
           {stale ? (
             <p className="mt-1 text-xs">
               This proposal is based on an older version.{" "}

@@ -40,7 +40,7 @@ export function GraphTracePanel({
             data-testid="graph-trace-from"
             value={traceFromId}
             onChange={(e) => onTraceFromChange(e.target.value)}
-            className="rounded border px-1 py-0.5"
+            className="rounded-lg border border-outline-variant px-1 py-0.5"
           >
             <option value="">Select source</option>
             {(projection?.nodes ?? []).map((n) => (
@@ -56,7 +56,7 @@ export function GraphTracePanel({
             data-testid="graph-trace-to"
             value={traceToId}
             onChange={(e) => onTraceToChange(e.target.value)}
-            className="rounded border px-1 py-0.5"
+            className="rounded-lg border border-outline-variant px-1 py-0.5"
           >
             <option value="">Select target</option>
             {(projection?.nodes ?? []).map((n) => (
@@ -71,34 +71,38 @@ export function GraphTracePanel({
           data-testid="graph-trace-run"
           disabled={!traceFromId || !traceToId || traceBusy}
           onClick={() => void onRunTrace()}
-          className="rounded border px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-1 hover:bg-surface-container disabled:opacity-50"
         >
           Find path
         </button>
       </div>
       {traceError ? (
-        <p data-testid="graph-trace-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-trace-error" className="text-error">
           {traceError}
         </p>
       ) : null}
       {traceResult && !traceResult.found ? (
-        <p data-testid="graph-trace-none" style={{ color: "var(--muted)" }}>
+        <p data-testid="graph-trace-none" style={{ color: "var(--on-surface-variant)" }}>
           No recorded path connects the selected entities — traceability is incomplete here.
         </p>
       ) : null}
       {traceResult?.found ? (
         <ol className="flex flex-col gap-1">
           {traceResult.hops.map((hop) => (
-            <li key={hop.entityId} data-testid="graph-trace-hop" className="rounded border p-2">
+            <li
+              key={hop.entityId}
+              data-testid="graph-trace-hop"
+              className="rounded-lg border border-outline-variant p-2"
+            >
               <button
                 type="button"
                 className="font-medium hover:underline"
                 onClick={() => onSelect(hop.entityId)}
               >
-                {hop.title} <span style={{ color: "var(--muted)" }}>({hop.kind})</span>
+                {hop.title} <span style={{ color: "var(--on-surface-variant)" }}>({hop.kind})</span>
               </button>
               {hop.via ? (
-                <span style={{ color: "var(--muted)" }}>
+                <span style={{ color: "var(--on-surface-variant)" }}>
                   {" "}
                   via {hop.via} ({hop.direction === "IN" ? "upstream" : "downstream"})
                 </span>
@@ -116,7 +120,7 @@ export function GraphTracePanel({
                     <li key={ev.id} data-testid="graph-trace-evidence">
                       <span>{ev.sourceLocation}</span>
                       {ev.excerpt ? (
-                        <span style={{ color: "var(--muted)" }}> — {ev.excerpt}</span>
+                        <span style={{ color: "var(--on-surface-variant)" }}> — {ev.excerpt}</span>
                       ) : null}
                     </li>
                   ))}

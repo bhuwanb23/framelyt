@@ -32,12 +32,12 @@ export function GraphAnalyzePanel({
   return (
     <div data-testid="graph-analyze-panel" className="flex flex-col gap-2 text-sm">
       {analyzeError ? (
-        <p data-testid="graph-analyze-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-analyze-error" className="text-error">
           {analyzeError}
         </p>
       ) : null}
       {analysis && analysis.findings.length === 0 ? (
-        <p data-testid="graph-analyze-empty" style={{ color: "var(--muted)" }}>
+        <p data-testid="graph-analyze-empty" style={{ color: "var(--on-surface-variant)" }}>
           No dependency findings — chains, cycles, hubs, orphans, stale links, and coverage gaps are
           clear.
         </p>
@@ -48,7 +48,7 @@ export function GraphAnalyzePanel({
             key={`${f.kind}-${f.entityIds.join(",")}-${i}`}
             data-testid="graph-analyze-finding"
             data-finding-kind={f.kind}
-            className="rounded border p-2"
+            className="rounded-lg border border-outline-variant p-2"
           >
             <button
               type="button"
@@ -56,7 +56,8 @@ export function GraphAnalyzePanel({
               onClick={() => onFocusFinding(f)}
             >
               <span className="font-medium">{f.kind.replaceAll("_", " ")}</span>{" "}
-              <span style={{ color: "var(--muted)" }}>({f.severity})</span> — {f.message}
+              <span style={{ color: "var(--on-surface-variant)" }}>({f.severity})</span> —{" "}
+              {f.message}
             </button>
           </li>
         ))}
@@ -77,7 +78,7 @@ export function GraphAnalyzePanel({
           <p
             data-testid="graph-health-statistics"
             className="text-xs"
-            style={{ color: "var(--muted)" }}
+            style={{ color: "var(--on-surface-variant)" }}
           >
             {health.statistics.staleLinks} stale link(s) · {health.statistics.brokenReferences}{" "}
             broken reference(s) · {health.statistics.inferredUnverified} unreviewed inferred ·{" "}
@@ -100,7 +101,7 @@ export function GraphAnalyzePanel({
                   key={`health-${f.kind}-${f.entityIds.join(",")}-${i}`}
                   data-testid="graph-health-finding"
                   data-finding-kind={f.kind}
-                  className="rounded border p-2"
+                  className="rounded-lg border border-outline-variant p-2"
                 >
                   <button
                     type="button"
@@ -108,7 +109,8 @@ export function GraphAnalyzePanel({
                     onClick={() => onFocusFinding(f)}
                   >
                     <span className="font-medium">{f.kind.replaceAll("_", " ")}</span>{" "}
-                    <span style={{ color: "var(--muted)" }}>({f.severity})</span> — {f.message}
+                    <span style={{ color: "var(--on-surface-variant)" }}>({f.severity})</span> —{" "}
+                    {f.message}
                   </button>
                 </li>
               ))}
@@ -122,11 +124,11 @@ export function GraphAnalyzePanel({
                 .querySelector('[data-testid="graph-suggestions"]')
                 ?.scrollIntoView({ behavior: "smooth" });
             }}
-            className="self-start rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="self-start rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container"
           >
             Review relationship suggestions
           </button>
-          <p className="text-xs" style={{ color: "var(--muted)" }}>
+          <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Completeness is not product quality: a highly connected graph can still contain
             incorrect or irrelevant relationships. Coverage describes structure, not correctness.
           </p>
@@ -139,13 +141,13 @@ export function GraphAnalyzePanel({
             type="button"
             data-testid="graph-suggestions-refresh"
             onClick={() => void onLoadSuggestions()}
-            className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container"
           >
             Refresh
           </button>
         </div>
         {suggError ? (
-          <p data-testid="graph-suggestions-error" className="mt-1 text-red-600 dark:text-red-400">
+          <p data-testid="graph-suggestions-error" className="mt-1 text-error">
             {suggError}
           </p>
         ) : null}
@@ -153,7 +155,7 @@ export function GraphAnalyzePanel({
           <p
             data-testid="graph-suggestions-empty"
             className="mt-1"
-            style={{ color: "var(--muted)" }}
+            style={{ color: "var(--on-surface-variant)" }}
           >
             No missing links found — traceability coverage looks complete.
           </p>
@@ -164,17 +166,17 @@ export function GraphAnalyzePanel({
               key={s.key}
               data-testid="graph-suggestion"
               data-suggestion-kind={s.kind}
-              className="rounded border p-2"
+              className="rounded-lg border border-outline-variant p-2"
             >
               <p>
                 <span className="font-medium">
                   {s.sourceTitle} {s.type} {s.targetTitle}
                 </span>{" "}
-                <span style={{ color: "var(--muted)" }}>
+                <span style={{ color: "var(--on-surface-variant)" }}>
                   ({s.kind.replaceAll("_", " ")} · {Math.round(s.confidence * 100)}%)
                 </span>
               </p>
-              <p style={{ color: "var(--muted)" }}>{s.evidence.join(" ")}</p>
+              <p style={{ color: "var(--on-surface-variant)" }}>{s.evidence.join(" ")}</p>
               {s.narration ? <p>{s.narration}</p> : null}
               <div className="mt-1 flex gap-1">
                 <button
@@ -182,7 +184,7 @@ export function GraphAnalyzePanel({
                   data-testid="graph-suggestion-accept"
                   disabled={suggBusyKey === s.key}
                   onClick={() => void onDecideSuggestion(s, true)}
-                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container disabled:opacity-50"
                 >
                   Accept
                 </button>
@@ -191,7 +193,7 @@ export function GraphAnalyzePanel({
                   data-testid="graph-suggestion-reject"
                   disabled={suggBusyKey === s.key}
                   onClick={() => void onDecideSuggestion(s, false)}
-                  className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container disabled:opacity-50"
                 >
                   Dismiss
                 </button>

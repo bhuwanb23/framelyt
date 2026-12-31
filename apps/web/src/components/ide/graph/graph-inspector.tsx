@@ -64,16 +64,19 @@ export function GraphInspector({
   nodesById,
 }: GraphInspectorProps): JSX.Element {
   return (
-    <aside data-testid="graph-inspector" className="w-64 shrink-0 rounded border p-3 text-sm">
+    <aside
+      data-testid="graph-inspector"
+      className="w-64 shrink-0 rounded-lg border border-outline-variant p-3 text-sm"
+    >
       {selected ? (
         <div>
           <p data-testid="graph-inspector-title" className="font-semibold">
             {selected.title}
           </p>
-          <p className="mt-1" style={{ color: "var(--muted)" }}>
+          <p className="mt-1" style={{ color: "var(--on-surface-variant)" }}>
             {selected.kind} · {selected.status}
           </p>
-          <p className="mt-1" style={{ color: "var(--muted)" }}>
+          <p className="mt-1" style={{ color: "var(--on-surface-variant)" }}>
             Depth {selected.depth} · Evidence {selected.evidenceCount}
             {selected.stale ? " · Stale" : ""}
           </p>
@@ -82,7 +85,7 @@ export function GraphInspector({
               type="button"
               data-testid="graph-inspector-expand"
               onClick={() => void onFocusEntity(selected.id)}
-              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
             >
               Expand around
             </button>
@@ -94,7 +97,7 @@ export function GraphInspector({
                 data-testid="graph-inspector-simulate-type"
                 value={simChangeType}
                 onChange={(e) => onSimChangeTypeChange(e.target.value as GraphImpactChangeType)}
-                className="rounded border px-1 py-0.5 text-xs"
+                className="rounded-lg border border-outline-variant px-1 py-0.5 text-xs"
               >
                 <option value="REMOVE">Remove</option>
                 <option value="UPDATE">Update</option>
@@ -105,7 +108,7 @@ export function GraphInspector({
                 data-testid="graph-inspector-simulate-run"
                 disabled={simBusy}
                 onClick={() => void onRunSimulation()}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
               >
                 Simulate
               </button>
@@ -114,31 +117,33 @@ export function GraphInspector({
                   type="button"
                   data-testid="graph-impact-clear"
                   onClick={onClearSimulation}
-                  className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
                 >
                   Clear simulation
                 </button>
               ) : null}
             </div>
             {simError ? (
-              <p data-testid="graph-impact-error" className="mt-1 text-red-600 dark:text-red-400">
+              <p data-testid="graph-impact-error" className="mt-1 text-error">
                 {simError}
               </p>
             ) : null}
             <div data-testid="graph-prepare-panel" className="mt-2 flex flex-col gap-1">
-              <p style={{ color: "var(--muted)" }}>Prepare updates for related artifacts</p>
+              <p style={{ color: "var(--on-surface-variant)" }}>
+                Prepare updates for related artifacts
+              </p>
               <input
                 data-testid="graph-prepare-title"
                 value={prepTitle}
                 onChange={(e) => onPrepTitleChange(e.target.value)}
                 placeholder="New title (optional)"
-                className="rounded border px-2 py-1 text-xs"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
               />
               <select
                 data-testid="graph-prepare-status"
                 value={prepStatus}
                 onChange={(e) => onPrepStatusChange(e.target.value)}
-                className="rounded border px-2 py-1 text-xs"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
               >
                 <option value="">No status change</option>
                 <option value="DRAFT">DRAFT</option>
@@ -158,17 +163,20 @@ export function GraphInspector({
                 data-testid="graph-prepare-run"
                 onClick={() => void onPrepareProposal()}
                 disabled={prepBusy}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
               >
                 Prepare change proposal
               </button>
               {prepError ? (
-                <p data-testid="graph-prepare-error" className="text-red-600 dark:text-red-400">
+                <p data-testid="graph-prepare-error" className="text-error">
                   {prepError}
                 </p>
               ) : null}
               {prepProposal ? (
-                <p data-testid="graph-proposal-card" className="rounded border p-2">
+                <p
+                  data-testid="graph-proposal-card"
+                  className="rounded-lg border border-outline-variant p-2"
+                >
                   Proposal {prepProposal.id.slice(0, 8)} · {prepProposal.status} ·{" "}
                   {prepProposal.ops.length} op(s) · {prepProposal.affected.length} affected — review
                   and approval happen in the proposal panel; nothing is applied yet.
@@ -177,12 +185,15 @@ export function GraphInspector({
             </div>
             {simReport && simReport.entityId === selected.id ? (
               <div data-testid="graph-impact-panel" className="mt-2">
-                <p style={{ color: "var(--muted)" }}>
+                <p style={{ color: "var(--on-surface-variant)" }}>
                   {simReport.summary.total} affected ({simReport.summary.direct} direct,{" "}
                   {simReport.summary.transitive} transitive)
                 </p>
                 {simReport.affectedNodes.length === 0 ? (
-                  <p data-testid="graph-impact-empty" style={{ color: "var(--muted)" }}>
+                  <p
+                    data-testid="graph-impact-empty"
+                    style={{ color: "var(--on-surface-variant)" }}
+                  >
                     Nothing else is affected.
                   </p>
                 ) : (
@@ -191,7 +202,7 @@ export function GraphInspector({
                       <li
                         key={n.entityId}
                         data-testid="graph-impact-node"
-                        className="rounded border p-1.5"
+                        className="rounded-lg border border-outline-variant p-1.5"
                       >
                         <button
                           type="button"
@@ -200,11 +211,11 @@ export function GraphInspector({
                         >
                           {n.title}
                         </button>{" "}
-                        <span style={{ color: "var(--muted)" }}>
+                        <span style={{ color: "var(--on-surface-variant)" }}>
                           ({n.kind} · depth {n.depth} · {n.direct ? "direct" : "transitive"} ·{" "}
                           {n.certainty})
                         </span>
-                        <span className="block" style={{ color: "var(--muted)" }}>
+                        <span className="block" style={{ color: "var(--on-surface-variant)" }}>
                           {n.reason}
                         </span>
                       </li>
@@ -232,7 +243,7 @@ export function GraphInspector({
           </ul>
         </div>
       ) : (
-        <p style={{ color: "var(--muted)" }}>Select a node to inspect it.</p>
+        <p style={{ color: "var(--on-surface-variant)" }}>Select a node to inspect it.</p>
       )}
     </aside>
   );

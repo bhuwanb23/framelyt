@@ -32,7 +32,7 @@ export function GraphAssistantPanel({
   return (
     <div
       data-testid="graph-assistant-panel"
-      className="flex flex-col gap-2 rounded border p-3 text-sm"
+      className="flex flex-col gap-2 rounded-lg border border-outline-variant p-3 text-sm"
     >
       <div className="flex flex-wrap items-center gap-1">
         {selectedTitle ? (
@@ -41,7 +41,7 @@ export function GraphAssistantPanel({
               type="button"
               data-testid="graph-assistant-starter-why"
               onClick={() => void onAskQuestion(`Why is ${selectedTitle} connected in this graph?`)}
-              className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container"
             >
               Why is this connected?
             </button>
@@ -49,7 +49,7 @@ export function GraphAssistantPanel({
               type="button"
               data-testid="graph-assistant-starter-dependents"
               onClick={() => void onAskQuestion(`What depends on ${selectedTitle}?`)}
-              className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container"
             >
               What depends on this?
             </button>
@@ -59,7 +59,7 @@ export function GraphAssistantPanel({
           type="button"
           data-testid="graph-assistant-starter-evidence"
           onClick={() => void onAskQuestion("Which entities are lacking evidence?")}
-          className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container"
         >
           Lacking evidence
         </button>
@@ -73,20 +73,20 @@ export function GraphAssistantPanel({
             if (e.key === "Enter") void onAskQuestion(askText);
           }}
           placeholder="Ask about this graph…"
-          className="flex-1 rounded border px-2 py-1"
+          className="flex-1 rounded-lg border border-outline-variant px-2 py-1"
         />
         <button
           type="button"
           data-testid="graph-assistant-run"
           disabled={askBusy || !askText.trim()}
           onClick={() => void onAskQuestion(askText)}
-          className="rounded border px-2 py-1 hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-1 hover:bg-surface-container disabled:opacity-50"
         >
           Ask
         </button>
       </div>
       {askError ? (
-        <p data-testid="graph-assistant-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-assistant-error" className="text-error">
           {askError}
         </p>
       ) : null}
@@ -101,7 +101,7 @@ export function GraphAssistantPanel({
                 data-testid="graph-assistant-citation"
                 data-node-id={id}
                 onClick={() => onSelect(id)}
-                className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-xs hover:bg-surface-container"
               >
                 {nodesById.get(id)?.title ?? id}
               </button>

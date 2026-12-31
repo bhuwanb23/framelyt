@@ -50,3 +50,10 @@ between any two surfaces (doc 05 diagram).
   Actions), and rich previews (entity mini-card, doc snippet).
   Shortcut hints on every row. Keep TopBar button labels; they are
   test anchors.
+
+## As built — visual replacement wave (2026-12-31)
+
+- Both overlays restyled to the prototype dialog chrome (`search_and_command.html`) but **kept as two separate overlays/mechanisms** (explicit decision — no merge): triggers, shortcuts, focus handling, and flows preserved verbatim (TopBar buttons, Ctrl+K, Ctrl+Shift+F, Esc).
+- Global Search: dialog → rounded-2xl token card, query row is a token field, source filter chips (active = primary), selected hit = secondary-container, **Result preview pane** on `surface-container-low` with a token source-preview box, skeleton rows and error text tokenized.
+- Command Palette: dialog was already tokenized in the IDE-shell wave (rounded-2xl, grouped sections, secondary-container selected row); this wave converged its remaining `var(--muted)`/inline footer styles to classes.
+- Specs: smoke's global-search/command-palette tests + `document-workspace` palette flow green; `wave4-surfaces` covers Ctrl+Shift+F query→preview→Enter navigation and Ctrl+K filter→Enter run. Screenshots `wave4-{search,palette}-{light,dark}.png`.

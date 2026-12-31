@@ -107,8 +107,8 @@ export function RunResult({
 
   return (
     <div
-      className="mt-2 rounded border p-2"
-      style={{ borderColor: "var(--border)" }}
+      className="mt-2 rounded-lg border border-outline-variant p-2"
+      style={{ borderColor: "var(--outline-variant)" }}
       aria-label="Agent run result"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -119,19 +119,19 @@ export function RunResult({
             run.state === "COMPLETED"
               ? "bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100"
               : run.state === "FAILED" || run.state === "CANCELLED"
-                ? "bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100"
+                ? "bg-error-container text-on-error-container"
                 : "bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
           )}
         >
           {RUN_LABELS[run.state] ?? run.state}
         </span>
-        <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+        <span className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           run {run.id.slice(0, 12)} · {run.toolCallCount} tool call
           {run.toolCallCount === 1 ? "" : "s"} · {"approved plan run"}
         </span>
       </div>
       <p className="mt-1 text-sm">{finalText}</p>
-      {run.error ? <p className="mt-1 text-xs text-red-600">{run.error}</p> : null}
+      {run.error ? <p className="mt-1 text-xs text-error">{run.error}</p> : null}
 
       {/* 3.2.15: activity summary from the persisted event stream. */}
       {(() => {
@@ -149,10 +149,13 @@ export function RunResult({
         const pendingApprovals = stagedId ? 1 : 0;
         return (
           <div className="mt-2 text-xs" aria-label="Run activity">
-            <p className="font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <p
+              className="font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               ACTIVITY
             </p>
-            <ul className="mt-1 space-y-0.5" style={{ color: "var(--muted)" }}>
+            <ul className="mt-1 space-y-0.5" style={{ color: "var(--on-surface-variant)" }}>
               {isActive && lastToolCall?.tool ? (
                 <li>
                   Current step: <span className="font-medium">{lastToolCall.tool}</span> (active
@@ -177,7 +180,7 @@ export function RunResult({
                     {onPreviewArtifact ? (
                       <button
                         type="button"
-                        className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-[11px] hover:bg-surface-container"
                         aria-label={`Preview generated artifact ${artifact.title}`}
                         onClick={() => onPreviewArtifact(artifact.id, artifact.title)}
                       >
@@ -187,7 +190,7 @@ export function RunResult({
                     {onOpenArtifact ? (
                       <button
                         type="button"
-                        className="rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-[11px] hover:bg-surface-container"
                         aria-label={`Open generated artifact ${artifact.title} in editor`}
                         onClick={() => onOpenArtifact(artifact.id, artifact.title)}
                       >
@@ -203,10 +206,10 @@ export function RunResult({
       })()}
 
       <details className="mt-1">
-        <summary className="cursor-pointer text-xs" style={{ color: "var(--muted)" }}>
+        <summary className="cursor-pointer text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Tool history
         </summary>
-        <ul className="mt-1 space-y-1 text-xs" style={{ color: "var(--muted)" }}>
+        <ul className="mt-1 space-y-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {run.events.slice(-8).map((event) => (
             <li key={event.id}>
               {event.type === "TOOL_CALL" ? "Running" : event.type}: {event.message}
@@ -227,13 +230,13 @@ export function RunResult({
 
       {stagedId || createdDraftId ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="text-xs" style={{ color: "var(--muted)" }}>
+          <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
             A draft change is staged. A person must review it. This agent cannot approve it.
           </span>
           {onReviewApproval ? (
             <button
               type="button"
-              className="rounded bg-neutral-900 px-2 py-1 text-xs text-white dark:bg-neutral-100 dark:text-neutral-900"
+              className="rounded-lg bg-primary px-2 py-1 text-xs font-medium text-on-primary hover:bg-primary/90"
               onClick={() => onReviewApproval?.()}
             >
               {stagedId ? "Review approval in Overview" : "Review draft in Overview"}
@@ -243,7 +246,7 @@ export function RunResult({
       ) : null}
 
       {ACTIVE.includes(run.state) ? (
-        <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+        <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           This run is still active. Wait for it to finish before you send another message.
         </p>
       ) : null}

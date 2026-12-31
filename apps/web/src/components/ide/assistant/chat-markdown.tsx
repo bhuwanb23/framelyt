@@ -101,10 +101,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     const key = `${keyPrefix}-${i++}`;
     if (token.startsWith("`")) {
       parts.push(
-        <code
-          key={key}
-          className="rounded bg-neutral-100 px-1 py-0.5 text-[0.85em] dark:bg-neutral-800"
-        >
+        <code key={key} className="rounded bg-surface-container-highest px-1 py-0.5 text-[0.85em]">
           {token.slice(1, -1)}
         </code>,
       );
@@ -147,10 +144,13 @@ function splitRow(line: string): string[] {
 
 function CodeBlock({ lang, code }: { lang: string; code: string[] }): JSX.Element {
   return (
-    <div className="my-2 overflow-hidden rounded border" style={{ borderColor: "var(--border)" }}>
+    <div
+      className="my-2 overflow-hidden rounded-lg border border-outline-variant"
+      style={{ borderColor: "var(--outline-variant)" }}
+    >
       <p
         className="border-b px-2 py-1 text-[11px] uppercase tracking-wide"
-        style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+        style={{ borderColor: "var(--outline-variant)", color: "var(--on-surface-variant)" }}
       >
         {lang || "code"}
       </p>
@@ -206,7 +206,7 @@ export function ChatMarkdown({ text }: { text: string }): JSX.Element {
                   <th
                     key={ci}
                     className="border px-2 py-1 text-left font-semibold"
-                    style={{ borderColor: "var(--border)" }}
+                    style={{ borderColor: "var(--outline-variant)" }}
                   >
                     {renderInline(cell, `th${ci}`)}
                   </th>
@@ -220,7 +220,7 @@ export function ChatMarkdown({ text }: { text: string }): JSX.Element {
                     <td
                       key={ci}
                       className="border px-2 py-1"
-                      style={{ borderColor: "var(--border)" }}
+                      style={{ borderColor: "var(--outline-variant)" }}
                     >
                       {renderInline(cell, `td${ri}-${ci}`)}
                     </td>
@@ -282,7 +282,7 @@ export function ChatMarkdown({ text }: { text: string }): JSX.Element {
         <blockquote
           key={key++}
           className="my-1 border-l-2 pl-2"
-          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+          style={{ borderColor: "var(--outline-variant)", color: "var(--on-surface-variant)" }}
         >
           {renderInline(quoted.join(" "), `q${key}`)}
         </blockquote>,
@@ -292,7 +292,9 @@ export function ChatMarkdown({ text }: { text: string }): JSX.Element {
 
     // Horizontal rule.
     if (/^\s*---+\s*$/.test(line)) {
-      blocks.push(<hr key={key++} className="my-2" style={{ borderColor: "var(--border)" }} />);
+      blocks.push(
+        <hr key={key++} className="my-2" style={{ borderColor: "var(--outline-variant)" }} />,
+      );
       i++;
       continue;
     }

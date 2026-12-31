@@ -54,3 +54,9 @@ previews, and inline approval decisions.
   with count badge syncing the TopBar notification count.
 - Keep labels: AI assistant panel, Chat mode/input/messages,
   Model selector, Past chats, Chat history, Context token usage.
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Visual convergence only** (no dock recomposition): neutral primary buttons → primary tokens ×7 (approval/plan cards), error banners/chips → error-container pair, user bubbles → secondary-container, inline code → surface-highest, bulk maps (`var(--muted)`→on-surface-variant ×58, border vars→outline-variant ×35, `rounded border`→cards ×42, hovers→surface-container). Mode pills (`role=group` aria-label "Chat mode" with `aria-pressed` Ask/Plan/Agent), model selector, Past chats drawer, composer, token meter and every flow (streaming, context attach, approvals, history) unchanged.
+- **Robustness fix:** `message-bubble` copy used `navigator.clipboard.writeText` with no fallback — it rejects without clipboard permission (headless), so the "Copied" confirmation never appeared (pre-existing `chat-interface` failure, unrelated to tokens). Added a textarea + `execCommand("copy")` fallback; confirmation now sets only on success.
+- Specs: assistant set ×5 green (`assistant`, `collab-assistant`, `advanced-chat-ux`, `chat-interface`, `chat-models`); `wave4-surfaces` covers mode toggles + send/render. Screenshots `wave4-assistant-{light,dark}.png`.

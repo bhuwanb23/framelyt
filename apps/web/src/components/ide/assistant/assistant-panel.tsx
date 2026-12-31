@@ -346,7 +346,7 @@ export function AssistantPanel(): JSX.Element {
         </select>
       </div>
 
-      <div className="border-b p-2" style={{ borderColor: "var(--border)" }}>
+      <div className="border-b p-2" style={{ borderColor: "var(--outline-variant)" }}>
         <div className="flex items-center gap-2">
           <Button type="button" onClick={() => assistant.newChat()}>
             New chat
@@ -362,7 +362,7 @@ export function AssistantPanel(): JSX.Element {
           </label>
           <button
             type="button"
-            className="ml-auto rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            className="ml-auto rounded px-2 py-1 text-xs hover:bg-surface-container"
             aria-expanded={historyOpen}
             aria-label="Past chats"
             onClick={() => setHistoryOpen((value) => !value)}
@@ -377,14 +377,14 @@ export function AssistantPanel(): JSX.Element {
               onChange={(event) => void assistant.searchConversations(event.target.value)}
               placeholder="Search chats"
               aria-label="Search chats"
-              className="mt-2 w-full rounded border px-2 py-1 text-sm"
+              className="mt-2 w-full rounded-lg border border-outline-variant px-2 py-1 text-sm"
             />
             {assistant.loadingConversations ? (
-              <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+              <p className="mt-2 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Loading chats…
               </p>
             ) : assistant.conversations.length === 0 ? (
-              <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+              <p className="mt-2 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 No chats yet. Send a message to start one.
               </p>
             ) : (
@@ -392,12 +392,12 @@ export function AssistantPanel(): JSX.Element {
                 {assistant.conversations.map((conversation) => (
                   <li
                     key={conversation.id}
-                    className="rounded border px-2 py-1 text-xs"
+                    className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
                     style={{
-                      borderColor: "var(--border)",
+                      borderColor: "var(--outline-variant)",
                       background:
                         assistant.activeConversationId === conversation.id
-                          ? "var(--border)"
+                          ? "var(--outline-variant)"
                           : undefined,
                     }}
                   >
@@ -407,7 +407,7 @@ export function AssistantPanel(): JSX.Element {
                           value={renameDraft}
                           onChange={(event) => setRenameDraft(event.target.value)}
                           aria-label="New chat title"
-                          className="min-w-0 flex-1 rounded border px-1 py-0.5"
+                          className="min-w-0 flex-1 rounded-lg border border-outline-variant px-1 py-0.5"
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
                               void assistant.renameConversation(conversation.id, renameDraft);
@@ -446,7 +446,7 @@ export function AssistantPanel(): JSX.Element {
                           >
                             <span className="block truncate">{conversation.title}</span>
                           </button>
-                          <span style={{ color: "var(--muted)" }}>
+                          <span style={{ color: "var(--on-surface-variant)" }}>
                             {conversation.messageCount} messages ·{" "}
                             {new Date(conversation.updatedAt).toLocaleDateString()}
                             {conversation.archivedAt ? " · archived" : ""}
@@ -513,7 +513,7 @@ export function AssistantPanel(): JSX.Element {
           </>
         ) : null}
         {assistant.legacyNote ? (
-          <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+          <p className="mt-2 text-xs" style={{ color: "var(--on-surface-variant)" }}>
             Older browser chats were not moved. New chats are saved on the server.
           </p>
         ) : null}
@@ -521,7 +521,7 @@ export function AssistantPanel(): JSX.Element {
 
       <div className="flex-1 space-y-2 overflow-y-auto p-3" tabIndex={0} aria-label="Chat messages">
         {assistant.messages.length === 0 ? (
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Ask about this project, inspect supporting evidence, or plan a safe next step.
           </p>
         ) : (
@@ -552,7 +552,7 @@ export function AssistantPanel(): JSX.Element {
         {assistant.messages.some((m) => m.role === "assistant") && !assistant.starting ? (
           <button
             type="button"
-            className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            className="rounded px-2 py-1 text-xs hover:bg-surface-container"
             aria-label="Regenerate response"
             onClick={() => void assistant.regenerate()}
           >
@@ -560,8 +560,11 @@ export function AssistantPanel(): JSX.Element {
           </button>
         ) : null}
 
-        <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
-          <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+        <div className="border-t pt-3" style={{ borderColor: "var(--outline-variant)" }}>
+          <p
+            className="text-xs font-semibold tracking-wide"
+            style={{ color: "var(--on-surface-variant)" }}
+          >
             CONTEXT REFERENCES
           </p>
           <div className="mt-2 flex flex-wrap gap-1">
@@ -569,8 +572,8 @@ export function AssistantPanel(): JSX.Element {
               <button
                 key={`${reference.kind}:${reference.id}`}
                 type="button"
-                className="rounded border px-2 py-1 text-xs"
-                style={{ borderColor: "var(--border)" }}
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
+                style={{ borderColor: "var(--outline-variant)" }}
                 onClick={() => assistant.removeReference(reference.id, reference.kind)}
                 title="Remove reference"
               >
@@ -581,12 +584,15 @@ export function AssistantPanel(): JSX.Element {
           {/* 3.2.7: context inspector — what a send would use right now. */}
           <div className="mt-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              <p
+                className="text-xs font-semibold tracking-wide"
+                style={{ color: "var(--on-surface-variant)" }}
+              >
                 CONTEXT INSPECTOR
               </p>
               <button
                 type="button"
-                className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="rounded px-2 py-1 text-xs hover:bg-surface-container"
                 onClick={() => void assistant.refreshContextPreview()}
               >
                 Refresh context
@@ -594,14 +600,14 @@ export function AssistantPanel(): JSX.Element {
             </div>
             {assistant.contextPreview ? (
               <div className="mt-1">
-                <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {assistant.contextPreview.tokensUsed} / {assistant.contextPreview.tokenBudget}{" "}
                   tokens ({assistant.contextPreview.tokenEstimateMethod}) · built{" "}
                   {new Date(assistant.contextPreview.builtAt).toLocaleTimeString()}
                 </p>
                 <div
                   className="mt-1 h-1.5 rounded"
-                  style={{ background: "var(--border)" }}
+                  style={{ background: "var(--outline-variant)" }}
                   role="progressbar"
                   aria-label="Context token usage"
                   aria-valuemin={0}
@@ -620,7 +626,7 @@ export function AssistantPanel(): JSX.Element {
                           Math.max(1, assistant.contextPreview.tokenBudget)) *
                           100,
                       )}%`,
-                      background: "var(--accent, #2563eb)",
+                      background: "var(--primary)",
                     }}
                   />
                 </div>
@@ -631,7 +637,7 @@ export function AssistantPanel(): JSX.Element {
                   </p>
                 ) : null}
                 {assistant.contextPreview.truncatedBlockCount > 0 ? (
-                  <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                  <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                     {assistant.contextPreview.truncatedBlockCount} source(s) shortened to fit the
                     token budget.
                   </p>
@@ -645,7 +651,7 @@ export function AssistantPanel(): JSX.Element {
                       {source.excerpt ? (
                         <span
                           className="block text-xs"
-                          style={{ color: "var(--muted)" }}
+                          style={{ color: "var(--on-surface-variant)" }}
                           title={source.excerpt}
                         >
                           {source.excerpt}
@@ -654,7 +660,9 @@ export function AssistantPanel(): JSX.Element {
                     </li>
                   ))}
                   {assistant.contextPreview.sources.length === 0 ? (
-                    <li style={{ color: "var(--muted)" }}>No sources in this context build.</li>
+                    <li style={{ color: "var(--on-surface-variant)" }}>
+                      No sources in this context build.
+                    </li>
                   ) : null}
                 </ul>
               </div>
@@ -667,21 +675,24 @@ export function AssistantPanel(): JSX.Element {
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              <p className="mt-1 text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 No context built yet. Attach a reference or send a message.
               </p>
             )}
           </div>
           {/* 3.2.12: conversation memory — layers, summary, refresh/delete. */}
-          <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+          <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--outline-variant)" }}>
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              <p
+                className="text-xs font-semibold tracking-wide"
+                style={{ color: "var(--on-surface-variant)" }}
+              >
                 CONVERSATION MEMORY
               </p>
               <div className="flex gap-1">
                 <button
                   type="button"
-                  className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  className="rounded px-2 py-1 text-xs hover:bg-surface-container"
                   disabled={!assistant.activeConversationId || memoryBusy}
                   onClick={() => void runMemoryRefresh()}
                 >
@@ -689,7 +700,7 @@ export function AssistantPanel(): JSX.Element {
                 </button>
                 <button
                   type="button"
-                  className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  className="rounded px-2 py-1 text-xs hover:bg-surface-container"
                   disabled={!assistant.activeConversationId || memoryBusy}
                   onClick={() => void runMemoryDelete()}
                 >
@@ -698,24 +709,24 @@ export function AssistantPanel(): JSX.Element {
               </div>
             </div>
             {memoryError ? (
-              <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+              <p role="alert" className="mt-1 text-xs text-error">
                 {memoryError}
               </p>
             ) : null}
             {!assistant.activeConversationId ? (
-              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 Start a conversation to view its memory layers.
               </p>
             ) : memoryDto?.hasSummary ? (
               <div className="mt-1">
-                <p className="text-xs" style={{ color: "var(--muted)" }}>
+                <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Summary covers {memoryDto.coveredMessageCount} earlier message(s) · ~
                   {memoryDto.tokenEstimate} tokens · {memoryDto.method}
                   {memoryDto.updatedAt
                     ? ` · updated ${new Date(memoryDto.updatedAt).toLocaleTimeString()}`
                     : ""}
                 </p>
-                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   Layers per turn: approved project facts first, then this summary
                   (non-authoritative), relevant older turns, then recent verbatim.
                 </p>
@@ -724,7 +735,7 @@ export function AssistantPanel(): JSX.Element {
                 ) : null}
               </div>
             ) : (
-              <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+              <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                 No summary yet — turns are sent verbatim (recent window) until the conversation
                 grows past the compaction threshold. Approved project facts are always re-injected
                 above history.
@@ -737,9 +748,12 @@ export function AssistantPanel(): JSX.Element {
           <div
             id="pending-approvals"
             className="border-t pt-3"
-            style={{ borderColor: "var(--border)" }}
+            style={{ borderColor: "var(--outline-variant)" }}
           >
-            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <p
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               PENDING APPROVALS ({pendingApprovals.length})
             </p>
             <ul className="mt-2 space-y-1 text-sm">
@@ -783,13 +797,16 @@ export function AssistantPanel(): JSX.Element {
         {/* Outside the pending conditional: the result must survive the
             selected items leaving the pending list (e.g. last reject). */}
         {bulkResult ? (
-          <p role="status" className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+          <p role="status" className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
             {bulkResult}
           </p>
         ) : null}
         {assistant.events.length > 0 ? (
-          <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
-            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+          <div className="border-t pt-3" style={{ borderColor: "var(--outline-variant)" }}>
+            <p
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               LIVE RUN
             </p>
             <p className="mt-1 text-xs">{assistant.events[assistant.events.length - 1]?.message}</p>
@@ -798,7 +815,7 @@ export function AssistantPanel(): JSX.Element {
         {assistant.error ? (
           <div
             role="alert"
-            className="flex items-center justify-between gap-2 border border-red-300 p-2 text-xs text-red-700"
+            className="flex items-center justify-between gap-2 rounded-lg border border-error bg-error-container p-2 text-xs text-on-error-container"
           >
             <span>{assistant.error}</span>
             <Button onClick={() => void assistant.retry()}>Retry</Button>
@@ -824,7 +841,7 @@ export function AssistantPanel(): JSX.Element {
         />
       ) : null}
 
-      <div className="border-t p-2" style={{ borderColor: "var(--border)" }}>
+      <div className="border-t p-2" style={{ borderColor: "var(--outline-variant)" }}>
         <div className="mb-2 flex flex-wrap gap-1">
           <Button onClick={assistant.attachActive}>Attach active</Button>
           <Button onClick={assistant.attachSelection}>Attach selection</Button>
@@ -857,7 +874,7 @@ export function AssistantPanel(): JSX.Element {
           <div className="mt-2" aria-label="Suggested next steps">
             <p
               className="text-[11px] font-semibold tracking-wide"
-              style={{ color: "var(--muted)" }}
+              style={{ color: "var(--on-surface-variant)" }}
             >
               SUGGESTED NEXT STEPS
             </p>
@@ -866,7 +883,7 @@ export function AssistantPanel(): JSX.Element {
                 <button
                   key={suggestion.id}
                   type="button"
-                  className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  className="rounded px-2 py-1 text-xs hover:bg-surface-container"
                   aria-label={suggestion.label}
                   onClick={suggestion.run}
                 >
@@ -882,7 +899,7 @@ export function AssistantPanel(): JSX.Element {
               <button
                 key={prompt}
                 type="button"
-                className="rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="rounded px-2 py-1 text-xs hover:bg-surface-container"
                 onClick={() => setDraft(prompt)}
               >
                 {prompt}
@@ -890,7 +907,7 @@ export function AssistantPanel(): JSX.Element {
             ),
           )}
         </div>
-        <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
+        <p className="mt-2 text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           {ide.session.chatMode === "Ask"
             ? "Answers use your workspace sources and stay saved per chat. Agent runs in this panel are saved as chat turns with their run id."
             : "Plan drafts are saved per chat. Run with Agent saves the run as a chat turn. Draft changes stay staged for human approval."}

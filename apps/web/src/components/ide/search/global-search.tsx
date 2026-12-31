@@ -211,8 +211,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
         role="dialog"
         aria-modal="true"
         aria-label="Global search"
-        className="w-[44rem] max-w-[94vw] rounded border bg-[var(--background)] shadow-xl"
-        style={{ borderColor: "var(--border)" }}
+        className="w-[44rem] max-w-[94vw] rounded-2xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl"
       >
         <label className="sr-only" htmlFor="global-search-input">
           Search the workspace
@@ -227,14 +226,10 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
           autoComplete="off"
           aria-controls="global-search-results"
           aria-activedescendant={hits[activeIndex] ? `search-hit-${activeIndex}` : undefined}
-          className="w-full rounded-t border-b px-4 py-3 text-base"
-          style={{ borderColor: "var(--border)" }}
+          className="w-full rounded-t-2xl border-b border-outline-variant bg-surface-container-lowest px-4 py-3 text-base text-on-surface placeholder:text-on-surface-variant focus:outline-none"
         />
 
-        <div
-          className="flex flex-wrap gap-1 border-b px-3 py-2"
-          style={{ borderColor: "var(--border)" }}
-        >
+        <div className="flex flex-wrap gap-1 border-b border-outline-variant px-3 py-2">
           {FILTERS.map((item) => (
             <button
               key={item.id}
@@ -242,12 +237,11 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
               aria-pressed={filterId === item.id}
               onClick={() => setFilterId(item.id)}
               className={cn(
-                "rounded border px-2 py-1 text-xs",
+                "rounded-lg border border-outline-variant px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface",
                 filterId === item.id
-                  ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                  : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                  ? "border-transparent bg-primary font-medium text-on-primary"
+                  : "",
               )}
-              style={{ borderColor: "var(--border)" }}
             >
               {item.label}
             </button>
@@ -267,12 +261,12 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
               <div className="px-3 py-3">
                 <p
                   className="text-[11px] font-semibold tracking-wide"
-                  style={{ color: "var(--muted)" }}
+                  style={{ color: "var(--on-surface-variant)" }}
                 >
                   RECENT SEARCHES
                 </p>
                 {recents.length === 0 ? (
-                  <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+                  <p className="mt-1 text-sm" style={{ color: "var(--on-surface-variant)" }}>
                     No recent searches in this browser yet.
                   </p>
                 ) : (
@@ -282,7 +276,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                         <button
                           type="button"
                           onClick={() => setQuery(recent)}
-                          className="w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                          className="w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                         >
                           {recent}
                         </button>
@@ -292,7 +286,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                 )}
                 <p
                   className="mt-3 text-[11px] font-semibold tracking-wide"
-                  style={{ color: "var(--muted)" }}
+                  style={{ color: "var(--on-surface-variant)" }}
                 >
                   SUGGESTIONS
                 </p>
@@ -310,8 +304,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                               : "sources",
                         )
                       }
-                      className="rounded border px-2 py-1 text-xs"
-                      style={{ borderColor: "var(--border)" }}
+                      className="rounded-lg border border-outline-variant px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
                     >
                       {label}
                     </button>
@@ -320,16 +313,16 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
               </div>
             ) : loading ? (
               <div className="space-y-2 px-3 py-3" aria-label="Loading search results">
-                <div className="h-10 animate-pulse rounded border" />
-                <div className="h-10 animate-pulse rounded border" />
-                <div className="h-10 animate-pulse rounded border" />
+                <div className="h-10 animate-pulse rounded-lg border border-outline-variant" />
+                <div className="h-10 animate-pulse rounded-lg border border-outline-variant" />
+                <div className="h-10 animate-pulse rounded-lg border border-outline-variant" />
               </div>
             ) : error ? (
-              <p role="alert" className="px-3 py-4 text-sm text-red-600">
+              <p role="alert" className="px-3 py-4 text-sm text-error">
                 {error}
               </p>
             ) : hits.length === 0 ? (
-              <p className="px-3 py-4 text-sm" style={{ color: "var(--muted)" }}>
+              <p className="px-3 py-4 text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 No results for “{query.trim()}”. Try fewer words, or pick another filter.
               </p>
             ) : (
@@ -337,7 +330,7 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                 <div key={group.label}>
                   <p
                     className="px-3 pt-2 text-[11px] font-semibold tracking-wide"
-                    style={{ color: "var(--muted)" }}
+                    style={{ color: "var(--on-surface-variant)" }}
                   >
                     {group.label.toUpperCase()} ({group.items.length})
                   </p>
@@ -354,14 +347,17 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
                         onMouseEnter={() => setActiveIndex(index)}
                         onClick={() => runHit(hit)}
                         className={cn(
-                          "w-full cursor-pointer rounded px-3 py-2 text-left",
+                          "w-full cursor-pointer rounded-lg px-3 py-2 text-left",
                           index === activeIndex
-                            ? "bg-neutral-200 dark:bg-neutral-800"
-                            : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                            ? "bg-secondary-container text-on-secondary-container"
+                            : "hover:bg-surface-container",
                         )}
                       >
                         <span className="block truncate text-sm font-medium">{hit.title}</span>
-                        <span className="block truncate text-xs" style={{ color: "var(--muted)" }}>
+                        <span
+                          className="block truncate text-xs"
+                          style={{ color: "var(--on-surface-variant)" }}
+                        >
                           {hit.projectName ?? "No project"} · v{hit.version} · {hit.status}
                         </span>
                       </div>
@@ -374,47 +370,43 @@ export function GlobalSearchDialog({ open, onClose, onOpenHit }: Props): JSX.Ele
 
           <aside
             aria-label="Result preview"
-            className="min-w-0 flex-1 border-l p-4"
-            style={{ borderColor: "var(--border)" }}
+            className="min-w-0 flex-1 border-l border-outline-variant bg-surface-container-low p-4"
           >
             <p
               className="text-[11px] font-semibold tracking-wide"
-              style={{ color: "var(--muted)" }}
+              style={{ color: "var(--on-surface-variant)" }}
             >
               PREVIEW
             </p>
             {activeHit ? (
               <div className="mt-2">
                 <h3 className="text-base font-semibold">{activeHit.title}</h3>
-                <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+                <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {groupLabel(activeHit)} · {activeHit.projectName ?? "No project"} · v
                   {activeHit.version} · {activeHit.status}
                 </p>
                 <p className="mt-3 whitespace-pre-wrap text-sm">{activeHit.snippet}</p>
                 {activeHit.sourcePreview ? (
-                  <div className="mt-3 rounded border p-2" style={{ borderColor: "var(--border)" }}>
+                  <div className="mt-3 rounded-lg border border-outline-variant bg-surface-container-lowest p-2">
                     <p className="text-xs font-medium">Source</p>
                     <p className="mt-1 whitespace-pre-wrap text-sm">{activeHit.sourcePreview}</p>
                   </div>
                 ) : null}
-                <p className="mt-3 text-xs" style={{ color: "var(--muted)" }}>
+                <p className="mt-3 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {activeHit.kind === "knowledge" && activeHit.sourceKind === "TEXT"
                     ? "Ingested note. Open has no record to show; the preview above is the full text."
                     : "Press Enter to open."}
                 </p>
               </div>
             ) : (
-              <p className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+              <p className="mt-2 text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 Move to a result with the arrow keys to see its preview here.
               </p>
             )}
           </aside>
         </div>
 
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-xs"
-          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-        >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant px-4 py-2 text-xs text-on-surface-variant">
           <span>
             Keyword search. Arrows move. Enter opens. Esc closes. Recent searches stay in this
             browser.

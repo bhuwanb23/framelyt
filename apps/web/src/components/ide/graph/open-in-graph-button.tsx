@@ -16,7 +16,7 @@ export function OpenInGraphButton({
   label = "Show in graph",
   testId,
   ide: ideProp,
-  className = "rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800",
+  className = "rounded-lg border border-outline-variant px-1.5 py-0.5 text-[11px] hover:bg-surface-container",
 }: {
   entityId?: string | null;
   from: string;
@@ -33,7 +33,7 @@ export function OpenInGraphButton({
       type="button"
       data-testid={testId}
       className={className}
-      style={{ borderColor: "var(--border)" }}
+      style={{ borderColor: "var(--outline-variant)" }}
       aria-label={`${label} (from ${from})`}
       title={`${label} (from ${from})`}
       onClick={() => openEntityInGraph(ide, entityId, from)}

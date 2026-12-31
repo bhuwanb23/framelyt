@@ -37,19 +37,19 @@ export function GraphProposalsPanel({
 }: GraphProposalsPanelProps): JSX.Element {
   return (
     <div data-testid="graph-proposals-panel" className="flex flex-col gap-2 text-sm">
-      <p style={{ color: "var(--muted)" }}>
+      <p style={{ color: "var(--on-surface-variant)" }}>
         Graph change proposals: a member prepares updates, an owner/admin approves (the proposer
         cannot approve their own), and applying executes each approved operation through the owning
         product-brain/relationship services. Nothing changes in the canonical graph until approval +
         apply.
       </p>
       {propError ? (
-        <p data-testid="graph-proposals-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-proposals-error" className="text-error">
           {propError}
         </p>
       ) : null}
       {propList.length === 0 ? (
-        <p data-testid="graph-proposals-empty" style={{ color: "var(--muted)" }}>
+        <p data-testid="graph-proposals-empty" style={{ color: "var(--on-surface-variant)" }}>
           No proposals yet. Select a node and use “Prepare updates for related artifacts”.
         </p>
       ) : (
@@ -60,7 +60,7 @@ export function GraphProposalsPanel({
                 type="button"
                 data-testid={`graph-proposal-item-${i}`}
                 onClick={() => onSelectProposal(p.id)}
-                className={`w-full rounded border px-2 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
+                className={`w-full rounded-lg border border-outline-variant px-2 py-1 text-left text-xs hover:bg-surface-container ${
                   p.id === propSelectedId ? "border-blue-400" : ""
                 }`}
               >
@@ -107,7 +107,7 @@ export function GraphProposalsPanel({
               data-testid="graph-proposal-preview"
               onClick={() => void onPreviewProposal()}
               disabled={propBusy}
-              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
             >
               Preview diff
             </button>
@@ -117,7 +117,7 @@ export function GraphProposalsPanel({
                 data-testid="graph-proposal-submit"
                 onClick={() => void onRunProposalAction("submit")}
                 disabled={propBusy}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
               >
                 Submit for review
               </button>
@@ -129,7 +129,7 @@ export function GraphProposalsPanel({
                   data-testid="graph-proposal-approve"
                   onClick={() => void onRunProposalAction("approve")}
                   disabled={propBusy}
-                  className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
                 >
                   Approve selected
                 </button>
@@ -138,7 +138,7 @@ export function GraphProposalsPanel({
                   data-testid="graph-proposal-reject"
                   onClick={() => void onRunProposalAction("reject")}
                   disabled={propBusy}
-                  className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                  className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
                 >
                   Reject
                 </button>
@@ -150,7 +150,7 @@ export function GraphProposalsPanel({
                 data-testid="graph-proposal-cancel"
                 onClick={() => void onRunProposalAction("cancel")}
                 disabled={propBusy}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -161,7 +161,7 @@ export function GraphProposalsPanel({
                 data-testid="graph-proposal-apply"
                 onClick={() => void onRunProposalAction("apply")}
                 disabled={propBusy}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
               >
                 {propSelected.status === "PARTIALLY_APPLIED"
                   ? "Retry failed operations"
@@ -181,7 +181,7 @@ export function GraphProposalsPanel({
           {propSelected.applyReport && propSelected.applyReport.results.length > 0 ? (
             <ul data-testid="graph-proposal-results" className="flex flex-col gap-1 text-xs">
               {propSelected.applyReport.results.map((r) => (
-                <li key={r.index} className={r.ok ? "" : "text-red-600 dark:text-red-400"}>
+                <li key={r.index} className={r.ok ? "" : "text-error"}>
                   #{r.index} {r.type}:{" "}
                   {r.ok ? (r.skipped ? "skipped (already in desired state)" : "applied") : "failed"}
                   {r.error ? ` — ${r.error}` : ""}

@@ -45,7 +45,7 @@ export function GraphScenarioPanel({
 }: GraphScenarioPanelProps): JSX.Element {
   return (
     <div data-testid="graph-scenario-panel" className="flex flex-col gap-2 text-sm">
-      <p style={{ color: "var(--muted)" }}>
+      <p style={{ color: "var(--on-surface-variant)" }}>
         Hypothetical operations on a cloned graph. Canonical product data is never modified; discard
         to return.
       </p>
@@ -55,7 +55,7 @@ export function GraphScenarioPanel({
           data-testid="graph-scenario-op-type"
           value={scenOpType}
           onChange={(e) => onScenOpTypeChange(e.target.value)}
-          className="rounded border px-2 py-1"
+          className="rounded-lg border border-outline-variant px-2 py-1"
         >
           <option value="REMOVE_ENTITY">Remove selected entity</option>
           <option value="REVERSE_DECISION">Reverse selected decision</option>
@@ -74,7 +74,7 @@ export function GraphScenarioPanel({
           data-testid="graph-scenario-title"
           value={scenTitle}
           onChange={(e) => onScenTitleChange(e.target.value)}
-          className="rounded border px-2 py-1"
+          className="rounded-lg border border-outline-variant px-2 py-1"
           placeholder="For replace / modify / add"
         />
       </label>
@@ -85,7 +85,7 @@ export function GraphScenarioPanel({
           value={scenDays}
           onChange={(e) => onScenDaysChange(e.target.value)}
           inputMode="numeric"
-          className="rounded border px-2 py-1"
+          className="rounded-lg border border-outline-variant px-2 py-1"
         />
       </label>
       <button
@@ -93,7 +93,7 @@ export function GraphScenarioPanel({
         data-testid="graph-scenario-add-op"
         onClick={onAddScenarioOp}
         disabled={!hasSelection}
-        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+        className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
       >
         Add operation for selected node
       </button>
@@ -102,14 +102,14 @@ export function GraphScenarioPanel({
           <li
             key={i}
             data-testid="graph-scenario-op"
-            className="flex items-center justify-between rounded border p-2"
+            className="flex items-center justify-between rounded-lg border border-outline-variant p-2"
           >
             <span>{describeOp(op)}</span>
             <button
               type="button"
               data-testid="graph-scenario-remove-op"
               onClick={() => onRemoveScenarioOp(i)}
-              className="rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container"
             >
               Remove
             </button>
@@ -121,12 +121,12 @@ export function GraphScenarioPanel({
         data-testid="graph-scenario-run"
         onClick={() => void onRunScenario()}
         disabled={scenarioBusy || scenarioOps.length === 0}
-        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+        className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
       >
         Run scenario
       </button>
       {scenarioError ? (
-        <p data-testid="graph-scenario-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-scenario-error" className="text-error">
           {scenarioError}
         </p>
       ) : null}
@@ -135,7 +135,11 @@ export function GraphScenarioPanel({
           <p>Applied {scenarioResult.appliedOps.length} operation(s)</p>
           <ul className="flex flex-col gap-1">
             {scenarioResult.appliedOps.map((a) => (
-              <li key={a.index} data-testid="graph-scenario-applied" className="rounded border p-2">
+              <li
+                key={a.index}
+                data-testid="graph-scenario-applied"
+                className="rounded-lg border border-outline-variant p-2"
+              >
                 {a.summary}
               </li>
             ))}
@@ -145,7 +149,7 @@ export function GraphScenarioPanel({
               <li
                 key={r.entityId}
                 data-testid="graph-scenario-impact"
-                className="rounded border p-2"
+                className="rounded-lg border border-outline-variant p-2"
               >
                 {r.entityId}: {r.summary.total} affected ({r.summary.direct} direct)
               </li>
@@ -155,7 +159,7 @@ export function GraphScenarioPanel({
             type="button"
             data-testid="graph-scenario-discard"
             onClick={onDiscardScenario}
-            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
           >
             Discard scenario
           </button>

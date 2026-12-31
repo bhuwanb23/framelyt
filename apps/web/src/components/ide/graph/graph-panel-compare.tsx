@@ -37,7 +37,7 @@ export function GraphComparePanel({
 }: GraphComparePanelProps): JSX.Element {
   return (
     <div data-testid="graph-compare-panel" className="flex flex-col gap-2 text-sm">
-      <p style={{ color: "var(--muted)" }}>
+      <p style={{ color: "var(--on-surface-variant)" }}>
         Compare two graph states (current vs scenario; historical refs arrive with time travel).
       </p>
       <label className="flex flex-col gap-1">
@@ -46,7 +46,7 @@ export function GraphComparePanel({
           data-testid="graph-compare-a"
           value={cmpA}
           onChange={(e) => onCmpAChange(e.target.value as GraphStateKind)}
-          className="rounded border px-2 py-1"
+          className="rounded-lg border border-outline-variant px-2 py-1"
         >
           <option value="CURRENT">Current</option>
           <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
@@ -59,7 +59,7 @@ export function GraphComparePanel({
           data-testid="graph-compare-b"
           value={cmpB}
           onChange={(e) => onCmpBChange(e.target.value as GraphStateKind)}
-          className="rounded border px-2 py-1"
+          className="rounded-lg border border-outline-variant px-2 py-1"
         >
           <option value="CURRENT">Current</option>
           <option value="SCENARIO">Scenario (from Scenario mode ops)</option>
@@ -71,12 +71,12 @@ export function GraphComparePanel({
         data-testid="graph-compare-run"
         onClick={() => void onRunCompare()}
         disabled={cmpBusy}
-        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+        className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
       >
         Compare states
       </button>
       {cmpError ? (
-        <p data-testid="graph-compare-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-compare-error" className="text-error">
           {cmpError}
         </p>
       ) : null}
@@ -100,7 +100,11 @@ export function GraphComparePanel({
           </label>
           <ul className="flex flex-col gap-1">
             {cmpResult.diff.addedNodes.map((n) => (
-              <li key={n.id} data-testid="graph-compare-added-node" className="rounded border p-2">
+              <li
+                key={n.id}
+                data-testid="graph-compare-added-node"
+                className="rounded-lg border border-outline-variant p-2"
+              >
                 + {n.kind} {n.title}
               </li>
             ))}
@@ -108,7 +112,7 @@ export function GraphComparePanel({
               <li
                 key={n.id}
                 data-testid="graph-compare-removed-node"
-                className="rounded border p-2"
+                className="rounded-lg border border-outline-variant p-2"
               >
                 − {n.kind} {n.title}
               </li>
@@ -117,7 +121,7 @@ export function GraphComparePanel({
               <li
                 key={m.id}
                 data-testid="graph-compare-modified-node"
-                className="rounded border p-2"
+                className="rounded-lg border border-outline-variant p-2"
               >
                 ~ {m.title} ({m.changedFields.join(", ")})
               </li>
@@ -126,7 +130,7 @@ export function GraphComparePanel({
               <li
                 key={s.entityId}
                 data-testid="graph-compare-status-change"
-                className="rounded border p-2"
+                className="rounded-lg border border-outline-variant p-2"
               >
                 {s.entityId}: {s.from} → {s.to}
               </li>
@@ -139,7 +143,7 @@ export function GraphComparePanel({
               onClearResult();
               onApplyOverlay(false);
             }}
-            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
           >
             Clear comparison
           </button>

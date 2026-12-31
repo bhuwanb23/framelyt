@@ -45,13 +45,13 @@ export function ArtifactPreview({
     <section
       aria-label="Artifact preview"
       className="border-t p-2"
-      style={{ borderColor: "var(--border)" }}
+      style={{ borderColor: "var(--outline-variant)" }}
     >
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-xs font-semibold">{title}</p>
         <button
           type="button"
-          className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-0.5 text-[11px] hover:bg-surface-container"
           aria-label={`Open ${title} in editor`}
           onClick={() => onOpenInEditor(artifactId, title)}
         >
@@ -59,7 +59,7 @@ export function ArtifactPreview({
         </button>
         <button
           type="button"
-          className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-0.5 text-[11px] hover:bg-surface-container"
           aria-label="Close artifact preview"
           onClick={onClose}
         >
@@ -67,19 +67,19 @@ export function ArtifactPreview({
         </button>
       </div>
       {error ? (
-        <p role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="mt-1 text-xs text-error">
           {error}
         </p>
       ) : !artifact ? (
-        <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+        <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Loading preview…
         </p>
       ) : (
         <>
-          <p className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
+          <p className="mt-1 text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
             {artifact.type} · {artifact.status} · v{artifact.currentVersion}
           </p>
-          <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-neutral-50 p-2 text-xs dark:bg-neutral-900">
+          <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded bg-surface-container p-2 text-xs">
             {artifact.content || "(empty document)"}
           </pre>
         </>

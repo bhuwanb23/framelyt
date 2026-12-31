@@ -381,7 +381,7 @@ export function ChatComposer({
         ))}
       </div>
       {chipNote ? (
-        <p className="mb-2 text-xs" style={{ color: "var(--muted)" }}>
+        <p className="mb-2 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {chipNote}
         </p>
       ) : null}
@@ -389,7 +389,10 @@ export function ChatComposer({
       {hasSelection ? (
         <div className="mb-2">
           <div className="flex flex-wrap gap-1" aria-label="Selected text actions">
-            <span className="px-1 py-0.5 text-[11px]" style={{ color: "var(--muted)" }}>
+            <span
+              className="px-1 py-0.5 text-[11px]"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               Selection:
             </span>
             {(["Explain", "Improve", "Critique", "Rewrite"] as const).map((action) => (
@@ -423,7 +426,11 @@ export function ChatComposer({
             </button>
           </div>
           {selectionNote ? (
-            <p role="status" className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
+            <p
+              role="status"
+              className="mt-1 text-[11px]"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               {selectionNote}
             </p>
           ) : null}
@@ -456,7 +463,7 @@ export function ChatComposer({
                   }}
                 >
                   <span className="font-medium">{label}</span>{" "}
-                  <span style={{ color: "var(--muted)" }}>{detail}</span>
+                  <span style={{ color: "var(--on-surface-variant)" }}>{detail}</span>
                 </li>
               );
             })}
@@ -494,7 +501,7 @@ export function ChatComposer({
             Send
           </Button>
         )}
-        <span className="text-[11px]" style={{ color: "var(--muted)" }}>
+        <span className="text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           {starting
             ? "Waiting for the answer…"
             : "Enter or Ctrl+Enter sends. Shift+Enter adds a line."}

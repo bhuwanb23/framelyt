@@ -323,7 +323,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
           aria-label="Commands"
         >
           {visible.length === 0 ? (
-            <p className="px-3 py-4 text-sm" style={{ color: "var(--muted)" }}>
+            <p className="px-3 py-4 text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No commands match.
             </p>
           ) : (
@@ -335,7 +335,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
                   {showCategory ? (
                     <p
                       className="px-3 pt-2 text-[11px] font-semibold tracking-wide"
-                      style={{ color: "var(--muted)" }}
+                      style={{ color: "var(--on-surface-variant)" }}
                     >
                       {command.category.toUpperCase()}
                     </p>
@@ -357,7 +357,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
                   >
                     <span>{command.label}</span>
                     {command.shortcut ? (
-                      <span className="text-xs" style={{ color: "var(--muted)" }}>
+                      <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
                         {command.shortcut}
                       </span>
                     ) : null}
@@ -367,10 +367,7 @@ export function CommandPalette({ open, onClose }: Props): JSX.Element | null {
             })
           )}
         </div>
-        <p
-          className="border-t px-4 py-2 text-xs"
-          style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-        >
+        <p className="border-t border-outline-variant px-4 py-2 text-xs text-on-surface-variant">
           Arrows move. Enter runs. Esc closes. Search workspace runs global search (Ctrl+Shift+F).
         </p>
       </div>

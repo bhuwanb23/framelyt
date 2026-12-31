@@ -1026,7 +1026,11 @@ export function GraphExplorer(): JSX.Element {
 
   if (!projectId) {
     return (
-      <div data-testid="graph-no-project" className="p-4 text-sm" style={{ color: "var(--muted)" }}>
+      <div
+        data-testid="graph-no-project"
+        className="p-4 text-sm"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         Select a project to explore its impact graph.
       </div>
     );
@@ -1039,7 +1043,11 @@ export function GraphExplorer(): JSX.Element {
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-lg font-semibold">Impact Graph</h2>
-        <div role="tablist" aria-label="Graph modes" className="flex gap-1">
+        <div
+          role="tablist"
+          aria-label="Graph modes"
+          className="flex gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-1 shadow-sm"
+        >
           {MODES.map((m) => (
             <button
               key={m.id}
@@ -1056,10 +1064,10 @@ export function GraphExplorer(): JSX.Element {
                   setAnalyzeEdgeIds([]);
                 }
               }}
-              className={`rounded border px-2 py-1 text-sm ${
+              className={`rounded-lg border border-outline-variant px-2 py-1 text-sm ${
                 mode === m.id
-                  ? "bg-neutral-200 font-medium dark:bg-neutral-800"
-                  : "hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  ? "bg-secondary-container font-medium text-on-secondary-container"
+                  : "hover:bg-surface-container"
               }`}
             >
               {m.label}
@@ -1067,7 +1075,11 @@ export function GraphExplorer(): JSX.Element {
           ))}
         </div>
         {projection ? (
-          <span data-testid="graph-counts" className="text-sm" style={{ color: "var(--muted)" }}>
+          <span
+            data-testid="graph-counts"
+            className="text-sm"
+            style={{ color: "var(--on-surface-variant)" }}
+          >
             {projection.nodes.length} nodes · {projection.edges.length} relationships
             {projection.truncated ? " · truncated at cap" : ""}
             {projection.centerId ? " · centered view" : ""}
@@ -1077,7 +1089,7 @@ export function GraphExplorer(): JSX.Element {
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
         >
           Refresh
         </button>
@@ -1086,7 +1098,7 @@ export function GraphExplorer(): JSX.Element {
           data-testid="graph-assistant-toggle"
           aria-expanded={askOpen}
           onClick={() => setAskOpen((v) => !v)}
-          className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           Ask assistant
         </button>
@@ -1106,13 +1118,13 @@ export function GraphExplorer(): JSX.Element {
               },
             ].map((crumb, i, arr) => (
               <span key={i} className="flex items-center gap-1">
-                {i > 0 ? <span style={{ color: "var(--muted)" }}>/</span> : null}
+                {i > 0 ? <span style={{ color: "var(--on-surface-variant)" }}>/</span> : null}
                 {i < arr.length - 1 ? (
                   <button
                     type="button"
                     data-testid="graph-breadcrumb-chip"
                     onClick={() => void navigateTo(i)}
-                    className="rounded border px-1.5 py-0.5 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    className="rounded-lg border border-outline-variant px-1.5 py-0.5 hover:bg-surface-container"
                   >
                     {crumb.label}
                   </button>
@@ -1141,7 +1153,7 @@ export function GraphExplorer(): JSX.Element {
                 "application/json",
               );
             }}
-            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
           >
             JSON
           </button>
@@ -1158,7 +1170,7 @@ export function GraphExplorer(): JSX.Element {
                 "text/csv",
               );
             }}
-            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
           >
             CSV
           </button>
@@ -1172,7 +1184,7 @@ export function GraphExplorer(): JSX.Element {
               setExportError(null);
               downloadTextFile("impact-graph.svg", svg, "image/svg+xml");
             }}
-            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
           >
             SVG
           </button>
@@ -1188,7 +1200,7 @@ export function GraphExplorer(): JSX.Element {
                 setExportError(err instanceof Error ? err.message : "PNG export failed."),
               );
             }}
-            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
           >
             PNG
           </button>
@@ -1202,28 +1214,28 @@ export function GraphExplorer(): JSX.Element {
               setExportError(null);
               printSvgAsPdf(svg, exportMeta());
             }}
-            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
           >
             PDF
           </button>
         </span>
         {exportError ? (
-          <span role="alert" className="text-sm text-red-600">
+          <span role="alert" className="text-sm text-error">
             {exportError}
           </span>
         ) : null}
         {focusFrom ? (
           <span
             data-testid="graph-focus-from"
-            className="flex items-center gap-1 rounded border px-2 py-0.5 text-xs"
-            style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+            className="flex items-center gap-1 rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
+            style={{ borderColor: "var(--outline-variant)", color: "var(--on-surface-variant)" }}
           >
             From {focusFrom}
             <button
               type="button"
               aria-label="Dismiss origin"
               onClick={() => setFocusFrom(null)}
-              className="rounded px-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              className="rounded px-1 hover:bg-surface-container"
             >
               ×
             </button>
@@ -1235,7 +1247,7 @@ export function GraphExplorer(): JSX.Element {
             data-testid="graph-reset-view"
             onClick={() => resetToProject()}
             disabled={loading}
-            className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container disabled:opacity-50"
           >
             Whole project
           </button>
@@ -1245,7 +1257,7 @@ export function GraphExplorer(): JSX.Element {
       {mode === "EXPLORE" ? (
         <div
           data-testid="graph-filter-toolbar"
-          className="flex flex-wrap items-center gap-2 text-sm"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm shadow-sm"
         >
           <input
             data-testid="graph-filter-search"
@@ -1254,14 +1266,14 @@ export function GraphExplorer(): JSX.Element {
             onChange={(e) => setFilterQ(e.target.value)}
             placeholder="Search nodes by title..."
             aria-label="Search graph nodes"
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant bg-surface-container px-2 py-1.5 text-on-surface placeholder:text-on-surface-variant"
           />
           <select
             data-testid="graph-filter-kind"
             value={filterKind}
             onChange={(e) => setFilterKind(e.target.value)}
             aria-label="Filter by kind"
-            className="rounded border px-2 py-1"
+            className="rounded-lg border border-outline-variant bg-surface-container px-2 py-1.5 text-on-surface placeholder:text-on-surface-variant"
           >
             <option value="">All kinds</option>
             {GRAPH_FILTER_KINDS.map((k) => (
@@ -1307,7 +1319,7 @@ export function GraphExplorer(): JSX.Element {
               setFilterEvidence(false);
               setFocusedMode(false);
             }}
-            className="rounded border px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 hover:bg-surface-container"
           >
             Clear filters
           </button>
@@ -1328,15 +1340,17 @@ export function GraphExplorer(): JSX.Element {
                 data-testid={`graph-lens-${id.toLowerCase()}`}
                 aria-pressed={lensId === id}
                 onClick={() => setLensId(id)}
-                className={`rounded border px-2 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
-                  lensId === id ? "bg-neutral-200 font-medium dark:bg-neutral-700" : ""
+                className={`rounded-lg border border-outline-variant px-2 py-0.5 text-xs hover:bg-surface-container ${
+                  lensId === id
+                    ? "bg-secondary-container font-medium text-on-secondary-container"
+                    : ""
                 }`}
-                style={{ borderColor: "var(--border)" }}
+                style={{ borderColor: "var(--outline-variant)" }}
               >
                 {GRAPH_LENSES[id].label}
               </button>
             ))}
-            <span className="text-xs" style={{ color: "var(--muted)" }}>
+            <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               {visibleFlow.nodes.length} of {flowNodes.length} nodes visible
             </span>
           </div>
@@ -1361,10 +1375,10 @@ export function GraphExplorer(): JSX.Element {
                       hidden ? prev.filter((k) => k !== kind) : [...prev, kind],
                     )
                   }
-                  className={`flex items-center gap-1 rounded border px-1.5 py-0.5 hover:bg-neutral-100 dark:hover:bg-neutral-800 ${
+                  className={`flex items-center gap-1 rounded-lg border border-outline-variant px-1.5 py-0.5 hover:bg-surface-container ${
                     hidden ? "opacity-45 line-through" : ""
                   }`}
-                  style={{ borderColor: "var(--border)" }}
+                  style={{ borderColor: "var(--outline-variant)" }}
                 >
                   <span
                     className="inline-block h-2.5 w-2.5 rounded-sm"
@@ -1374,9 +1388,9 @@ export function GraphExplorer(): JSX.Element {
                 </button>
               );
             })}
-            <span style={{ color: "var(--muted)" }}>— edge</span>
-            <span style={{ color: "#dc2626" }}>— STALE</span>
-            <span className="border-t border-dashed border-neutral-500">- - INFERRED</span>
+            <span style={{ color: "var(--on-surface-variant)" }}>— edge</span>
+            <span style={{ color: "var(--error)" }}>— STALE</span>
+            <span className="border-t border-dashed border-outline-variant">- - INFERRED</span>
           </div>
           <div
             data-testid="graph-views-panel"
@@ -1389,7 +1403,7 @@ export function GraphExplorer(): JSX.Element {
               onChange={(e) => setViewName(e.target.value)}
               placeholder="View name…"
               aria-label="Saved view name"
-              className="rounded border px-2 py-1 text-xs"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
             />
             <button
               type="button"
@@ -1412,7 +1426,7 @@ export function GraphExplorer(): JSX.Element {
                 ]);
                 setViewName("");
               }}
-              className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
             >
               Save view
             </button>
@@ -1429,8 +1443,8 @@ export function GraphExplorer(): JSX.Element {
                     if (view.centerId) void focusEntity(view.centerId);
                     else if (view.selectedId) setSelectedId(view.selectedId);
                   }}
-                  className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-xs hover:bg-surface-container"
+                  style={{ borderColor: "var(--outline-variant)" }}
                 >
                   {view.name}
                 </button>
@@ -1438,7 +1452,7 @@ export function GraphExplorer(): JSX.Element {
                   type="button"
                   aria-label={`Delete view ${view.name}`}
                   onClick={() => persistViews(savedViews.filter((v) => v.id !== view.id))}
-                  className="rounded px-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  className="rounded px-1 text-xs hover:bg-surface-container"
                 >
                   ×
                 </button>
@@ -1452,7 +1466,7 @@ export function GraphExplorer(): JSX.Element {
                   const node = nodesById.get(selectedId);
                   if (node) addBookmark(selectedId, node.title);
                 }}
-                className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
               >
                 Bookmark selected
               </button>
@@ -1464,8 +1478,8 @@ export function GraphExplorer(): JSX.Element {
                   data-testid="graph-bookmark-apply"
                   data-node-id={bookmark.entityId}
                   onClick={() => void focusEntity(bookmark.entityId)}
-                  className="rounded border px-1.5 py-0.5 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-xs hover:bg-surface-container"
+                  style={{ borderColor: "var(--outline-variant)" }}
                 >
                   ★ {bookmark.title}
                 </button>
@@ -1475,7 +1489,7 @@ export function GraphExplorer(): JSX.Element {
                   onClick={() =>
                     persistBookmarks(bookmarks.filter((b) => b.entityId !== bookmark.entityId))
                   }
-                  className="rounded px-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                  className="rounded px-1 text-xs hover:bg-surface-container"
                 >
                   ×
                 </button>
@@ -1591,22 +1605,30 @@ export function GraphExplorer(): JSX.Element {
         />
       ) : null}
       {loading ? (
-        <p data-testid="graph-loading" className="text-sm" style={{ color: "var(--muted)" }}>
+        <p
+          data-testid="graph-loading"
+          className="text-sm"
+          style={{ color: "var(--on-surface-variant)" }}
+        >
           Loading impact graph…
         </p>
       ) : error ? (
-        <div data-testid="graph-error" className="text-sm text-red-600 dark:text-red-400">
+        <div data-testid="graph-error" className="text-sm text-error">
           <p>{error}</p>
           <button
             type="button"
             onClick={() => void load()}
-            className="mt-2 rounded border px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="mt-2 rounded-lg border border-outline-variant px-2 py-1 hover:bg-surface-container"
           >
             Retry
           </button>
         </div>
       ) : projection && projection.nodes.length === 0 ? (
-        <p data-testid="graph-empty" className="text-sm" style={{ color: "var(--muted)" }}>
+        <p
+          data-testid="graph-empty"
+          className="text-sm"
+          style={{ color: "var(--on-surface-variant)" }}
+        >
           No product entities yet — this project has nothing to graph.
         </p>
       ) : projection ? (
@@ -1615,14 +1637,14 @@ export function GraphExplorer(): JSX.Element {
             {staleVisible ? (
               <div
                 data-testid="graph-stale-banner"
-                className="flex items-center gap-2 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+                className="flex items-center gap-2 rounded-lg border border-outline-variant border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
               >
                 <span>The graph changed since you loaded it — this view may be out of date.</span>
                 <button
                   type="button"
                   data-testid="graph-stale-refresh"
                   onClick={() => void load()}
-                  className="rounded border px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-amber-900"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5 hover:bg-amber-100 dark:hover:bg-amber-900"
                 >
                   Refresh graph
                 </button>
@@ -1630,10 +1652,10 @@ export function GraphExplorer(): JSX.Element {
             ) : null}
             {freshnessInfo ? (
               <details data-testid="graph-freshness-info" className="text-xs">
-                <summary style={{ color: "var(--muted)", cursor: "pointer" }}>
+                <summary style={{ color: "var(--on-surface-variant)", cursor: "pointer" }}>
                   Sync diagnostics (v{freshnessInfo.version})
                 </summary>
-                <p style={{ color: "var(--muted)" }}>
+                <p style={{ color: "var(--on-surface-variant)" }}>
                   Loaded at v{loadedVersionRef.current ?? "—"} · server v{freshnessInfo.version} ·
                   latest change {freshnessInfo.latestChangeAt ?? "none"} · checked{" "}
                   {freshnessInfo.checkedAt}
@@ -1644,7 +1666,7 @@ export function GraphExplorer(): JSX.Element {
               data-testid="graph-canvas-placeholder"
               tabIndex={0}
               onKeyDown={onCanvasKeyDown}
-              className="h-[440px] w-full shrink-0 rounded border"
+              className="h-[440px] w-full shrink-0 rounded-lg border border-outline-variant"
             >
               <ReactFlowProvider>
                 <GraphCanvas
@@ -1664,9 +1686,9 @@ export function GraphExplorer(): JSX.Element {
                   data-testid="graph-node-context-menu"
                   role="menu"
                   aria-label={`Actions for ${nodesById.get(contextMenu.nodeId)?.title ?? "node"}`}
-                  className="fixed z-50 flex w-48 flex-col rounded border bg-[var(--background)] p-1 shadow-lg"
+                  className="fixed z-50 flex w-48 flex-col rounded-lg border border-outline-variant bg-[var(--background)] p-1 shadow-lg"
                   style={{
-                    borderColor: "var(--border)",
+                    borderColor: "var(--outline-variant)",
                     left: contextMenu.x,
                     top: contextMenu.y,
                   }}
@@ -1675,7 +1697,7 @@ export function GraphExplorer(): JSX.Element {
                     type="button"
                     role="menuitem"
                     data-testid="graph-context-focus"
-                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                     onClick={() => {
                       void focusEntity(contextMenu.nodeId);
                       setContextMenu(null);
@@ -1687,7 +1709,7 @@ export function GraphExplorer(): JSX.Element {
                     type="button"
                     role="menuitem"
                     data-testid="graph-context-explain"
-                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                     onClick={() => {
                       const node = nodesById.get(contextMenu.nodeId);
                       setSelectedId(contextMenu.nodeId);
@@ -1704,7 +1726,7 @@ export function GraphExplorer(): JSX.Element {
                     type="button"
                     role="menuitem"
                     data-testid="graph-context-bookmark"
-                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                     onClick={() => {
                       const node = nodesById.get(contextMenu.nodeId);
                       if (node) addBookmark(contextMenu.nodeId, node.title);
@@ -1717,7 +1739,7 @@ export function GraphExplorer(): JSX.Element {
                     type="button"
                     role="menuitem"
                     data-testid="graph-context-select"
-                    className="rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    className="rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                     onClick={() => {
                       setSelectedId(contextMenu.nodeId);
                       setContextMenu(null);
@@ -1735,7 +1757,7 @@ export function GraphExplorer(): JSX.Element {
                   data-testid="graph-edge"
                   data-edge-type={edge.type}
                   className="text-xs"
-                  style={{ color: "var(--muted)" }}
+                  style={{ color: "var(--on-surface-variant)" }}
                 >
                   {nodesById.get(edge.sourceId)?.title ?? edge.sourceId} —{edge.type}→{" "}
                   {nodesById.get(edge.targetId)?.title ?? edge.targetId} ({edge.provenance}

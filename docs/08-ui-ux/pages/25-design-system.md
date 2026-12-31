@@ -177,3 +177,16 @@ bg-surface-container-lowest p-4 shadow-sm` with headline headings —
   palettes (Analytics). Full existing suites re-verified end-to-end:
   execution 2/2, decision-* 24/24, presentation-* 24/24, analytics-*
   22/22, plus smoke/ide-shell spot-checks.
+- Wave 4 (Graph/Assistant/Search/Palette, 2026-12-31). Graph: modes
+  segmented card + controls card + canvas/legend/inspector chrome
+  tokenized; **node-kind accent colors and export/risk colors kept as
+  data colors** (same stance as SERIES_COLORS/risk severity).
+  Assistant: visual convergence only (buttons/cards/bubbles/badges →
+  semantic surfaces), mode pills stay `role=group` + `aria-pressed`;
+  message-copy gained a textarea `execCommand` fallback for
+  permission-less clipboard contexts. Search + Command Palette: both
+  restyled to prototype dialog chrome, **separate overlays retained**
+  (merge declined); palette already tokenized, vars converged.
+  Verified: typecheck 21/21, build pass, ESLint clean, new
+  wave4-surfaces 4/4, impact-graph + assistant ×5 +
+  smoke/ide-shell-redesign/document-workspace chunks green.

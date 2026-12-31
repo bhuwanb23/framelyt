@@ -80,7 +80,23 @@ export function MessageBubble({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setCopied(false);
+      // Clipboard API unavailable/denied (e.g. unfocused document): fall back
+      // to the legacy textarea copy so the button still works everywhere.
+      try {
+        const area = document.createElement("textarea");
+        area.value = message.text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(area);
+        setCopied(ok);
+        if (ok) window.setTimeout(() => setCopied(false), 2000);
+      } catch {
+        setCopied(false);
+      }
     }
   };
 
@@ -124,11 +140,14 @@ export function MessageBubble({
     <div
       className={cn(
         "max-w-[92%] rounded-lg border p-3",
-        isUser ? "ml-auto bg-neutral-100 dark:bg-neutral-800" : "mr-auto",
+        isUser ? "ml-auto bg-secondary-container text-on-secondary-container" : "mr-auto",
       )}
-      style={{ borderColor: "var(--border)" }}
+      style={{ borderColor: "var(--outline-variant)" }}
     >
-      <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <p
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         {isUser ? "You" : "Framelyt AI"}
         {!isUser && message.model ? ` · ${message.model}` : ""}
       </p>
@@ -178,7 +197,7 @@ export function MessageBubble({
       )}
 
       {!isUser && message.events?.length ? (
-        <ul className="mt-2 space-y-1 text-xs" style={{ color: "var(--muted)" }}>
+        <ul className="mt-2 space-y-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {message.events.slice(-4).map((event) => (
             <li key={event.id}>
               {event.type === "TOOL_CALL" ? "Running" : event.type}: {event.message}
@@ -196,8 +215,8 @@ export function MessageBubble({
               <span key={index} className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-lg border border-outline-variant px-2 py-0.5 text-[11px] hover:bg-surface-container"
+                  style={{ borderColor: "var(--outline-variant)" }}
                   aria-label={`Open source ${label}`}
                   onClick={() => onOpenSource(tab.kind, tab.id, source.title)}
                 >
@@ -215,8 +234,11 @@ export function MessageBubble({
             ) : (
               <span
                 key={index}
-                className="rounded border px-2 py-0.5 text-[11px]"
-                style={{ borderColor: "var(--border)", color: "var(--muted)" }}
+                className="rounded-lg border border-outline-variant px-2 py-0.5 text-[11px]"
+                style={{
+                  borderColor: "var(--outline-variant)",
+                  color: "var(--on-surface-variant)",
+                }}
               >
                 {label}
               </span>
@@ -226,13 +248,13 @@ export function MessageBubble({
       ) : null}
 
       {!isUser && message.uncertainty === "high" && message.sources ? (
-        <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
+        <p className="mt-2 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Sources are thin for this answer. Check the sources above before you rely on it.
         </p>
       ) : null}
 
       {!isUser && !isPending ? (
-        <p className="mt-2 text-[11px]" style={{ color: "var(--muted)" }}>
+        <p className="mt-2 text-[11px]" style={{ color: "var(--on-surface-variant)" }}>
           Read-only. Ask cannot change project files.
         </p>
       ) : null}
@@ -240,7 +262,10 @@ export function MessageBubble({
       {!isUser && !isPending && !message.plan && projectId ? (
         <div className="mt-2">
           <div className="flex flex-wrap items-center gap-1" aria-label="Save to workspace">
-            <span className="px-1 py-0.5 text-[11px]" style={{ color: "var(--muted)" }}>
+            <span
+              className="px-1 py-0.5 text-[11px]"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               Save to workspace:
             </span>
             {(
@@ -254,8 +279,8 @@ export function MessageBubble({
               <button
                 key={kind}
                 type="button"
-                className="rounded border px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                style={{ borderColor: "var(--border)" }}
+                className="rounded-lg border border-outline-variant px-2 py-0.5 text-[11px] hover:bg-surface-container"
+                style={{ borderColor: "var(--outline-variant)" }}
                 aria-label={`Save as ${label.toLowerCase()}`}
                 disabled={savingKind !== ""}
                 onClick={() => void saveToWorkspace(kind)}
@@ -265,7 +290,11 @@ export function MessageBubble({
             ))}
           </div>
           {saveNote ? (
-            <p role="status" className="mt-1 text-[11px]" style={{ color: "var(--muted)" }}>
+            <p
+              role="status"
+              className="mt-1 text-[11px]"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               {saveNote}{" "}
               {savedArtifact && onPreviewArtifact ? (
                 <button
@@ -286,7 +315,7 @@ export function MessageBubble({
         {!isUser && !isPending ? (
           <button
             type="button"
-            className="rounded px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            className="rounded px-2 py-0.5 text-[11px] hover:bg-surface-container"
             aria-label={copied ? "Copied" : "Copy response"}
             onClick={() => void copy()}
           >
@@ -296,7 +325,7 @@ export function MessageBubble({
         {isUser && onEdit ? (
           <button
             type="button"
-            className="rounded px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-900"
+            className="rounded px-2 py-0.5 text-[11px] hover:bg-surface-container"
             aria-label="Edit message"
             onClick={() => onEdit(message.text)}
           >

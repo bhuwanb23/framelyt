@@ -29,7 +29,7 @@ export function GraphHistoryPanel({
 }: GraphHistoryPanelProps): JSX.Element {
   return (
     <div data-testid="graph-history-panel" className="flex flex-col gap-2 text-sm">
-      <p style={{ color: "var(--muted)" }}>
+      <p style={{ color: "var(--on-surface-variant)" }}>
         Time travel: reconstructs the graph as it was at the chosen moment by replaying the change
         audit backwards. Nodes carry an “as-of” badge; nodes changed later are marked “superseded”.
         Canonical data is never modified — exit to return.
@@ -41,7 +41,7 @@ export function GraphHistoryPanel({
           data-testid="graph-history-at"
           value={histAtInput}
           onChange={(e) => onHistAtChange(e.target.value)}
-          className="rounded border px-2 py-1 text-xs dark:bg-neutral-900"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-xs dark:bg-neutral-900"
         />
       </label>
       <div className="flex flex-wrap gap-1">
@@ -50,7 +50,7 @@ export function GraphHistoryPanel({
           data-testid="graph-history-load"
           onClick={() => void onLoadHistory()}
           disabled={histBusy}
-          className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-50 dark:hover:bg-neutral-800"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container disabled:opacity-50"
         >
           Load as-of graph
         </button>
@@ -59,14 +59,14 @@ export function GraphHistoryPanel({
             type="button"
             data-testid="graph-history-exit"
             onClick={onExitHistory}
-            className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            className="rounded-lg border border-outline-variant px-2 py-1 text-xs hover:bg-surface-container"
           >
             Back to current graph
           </button>
         ) : null}
       </div>
       {histError ? (
-        <p data-testid="graph-history-error" className="text-red-600 dark:text-red-400">
+        <p data-testid="graph-history-error" className="text-error">
           {histError}
         </p>
       ) : null}
@@ -85,7 +85,7 @@ export function GraphHistoryPanel({
               {" · "}relationships{" "}
               {histResult.completeness.relationshipsExact ? "exact" : "best-effort"}
             </p>
-            <ul className="list-disc pl-4" style={{ color: "var(--muted)" }}>
+            <ul className="list-disc pl-4" style={{ color: "var(--on-surface-variant)" }}>
               {histResult.completeness.notes.map((n, i) => (
                 <li key={i}>{n}</li>
               ))}
@@ -99,7 +99,7 @@ export function GraphHistoryPanel({
           <ul className="flex flex-col gap-1">
             {timeline.entries.map((e, i) => (
               <li key={i} data-testid="graph-timeline-entry" className="text-xs">
-                <span style={{ color: "var(--muted)" }}>{e.at}</span> {e.kind}
+                <span style={{ color: "var(--on-surface-variant)" }}>{e.at}</span> {e.kind}
                 {e.versionFrom !== null && e.versionTo !== null
                   ? ` (v${e.versionFrom} → v${e.versionTo})`
                   : ""}
@@ -116,7 +116,7 @@ export function GraphHistoryPanel({
           </ul>
         </div>
       ) : histResult ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Select a node to see its change timeline.
         </p>
       ) : null}

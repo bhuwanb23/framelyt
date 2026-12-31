@@ -26,7 +26,7 @@ function NodeChrome({
       data-testid="graph-node"
       data-kind={data.kind}
       data-node-id={id}
-      className="rounded border bg-white px-3 py-2 shadow-sm dark:bg-neutral-900"
+      className="rounded-lg border border-outline-variant bg-white px-3 py-2 shadow-sm dark:bg-neutral-900"
       style={{
         width: 220,
         borderColor: accent,
@@ -38,7 +38,10 @@ function NodeChrome({
       <p className="truncate text-sm font-medium" title={data.title}>
         {data.title}
       </p>
-      <p className="mt-0.5 flex items-center gap-1.5 text-xs" style={{ color: "var(--muted)" }}>
+      <p
+        className="mt-0.5 flex items-center gap-1.5 text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         <span style={{ color: accent }}>{data.kind}</span>
         <span>· {data.status}</span>
         <span>· evidence {data.evidenceCount}</span>
