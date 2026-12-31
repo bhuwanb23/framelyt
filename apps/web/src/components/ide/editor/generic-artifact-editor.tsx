@@ -130,7 +130,7 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
       <div className="p-6" aria-label="Loading artifact">
         <div className="h-6 w-56 animate-pulse rounded" />
         <div className="mt-2 h-4 w-72 animate-pulse rounded" />
-        <div className="mt-4 h-64 animate-pulse rounded border" />
+        <div className="mt-4 h-64 animate-pulse rounded-lg border border-outline-variant" />
       </div>
     );
   }
@@ -138,14 +138,14 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
   if (!saved || loadError) {
     return (
       <div className="p-6">
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {loadError || "This artifact could not be loaded."}
         </p>
         <button
           type="button"
           onClick={() => load()}
-          className="mt-3 rounded border px-3 py-1 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-3 rounded-lg border border-outline-variant px-3 py-1 text-sm"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           Reload
         </button>
@@ -166,20 +166,34 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
         value={title}
         disabled={archived}
         onChange={(event) => setTitle(event.target.value)}
-        className="w-full rounded border px-3 py-2 text-xl font-semibold disabled:opacity-60"
-        style={{ borderColor: "var(--border)" }}
+        className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2 text-xl font-semibold disabled:opacity-60"
+        style={{ borderColor: "var(--outline-variant)" }}
       />
-      <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+      <p className="mt-1 text-sm" style={{ color: "var(--on-surface-variant)" }}>
         {saved.type} · Version {saved.currentVersion} · {saved.status} · {saved.contentFormat}
       </p>
       {futureLabel ? (
-        <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
+        <p className="mt-1 text-xs" style={{ color: "var(--on-surface-variant)" }}>
           {futureLabel} Plain text editing works now.
         </p>
       ) : null}
+      {saved.type === "ROADMAP" ? (
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => ide.openSection("section:Roadmaps")}
+            className="rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-label-sm text-on-surface shadow-sm hover:bg-surface-container"
+          >
+            Open in Roadmaps studio
+          </button>
+        </div>
+      ) : null}
 
       {archived ? (
-        <p role="alert" className="mt-3 rounded border p-3 text-sm text-red-600">
+        <p
+          role="alert"
+          className="mt-3 rounded-lg border border-outline-variant p-3 text-sm text-error"
+        >
           This artifact is archived. Restore it from the explorer before editing.
         </p>
       ) : null}
@@ -187,8 +201,8 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
       {conflict ? (
         <div
           role="alert"
-          className="mt-3 rounded border p-3 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-3 rounded-lg border border-outline-variant p-3 text-sm"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">This artifact changed since you loaded it.</p>
           <p className="mt-1">
@@ -199,16 +213,16 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
             <button
               type="button"
               onClick={() => load()}
-              className="rounded border px-3 py-1 text-sm"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-lg border border-outline-variant px-3 py-1 text-sm"
+              style={{ borderColor: "var(--outline-variant)" }}
             >
               Refresh to saved version
             </button>
             <button
               type="button"
               onClick={() => setConflict(false)}
-              className="rounded border px-3 py-1 text-sm"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-lg border border-outline-variant px-3 py-1 text-sm"
+              style={{ borderColor: "var(--outline-variant)" }}
             >
               Keep editing
             </button>
@@ -217,7 +231,7 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
       ) : null}
 
       {saveError ? (
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className="mt-2 text-sm text-error">
           {saveError}
         </p>
       ) : null}
@@ -231,8 +245,8 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
         disabled={archived}
         onChange={(event) => setContent(event.target.value)}
         placeholder="Content"
-        className="mt-4 min-h-0 flex-1 resize-none rounded border p-3 font-mono text-sm disabled:opacity-60"
-        style={{ borderColor: "var(--border)" }}
+        className="mt-4 min-h-0 flex-1 resize-none rounded-lg border border-outline-variant bg-surface-container-lowest p-3 font-mono text-sm disabled:opacity-60"
+        style={{ borderColor: "var(--outline-variant)" }}
       />
 
       <div className="mt-3 flex items-center gap-2">
@@ -240,7 +254,7 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
           type="button"
           disabled={archived || saving}
           onClick={() => void doSave()}
-          className="rounded bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary shadow-sm disabled:opacity-40"
         >
           {saving ? "Saving…" : "Save"}
         </button>
@@ -248,12 +262,12 @@ export function GenericArtifactEditor({ artifactId }: { artifactId: string }): J
           type="button"
           disabled={archived}
           onClick={discard}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           Discard changes
         </button>
-        <span className="text-xs" style={{ color: "var(--muted)" }}>
+        <span className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           Ctrl+S saves. Unsaved changes show a dot on the tab.
         </span>
       </div>

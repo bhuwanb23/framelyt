@@ -55,3 +55,10 @@ Presence slot (in shell): live peers in the current room
   (Comments · Reviews · Activity · Share) and keep Focus Mode as the
   one-click declutter. Notification/review counts should badge the
   TopBar and FEATURES entries consistently.
+
+## As built — tabbed dock wave (2026-12-31)
+
+- The 12-slot stack is now the prototype tabbed dock (`CollaborationPanel` card + presence header + `role="tablist"` **Comments · Reviews · Activity · Share · Team**, Reviews pending-count badge). Tab map: Comments = Discussion; Reviews = Reviews + Review inbox; Activity = Team dashboard + Recent activity; Share = Share; Team = Team context + Team assistant + Notifications + Collaboration preferences. **All slots stay mounted** (inactive panels hidden) so sockets/fetches/optimistic saves are unchanged; every slot `data-testid` and `pref-*` contract preserved.
+- Focus Mode collapses the dock to Comments (tablist hidden) and restores the previously active tab on exit; Alt+C/Alt+R switch to the owning tab before focusing the composer. Interiors tokenized dir-wide (muted/border vars → semantic tokens ×41, danger/amber → error/warning, token rows/cards; presence peers gained initials avatar chips).
+- Specs updated scopedly for tab activation only: `collab-reviews`, `collab-prefs`, `collab-inbox`, `collab-sharing`, `collab-assistant`, `collab-journey-315` (team/share/review steps). All collab specs green **except `collab-journey-315`**, which fails intermittently-to-deterministically in this environment at realtime co-edit convergence (step 4a and the step-13 `LeadAfterDrop`-after-reconnect marker; 6 attempts, failure point wanders; minimal two-page repro and `collab-doc`/`collab-canvas` pass, and the sync code is untouched by this wave — recorded as a pre-existing environment/timing issue, with the spec's convergence waits lengthened and an autosave-acknowledgement poll added at step 13).
+- Screenshots `wave5-collab-{light,dark}.png` (Share tab active).

@@ -202,9 +202,9 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
       data-testid="collab-comment-item"
       data-comment-id={c.id}
       className={isReply ? "ml-4 border-l pl-2" : "border-b pb-2"}
-      style={{ borderColor: "var(--border)" }}
+      style={{ borderColor: "var(--outline-variant)" }}
     >
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         <span className="font-medium">{authorLabel(c, currentUserId)}</span>{" "}
         {new Date(c.createdAt).toLocaleString()}
         {c.resolvedAt ? <span> · Resolved</span> : null}
@@ -213,7 +213,10 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
         className="text-sm"
         style={
           c.deletedAt || c.resolvedAt
-            ? { color: "var(--muted)", textDecoration: c.resolvedAt ? "line-through" : undefined }
+            ? {
+                color: "var(--on-surface-variant)",
+                textDecoration: c.resolvedAt ? "line-through" : undefined,
+              }
             : undefined
         }
       >
@@ -273,8 +276,8 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
           <input
             aria-label={`Reply to comment ${c.id.slice(0, 6)}`}
             data-testid="collab-comment-reply-input"
-            className="min-w-0 flex-1 rounded border bg-transparent px-1 py-0.5 text-xs"
-            style={{ borderColor: "var(--border)" }}
+            className="min-w-0 flex-1 rounded-lg border border-outline-variant bg-transparent px-1 py-0.5 text-xs"
+            style={{ borderColor: "var(--outline-variant)" }}
             value={replyDraft}
             onChange={(e) => setReplyDraft(e.target.value)}
             placeholder="Write a reply…"
@@ -282,8 +285,8 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
           <button
             type="button"
             data-testid="collab-comment-reply-post"
-            className="rounded border px-2 py-0.5 text-xs"
-            style={{ borderColor: "var(--border)" }}
+            className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
+            style={{ borderColor: "var(--outline-variant)" }}
             onClick={() => postReply(c.id)}
           >
             Post
@@ -295,7 +298,7 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
 
   if (!artifactId) {
     return (
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Open an artifact to discuss it here.
       </p>
     );
@@ -304,13 +307,13 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
   return (
     <div data-testid="collab-comments" className="flex flex-col gap-2">
       {targetMissing ? (
-        <p data-testid="collab-comments-target-missing" className="text-xs text-amber-600">
+        <p data-testid="collab-comments-target-missing" className="text-xs text-warning">
           The item this discussion was attached to no longer exists. The thread is kept for
           reference.
         </p>
       ) : null}
       {roots.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No comments yet. Start the discussion below.
         </p>
       ) : (
@@ -322,7 +325,7 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
         ))
       )}
       {error ? (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs text-error">
           {error}
         </p>
       ) : null}
@@ -331,8 +334,8 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
           <input
             aria-label="New comment"
             data-testid="collab-comment-input"
-            className="min-w-0 flex-1 rounded border bg-transparent px-1 py-0.5 text-xs"
-            style={{ borderColor: "var(--border)" }}
+            className="min-w-0 flex-1 rounded-lg border border-outline-variant bg-transparent px-1 py-0.5 text-xs"
+            style={{ borderColor: "var(--outline-variant)" }}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="Comment on this artifact… (@ to mention)"
@@ -340,8 +343,8 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
           <button
             type="button"
             data-testid="collab-comment-post"
-            className="rounded border px-2 py-0.5 text-xs"
-            style={{ borderColor: "var(--border)" }}
+            className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
+            style={{ borderColor: "var(--outline-variant)" }}
             onClick={postRoot}
           >
             Post
@@ -350,8 +353,8 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
         {suggestOpen ? (
           <ul
             data-testid="mention-suggestions"
-            className="absolute left-0 right-0 top-full z-10 mt-1 flex flex-col rounded border bg-background shadow"
-            style={{ borderColor: "var(--border)" }}
+            className="absolute left-0 right-0 top-full z-10 mt-1 flex flex-col rounded-lg border border-outline-variant bg-background shadow"
+            style={{ borderColor: "var(--outline-variant)" }}
           >
             {suggestions.map((s) => (
               <li key={s.userId}>
@@ -363,7 +366,7 @@ export function CollaborationComments({ target }: { target: CollabTarget | null 
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => insertMention(s.userId)}
                 >
-                  {s.name} <span style={{ color: "var(--muted)" }}>{s.email}</span>
+                  {s.name} <span style={{ color: "var(--on-surface-variant)" }}>{s.email}</span>
                 </button>
               </li>
             ))}

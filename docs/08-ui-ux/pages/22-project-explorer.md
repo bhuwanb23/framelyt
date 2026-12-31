@@ -52,3 +52,11 @@ these artifact types into their studios (doc 05 registry).
   hover actions, multi-select with bulk menu, drag-to-group.
 - Keep group order + create entry points; add recent/favorites
   pinned section at top (hook already exists).
+
+## As built — explorer convergence wave (2026-12-31)
+
+- Tree tokenized: token rows (active = secondary-container), lucide **kind icons per group and per item type**, indent guides (`border-l` under open groups), Star/MoreHorizontal lucide row actions replacing ★/⋯ glyphs. Group order, search, row menus, create flows (New document type + template preview, canvas create menu) verbatim. The Favorites pinned section already existed on `use-explorer-favorites` and now renders with the converged rows.
+- **EntityPreview** is a token card (type/version/status header, payload rows) with an **"Edit in \<Studio\>" deep link** per entity type (type→studio map mirroring `ENTITY_GROUPS`; FEATURE has no studio and gets none), opening `section:<Studio>` via the ide context. Honest read-only copy retained ("edit this record in the X studio").
+- **GenericArtifactEditor** tokenized (surfaces, primary Save, error states); ROADMAP artifacts gain an "Open in Roadmaps studio" button beside the text editor — full tab-kind rerouting remains deferred (would lose artifact context; PRESENTATION already routes).
+- Deferred (recorded): multi-select bulk actions and drag-to-group (groups are type-derived; no grouping data model) and the stale "arrives when the data model has a folder field" footer note stays honest.
+- Verified: smoke explorer tests + `wave5-surfaces` favorite-pin/deep-link test; screenshots `wave5-explorer-{light,dark}.png`.

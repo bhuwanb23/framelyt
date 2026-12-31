@@ -36,14 +36,18 @@ export function ActivityPanel({
 
   if (!artifactId) {
     return (
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Open an artifact to see its activity.
       </p>
     );
   }
   if (entries.length === 0) {
     return (
-      <p data-testid="activity-empty" className="text-xs" style={{ color: "var(--muted)" }}>
+      <p
+        data-testid="activity-empty"
+        className="text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         No activity recorded yet.
       </p>
     );
@@ -53,7 +57,7 @@ export function ActivityPanel({
       {entries.map((entry) => (
         <li key={entry.id} data-testid="activity-item" data-action={entry.action}>
           <span className="font-medium">{entry.actorName ?? "Someone"}</span> {entry.label}
-          <span style={{ color: "var(--muted)" }}>
+          <span style={{ color: "var(--on-surface-variant)" }}>
             {" "}
             · {new Date(entry.createdAt).toLocaleString()}
           </span>

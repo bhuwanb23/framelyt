@@ -85,6 +85,11 @@ test("share link: public read-only preview works, revocation kills it (3.15.19)"
   await openDocument(owner, projectUrl, /Roadmap 2027/);
 
   // Create a share link from the panel; the token URL appears once.
+  // (Wave 5: the share panel lives on the Share collab tab.)
+  await owner
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /^share$/i })
+    .click();
   await owner.getByTestId("share-create-link").click();
   await expect(owner.getByTestId("share-token")).toBeVisible({ timeout: 20_000 });
   const tokenText = (await owner.getByTestId("share-token").innerText()).trim();

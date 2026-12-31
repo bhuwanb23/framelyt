@@ -59,14 +59,14 @@ export function CanvasCreateMenu({
         <button
           type="button"
           onClick={() => openForm("FREEFORM")}
-          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           New canvas
         </button>
         <button
           type="button"
           onClick={() => openForm("FLOWCHART")}
-          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           New diagram
         </button>
@@ -74,7 +74,7 @@ export function CanvasCreateMenu({
           type="button"
           aria-label="From template"
           onClick={() => setGalleryOpen(true)}
-          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           From template
         </button>
@@ -82,7 +82,7 @@ export function CanvasCreateMenu({
           type="button"
           aria-label="Generate with AI"
           onClick={() => setGenerateOpen(true)}
-          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           Generate with AI
         </button>
@@ -105,7 +105,7 @@ export function CanvasCreateMenu({
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder="Canvas title"
-            className="w-full rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant px-2 py-1 text-sm"
           />
           <label className="sr-only" htmlFor="explorer-new-canvas-type">
             New canvas type
@@ -115,7 +115,7 @@ export function CanvasCreateMenu({
             aria-label="New canvas type"
             value={canvasType}
             onChange={(event) => setCanvasType(event.target.value as CanvasType)}
-            className="w-full rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant px-2 py-1 text-sm"
           >
             {canvasTypeSchema.options.map((option) => (
               <option key={option} value={option}>
@@ -128,14 +128,14 @@ export function CanvasCreateMenu({
               type="submit"
               disabled={busy}
               aria-label="Create canvas"
-              className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-900"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-900"
             >
               {busy ? "Creating…" : "Create"}
             </button>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
             >
               Cancel
             </button>

@@ -11,4 +11,15 @@ export const authClient = createAuthClient({
   baseURL: apiOrigin.endsWith("/auth") ? apiOrigin : `${apiOrigin}/auth`,
 });
 
-export const { signIn, signUp, signOut, useSession } = authClient;
+// Wave 5 (doc 23 Settings): profile endpoints the settings page drives
+// directly (rename, password change, session list/revoke).
+export const {
+  signIn,
+  signUp,
+  signOut,
+  useSession,
+  updateUser,
+  changePassword,
+  listSessions,
+  revokeSession,
+} = authClient;

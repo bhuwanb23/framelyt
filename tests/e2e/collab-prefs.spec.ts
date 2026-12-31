@@ -80,13 +80,22 @@ test("collaboration preferences + focus mode: presence toggle persists, focus hi
   const projectUrl = `${WEB}/workspace/${ws.id}/projects/${proj.id}`;
   await openDocument(owner, projectUrl, /Prefs PRD/);
 
-  // Dashboard renders recorded widgets.
+  // Dashboard renders recorded widgets. (Wave 5: dashboard is on the
+  // Activity collab tab; preferences are on the Team tab.)
+  await owner
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /^activity$/i })
+    .click();
   await expect(owner.getByTestId("dashboard-my-tasks")).toBeVisible({ timeout: 20_000 });
   await expect(owner.getByTestId("dashboard-my-tasks-count")).toContainText("open", {
     timeout: 20_000,
   });
 
   // Presence visibility toggle persists server-side.
+  await owner
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /^team$/i })
+    .click();
   const toggle = owner.getByTestId("pref-presence-visible");
   await expect(toggle).toBeVisible({ timeout: 20_000 });
   await expect(toggle).toBeChecked();
@@ -98,12 +107,18 @@ test("collaboration preferences + focus mode: presence toggle persists, focus hi
   expect(prefsNow.presenceVisible).toBe(false);
   await toggle.check();
 
-  // Alt+C focuses the comment composer.
-  await owner.getByTestId("collab-comment-input").scrollIntoViewIfNeeded();
+  // Alt+C focuses the comment composer (Wave 5: handler switches to the
+  // Comments tab first, so no manual scroll/activation is needed).
   await owner.keyboard.press("Alt+c");
   await expect(owner.getByTestId("collab-comment-input")).toBeFocused({ timeout: 10_000 });
 
-  // Focus mode hides the dashboard slot but keeps discussion visible.
+  // Focus mode hides the dashboard slot but keeps discussion visible;
+  // exiting restores the previously active tab (Activity here).
+  await owner
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /^activity$/i })
+    .click();
+  await expect(owner.getByTestId("collab-dashboard-slot")).toBeVisible({ timeout: 20_000 });
   await owner.getByTestId("collab-focus-toggle").click();
   await expect(owner.getByTestId("collab-dashboard-slot")).toBeHidden({ timeout: 10_000 });
   await expect(owner.getByTestId("collab-comments-slot")).toBeVisible();

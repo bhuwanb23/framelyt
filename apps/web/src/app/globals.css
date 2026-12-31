@@ -380,3 +380,21 @@ body {
   background-image: radial-gradient(circle, var(--outline-variant) 1px, transparent 1px);
   background-size: 22px 22px;
 }
+
+/* Wave 5 (doc 23 Accessibility): user reduced-motion preference, set from
+   /settings (localStorage `framelyt-reduced-motion`). */
+[data-reduced-motion="reduced"] *,
+[data-reduced-motion="reduced"] *::before,
+[data-reduced-motion="reduced"] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Wave 5 (doc 24): shared-presentation viewer prints every slide. */
+@media print {
+  [data-share-slide] {
+    break-after: page;
+    margin-bottom: 16px;
+  }
+}

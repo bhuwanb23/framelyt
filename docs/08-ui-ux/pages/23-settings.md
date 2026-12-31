@@ -30,3 +30,10 @@ management in TeamPanel.
   with dirty-state save bars. Migrate the Preferences slot content
   here and leave a shortcut in the sidebar stack.
 - Keep `/settings` URL (site header already links it).
+
+## As built — real-wired subset shipped (2026-12-31)
+
+- `/settings` is a real page (user-approved subset — AI and Workspace sections **deferred**, absent from nav, no fake controls): prototype split with `aside aria-label="Settings sections"` nav (`aria-current` on the active section) + one section card; `?section=<key>` deep links; default section Notifications per prototype.
+- **Shipped sections, all wired:** Profile (Better Auth session email, rename via `updateUser`, password change via `changePassword`, session list/revoke via `listSessions`/`revokeSession` — new exports in `lib/auth-client.ts`) · Appearance (existing 3-way ThemeToggle) · Notifications (quiet hours + muted kinds) · Collaboration defaults (`defaultDueDays` real; reviewer-ids/saved-filters noted as owned by their surfaces) · Presence (`presenceVisible`) · Accessibility (real shortcut reference + reduced-motion toggle persisted to `framelyt-reduced-motion`, honored by a `globals.css` `[data-reduced-motion]` rule).
+- Preferences logic was extracted to `collaboration/preferences-fields.tsx` (hook + field components) shared with the sidebar Team tab — one optimistic-save implementation; sidebar `pref-*` testids unchanged.
+- Verified: `wave5-surfaces` settings test (section switch, deep link, reduced-motion persistence); screenshots `wave5-settings-{light,dark}.png`.

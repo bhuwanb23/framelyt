@@ -139,7 +139,10 @@ export function TeamPanel(): JSX.Element {
 
   return (
     <section data-testid="team-panel" aria-label="Teams" className="flex flex-col gap-2">
-      <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <p
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         TEAMS
       </p>
 
@@ -149,13 +152,13 @@ export function TeamPanel(): JSX.Element {
           value={newTeamName}
           onChange={(e) => setNewTeamName(e.target.value)}
           placeholder="New team name"
-          className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+          className="min-w-0 flex-1 rounded-lg border border-outline-variant px-2 py-1 text-sm"
         />
         <button
           type="button"
           data-testid="team-create-button"
           onClick={() => void onCreateTeam()}
-          className="rounded border px-2 py-1 text-sm"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-sm"
         >
           Create
         </button>
@@ -171,8 +174,8 @@ export function TeamPanel(): JSX.Element {
               onClick={() => setSelectedTeamId(team.id)}
               className={
                 selectedTeamId === team.id
-                  ? "w-full rounded bg-neutral-200 px-2 py-1 text-left text-sm font-medium dark:bg-neutral-800"
-                  : "w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                  ? "w-full rounded-lg bg-secondary-container px-2 py-1 text-left text-sm font-medium text-on-secondary-container"
+                  : "w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
               }
             >
               {team.name}
@@ -183,7 +186,10 @@ export function TeamPanel(): JSX.Element {
 
       {selectedTeamId ? (
         <>
-          <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+          <p
+            className="text-xs font-semibold tracking-wide"
+            style={{ color: "var(--on-surface-variant)" }}
+          >
             MEMBERS
           </p>
           <ul data-testid="team-members" className="flex flex-col gap-1">
@@ -207,7 +213,7 @@ export function TeamPanel(): JSX.Element {
                       role: e.target.value as CollaborationRole,
                     }).then(() => refreshMembers(selectedTeamId));
                   }}
-                  className="rounded border px-1 py-0.5 text-xs"
+                  className="rounded-lg border border-outline-variant px-1 py-0.5 text-xs"
                 >
                   {ROLES.map((role) => (
                     <option key={role} value={role}>
@@ -224,7 +230,7 @@ export function TeamPanel(): JSX.Element {
                       refreshMembers(selectedTeamId),
                     );
                   }}
-                  className="rounded border px-1.5 py-0.5 text-xs"
+                  className="rounded-lg border border-outline-variant px-1.5 py-0.5 text-xs"
                 >
                   Remove
                 </button>
@@ -233,7 +239,10 @@ export function TeamPanel(): JSX.Element {
           </ul>
 
           <div className="flex flex-col gap-1">
-            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <p
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               ADD WORKSPACE MEMBER
             </p>
             {workspaceMembers
@@ -247,7 +256,7 @@ export function TeamPanel(): JSX.Element {
                   type="button"
                   data-testid="team-add-workspace-member"
                   onClick={() => void onAddMember(m.userId)}
-                  className="rounded border px-2 py-1 text-left text-sm"
+                  className="rounded-lg border border-outline-variant px-2 py-1 text-left text-sm"
                 >
                   + {m.name} ({m.email})
                 </button>
@@ -255,7 +264,10 @@ export function TeamPanel(): JSX.Element {
           </div>
 
           <div className="flex flex-col gap-1">
-            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <p
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               INVITE BY EMAIL
             </p>
             <input
@@ -264,7 +276,7 @@ export function TeamPanel(): JSX.Element {
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="teammate@example.com"
-              className="rounded border px-2 py-1 text-sm"
+              className="rounded-lg border border-outline-variant px-2 py-1 text-sm"
             />
             <div className="flex gap-1">
               <select
@@ -272,7 +284,7 @@ export function TeamPanel(): JSX.Element {
                 aria-label="Invitation role"
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as CollaborationRole)}
-                className="rounded border px-1 py-1 text-sm"
+                className="rounded-lg border border-outline-variant px-1 py-1 text-sm"
               >
                 {ROLES.map((role) => (
                   <option key={role} value={role}>
@@ -284,7 +296,7 @@ export function TeamPanel(): JSX.Element {
                 type="button"
                 data-testid="team-invite-button"
                 onClick={() => void onInvite()}
-                className="flex-1 rounded border px-2 py-1 text-sm"
+                className="flex-1 rounded-lg border border-outline-variant px-2 py-1 text-sm"
               >
                 Invite
               </button>
@@ -318,7 +330,7 @@ export function TeamPanel(): JSX.Element {
                         await refreshInvitations();
                       });
                     }}
-                    className="rounded border px-1.5 py-0.5"
+                    className="rounded-lg border border-outline-variant px-1.5 py-0.5"
                   >
                     Resend
                   </button>
@@ -329,7 +341,7 @@ export function TeamPanel(): JSX.Element {
                       if (!workspaceId) return;
                       void revokeInvitation(workspaceId, inv.id).then(() => refreshInvitations());
                     }}
-                    className="rounded border px-1.5 py-0.5"
+                    className="rounded-lg border border-outline-variant px-1.5 py-0.5"
                   >
                     Revoke
                   </button>
@@ -340,7 +352,7 @@ export function TeamPanel(): JSX.Element {
       ) : null}
 
       {error ? (
-        <p data-testid="team-panel-error" className="text-xs text-red-600">
+        <p data-testid="team-panel-error" className="text-xs text-error">
           {error}
         </p>
       ) : null}

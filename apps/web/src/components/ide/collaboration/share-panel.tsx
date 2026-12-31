@@ -85,7 +85,7 @@ export function SharePanel({
 
   if (!artifactId) {
     return (
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Open an artifact to share it.
       </p>
     );
@@ -97,7 +97,7 @@ export function SharePanel({
   return (
     <div data-testid="share-panel" className="flex flex-col gap-2 text-xs">
       {error ? (
-        <p data-testid="share-error" className="text-red-500">
+        <p data-testid="share-error" className="text-error">
           {error}
         </p>
       ) : null}
@@ -105,7 +105,7 @@ export function SharePanel({
         <button
           type="button"
           data-testid="share-create-link"
-          className="rounded border px-2 py-0.5"
+          className="rounded-lg border border-outline-variant px-2 py-0.5"
           onClick={() => void createLink()}
         >
           Create read-only link
@@ -130,7 +130,7 @@ export function SharePanel({
             <button
               type="button"
               data-testid="share-revoke"
-              className="rounded border px-2 py-0.5"
+              className="rounded-lg border border-outline-variant px-2 py-0.5"
               onClick={() => void revokeShareLink(workspaceId, link.id).then(bump)}
             >
               Revoke
@@ -149,7 +149,7 @@ export function SharePanel({
               <button
                 type="button"
                 data-testid="guest-revoke"
-                className="rounded border px-2 py-0.5"
+                className="rounded-lg border border-outline-variant px-2 py-0.5"
                 onClick={() => void revokeGuestAccess(workspaceId, g.id).then(bump)}
               >
                 Revoke
@@ -167,7 +167,7 @@ export function SharePanel({
                   type="button"
                   data-testid="guest-invite-read"
                   data-user-id={m.userId}
-                  className="rounded border px-2 py-0.5"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5"
                   onClick={() => void inviteGuest(m.userId, "READ")}
                 >
                   {m.name} (read)
@@ -176,7 +176,7 @@ export function SharePanel({
                   type="button"
                   data-testid="guest-invite-comment"
                   data-user-id={m.userId}
-                  className="rounded border px-2 py-0.5"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5"
                   onClick={() => void inviteGuest(m.userId, "COMMENT")}
                 >
                   comment

@@ -45,3 +45,9 @@ Create in CollaborationPanel → Share slot (token URL shown **once**)
 
 Landmarks per state (labelled sections above), `h1` once, keyboard
 slide navigation on the presentation variant.
+
+## As built — branded share wave (2026-12-31)
+
+- Both variants wear the branded minimal shell: Framelyt wordmark line, token card, honest footer ("Anonymous and read-only — anyone with this link can view…"). All landmarks/testids preserved (`shared-resource-title/content`, `Shared presentation[/unavailable|loading]`, h1 once per state); this shipped with zero product copy changes beyond the security line.
+- **Presentation viewer** is now one-slide-at-a-time per the prototype: Previous/Next slide buttons (ends disabled), `Slide X of N` counter (`shared-slide-counter`), ←/→ keyboard navigation, slide content (`SlideRenderer`) untouched as data. All slides stay mounted (inactive screen-hidden) so **print stacks every slide** (`@media print` page-break rule in `globals.css`; controls/footer print:hidden). Loading states use the new `ui/Skeleton` primitive.
+- Verified: `wave5-surfaces` share test (viewer navigation + generic link title), `collab-sharing` lifecycle, `presentation-mode` public-page asserts, `presentation-security`; screenshots `wave5-share-{light,dark}.png` (slide 2 of 2).

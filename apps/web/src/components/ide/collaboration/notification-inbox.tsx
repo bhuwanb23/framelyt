@@ -45,16 +45,16 @@ export function NotificationInbox({ workspaceId }: { workspaceId: string }): JSX
 
   return (
     <div data-testid="notification-inbox" className="flex flex-col gap-1">
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         <span data-testid="notification-unread-count">{unread}</span> unread
       </p>
       {error ? (
-        <p className="text-xs text-red-500" data-testid="notification-error">
+        <p className="text-xs text-error" data-testid="notification-error">
           {error}
         </p>
       ) : null}
       {items.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
+        <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
           No notifications yet.
         </p>
       ) : (
@@ -66,9 +66,9 @@ export function NotificationInbox({ workspaceId }: { workspaceId: string }): JSX
                 data-testid="notification-item"
                 data-notification-id={item.id}
                 data-kind={item.kind}
-                className="w-full rounded border px-2 py-1 text-left text-xs"
+                className="w-full rounded-lg border border-outline-variant px-2 py-1 text-left text-xs"
                 style={{
-                  borderColor: "var(--border)",
+                  borderColor: "var(--outline-variant)",
                   fontWeight: item.readAt ? 400 : 600,
                 }}
                 onClick={() => void open(item)}

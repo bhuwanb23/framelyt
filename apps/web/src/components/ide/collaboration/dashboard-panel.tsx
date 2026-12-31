@@ -53,14 +53,22 @@ export function DashboardPanel({ workspaceId }: { workspaceId: string }): JSX.El
 
   if (!workspaceId) {
     return (
-      <p data-testid="dashboard-empty" className="text-xs" style={{ color: "var(--muted)" }}>
+      <p
+        data-testid="dashboard-empty"
+        className="text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         Open a workspace to see the team dashboard.
       </p>
     );
   }
   if (!dash) {
     return (
-      <p data-testid="dashboard-loading" className="text-xs" style={{ color: "var(--muted)" }}>
+      <p
+        data-testid="dashboard-loading"
+        className="text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         {error ?? "Loading dashboard…"}
       </p>
     );
@@ -71,16 +79,16 @@ export function DashboardPanel({ workspaceId }: { workspaceId: string }): JSX.El
       <div className="grid grid-cols-2 gap-1">
         <div
           data-testid="dashboard-my-tasks"
-          className="rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant p-2"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">My tasks</p>
           <p data-testid="dashboard-my-tasks-count">{dash.myTasks.openCount} open</p>
         </div>
         <div
           data-testid="dashboard-pending-reviews"
-          className="rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant p-2"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">Pending reviews</p>
           <p>
@@ -90,32 +98,32 @@ export function DashboardPanel({ workspaceId }: { workspaceId: string }): JSX.El
         </div>
         <div
           data-testid="dashboard-decisions"
-          className="rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant p-2"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">Decisions</p>
           <p data-testid="dashboard-decisions-count">{dash.assignedDecisions.count} yours</p>
         </div>
         <div
           data-testid="dashboard-blocked"
-          className="rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant p-2"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">Blocked work</p>
           <p data-testid="dashboard-blocked-count">{dash.blockedWork.count} blocked</p>
         </div>
         <div
           data-testid="dashboard-projects"
-          className="rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant p-2"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">Active projects</p>
           <p data-testid="dashboard-projects-count">{dash.activeProjects}</p>
         </div>
         <div
           data-testid="dashboard-agent"
-          className="rounded border p-2"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-lg border border-outline-variant p-2"
+          style={{ borderColor: "var(--outline-variant)" }}
         >
           <p className="font-medium">Agent activity (7d)</p>
           <p data-testid="dashboard-agent-count">{dash.agentActivity.runsLast7Days} runs</p>
@@ -138,7 +146,7 @@ export function DashboardPanel({ workspaceId }: { workspaceId: string }): JSX.El
         <button
           type="button"
           data-testid="dashboard-save-filter"
-          className="rounded border px-2 py-0.5"
+          className="rounded-lg border border-outline-variant px-2 py-0.5"
           onClick={() => void saveFilter()}
         >
           Save filter

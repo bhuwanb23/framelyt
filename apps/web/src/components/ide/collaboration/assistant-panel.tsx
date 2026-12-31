@@ -69,7 +69,7 @@ export function AssistantPanel({ workspaceId }: { workspaceId: string }): JSX.El
             type="button"
             data-testid="assistant-preset"
             data-kind={p.kind}
-            className="rounded border px-2 py-0.5 text-xs"
+            className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
             disabled={busy || !workspaceId}
             onClick={() => void run(p.kind)}
           >
@@ -79,7 +79,7 @@ export function AssistantPanel({ workspaceId }: { workspaceId: string }): JSX.El
         <button
           type="button"
           data-testid="agent-runs-load"
-          className="rounded border px-2 py-0.5 text-xs"
+          className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
           disabled={!workspaceId}
           onClick={() => void loadRuns()}
         >
@@ -87,7 +87,7 @@ export function AssistantPanel({ workspaceId }: { workspaceId: string }): JSX.El
         </button>
       </div>
       {error ? (
-        <p data-testid="assistant-error" className="text-xs text-red-500">
+        <p data-testid="assistant-error" className="text-xs text-error">
           {error}
         </p>
       ) : null}
@@ -101,7 +101,7 @@ export function AssistantPanel({ workspaceId }: { workspaceId: string }): JSX.El
             <div key={section.title}>
               <p className="font-medium">{section.title}</p>
               {section.items.length === 0 ? (
-                <p style={{ color: "var(--muted)" }}>Nothing recorded.</p>
+                <p style={{ color: "var(--on-surface-variant)" }}>Nothing recorded.</p>
               ) : (
                 <ul className="list-none">
                   {section.items.map((item, i) => (
@@ -123,20 +123,20 @@ export function AssistantPanel({ workspaceId }: { workspaceId: string }): JSX.El
               data-testid="agent-run-item"
               data-run-id={run.id}
               data-state={run.state}
-              className="rounded border p-2"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-lg border border-outline-variant p-2"
+              style={{ borderColor: "var(--outline-variant)" }}
             >
               <div>
                 <span className="font-medium">{run.state}</span> · {run.modelName} · by{" "}
                 {run.authorizingUserName ?? run.authorizingUserId.slice(0, 8)}
               </div>
-              <p style={{ color: "var(--muted)" }}>{run.prompt.slice(0, 120)}</p>
+              <p style={{ color: "var(--on-surface-variant)" }}>{run.prompt.slice(0, 120)}</p>
               {run.takenOverAt ? <p data-testid="agent-run-taken-over">Taken over</p> : null}
               <div className="mt-1 flex gap-1">
                 <button
                   type="button"
                   data-testid="agent-run-takeover"
-                  className="rounded border px-2 py-0.5"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5"
                   onClick={() => void act(run.id, "takeover")}
                 >
                   Take over
@@ -144,7 +144,7 @@ export function AssistantPanel({ workspaceId }: { workspaceId: string }): JSX.El
                 <button
                   type="button"
                   data-testid="agent-run-cancel"
-                  className="rounded border px-2 py-0.5"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5"
                   onClick={() => void act(run.id, "cancel")}
                 >
                   Cancel

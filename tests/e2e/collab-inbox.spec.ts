@@ -116,6 +116,10 @@ test("notification inbox + activity: mention notification read, activity entries
   await openDocument(member, projectUrl, /Inbox PRD/);
 
   // The inbox slot surfaces the mention notification, unread = 1.
+  // (Wave 5: notifications live on the Team collab tab; activity on Activity.)
+  const collabTab = (name: RegExp) =>
+    member.getByRole("tablist", { name: /collaboration tabs/i }).getByRole("tab", { name });
+  await collabTab(/^team$/i).click();
   await expect(member.getByTestId("notification-item").first()).toBeVisible({ timeout: 20_000 });
   await expect(member.getByTestId("notification-item").first()).toContainText("mentioned", {
     timeout: 20_000,
@@ -125,12 +129,14 @@ test("notification inbox + activity: mention notification read, activity entries
   });
 
   // Activity feed attributes the comment to the owner.
+  await collabTab(/^activity$/i).click();
   await expect(member.getByTestId("activity-list")).toContainText("commented", { timeout: 20_000 });
   await expect(member.getByTestId("activity-list")).toContainText(`Inbox Owner ${tag}`, {
     timeout: 20_000,
   });
 
   // Clicking the notification (no deep link set → stays) marks it read.
+  await collabTab(/^team$/i).click();
   await member.getByTestId("notification-item").first().click();
   await expect(member.getByTestId("notification-unread-count")).toHaveText("0", {
     timeout: 20_000,

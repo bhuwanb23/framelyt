@@ -92,8 +92,12 @@ test("review requests: draft → submit → approve syncs between two users (3.1
   const projectUrl = `${WEB}/workspace/${ws.id}/projects/${proj.id}`;
 
   // Owner opens the document, creates a review draft naming the member,
-  // and submits it.
+  // and submits it. (Wave 5: reviews live on the Reviews collab tab.)
   await openDocument(owner, projectUrl, /Review PRD/);
+  await owner
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /reviews/i })
+    .click();
   await expect(owner.getByTestId("review-title-input")).toBeVisible({ timeout: 20_000 });
   await owner.getByTestId("review-title-input").fill("Approve the PRD draft");
   await owner
@@ -112,6 +116,10 @@ test("review requests: draft → submit → approve syncs between two users (3.1
 
   // Member opens the same document, starts the review and approves.
   await openDocument(member, projectUrl, /Review PRD/);
+  await member
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /reviews/i })
+    .click();
   await expect(member.getByTestId("review-item").first()).toContainText("REQUESTED", {
     timeout: 20_000,
   });

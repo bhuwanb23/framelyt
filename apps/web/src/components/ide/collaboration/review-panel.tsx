@@ -123,7 +123,11 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
 
   if (!artifactId) {
     return (
-      <p data-testid="review-panel-empty" className="text-xs" style={{ color: "var(--muted)" }}>
+      <p
+        data-testid="review-panel-empty"
+        className="text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         Open an artifact to request reviews.
       </p>
     );
@@ -132,7 +136,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
   return (
     <div data-testid="review-panel" className="flex flex-col gap-2">
       {error ? (
-        <p data-testid="review-error" className="text-xs text-red-500">
+        <p data-testid="review-error" className="text-xs text-error">
           {error}
         </p>
       ) : null}
@@ -147,21 +151,24 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
               data-testid="review-item"
               data-review-id={review.id}
               data-status={review.status}
-              className="rounded border p-2 text-xs"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-lg border border-outline-variant p-2 text-xs"
+              style={{ borderColor: "var(--outline-variant)" }}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium">{review.title}</span>
                 <span data-testid="review-status">{review.status}</span>
               </div>
               {review.stale ? (
-                <p data-testid="review-stale" className="text-amber-600">
+                <p data-testid="review-stale" className="text-warning">
                   Target changed since this review was pinned (v{review.baseVersion} → v
                   {review.currentVersion}). Resubmit to revalidate.
                 </p>
               ) : null}
               {review.decisionNote ? <p>{review.decisionNote}</p> : null}
-              <ul className="mt-1 flex flex-col gap-0.5" style={{ color: "var(--muted)" }}>
+              <ul
+                className="mt-1 flex flex-col gap-0.5"
+                style={{ color: "var(--on-surface-variant)" }}
+              >
                 {review.reviewers.map((r) => (
                   <li key={r.userId} data-testid="review-reviewer" data-user-id={r.userId}>
                     {nameOf(r.userId)}: {r.state}
@@ -176,7 +183,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                     <button
                       type="button"
                       data-testid="review-submit"
-                      className="rounded border px-2 py-0.5"
+                      className="rounded-lg border border-outline-variant px-2 py-0.5"
                       onClick={() => void act(review.id, "submit")}
                     >
                       Submit for review
@@ -186,7 +193,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                     <button
                       type="button"
                       data-testid="review-start"
-                      className="rounded border px-2 py-0.5"
+                      className="rounded-lg border border-outline-variant px-2 py-0.5"
                       onClick={() => void act(review.id, "start")}
                     >
                       Start review
@@ -199,7 +206,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                       <button
                         type="button"
                         data-testid="review-approve"
-                        className="rounded border px-2 py-0.5"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5"
                         onClick={() => void act(review.id, "approve")}
                       >
                         Approve
@@ -207,7 +214,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                       <button
                         type="button"
                         data-testid="review-changes"
-                        className="rounded border px-2 py-0.5"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5"
                         onClick={() => {
                           const note = window.prompt("What needs to change?");
                           if (note) void act(review.id, "request_changes", note);
@@ -218,7 +225,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                       <button
                         type="button"
                         data-testid="review-reject"
-                        className="rounded border px-2 py-0.5"
+                        className="rounded-lg border border-outline-variant px-2 py-0.5"
                         onClick={() => {
                           const note = window.prompt("Rejection reason (required)?");
                           if (note) void act(review.id, "reject", note);
@@ -232,7 +239,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                     <button
                       type="button"
                       data-testid="review-cancel"
-                      className="rounded border px-2 py-0.5"
+                      className="rounded-lg border border-outline-variant px-2 py-0.5"
                       onClick={() => void act(review.id, "cancel")}
                     >
                       Cancel
@@ -248,7 +255,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
         <input
           data-testid="review-title-input"
           aria-label="Review title"
-          className="rounded border px-2 py-1 text-xs"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
           placeholder="Review title"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -265,7 +272,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
                   data-testid="review-reviewer-option"
                   data-user-id={m.userId}
                   aria-pressed={on}
-                  className="rounded border px-2 py-0.5 text-xs"
+                  className="rounded-lg border border-outline-variant px-2 py-0.5 text-xs"
                   style={on ? { borderColor: "var(--accent, #2563eb)" } : undefined}
                   onClick={() =>
                     setSelected((prev) =>
@@ -281,7 +288,7 @@ export function ReviewPanel({ target }: { target: CollabTarget | null }): JSX.El
         <button
           type="button"
           data-testid="review-create"
-          className="rounded border px-2 py-1 text-xs"
+          className="rounded-lg border border-outline-variant px-2 py-1 text-xs"
           disabled={!title.trim() || selected.length === 0}
           onClick={() => void submitCreate()}
         >

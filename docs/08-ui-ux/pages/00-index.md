@@ -67,11 +67,15 @@ repo-relative under `apps/web/src`._
 
 ## Global gaps flagged across specs
 
-- `/settings` is a stub; preferences live inside the collaboration stack.
+- `/settings` shipped (Wave 5, doc 23): Profile/Appearance/Notifications/
+  Collaboration defaults/Presence/Accessibility wired to real APIs;
+  AI + Workspace sections deferred (no backend). Preferences logic is
+  shared between Settings and the sidebar Team tab.
 - Entity tabs are **read-only previews**; editing happens in studio panels.
-- `ROADMAP`/`PRESENTATION`/`REPORT`/`DATASET` artifacts open a generic
-  text editor when opened as artifacts (dedicated editors exist as
-  **sections**, not artifact editors).
+- `ROADMAP`/`REPORT`/`DATASET` artifacts open a generic text editor
+  when opened as artifacts (PRESENTATION routes to its editor; ROADMAP
+  got an "Open in Roadmaps studio" affordance in Wave 5 — full
+  tab-kind rerouting still deferred).
 - Landing is a health-check page, not a product landing.
 - No icon system, no chart library in the shell chrome (analytics uses
   its own SVG/renderers), minimal shared primitives — see doc 25.

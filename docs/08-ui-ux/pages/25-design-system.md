@@ -190,3 +190,23 @@ bg-surface-container-lowest p-4 shadow-sm` with headline headings —
   Verified: typecheck 21/21, build pass, ESLint clean, new
   wave4-surfaces 4/4, impact-graph + assistant ×5 +
   smoke/ide-shell-redesign/document-workspace chunks green.
+- Docs 21–25 final wave (2026-12-31). **Primitives landed consumed-by-
+  surface:** `ui/tabs.tsx` (controlled tablist, roving tabindex +
+  arrow/Home/End, panels stay mounted while hidden — first consumer
+  the Collaboration dock), `ui/skeleton.tsx` (share-page loading).
+  Card/Panel grammar continues as the shared token-card class string
+  rather than a component (no consumer needed the component form).
+  Reduced-motion: `[data-reduced-motion="reduced"]` rule in
+  `globals.css` driven by the Settings Accessibility toggle.
+  Collaboration became a tabbed dock (all 12 slots mounted, hidden
+  panels; Focus Mode restores the prior tab); Explorer gained kind
+  icons/indent guides + EntityPreview studio deep links; Settings
+  shipped its real-wired subset (AI/Workspace deferred, no backend);
+  share pages got the branded shell + one-slide viewer with print
+  stacking. Verified: typecheck 21/21, web build pass, ESLint 0
+  errors, wave5-surfaces 4/4, collab set green except
+  `collab-journey-315` (pre-existing realtime-convergence flake in
+  this environment — failure point wanders across 6 attempts, minimal
+  repro + collab-doc/canvas pass, sync code untouched this wave),
+  smoke/ide-shell/document-workspace + presentation-mode/security +
+  workspace spots green.

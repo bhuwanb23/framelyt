@@ -19,6 +19,26 @@ import { useExplorerFavorites } from "@/features/ide/hooks/use-explorer-favorite
 import type { ExplorerGroup, ExplorerItem } from "@/features/ide/types/ide";
 import { cn } from "@/lib/utils";
 import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
+import {
+  BarChart3,
+  Blocks,
+  File,
+  FileText,
+  FlaskConical,
+  Folder,
+  LayoutDashboard,
+  Lightbulb,
+  ListChecks,
+  ListTodo,
+  Milestone,
+  MoreHorizontal,
+  PenTool,
+  Presentation,
+  Scale,
+  Star,
+  Target,
+  type LucideIcon,
+} from "lucide-react";
 
 const ARTIFACT_GROUPS: Record<string, string[]> = {
   Canvas: ["CANVAS", "DIAGRAM"],
@@ -37,6 +57,42 @@ const ENTITY_GROUPS: Record<string, string[]> = {
   Decisions: ["DECISION"],
   Analytics: ["METRIC"],
   Features: ["FEATURE"],
+};
+
+// Wave 5 (doc 22): per-group icons (decorative; group text labels stay
+// the accessible names) and per-type row icons.
+const GROUP_ICONS: Record<string, LucideIcon> = {
+  "Product Overview": LayoutDashboard,
+  Research: FlaskConical,
+  Ideation: Lightbulb,
+  Canvas: PenTool,
+  Documents: FileText,
+  Strategy: Target,
+  Requirements: ListChecks,
+  Roadmaps: Milestone,
+  Tasks: ListTodo,
+  Decisions: Scale,
+  Presentations: Presentation,
+  Analytics: BarChart3,
+  Features: Blocks,
+};
+
+const ITEM_ICONS: Record<string, LucideIcon> = {
+  DOCUMENT: FileText,
+  CANVAS: PenTool,
+  DIAGRAM: PenTool,
+  ROADMAP: Milestone,
+  ROADMAP_ITEM: Milestone,
+  PRESENTATION: Presentation,
+  REQUIREMENT: ListChecks,
+  DECISION: Scale,
+  TASK: ListTodo,
+  METRIC: BarChart3,
+  SOURCE: FlaskConical,
+  INSIGHT: Lightbulb,
+  OPPORTUNITY: Lightbulb,
+  GOAL: Target,
+  FEATURE: Blocks,
 };
 
 const GROUP_ORDER = [
@@ -365,6 +421,7 @@ export function ProjectExplorer(): JSX.Element {
     const menuKey = `${section}:${item.id}`;
     const menuOpen = menuId === menuKey;
     const renaming = renamingId === item.id;
+    const ItemIcon = ITEM_ICONS[item.type] ?? File;
 
     return (
       <li key={item.id} className="relative">
@@ -379,7 +436,7 @@ export function ProjectExplorer(): JSX.Element {
                 if (event.key === "Enter") void saveRename(item);
                 if (event.key === "Escape") setRenamingId(null);
               }}
-              className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+              className="min-w-0 flex-1 rounded-lg border border-outline-variant px-2 py-1 text-sm"
             />
           ) : (
             <button
@@ -395,13 +452,18 @@ export function ProjectExplorer(): JSX.Element {
               className={cn(
                 "min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm",
                 active
-                  ? "bg-neutral-200 font-medium dark:bg-neutral-800"
-                  : "hover:bg-neutral-100 dark:hover:bg-neutral-900",
+                  ? "bg-secondary-container font-medium text-on-secondary-container"
+                  : "hover:bg-surface-container",
               )}
             >
+              <ItemIcon
+                size={13}
+                aria-hidden="true"
+                className="mr-1.5 inline shrink-0 align-[-2px] text-on-surface-variant"
+              />
               {item.title}
               {item.status !== "ACTIVE" ? (
-                <span className="ml-2 text-xs" style={{ color: "var(--muted)" }}>
+                <span className="ml-2 text-xs" style={{ color: "var(--on-surface-variant)" }}>
                   {item.status}
                 </span>
               ) : null}
@@ -414,7 +476,7 @@ export function ProjectExplorer(): JSX.Element {
               label="Show decision consequences"
               testId="decision-open-in-graph"
               ide={ide}
-              className="shrink-0 rounded px-1 py-1 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="shrink-0 rounded px-1 py-1 text-[11px] hover:bg-surface-container"
             />
           ) : null}
           <button
@@ -426,7 +488,12 @@ export function ProjectExplorer(): JSX.Element {
             onClick={() => favorites.toggle({ kind: item.kind, id: item.id })}
             className="rounded px-1 py-1 text-sm"
           >
-            {isFavorite ? "★" : "☆"}
+            <Star
+              size={14}
+              aria-hidden="true"
+              fill={isFavorite ? "currentColor" : "none"}
+              className={isFavorite ? "text-warning" : "text-on-surface-variant"}
+            />
           </button>
           <button
             type="button"
@@ -439,7 +506,7 @@ export function ProjectExplorer(): JSX.Element {
             }}
             className="rounded px-1 py-1 text-sm"
           >
-            ⋯
+            <MoreHorizontal size={15} aria-hidden="true" className="text-on-surface-variant" />
           </button>
         </div>
 
@@ -448,13 +515,13 @@ export function ProjectExplorer(): JSX.Element {
             role="menu"
             aria-label={`Actions for ${item.title}`}
             data-explorer-menu
-            className="absolute right-0 z-30 mt-1 w-44 rounded border bg-[var(--background)] p-1 shadow-lg"
-            style={{ borderColor: "var(--border)" }}
+            className="absolute right-0 z-30 mt-1 w-44 rounded-lg border border-outline-variant bg-surface-container-lowest p-1 shadow-lg"
+            style={{ borderColor: "var(--outline-variant)" }}
           >
             <button
               type="button"
               role="menuitem"
-              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
               onClick={() => {
                 setMenuId(null);
                 openItem(item);
@@ -466,7 +533,7 @@ export function ProjectExplorer(): JSX.Element {
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                 onClick={() => startRename(item)}
               >
                 Rename
@@ -476,7 +543,7 @@ export function ProjectExplorer(): JSX.Element {
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                 onClick={() => void doDuplicate(item)}
               >
                 Duplicate
@@ -486,7 +553,7 @@ export function ProjectExplorer(): JSX.Element {
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                 onClick={() => void doArchive(item)}
               >
                 Archive
@@ -495,7 +562,7 @@ export function ProjectExplorer(): JSX.Element {
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
                 onClick={() => void doRestore(item)}
               >
                 Restore
@@ -504,7 +571,7 @@ export function ProjectExplorer(): JSX.Element {
             <button
               type="button"
               role="menuitem"
-              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+              className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-surface-container"
               onClick={() => {
                 favorites.toggle({ kind: item.kind, id: item.id });
                 setMenuId(null);
@@ -521,7 +588,10 @@ export function ProjectExplorer(): JSX.Element {
   if (!ide.projectId) {
     return (
       <div>
-        <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+        <p
+          className="text-xs font-semibold tracking-wide"
+          style={{ color: "var(--on-surface-variant)" }}
+        >
           PROJECT EXPLORER
         </p>
         <p className="mt-1 text-sm">Choose a project first.</p>
@@ -533,7 +603,10 @@ export function ProjectExplorer(): JSX.Element {
 
   return (
     <div aria-label="Project explorer">
-      <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+      <p
+        className="text-xs font-semibold tracking-wide"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         PROJECT EXPLORER
       </p>
 
@@ -545,7 +618,7 @@ export function ProjectExplorer(): JSX.Element {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Search in explorer"
-        className="mt-2 w-full rounded border px-2 py-1 text-sm"
+        className="mt-2 w-full rounded-lg border border-outline-variant px-2 py-1 text-sm"
       />
 
       <label className="mt-2 flex items-center gap-2 text-sm">
@@ -566,7 +639,7 @@ export function ProjectExplorer(): JSX.Element {
           aria-label="New document type"
           value={newDocType}
           onChange={(event) => setNewDocType(event.target.value as DocumentType)}
-          className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+          className="min-w-0 flex-1 rounded-lg border border-outline-variant px-2 py-1 text-sm"
         >
           {documentTypeSchema.options.map((option) => (
             <option key={option} value={option}>
@@ -577,14 +650,14 @@ export function ProjectExplorer(): JSX.Element {
         <button
           type="button"
           onClick={() => void createNewDocument()}
-          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           New document
         </button>
         <button
           type="button"
           onClick={() => setGenerateOpen(true)}
-          className="shrink-0 rounded border px-2 py-1 text-sm hover:bg-neutral-100 dark:hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-outline-variant px-2 py-1 text-sm hover:bg-surface-container"
         >
           Generate with AI
         </button>
@@ -634,7 +707,7 @@ export function ProjectExplorer(): JSX.Element {
           aria-label="Document template"
           value={templateId}
           onChange={(event) => setTemplateId(event.target.value)}
-          className="w-full rounded border px-2 py-1 text-sm"
+          className="w-full rounded-lg border border-outline-variant px-2 py-1 text-sm"
         >
           <option value="">Blank document</option>
           {templates.map((template) => (
@@ -646,10 +719,13 @@ export function ProjectExplorer(): JSX.Element {
         </select>
         {selectedTemplate ? (
           <div className="mt-2" aria-label="Template preview">
-            <p className="text-xs" style={{ color: "var(--muted)" }}>
+            <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
               {selectedTemplate.description}
             </p>
-            <ul className="mt-1 list-disc pl-5 text-xs" style={{ color: "var(--muted)" }}>
+            <ul
+              className="mt-1 list-disc pl-5 text-xs"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               {selectedTemplate.sections.map((section) => (
                 <li key={section.heading}>{section.heading}</li>
               ))}
@@ -667,7 +743,7 @@ export function ProjectExplorer(): JSX.Element {
                     setTemplateVars((prev) => ({ ...prev, [variable]: event.target.value }))
                   }
                   placeholder={variable}
-                  className="w-full rounded border px-2 py-1 text-sm"
+                  className="w-full rounded-lg border border-outline-variant px-2 py-1 text-sm"
                 />
               </div>
             ))}
@@ -681,7 +757,7 @@ export function ProjectExplorer(): JSX.Element {
         </p>
       ) : null}
       {note ? (
-        <p role="status" className="mt-2 text-sm" style={{ color: "var(--muted)" }}>
+        <p role="status" className="mt-2 text-sm" style={{ color: "var(--on-surface-variant)" }}>
           {note}
         </p>
       ) : null}
@@ -697,7 +773,10 @@ export function ProjectExplorer(): JSX.Element {
         </div>
       ) : showAll ? (
         <nav aria-label="Explorer search results" className="mt-3">
-          <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+          <p
+            className="text-xs font-semibold tracking-wide"
+            style={{ color: "var(--on-surface-variant)" }}
+          >
             SEARCH RESULTS ({visible.length})
           </p>
           {visible.length === 0 ? (
@@ -711,11 +790,14 @@ export function ProjectExplorer(): JSX.Element {
       ) : (
         <>
           <div className="mt-3">
-            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <p
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               FAVORITES ({favoriteItems.length})
             </p>
             {favoriteItems.length === 0 ? (
-              <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              <p className="mt-1 text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 No favorites yet. Use the star on a row. Favorites stay in this browser.
               </p>
             ) : (
@@ -729,6 +811,7 @@ export function ProjectExplorer(): JSX.Element {
 
           {groups.map((group) => {
             const open = openGroups[group.id] ?? true;
+            const GroupIcon = GROUP_ICONS[group.label] ?? Folder;
             return (
               <div key={group.id} className="mt-3">
                 <button
@@ -737,21 +820,22 @@ export function ProjectExplorer(): JSX.Element {
                   onClick={() => toggleGroup(group.id)}
                   aria-expanded={open}
                   className="flex w-full items-center justify-between rounded px-1 py-1 text-left text-xs font-semibold tracking-wide"
-                  style={{ color: "var(--muted)" }}
+                  style={{ color: "var(--on-surface-variant)" }}
                 >
-                  <span>
+                  <span className="flex items-center gap-1.5">
+                    <GroupIcon size={13} aria-hidden="true" />
                     {open ? "▾" : "▸"} {group.label.toUpperCase()}
                   </span>
                   <span>{group.items.length}</span>
                 </button>
                 {open ? (
-                  <div className="ml-3 mt-1">
+                  <div className="ml-3 mt-1 border-l border-outline-variant pl-2">
                     {group.label === "Product Overview" ? (
-                      <p className="text-sm" style={{ color: "var(--muted)" }}>
+                      <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                         Project summary lives in the Overview tab.
                       </p>
                     ) : group.items.length === 0 ? (
-                      <p className="text-sm" style={{ color: "var(--muted)" }}>
+                      <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                         Nothing here yet.
                       </p>
                     ) : (
@@ -769,7 +853,10 @@ export function ProjectExplorer(): JSX.Element {
 
           {recentDocuments.length > 0 ? (
             <div className="mt-3">
-              <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+              <p
+                className="text-xs font-semibold tracking-wide"
+                style={{ color: "var(--on-surface-variant)" }}
+              >
                 RECENT DOCUMENTS
               </p>
               <ul className="mt-1 space-y-1">
@@ -781,11 +868,14 @@ export function ProjectExplorer(): JSX.Element {
           ) : null}
 
           <div className="mt-3">
-            <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
+            <p
+              className="text-xs font-semibold tracking-wide"
+              style={{ color: "var(--on-surface-variant)" }}
+            >
               RECENT FILES
             </p>
             {recent.length === 0 ? (
-              <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
+              <p className="mt-1 text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 No files in this project yet. Create one with the command palette (Ctrl+K).
               </p>
             ) : (
@@ -797,7 +887,7 @@ export function ProjectExplorer(): JSX.Element {
         </>
       )}
 
-      <p className="mt-4 text-xs" style={{ color: "var(--muted)" }}>
+      <p className="mt-4 text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Drag-and-drop folders arrive when the data model has a folder field. Groups come from record
         types today.
       </p>

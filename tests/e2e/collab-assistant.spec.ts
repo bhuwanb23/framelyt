@@ -105,6 +105,11 @@ test("deterministic assistant summarizes recorded discussion (3.15.17)", async (
 
   // Preset buttons are present; discussion summary reflects the
   // seeded question verbatim (deterministic, no invention).
+  // (Wave 5: the team assistant lives on the Team collab tab.)
+  await member
+    .getByRole("tablist", { name: /collaboration tabs/i })
+    .getByRole("tab", { name: /^team$/i })
+    .click();
   await member.getByTestId("assistant-preset").filter({ hasText: "Summarize discussion" }).click();
   await expect(member.getByTestId("assistant-summary")).toBeVisible({ timeout: 20_000 });
   await expect(member.getByTestId("assistant-summary")).toContainText(

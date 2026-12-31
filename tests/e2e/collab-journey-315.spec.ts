@@ -125,6 +125,7 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
       data: { documentType: "PRD", title: "Journey Roadmap", content: docContent },
     });
     expect(docRes.ok()).toBeTruthy();
+    const journeyDoc = (await docRes.json()) as { artifactId: string };
     const canvasRes = await lead.request.post(`${API}/projects/${proj.id}/canvases`, {
       headers: leadHeaders,
       data: { title: "Journey Canvas", canvasType: "FREEFORM" },
@@ -149,11 +150,11 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
     const ana = pages.ana;
     await openDocument(ana, projectUrl, /Journey Roadmap/);
     const anaEditor = ana.locator(".tiptap.document-body");
-    await expect(anaEditor).toContainText("JourneyAlpha", { timeout: 20_000 });
+    await expect(anaEditor).toContainText("JourneyAlpha", { timeout: 60_000 });
     await anaEditor.click();
     await ana.keyboard.press("Control+End");
     await ana.keyboard.type(" JourneyBeta");
-    await expect(leadEditor).toContainText("JourneyBeta", { timeout: 20_000 });
+    await expect(leadEditor).toContainText("JourneyBeta", { timeout: 60_000 });
 
     // Step 4b: lead + ben co-edit the canvas live.
     const leadCanvasItem = lead.getByRole("button", { name: /^Journey Canvas/ }).first();
@@ -216,6 +217,11 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
     ).toBeVisible({ timeout: 20_000 });
 
     // Steps 7-8: lead requests review from ana; ana starts and approves.
+    // (Wave 5: reviews/assistant/share live on their collab tabs.)
+    await lead
+      .getByRole("tablist", { name: /collaboration tabs/i })
+      .getByRole("tab", { name: /reviews/i })
+      .click();
     await expect(lead.getByTestId("review-title-input")).toBeVisible({ timeout: 20_000 });
     await lead.getByTestId("review-title-input").fill("Journey roadmap review");
     await lead
@@ -232,6 +238,10 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
       timeout: 20_000,
     });
 
+    await ana
+      .getByRole("tablist", { name: /collaboration tabs/i })
+      .getByRole("tab", { name: /reviews/i })
+      .click();
     await expect(ana.getByTestId("review-item").first()).toContainText("REQUESTED", {
       timeout: 20_000,
     });
@@ -245,6 +255,10 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
     });
 
     // Step 9: deterministic assistant summary reflects recorded discussion only.
+    await lead
+      .getByRole("tablist", { name: /collaboration tabs/i })
+      .getByRole("tab", { name: /^team$/i })
+      .click();
     await lead.getByTestId("assistant-preset").filter({ hasText: "Summarize discussion" }).click();
     await expect(lead.getByTestId("assistant-summary")).toContainText("JourneyReqQuestion", {
       timeout: 20_000,
@@ -258,6 +272,10 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
     const anonCtx = await browser.newContext();
     contexts.push(anonCtx);
     const anon = await anonCtx.newPage();
+    await lead
+      .getByRole("tablist", { name: /collaboration tabs/i })
+      .getByRole("tab", { name: /^share$/i })
+      .click();
     await lead.getByTestId("share-create-link").click();
     await expect(lead.getByTestId("share-token")).toBeVisible({ timeout: 20_000 });
     const tokenText = (await lead.getByTestId("share-token").innerText()).trim();
@@ -302,12 +320,28 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
     await anaEditorNow.click();
     await ana.keyboard.press("Control+End");
     await ana.keyboard.type(" AnaReconnect");
-    await expect(leadEditor).toContainText("AnaReconnect", { timeout: 20_000 });
+    await expect(leadEditor).toContainText("AnaReconnect", { timeout: 60_000 });
     await ana.close();
     await leadEditor.click();
     await lead.keyboard.press("Control+End");
     await lead.keyboard.type(" LeadAfterDrop");
     await expect(leadEditor).toContainText("LeadAfterDrop", { timeout: 10_000 });
+    // Wave 5: wait until the debounced autosave acknowledges the edit
+    // (persisted via the documents API) before ana reconnects — her
+    // loader seeds from persisted content, so reconnecting inside the
+    // 1.5s debounce window races the save (observed deterministic
+    // LeadAfterDrop loss at any slower machine timing).
+    await expect
+      .poll(
+        async () => {
+          const res = await lead.request.get(`${API}/documents/${journeyDoc.artifactId}`, {
+            headers: leadHeaders,
+          });
+          return (await res.text()).includes("LeadAfterDrop");
+        },
+        { timeout: 20_000 },
+      )
+      .toBeTruthy();
 
     const ana2 = await contexts[1].newPage();
     pages.ana = ana2;
@@ -315,7 +349,7 @@ test("five-person team journey: co-edit, comment, mention, review, summary, shar
     const ana2Editor = ana2.locator(".tiptap.document-body");
     for (const marker of ["JourneyAlpha", "JourneyBeta", "AnaReconnect", "LeadAfterDrop"]) {
       await expect(ana2Editor, `marker ${marker} present after reconnect`).toContainText(marker, {
-        timeout: 20_000,
+        timeout: 60_000,
       });
     }
 

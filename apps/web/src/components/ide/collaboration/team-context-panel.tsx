@@ -43,7 +43,7 @@ export function TeamContextPanel({
 
   if (!artifactId) {
     return (
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Open an artifact for team context.
       </p>
     );
@@ -57,7 +57,9 @@ export function TeamContextPanel({
         Reviews waiting on you (workspace):{" "}
         <span data-testid="team-context-pending-reviews">{pending}</span>
       </p>
-      <p style={{ color: "var(--muted)" }}>Shortcuts: Alt+C comments · Alt+R reviews</p>
+      <p style={{ color: "var(--on-surface-variant)" }}>
+        Shortcuts: Alt+C comments · Alt+R reviews
+      </p>
     </div>
   );
 }

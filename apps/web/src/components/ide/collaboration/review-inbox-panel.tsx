@@ -30,14 +30,18 @@ export function ReviewInboxPanel({ workspaceId }: { workspaceId: string }): JSX.
 
   if (!workspaceId) {
     return (
-      <p className="text-xs" style={{ color: "var(--muted)" }}>
+      <p className="text-xs" style={{ color: "var(--on-surface-variant)" }}>
         Open a workspace to see your review inbox.
       </p>
     );
   }
   if (items.length === 0) {
     return (
-      <p data-testid="review-inbox-empty" className="text-xs" style={{ color: "var(--muted)" }}>
+      <p
+        data-testid="review-inbox-empty"
+        className="text-xs"
+        style={{ color: "var(--on-surface-variant)" }}
+      >
         No reviews waiting on you.
       </p>
     );
