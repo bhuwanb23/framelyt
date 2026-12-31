@@ -78,14 +78,16 @@ export function RequirementsDedupePanel({ projectId, refreshKey }: Props) {
         </button>
       </div>
       {error ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-error">
           {error}
         </p>
       ) : null}
       {!scan ? (
-        <p className="text-xs text-muted-foreground">No scan yet. Run one to check consistency.</p>
+        <p className="text-xs text-on-surface-variant">
+          No scan yet. Run one to check consistency.
+        </p>
       ) : scan.pairs.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           No candidate pairs found in the latest scan.
         </p>
       ) : (
@@ -96,21 +98,24 @@ export function RequirementsDedupePanel({ projectId, refreshKey }: Props) {
                 <span className="font-medium">
                   {pair.aKey} vs {pair.bKey}
                 </span>
-                <span className="rounded bg-accent px-1.5 py-0.5 text-xs font-medium">
+                <span className="rounded-lg bg-secondary-container px-1.5 py-0.5 text-xs font-medium text-on-secondary-container">
                   {pair.kind}
                 </span>
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-on-surface-variant">
                   similarity {Math.round(pair.similarity * 100)}%
                 </span>
                 <span className="text-xs">{pair.resolution}</span>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-on-surface-variant">
                 {pair.aTitle} ↔ {pair.bTitle}
               </p>
-              <p className="text-xs text-muted-foreground">{pair.explanation}</p>
+              <p className="text-xs text-on-surface-variant">{pair.explanation}</p>
               {pair.resolution === "PENDING" ? (
                 <div className="mt-1 flex flex-wrap items-center gap-2">
-                  <label className="text-xs text-muted-foreground" htmlFor={`pair-res-${pair.id}`}>
+                  <label
+                    className="text-xs text-on-surface-variant"
+                    htmlFor={`pair-res-${pair.id}`}
+                  >
                     Resolution for {pair.aKey} vs {pair.bKey}
                   </label>
                   <select

@@ -149,3 +149,17 @@ bg-surface-container-lowest p-4 shadow-sm` with headline headings —
 - **Canvas dot grid:** `.canvas-dot-grid` utility (radial-gradient,
   `--outline-variant` dots on `--surface-container-low`); SVG selection
   chrome uses `var(--primary)`, not hard-coded hex.
+- **Documents/Strategy/Requirements/Roadmaps wave (2026-12-31):** the
+  document toolbar became a floating token card and the selection menu
+  a primary pill; the Strategy studio was built new on
+  `PRODUCT_STRATEGY` documents + `GOAL` entities + the decisions API
+  (real summary counts, embedded `DocumentEditor` narrative); the
+  Requirements navigator/workbench became token cards with a real
+  list-density toggle, and all 19 panels swapped legacy tokens
+  (`muted-foreground`/`destructive`/`accent`) for semantic ones;
+  Roadmaps panels converged their inline CSS vars onto
+  `--outline-variant`/`--on-surface-variant`/`--error` while keeping
+  meaning-encoding SVG data colors. Three pre-existing E2E ambiguities
+  (duplicate "Generate with AI" explorer buttons, the collab dock's
+  second "Focus mode" toggle, duplicated reference chips) were repaired
+  by scoping spec locators — no product contracts changed.

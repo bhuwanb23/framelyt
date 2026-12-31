@@ -5,7 +5,7 @@ import type { DateConfidence, ReadinessCriterion, RoadmapItemDto } from "@onesou
 import { updateRoadmapItem } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -54,14 +54,14 @@ export function RoadmapsMilestonePanel({
       <section
         aria-label="Milestone and readiness"
         style={{
-          border: "1px solid var(--border, #e4e4e7)",
+          border: "1px solid var(--outline-variant)",
           borderRadius: 8,
           padding: 12,
           minWidth: 240,
         }}
       >
         <h4 className="text-sm font-semibold">Milestone &amp; readiness</h4>
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select an item to manage milestone dates and readiness.
         </p>
       </section>
@@ -105,7 +105,7 @@ export function RoadmapsMilestonePanel({
     <section
       aria-label="Milestone and readiness"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -116,7 +116,7 @@ export function RoadmapsMilestonePanel({
     >
       <h4 className="text-sm font-semibold">Milestone &amp; readiness</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
@@ -124,7 +124,7 @@ export function RoadmapsMilestonePanel({
 
       {isMilestoneLike ? (
         <>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Target date
             <input
               aria-label="Target date"
@@ -134,7 +134,7 @@ export function RoadmapsMilestonePanel({
               onChange={(e) => setTargetDate(e.target.value)}
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Committed date
             <input
               aria-label="Committed date"
@@ -144,7 +144,7 @@ export function RoadmapsMilestonePanel({
               onChange={(e) => setCommittedDate(e.target.value)}
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Date confidence
             <select
               aria-label="Date confidence"
@@ -188,7 +188,7 @@ export function RoadmapsMilestonePanel({
           </button>
         </>
       ) : (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Target/committed dates apply to milestones and releases.
         </p>
       )}
@@ -221,11 +221,11 @@ export function RoadmapsMilestonePanel({
         ))}
       </ul>
       {criteria.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           No readiness criteria yet.
         </p>
       ) : null}
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         New readiness criterion
         <input
           aria-label="New readiness criterion"
@@ -267,7 +267,7 @@ export function RoadmapsMilestonePanel({
 
       <h5 className="text-sm font-semibold">Risk indicators</h5>
       {risks.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           No risk indicators.
         </p>
       ) : (

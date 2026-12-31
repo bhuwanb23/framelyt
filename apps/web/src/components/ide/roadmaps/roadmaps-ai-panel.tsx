@@ -5,7 +5,7 @@ import type { RoadmapGenerateOutput } from "@onesource/shared";
 import { applyRoadmapPreview, generateRoadmapPreview } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -71,7 +71,7 @@ export function RoadmapsAiPanel({
     <section
       aria-label="AI roadmap assistant"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -81,16 +81,16 @@ export function RoadmapsAiPanel({
     >
       <h4 className="text-sm font-semibold">AI roadmap assistant</h4>
       {message ? (
-        <p role="status" className="text-sm" style={{ color: "var(--muted)" }}>
+        <p role="status" className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           {message}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Roadmap prompt
         <textarea
           aria-label="Roadmap prompt"
@@ -99,7 +99,7 @@ export function RoadmapsAiPanel({
           onChange={(e) => setPrompt(e.target.value)}
         />
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Horizon weeks
         <input
           aria-label="Horizon weeks"
@@ -120,7 +120,7 @@ export function RoadmapsAiPanel({
       {preview ? (
         <div aria-label="AI roadmap preview" className="flex flex-col gap-2">
           <p className="text-sm font-semibold">{preview.title}</p>
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
+          <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             {preview.hypothetical
               ? "Hypothetical draft — not a delivery commitment."
               : "Scheduled draft."}{" "}

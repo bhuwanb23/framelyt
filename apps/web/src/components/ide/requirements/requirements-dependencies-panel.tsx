@@ -78,18 +78,18 @@ export function RequirementsDependenciesPanel({ requirement, siblings }: Props) 
     <div aria-label="Requirement dependencies" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Dependencies</h3>
       {error ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-error">
           {error}
         </p>
       ) : null}
       {!requirement ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Select a requirement to manage its dependencies.
         </p>
       ) : (
         <>
           <div>
-            <p className="text-xs font-medium text-muted-foreground">Outgoing</p>
+            <p className="text-xs font-medium text-on-surface-variant">Outgoing</p>
             {view && view.outgoing.length > 0 ? (
               <ul className="flex flex-col gap-1">
                 {view.outgoing.map((item) => (
@@ -109,11 +109,11 @@ export function RequirementsDependenciesPanel({ requirement, siblings }: Props) 
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted-foreground">None.</p>
+              <p className="text-xs text-on-surface-variant">None.</p>
             )}
           </div>
           <div>
-            <p className="text-xs font-medium text-muted-foreground">Incoming</p>
+            <p className="text-xs font-medium text-on-surface-variant">Incoming</p>
             {view && view.incoming.length > 0 ? (
               <ul className="flex flex-col gap-1">
                 {view.incoming.map((item) => (
@@ -133,12 +133,12 @@ export function RequirementsDependenciesPanel({ requirement, siblings }: Props) 
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted-foreground">None.</p>
+              <p className="text-xs text-on-surface-variant">None.</p>
             )}
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted-foreground" htmlFor="dep-target">
+              <label className="text-xs text-on-surface-variant" htmlFor="dep-target">
                 Depends on requirement
               </label>
               <select
@@ -158,7 +158,7 @@ export function RequirementsDependenciesPanel({ requirement, siblings }: Props) 
               </select>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted-foreground" htmlFor="dep-type">
+              <label className="text-xs text-on-surface-variant" htmlFor="dep-type">
                 Dependency type
               </label>
               <select
@@ -175,7 +175,7 @@ export function RequirementsDependenciesPanel({ requirement, siblings }: Props) 
               </select>
             </div>
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-muted-foreground" htmlFor="dep-explanation">
+              <label className="text-xs text-on-surface-variant" htmlFor="dep-explanation">
                 Dependency explanation
               </label>
               <input

@@ -16,7 +16,7 @@ import {
 } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 const btnCls = "rounded border px-2.5 py-1 text-xs";
 
 interface Props {
@@ -78,7 +78,7 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
   }, [load, version]);
 
   if (!requirement) {
-    return <p className="text-sm text-muted-foreground">Select a requirement to review it.</p>;
+    return <p className="text-sm text-on-surface-variant">Select a requirement to review it.</p>;
   }
   const req = requirement;
   const gated = req.acceptanceCriteria.length === 0 && !req.criteriaException;
@@ -130,7 +130,7 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
   return (
     <div aria-label="Requirement review" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Review &amp; approval</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         Lifecycle: {req.lifecycle}
         {req.lifecycle === "SUBMITTED"
           ? " — a reviewer moves it to IN_REVIEW from the editor lifecycle select."
@@ -155,12 +155,12 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
         ))}
       </select>
       {req.lifecycle === "IN_REVIEW" && gated ? (
-        <p className="text-xs text-destructive">
+        <p className="text-xs text-error">
           Approval is gated: add acceptance criteria or record the exception first.
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -203,7 +203,7 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
           {reviews.map((r) => (
             <li key={r.id} className="text-sm">
               <span className="font-medium">{r.action}</span>{" "}
-              <span className="text-xs text-muted-foreground">
+              <span className="text-xs text-on-surface-variant">
                 {new Date(r.createdAt).toLocaleDateString()}
                 {r.reviewerId ? ` · reviewer ${r.reviewerId}` : ""}
               </span>
@@ -212,7 +212,7 @@ export function RequirementsReviewPanel({ requirement, onChanged }: Props) {
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted-foreground">No review actions recorded yet.</p>
+        <p className="text-xs text-on-surface-variant">No review actions recorded yet.</p>
       )}
     </div>
   );

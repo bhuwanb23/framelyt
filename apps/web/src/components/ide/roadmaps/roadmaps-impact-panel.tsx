@@ -45,7 +45,7 @@ export function RoadmapsImpactPanel(props: { roadmapId: string | null; projectId
     <section
       aria-label="Roadmap impact"
       style={{
-        borderTop: "1px solid var(--border)",
+        borderTop: "1px solid var(--outline-variant)",
         padding: "12px 16px",
         display: "flex",
         flexDirection: "column",

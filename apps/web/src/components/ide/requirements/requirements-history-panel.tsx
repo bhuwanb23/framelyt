@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 
 interface Props {
   requirement: RequirementDto | null;
@@ -68,7 +68,7 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
 
   if (!requirement) {
     return (
-      <p className="text-sm text-muted-foreground">Select a requirement to see its history.</p>
+      <p className="text-sm text-on-surface-variant">Select a requirement to see its history.</p>
     );
   }
   const req = requirement;
@@ -134,12 +134,12 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
     <div aria-label="Requirement history" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Version history</h3>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
       {revisions.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No revisions recorded yet.</p>
+        <p className="text-xs text-on-surface-variant">No revisions recorded yet.</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {revisions.map((r) => (
@@ -152,7 +152,7 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
               >
                 v{r.version}
               </button>
-              <span className="flex-1 text-xs text-muted-foreground">
+              <span className="flex-1 text-xs text-on-surface-variant">
                 {r.changeReason ?? "(no reason)"} · {new Date(r.createdAt).toLocaleDateString()}
               </span>
               <button
@@ -173,7 +173,7 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
           <p className="text-sm font-medium">
             v{detail.version} — {detail.snapshot.title}
           </p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-on-surface-variant">
             {detail.snapshot.lifecycle} · {detail.changeReason ?? "(no reason)"}
           </p>
           <p className="text-sm">
@@ -196,7 +196,7 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
       </div>
       {diff ? (
         <div aria-label="Revision diff" className="flex flex-col gap-1">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-on-surface-variant">
             v{diff.fromVersion} → v{diff.toVersion}: {diff.changes.length} changed field(s)
           </p>
           {diff.changes.map((c) => (
@@ -209,13 +209,13 @@ export function RequirementsHistoryPanel({ requirement, onChanged }: Props) {
       <div aria-label="Activity timeline" className="flex flex-col gap-1 border-t pt-2">
         <h4 className="text-sm font-medium">Activity</h4>
         {activity.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No activity recorded yet.</p>
+          <p className="text-xs text-on-surface-variant">No activity recorded yet.</p>
         ) : (
           <ul className="flex flex-col gap-0.5">
             {activity.map((a, i) => (
               <li key={`${a.refId ?? "x"}-${i}`} className="text-xs">
                 <span className="font-medium">{a.kind}</span>{" "}
-                <span className="text-muted-foreground">
+                <span className="text-on-surface-variant">
                   {new Date(a.at).toLocaleString()}
                   {a.actorId ? ` · ${a.actorId.slice(0, 8)}…` : ""}
                 </span>{" "}

@@ -78,21 +78,21 @@ export function RequirementsQualityPanel({ requirement }: Props) {
         </button>
       </div>
       {error ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-error">
           {error}
         </p>
       ) : null}
       {!requirement ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Select a requirement to analyze its quality.
         </p>
       ) : !analysis ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           No quality analysis yet for this requirement.
         </p>
       ) : (
         <div className="flex flex-col gap-2">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-on-surface-variant">
             {analysis.summary} ({analysis.deterministicCount} deterministic, {analysis.aiCount} AI
             findings)
           </p>
@@ -101,7 +101,7 @@ export function RequirementsQualityPanel({ requirement }: Props) {
               <li key={f.id} className="rounded border px-2.5 py-1.5 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{f.title}</span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-on-surface-variant">
                     {f.dimension} · {f.severity} · {f.source}
                   </span>
                   <span className="text-xs">{f.status}</span>
@@ -125,7 +125,7 @@ export function RequirementsQualityPanel({ requirement }: Props) {
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">{f.detail}</p>
+                <p className="text-xs text-on-surface-variant">{f.detail}</p>
                 {f.suggestion ? <p className="text-xs">Suggestion: {f.suggestion}</p> : null}
               </li>
             ))}

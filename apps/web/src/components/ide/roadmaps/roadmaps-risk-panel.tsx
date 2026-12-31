@@ -112,7 +112,7 @@ export function RoadmapsRiskPanel(props: {
     <section
       aria-label="Roadmap risks"
       style={{
-        borderTop: "1px solid var(--border)",
+        borderTop: "1px solid var(--outline-variant)",
         padding: "12px 16px",
         display: "flex",
         flexDirection: "column",
@@ -147,7 +147,7 @@ export function RoadmapsRiskPanel(props: {
       ) : null}
       {message ? <p style={{ margin: 0, fontSize: 12 }}>{message}</p> : null}
       {risks.length === 0 ? (
-        <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
+        <p style={{ margin: 0, fontSize: 12, color: "var(--on-surface-variant)" }}>
           No risks detected yet. Run detection to analyze dependencies, schedule, capacity, and
           requirement links.
         </p>
@@ -170,7 +170,7 @@ export function RoadmapsRiskPanel(props: {
                 <article
                   key={risk.id}
                   style={{
-                    border: "1px solid var(--border)",
+                    border: "1px solid var(--outline-variant)",
                     borderRadius: 6,
                     padding: "8px 10px",
                     display: "flex",
@@ -179,7 +179,7 @@ export function RoadmapsRiskPanel(props: {
                   }}
                 >
                   <strong style={{ fontSize: 13 }}>{risk.title}</strong>
-                  <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                  <span style={{ fontSize: 12, color: "var(--on-surface-variant)" }}>
                     {risk.category} · seen ×{risk.occurrenceCount} · {risk.status}
                   </span>
                   <span style={{ fontSize: 12 }}>{risk.message}</span>

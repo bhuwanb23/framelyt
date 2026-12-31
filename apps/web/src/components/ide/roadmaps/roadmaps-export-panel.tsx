@@ -114,7 +114,7 @@ export function RoadmapsExportPanel(props: { roadmapId: string | null }) {
     <section
       aria-label="Roadmap export and sharing"
       style={{
-        borderTop: "1px solid var(--border)",
+        borderTop: "1px solid var(--outline-variant)",
         padding: "12px 16px",
         display: "flex",
         flexDirection: "column",
@@ -186,7 +186,9 @@ export function RoadmapsExportPanel(props: { roadmapId: string | null }) {
           </p>
         ) : null}
         {shares.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>No share links yet.</p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--on-surface-variant)" }}>
+            No share links yet.
+          </p>
         ) : (
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12 }}>
             {shares.map((s) => (

@@ -18,7 +18,7 @@ import {
 } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 const btnCls = "rounded border px-2.5 py-1 text-xs";
 const SCOPES = ["", "IN_SCOPE", "OUT_OF_SCOPE", "CANDIDATE", "DEFERRED", "UNDER_REVIEW"] as const;
 const PRIORITIES = ["", "MUST", "SHOULD", "COULD", "WONT"] as const;
@@ -182,12 +182,12 @@ export function RequirementsBranchesPanel({
   return (
     <div aria-label="Requirement branches" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Requirement branches</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         Named alternative scope sets over the canonical requirements (e.g. mvp-minimal vs
         mvp-enterprise). Overrides apply only when you merge selected items.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -204,7 +204,7 @@ export function RequirementsBranchesPanel({
       />
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         disabled={busy}
         onClick={() => void create()}
       >
@@ -216,7 +216,7 @@ export function RequirementsBranchesPanel({
             <button
               key={b.id}
               type="button"
-              className={`rounded border px-2 py-1 text-sm ${b.id === selectedId ? "bg-accent font-medium text-accent-foreground" : ""}`}
+              className={`rounded border px-2 py-1 text-sm ${b.id === selectedId ? "bg-secondary-container font-medium text-on-secondary-container" : ""}`}
               aria-label={`Branch ${b.name}`}
               onClick={() => {
                 setSelectedId(b.id);
@@ -229,7 +229,7 @@ export function RequirementsBranchesPanel({
           ))}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">No branches yet.</p>
+        <p className="text-xs text-on-surface-variant">No branches yet.</p>
       )}
       {detail ? (
         <div aria-label="Branch detail" className="flex flex-col gap-2">
@@ -237,7 +237,9 @@ export function RequirementsBranchesPanel({
             {detail.name} ({detail.status}) — {detail.items.length} item(s)
           </p>
           {detail.items.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No items yet — add requirements below.</p>
+            <p className="text-xs text-on-surface-variant">
+              No items yet — add requirements below.
+            </p>
           ) : (
             <ul className="flex flex-col gap-1">
               {detail.items.map((i) => (
@@ -250,7 +252,7 @@ export function RequirementsBranchesPanel({
                   />
                   <span className="flex-1">
                     <span className="font-medium">{i.reqKey}</span> {i.title}{" "}
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-on-surface-variant">
                       {i.hasOverride
                         ? `override: ${i.scopeOverride ?? "scope keep"} / ${i.priorityOverride ?? "priority keep"}`
                         : `canonical: ${i.canonicalScope ?? "?"} / ${i.canonicalPriority ?? "none"}`}
@@ -331,7 +333,7 @@ export function RequirementsBranchesPanel({
             </button>
             <button
               type="button"
-              className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+              className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-on-primary"
               disabled={busy || checked.size === 0}
               onClick={() => void runMerge()}
             >

@@ -5,7 +5,7 @@ import type { RequirementCommentDto, RequirementDto } from "@onesource/shared";
 import { createComment, listComments, resolveComment } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 const btnCls = "rounded border px-2.5 py-1 text-xs";
 
 interface Props {
@@ -40,7 +40,7 @@ export function RequirementsCommentsPanel({ requirement }: Props) {
   }, [load]);
 
   if (!requirement) {
-    return <p className="text-sm text-muted-foreground">Select a requirement to comment.</p>;
+    return <p className="text-sm text-on-surface-variant">Select a requirement to comment.</p>;
   }
   const req = requirement;
 
@@ -76,12 +76,12 @@ export function RequirementsCommentsPanel({ requirement }: Props) {
     <div aria-label="Requirement comments" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Comments</h3>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
       {comments.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No comments yet.</p>
+        <p className="text-xs text-on-surface-variant">No comments yet.</p>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {comments.map((c) => (
@@ -90,7 +90,7 @@ export function RequirementsCommentsPanel({ requirement }: Props) {
               className={`rounded border p-2 text-sm ${c.parentId ? "ml-4" : ""} ${c.resolvedAt ? "opacity-60" : ""}`}
             >
               <p>{c.body}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-on-surface-variant">
                 {new Date(c.createdAt).toLocaleDateString()}
                 {c.mentions.length > 0
                   ? ` · mentions ${c.mentions.map((m) => `@${m}`).join(", ")}`
@@ -122,7 +122,7 @@ export function RequirementsCommentsPanel({ requirement }: Props) {
         </ul>
       )}
       {parent ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           Replying to: “{parent.body.slice(0, 60)}”{" "}
           <button type="button" className="underline" onClick={() => setParentId(null)}>
             cancel reply
@@ -142,7 +142,7 @@ export function RequirementsCommentsPanel({ requirement }: Props) {
       />
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         disabled={busy || !body.trim()}
         onClick={() => void submit()}
       >

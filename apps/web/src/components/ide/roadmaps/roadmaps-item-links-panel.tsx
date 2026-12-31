@@ -18,7 +18,7 @@ import {
 import { OpenInGraphButton } from "@/components/ide/graph/open-in-graph-button";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -125,7 +125,7 @@ export function RoadmapsItemLinksPanel({
     <section
       aria-label="Roadmap item links"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -136,12 +136,12 @@ export function RoadmapsItemLinksPanel({
     >
       <h4 className="text-sm font-semibold">Item links</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       {!item ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select an item to link requirements and goals.
         </p>
       ) : (
@@ -179,11 +179,11 @@ export function RoadmapsItemLinksPanel({
             ))}
           </ul>
           {links.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No links yet.
             </p>
           ) : null}
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Link type
             <select
               aria-label="Link type"
@@ -199,7 +199,7 @@ export function RoadmapsItemLinksPanel({
               <option value="RELATES_TO">RELATES_TO</option>
             </select>
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Link target
             <select
               aria-label="Link target"
@@ -232,7 +232,7 @@ export function RoadmapsItemLinksPanel({
 
           <div
             style={{
-              borderTop: "1px solid var(--border, #e4e4e7)",
+              borderTop: "1px solid var(--outline-variant)",
               paddingTop: 8,
               display: "flex",
               flexDirection: "column",
@@ -266,11 +266,11 @@ export function RoadmapsItemLinksPanel({
               ))}
             </ul>
             {(item.taskRefs ?? []).length === 0 ? (
-              <p className="text-sm" style={{ color: "var(--muted)" }}>
+              <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                 No task references yet.
               </p>
             ) : null}
-            <label className="text-sm" style={{ color: "var(--muted)" }}>
+            <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               Provider
               <select
                 aria-label="Task ref provider"
@@ -282,7 +282,7 @@ export function RoadmapsItemLinksPanel({
                 <option value="external">external</option>
               </select>
             </label>
-            <label className="text-sm" style={{ color: "var(--muted)" }}>
+            <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               External ID
               <input
                 aria-label="Task ref external ID"
@@ -292,7 +292,7 @@ export function RoadmapsItemLinksPanel({
                 placeholder="task-123 or GH-42"
               />
             </label>
-            <label className="text-sm" style={{ color: "var(--muted)" }}>
+            <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               Title (optional)
               <input
                 aria-label="Task ref title"
@@ -301,7 +301,7 @@ export function RoadmapsItemLinksPanel({
                 onChange={(e) => setRefTitle(e.target.value)}
               />
             </label>
-            <label className="text-sm" style={{ color: "var(--muted)" }}>
+            <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               URL (optional)
               <input
                 aria-label="Task ref URL"

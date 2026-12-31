@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -103,7 +103,7 @@ export function RoadmapsScenariosPanel({
     <section
       aria-label="Roadmap scenarios"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -114,18 +114,18 @@ export function RoadmapsScenariosPanel({
     >
       <h4 className="text-sm font-semibold">Scenarios</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       {message ? <p className="text-sm">{message}</p> : null}
       {!roadmapId ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select a roadmap to simulate scenarios.
         </p>
       ) : (
         <>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Scenario name
             <input
               aria-label="Scenario name"
@@ -134,7 +134,7 @@ export function RoadmapsScenariosPanel({
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Scenario start date
             <input
               aria-label="Scenario start date"
@@ -144,7 +144,7 @@ export function RoadmapsScenariosPanel({
               onChange={(e) => setStartDate(e.target.value)}
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Capacity change percent
             <input
               aria-label="Capacity change percent"
@@ -158,7 +158,7 @@ export function RoadmapsScenariosPanel({
 
           <h5 className="text-sm font-semibold">Scope and delays</h5>
           {items.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No items yet.
             </p>
           ) : (
@@ -244,7 +244,7 @@ export function RoadmapsScenariosPanel({
 
           <h5 className="text-sm font-semibold">Saved scenarios</h5>
           {scenarios.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No scenarios yet.
             </p>
           ) : (
@@ -263,7 +263,7 @@ export function RoadmapsScenariosPanel({
                     {s.name}
                   </button>
                   {s.summary ? (
-                    <span className="text-sm" style={{ color: "var(--muted)" }}>
+                    <span className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
                       {" "}
                       · finish {s.summary.finishDate ?? "—"} · {s.summary.delayedMilestoneCount}{" "}
                       delayed milestone(s)
@@ -316,7 +316,7 @@ export function RoadmapsScenariosPanel({
             Adopt scenario
           </button>
           {selected ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               Selected: {selected.name}
             </p>
           ) : null}

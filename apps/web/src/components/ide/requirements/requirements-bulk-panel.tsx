@@ -5,7 +5,7 @@ import type { RequirementDto, RequirementLifecycle } from "@onesource/shared";
 import { bulkTransition } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 const LIFECYCLES: RequirementLifecycle[] = [
   "DRAFT",
   "SUBMITTED",
@@ -77,13 +77,13 @@ export function RequirementsBulkPanel({ projectId, siblings, onListChanged }: Pr
     <div aria-label="Bulk operations" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Bulk operations</h3>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
       {message ? <p className="text-sm">{message}</p> : null}
       {siblings.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No requirements to bulk-update.</p>
+        <p className="text-xs text-on-surface-variant">No requirements to bulk-update.</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {siblings.slice(0, 50).map((r) => (
@@ -96,7 +96,7 @@ export function RequirementsBulkPanel({ projectId, siblings, onListChanged }: Pr
               />
               <span>
                 <span className="font-medium">{r.key}</span> {r.title}{" "}
-                <span className="text-xs text-muted-foreground">{r.lifecycle}</span>
+                <span className="text-xs text-on-surface-variant">{r.lifecycle}</span>
               </span>
             </li>
           ))}
@@ -122,7 +122,7 @@ export function RequirementsBulkPanel({ projectId, siblings, onListChanged }: Pr
         </div>
         <button
           type="button"
-          className="rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+          className="rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
           disabled={busy || checked.size === 0}
           onClick={() => void apply()}
         >

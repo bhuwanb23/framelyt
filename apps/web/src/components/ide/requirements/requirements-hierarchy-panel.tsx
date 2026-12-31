@@ -29,12 +29,14 @@ function NodeList({
             type="button"
             onClick={() => onSelect(node.requirement.id)}
             className={`rounded px-2 py-1 text-left text-sm ${
-              node.requirement.id === selectedId ? "bg-accent font-medium" : ""
+              node.requirement.id === selectedId
+                ? "bg-secondary-container font-medium text-on-secondary-container"
+                : ""
             }`}
           >
             <span className="font-medium">{node.requirement.key || "REQ-?"}</span>{" "}
             {node.requirement.title}
-            <span className="text-xs text-muted-foreground"> · {node.requirement.lifecycle}</span>
+            <span className="text-xs text-on-surface-variant"> · {node.requirement.lifecycle}</span>
           </button>
           {node.children.length > 0 ? (
             <div className="ml-5 border-l pl-2">
@@ -77,14 +79,14 @@ export function RequirementsHierarchyPanel({ projectId, refreshKey, selectedId, 
   return (
     <div aria-label="Requirements hierarchy" className="flex flex-col gap-1 border-b pb-3">
       <h3 className="text-sm font-semibold">Hierarchy</h3>
-      {loading ? <p className="text-xs text-muted-foreground">Loading hierarchy…</p> : null}
+      {loading ? <p className="text-xs text-on-surface-variant">Loading hierarchy…</p> : null}
       {error ? (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-error">
           {error}
         </p>
       ) : null}
       {!loading && roots.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No requirements to organize yet.</p>
+        <p className="text-xs text-on-surface-variant">No requirements to organize yet.</p>
       ) : null}
       <NodeList nodes={roots} selectedId={selectedId} onSelect={onSelect} />
     </div>

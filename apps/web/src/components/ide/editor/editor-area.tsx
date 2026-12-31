@@ -20,6 +20,7 @@ import { GraphExplorer } from "../graph/graph-explorer";
 import { PresentationsWorkspace } from "../presentations/presentations-workspace";
 import { AnalyticsWorkspace } from "../analytics/analytics-workspace";
 import { RoadmapsWorkspace } from "../roadmaps/roadmaps-workspace";
+import { StrategyWorkspace } from "../strategy/strategy-workspace";
 import { resolveEditorKind } from "./registry";
 import { useDocuments } from "@/features/ide/hooks/use-ide-documents";
 import { EntityPreview } from "../preview/entity-preview";
@@ -121,6 +122,8 @@ export function EditorArea({ children }: { children: ReactNode }): JSX.Element {
           <ExecutionStudio />
         ) : tab.title === "Requirements" ? (
           <RequirementsWorkspace />
+        ) : tab.title === "Strategy" ? (
+          <StrategyWorkspace />
         ) : tab.title === "Roadmaps" ? (
           <RoadmapsWorkspace />
         ) : tab.title === "Decisions" ? (

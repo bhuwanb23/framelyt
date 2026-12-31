@@ -22,7 +22,7 @@ const TEMPLATE_KEYS: RoadmapTemplateKey[] = [
 ];
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -31,7 +31,7 @@ const inputStyle: React.CSSProperties = {
   width: "100%",
 };
 
-const labelStyle: React.CSSProperties = { color: "var(--muted)" };
+const labelStyle: React.CSSProperties = { color: "var(--on-surface-variant)" };
 
 /**
  * Stage 3.9.4 creation paths: built-in templates, create-from-approved-
@@ -73,7 +73,7 @@ export function RoadmapsCreationPanel({
     <section
       aria-label="Roadmap creation"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -88,7 +88,7 @@ export function RoadmapsCreationPanel({
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}

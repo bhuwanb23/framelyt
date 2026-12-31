@@ -11,7 +11,7 @@ import type {
 import { previewRoadmapPrioritization, prioritizeRoadmapItem } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -89,7 +89,7 @@ export function RoadmapsPrioritizationPanel({
   };
 
   const numberField = (label: string, key: string) => (
-    <label className="text-sm" style={{ color: "var(--muted)" }}>
+    <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
       {label}
       <input
         aria-label={label}
@@ -105,7 +105,7 @@ export function RoadmapsPrioritizationPanel({
     <section
       aria-label="Roadmap prioritization"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -116,13 +116,13 @@ export function RoadmapsPrioritizationPanel({
     >
       <h4 className="text-sm font-semibold">Prioritization</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       {message ? <p className="text-sm">{message}</p> : null}
       {!item ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select an item to prioritize it.
         </p>
       ) : (
@@ -136,7 +136,7 @@ export function RoadmapsPrioritizationPanel({
               {item.prioritization.explanation ? ` — ${item.prioritization.explanation}` : ""}
             </p>
           ) : null}
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Prioritization method
             <select
               aria-label="Prioritization method"
@@ -152,7 +152,7 @@ export function RoadmapsPrioritizationPanel({
             </select>
           </label>
           {method === "MOSCOW" ? (
-            <label className="text-sm" style={{ color: "var(--muted)" }}>
+            <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               MoSCoW level
               <select
                 aria-label="MoSCoW level"

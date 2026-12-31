@@ -1208,7 +1208,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       <div className="p-6" aria-label="Loading document">
         <div className="h-6 w-56 animate-pulse rounded" />
         <div className="mt-2 h-4 w-72 animate-pulse rounded" />
-        <div className="mt-4 h-64 animate-pulse rounded border" />
+        <div className="mt-4 h-64 animate-pulse rounded-xl border border-outline-variant" />
       </div>
     );
   }
@@ -1216,14 +1216,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
   if (!saved || loadError) {
     return (
       <div className="p-6">
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-error">
           {loadError || "This document could not be loaded."}
         </p>
         <button
           type="button"
           onClick={() => load()}
-          className="mt-3 rounded border px-3 py-1 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-3 rounded-xl border border-outline-variant px-3 py-1 text-sm"
         >
           Reload
         </button>
@@ -1243,25 +1242,23 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         value={title}
         disabled={archived}
         onChange={(event) => setTitle(event.target.value)}
-        className="w-full rounded border px-3 py-2 text-xl font-semibold disabled:opacity-60"
-        style={{ borderColor: "var(--border)" }}
+        className="w-full rounded-xl border border-outline-variant px-3 py-2 text-xl font-semibold disabled:opacity-60"
       />
       <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
         {saved.documentType} · {saved.status} · Version {saved.currentRevision}
       </p>
 
       {archived ? (
-        <p role="alert" className="mt-3 rounded border p-3 text-sm text-red-600">
+        <p
+          role="alert"
+          className="mt-3 rounded-xl border border-outline-variant p-3 text-sm text-error"
+        >
           This document is archived. Restore it from the explorer before editing.
         </p>
       ) : null}
 
       {conflict ? (
-        <div
-          role="alert"
-          className="mt-3 rounded border p-3 text-sm"
-          style={{ borderColor: "var(--border)" }}
-        >
+        <div role="alert" className="mt-3 rounded-xl border border-outline-variant p-3 text-sm">
           <p className="font-medium">This document changed since you loaded it.</p>
           <p className="mt-1">
             Your unsaved text is still here. Refresh loads the newest saved version and discards
@@ -1270,16 +1267,16 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           <div className="mt-2 flex gap-2">
             <button
               type="button"
-              className="rounded border px-3 py-1 text-sm"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm"
+
               onClick={() => load()}
             >
               Refresh to saved version
             </button>
             <button
               type="button"
-              className="rounded border px-3 py-1 text-sm"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm"
+
               onClick={() => {
                 setConflict(false);
                 conflictRef.current = false;
@@ -1294,17 +1291,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       ) : null}
 
       {saveError ? (
-        <p role="alert" className="mt-2 text-sm text-red-600">
+        <p role="alert" className="mt-2 text-sm text-error">
           {saveError}
         </p>
       ) : null}
 
       {notice ? (
-        <p
-          role="status"
-          className="mt-2 rounded border p-3 text-sm"
-          style={{ borderColor: "var(--border)" }}
-        >
+        <p role="status" className="mt-2 rounded-xl border border-outline-variant p-3 text-sm">
           {notice}
         </p>
       ) : null}
@@ -1327,8 +1320,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         <div
           role="document"
           aria-label="Document editor"
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded border p-4"
-          style={{ borderColor: "var(--border)" }}
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-sm"
         >
           <EditorContent editor={editor} />
           <CanvasEmbedRenderer projectId={saved?.projectId ?? ""} getEditorDom={getEditorDom} />
@@ -1351,8 +1343,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {aiPanelOpen ? (
         <section
           aria-label="AI edit suggestion"
-          className="mt-3 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-3 rounded-xl border border-outline-variant p-3"
         >
           <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor={`ai-action-${artifactId}`}>
@@ -1363,7 +1354,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               aria-label="AI action"
               value={aiAction}
               onChange={(event) => setAiAction(event.target.value as DocumentEditAction)}
-              className="rounded border px-2 py-1 text-sm"
+              className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
             >
               {documentEditActionSchema.options.map((option) => (
                 <option key={option} value={option}>
@@ -1376,14 +1367,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               value={aiInstruction}
               onChange={(event) => setAiInstruction(event.target.value)}
               placeholder="Optional instruction"
-              className="min-w-40 flex-1 rounded border px-2 py-1 text-sm"
+              className="min-w-40 flex-1 rounded-xl border border-outline-variant px-2 py-1 text-sm"
             />
             <button
               type="button"
               disabled={aiBusy || archived}
               onClick={() => void requestSuggestion()}
-              className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
             >
               {aiBusy ? "Working…" : "Suggest edit"}
             </button>
@@ -1394,15 +1384,14 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                 setSuggestion(null);
                 setAiError("");
               }}
-              className="rounded border px-3 py-1 text-sm"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm"
             >
               Close
             </button>
           </div>
 
           {aiError ? (
-            <p role="alert" className="mt-2 text-sm text-red-600">
+            <p role="alert" className="mt-2 text-sm text-error">
               {aiError}
             </p>
           ) : null}
@@ -1415,7 +1404,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               </p>
               <ul className="mt-2 space-y-2">
                 {suggestion.ops.map((op, index) => (
-                  <li key={`${op.blockId}-${index}`} className="rounded border p-2">
+                  <li
+                    key={`${op.blockId}-${index}`}
+                    className="rounded-xl border border-outline-variant p-2"
+                  >
                     <p className="flex items-center gap-2 text-xs font-medium">
                       <input
                         type="checkbox"
@@ -1455,7 +1447,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                             setEditedTexts((prev) => ({ ...prev, [index]: event.target.value }))
                           }
                           rows={2}
-                          className="mt-1 w-full rounded border px-2 py-1 text-sm"
+                          className="mt-1 w-full rounded-xl border border-outline-variant px-2 py-1 text-sm"
                         />
                       </>
                     )}
@@ -1467,7 +1459,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   type="button"
                   disabled={aiBusy}
                   onClick={() => void acceptSuggestion()}
-                  className="rounded bg-neutral-900 px-3 py-1 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+                  className="rounded-lg bg-primary px-3 py-1 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-40"
                 >
                   Accept suggestion
                 </button>
@@ -1475,8 +1467,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   type="button"
                   disabled={aiBusy || acceptedOps.length === 0}
                   onClick={() => void acceptSelectedSuggestion()}
-                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
                 >
                   Accept selected ({acceptedOps.length})
                 </button>
@@ -1484,8 +1475,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   type="button"
                   disabled={aiBusy}
                   onClick={() => setAiCompareOpen((prev) => !prev)}
-                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
+
                   aria-expanded={aiCompareOpen}
                 >
                   Compare side by side
@@ -1494,8 +1485,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   type="button"
                   disabled={aiBusy}
                   onClick={() => void withdrawSuggestion()}
-                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
                 >
                   Reject suggestion
                 </button>
@@ -1503,8 +1493,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   type="button"
                   disabled={aiBusy}
                   onClick={() => void saveEditedSuggestion()}
-                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
                 >
                   Save edited suggestion
                 </button>
@@ -1518,8 +1507,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                       await requestSuggestion();
                     })();
                   }}
-                  className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
                 >
                   Regenerate
                 </button>
@@ -1538,7 +1526,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                       <div className="mt-3" aria-label="Side by side comparison">
                         <p className="text-xs font-medium">Side by side</p>
                         <div className="mt-1 grid grid-cols-2 gap-2 text-sm">
-                          <div className="rounded border p-2">
+                          <div className="rounded-xl border border-outline-variant p-2">
                             <p className="text-xs font-medium">Current</p>
                             {beforeTexts.map((t, i) => (
                               <p key={i} className="mt-1">
@@ -1546,7 +1534,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                               </p>
                             ))}
                           </div>
-                          <div className="rounded border p-2">
+                          <div className="rounded-xl border border-outline-variant p-2">
                             <p className="text-xs font-medium">Proposed</p>
                             {afterTexts.map((t, i) => (
                               <p key={i} className="mt-1">
@@ -1572,8 +1560,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                 if (reviewHistoryRows) setReviewHistoryRows(null);
                 else void loadReviewHistory();
               }}
-              className="rounded border px-3 py-1 text-sm"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm"
+
               aria-expanded={reviewHistoryRows !== null}
             >
               Review history
@@ -1586,7 +1574,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               ) : (
                 <ul className="mt-2 space-y-1 text-sm">
                   {reviewHistoryRows.map((row) => (
-                    <li key={row.id} className="rounded border px-2 py-1">
+                    <li key={row.id} className="rounded-xl border border-outline-variant px-2 py-1">
                       <span className="font-medium">{row.state}</span> · base v{row.baseVersion} ·{" "}
                       {new Date(row.createdAt).toLocaleString()}
                       {row.preview ? (
@@ -1606,7 +1594,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived || saveStatus === "saving"}
           onClick={() => void saveNow()}
-          className="rounded bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-40"
         >
           {saveStatus === "saving" ? "Saving…" : "Save"}
         </button>
@@ -1614,16 +1602,14 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived}
           onClick={discardLocal}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
         >
           Discard changes
         </button>
         <button
           type="button"
           onClick={() => openHistory()}
-          className="rounded border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
         >
           History
         </button>
@@ -1631,8 +1617,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived}
           onClick={() => void generateSectionIntoDoc()}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
         >
           Generate section
         </button>
@@ -1640,8 +1625,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived}
           onClick={() => setAiPanelOpen((prev) => !prev)}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
+
           aria-expanded={aiPanelOpen}
         >
           Ask AI
@@ -1650,8 +1635,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived}
           onClick={() => void insertReferenceNode()}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
         >
           Link entity
         </button>
@@ -1659,8 +1643,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived}
           onClick={() => void insertCitationNode()}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
         >
           Insert citation
         </button>
@@ -1668,8 +1651,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={archived}
           onClick={() => void insertEmbedNode()}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
         >
           Insert embed
         </button>
@@ -1679,8 +1661,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             setEvidenceOpen((prev) => !prev);
             void refreshResolutions();
           }}
-          className="rounded border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
+
           aria-expanded={evidenceOpen}
         >
           Evidence
@@ -1692,8 +1674,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             if (impactRows) setImpactRows(null);
             else void loadImpact();
           }}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
+
           aria-expanded={impactRows !== null}
         >
           Check for updates
@@ -1705,8 +1687,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             setQualityOpen(next);
             if (next && !qualityReport) void loadQuality(null);
           }}
-          className="rounded border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
+
           aria-expanded={qualityOpen}
         >
           Quality
@@ -1714,8 +1696,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         <button
           type="button"
           onClick={() => setCommentsOpen((prev) => !prev)}
-          className="rounded border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
+
           aria-expanded={commentsOpen}
         >
           Comments{comments.length > 0 ? ` (${comments.length})` : ""}
@@ -1724,7 +1706,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           aria-label="Export format"
           value={exportFormat}
           onChange={(e) => setExportFormat(e.target.value as DocumentExportFormat)}
-          className="rounded border px-2 py-2 text-sm"
+          className="rounded-xl border border-outline-variant px-2 py-2 text-sm"
         >
           <option value="markdown">Markdown</option>
           <option value="html">HTML</option>
@@ -1736,11 +1718,11 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           disabled={transferBusy || archived}
           onClick={() => void onExportDocument()}
-          className="rounded border px-3 py-2 text-sm disabled:opacity-40"
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm disabled:opacity-40"
         >
           Export
         </button>
-        <label className="rounded border px-3 py-2 text-sm">
+        <label className="rounded-xl border border-outline-variant px-3 py-2 text-sm">
           Import
           <input
             type="file"
@@ -1756,7 +1738,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           />
         </label>
         {transferError ? (
-          <span role="alert" className="text-xs text-red-600">
+          <span role="alert" className="text-xs text-error">
             {transferError}
           </span>
         ) : null}
@@ -1764,7 +1746,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           onClick={() => setFindOpen((open) => !open)}
           aria-expanded={findOpen}
-          className="rounded border px-3 py-2 text-sm"
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
         >
           Find &amp; replace
         </button>
@@ -1772,7 +1754,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           onClick={() => setFocusMode((on) => !on)}
           aria-pressed={focusMode}
-          className="rounded border px-3 py-2 text-sm"
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
         >
           Focus mode
         </button>
@@ -1780,7 +1762,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           type="button"
           onClick={() => setShortcutsOpen((open) => !open)}
           aria-expanded={shortcutsOpen}
-          className="rounded border px-3 py-2 text-sm"
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
         >
           Shortcuts
         </button>
@@ -1791,7 +1773,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             void loadBranches();
           }}
           aria-expanded={branchesOpen}
-          className="rounded border px-3 py-2 text-sm"
+          className="rounded-xl border border-outline-variant px-3 py-2 text-sm"
         >
           Branches{branchList.length > 0 ? ` (${branchList.length})` : ""}
         </button>
@@ -1805,8 +1787,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         <div
           role="region"
           aria-label="Find and replace"
-          className="mt-2 flex flex-wrap items-center gap-2 rounded border px-3 py-2"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-outline-variant px-3 py-2"
         >
           <input
             aria-label="Find text"
@@ -1814,21 +1795,21 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             autoFocus
             onChange={(e) => onFindQueryChange(e.target.value)}
             placeholder="Find"
-            className="min-w-40 rounded border px-2 py-1 text-sm"
+            className="min-w-40 rounded-xl border border-outline-variant px-2 py-1 text-sm"
           />
           <input
             aria-label="Replace with"
             value={replaceText}
             onChange={(e) => setReplaceText(e.target.value)}
             placeholder="Replace with"
-            className="min-w-40 rounded border px-2 py-1 text-sm"
+            className="min-w-40 rounded-xl border border-outline-variant px-2 py-1 text-sm"
           />
           <span className="text-xs" style={{ color: "var(--muted)" }}>
             {findStats.count > 0 ? `${findStats.current + 1} of ${findStats.count}` : "No matches"}
           </span>
           <button
             type="button"
-            className="rounded border px-2 py-1 text-sm"
+            className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
             onClick={() => {
               editorRef.current?.commands.findPrevious();
               refreshFindStats();
@@ -1838,7 +1819,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           </button>
           <button
             type="button"
-            className="rounded border px-2 py-1 text-sm"
+            className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
             onClick={() => {
               editorRef.current?.commands.findNext();
               refreshFindStats();
@@ -1848,21 +1829,21 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
           </button>
           <button
             type="button"
-            className="rounded border px-2 py-1 text-sm"
+            className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
             onClick={replaceCurrentMatch}
           >
             Replace
           </button>
           <button
             type="button"
-            className="rounded border px-2 py-1 text-sm"
+            className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
             onClick={replaceAllMatches}
           >
             Replace all
           </button>
           <button
             type="button"
-            className="rounded border px-2 py-1 text-sm"
+            className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
             onClick={() => {
               setFindOpen(false);
               editorRef.current?.commands.setSearchQuery("");
@@ -1879,8 +1860,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
         <div
           role="dialog"
           aria-label="Keyboard shortcuts"
-          className="mt-2 rounded border px-3 py-2 text-sm"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 rounded-xl border border-outline-variant px-3 py-2 text-sm"
         >
           <p className="font-medium">Keyboard shortcuts</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -1897,8 +1877,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {evidenceOpen ? (
         <section
           aria-label="Evidence"
-          className="mt-2 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 rounded-xl border border-outline-variant p-3"
         >
           <h3 className="text-sm font-semibold">Evidence ({citations.length})</h3>
           {citations.length === 0 ? (
@@ -1927,8 +1906,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {impactRows ? (
         <section
           aria-label="Document updates"
-          className="mt-2 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 rounded-xl border border-outline-variant p-3"
         >
           <h3 className="text-sm font-semibold">
             Document updates ({impactRows.filter((r) => r.state === "stale").length} stale)
@@ -1962,7 +1940,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                         label="Show referenced product entities"
                         testId="document-open-in-graph"
                         ide={ide}
-                        className="ml-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                        className="ml-1 rounded-xl border border-outline-variant px-1.5 py-0.5 text-[11px] hover:bg-surface-container"
                       />
                     ) : null}
                   </li>
@@ -1973,8 +1951,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   type="button"
                   disabled={archived || aiBusy}
                   onClick={() => void draftCorrections()}
-                  className="mt-2 rounded border px-3 py-1 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="mt-2 rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
                 >
                   Draft corrections
                 </button>
@@ -1987,8 +1964,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {qualityOpen ? (
         <section
           aria-label="Document quality"
-          className="mt-2 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 rounded-xl border border-outline-variant p-3"
         >
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold">Document quality</h3>
@@ -1996,8 +1972,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               type="button"
               disabled={qualityBusy || archived}
               onClick={() => void loadQuality(false)}
-              className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-2 py-1 text-xs disabled:opacity-40"
             >
               Run quality check
             </button>
@@ -2005,8 +1980,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               type="button"
               disabled={qualityBusy || archived}
               onClick={() => void loadQuality(true)}
-              className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-2 py-1 text-xs disabled:opacity-40"
             >
               AI critique
             </button>
@@ -2031,7 +2005,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                 {qualityReport.findings.map((finding) => {
                   const resolved = qualityReport.resolvedFindingIds.includes(finding.id);
                   return (
-                    <li key={finding.id} className="rounded border px-2 py-1 text-sm">
+                    <li
+                      key={finding.id}
+                      className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
+                    >
                       <span className="font-medium">
                         {finding.dimension} · {finding.severity} · {finding.source}
                       </span>
@@ -2082,8 +2059,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {commentsOpen ? (
         <section
           aria-label="Document comments"
-          className="mt-2 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 rounded-xl border border-outline-variant p-3"
         >
           <h3 className="text-sm font-semibold">Comments ({comments.length})</h3>
           <div className="mt-2 flex gap-2">
@@ -2095,14 +2071,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               value={commentDraft}
               onChange={(event) => setCommentDraft(event.target.value)}
               placeholder="Write a comment…"
-              className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+              className="min-w-0 flex-1 rounded-xl border border-outline-variant px-2 py-1 text-sm"
             />
             <button
               type="button"
               disabled={archived || !commentDraft.trim()}
               onClick={() => void postComment(false)}
-              className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
             >
               Add comment
             </button>
@@ -2110,8 +2085,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               type="button"
               disabled={archived || !commentDraft.trim()}
               onClick={() => void postComment(true)}
-              className="rounded border px-3 py-1 text-sm disabled:opacity-40"
-              style={{ borderColor: "var(--border)" }}
+              className="rounded-xl border border-outline-variant px-3 py-1 text-sm disabled:opacity-40"
             >
               Comment on selection
             </button>
@@ -2125,7 +2099,10 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               {comments
                 .filter((c) => c.parentId === null)
                 .map((thread) => (
-                  <li key={thread.id} className="rounded border p-2 text-sm">
+                  <li
+                    key={thread.id}
+                    className="rounded-xl border border-outline-variant p-2 text-sm"
+                  >
                     <p className={thread.resolved ? "line-through opacity-60" : undefined}>
                       <span className="font-medium">{thread.body}</span>
                       <span style={{ color: "var(--muted)" }}>
@@ -2179,14 +2156,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                           setReplyDrafts((prev) => ({ ...prev, [thread.id]: event.target.value }))
                         }
                         placeholder="Reply…"
-                        className="min-w-0 flex-1 rounded border px-2 py-1 text-sm"
+                        className="min-w-0 flex-1 rounded-xl border border-outline-variant px-2 py-1 text-sm"
                       />
                       <button
                         type="button"
                         disabled={archived || !(replyDrafts[thread.id] ?? "").trim()}
                         onClick={() => void postReply(thread.id)}
-                        className="rounded border px-2 py-1 text-sm disabled:opacity-40"
-                        style={{ borderColor: "var(--border)" }}
+                        className="rounded-xl border border-outline-variant px-2 py-1 text-sm disabled:opacity-40"
                       >
                         Reply
                       </button>
@@ -2201,8 +2177,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
       {branchesOpen ? (
         <section
           aria-label="Document branches"
-          className="mt-2 rounded border p-3"
-          style={{ borderColor: "var(--border)" }}
+          className="mt-2 rounded-xl border border-outline-variant p-3"
         >
           <h3 className="text-sm font-semibold">Branches</h3>
           <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
@@ -2215,13 +2190,13 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               value={branchName}
               onChange={(e) => setBranchName(e.target.value)}
               placeholder="Branch name"
-              className="min-w-40 rounded border px-2 py-1 text-sm"
+              className="min-w-40 rounded-xl border border-outline-variant px-2 py-1 text-sm"
             />
             <button
               type="button"
               disabled={branchBusy || archived || !branchName.trim()}
               onClick={() => void onCreateBranch()}
-              className="rounded border px-2 py-1 text-sm disabled:opacity-40"
+              className="rounded-xl border border-outline-variant px-2 py-1 text-sm disabled:opacity-40"
             >
               New branch
             </button>
@@ -2238,7 +2213,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                   <button
                     type="button"
                     onClick={() => void onCompareBranch(branch.artifactId)}
-                    className="rounded border px-2 py-1 text-sm"
+                    className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
                   >
                     Compare {branch.branchName ?? "branch"}
                   </button>
@@ -2284,23 +2259,21 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
             role="dialog"
             aria-modal="true"
             aria-label="Document history"
-            className="w-[32rem] max-w-[92vw] rounded border bg-[var(--background)] shadow-xl"
-            style={{ borderColor: "var(--border)" }}
+            className="w-[32rem] max-w-[92vw] rounded-xl border border-outline-variant bg-[var(--background)] shadow-xl"
           >
             <div className="flex items-center justify-between border-b px-4 py-3">
               <h2 className="text-base font-semibold">Document history</h2>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="rounded border px-2 py-1 text-sm"
-                style={{ borderColor: "var(--border)" }}
+                className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
               >
                 Close
               </button>
             </div>
             <div className="max-h-80 overflow-y-auto p-2">
               {historyError ? (
-                <p role="alert" className="px-2 py-1 text-sm text-red-600">
+                <p role="alert" className="px-2 py-1 text-sm text-error">
                   {historyError}
                 </p>
               ) : versions === null ? (
@@ -2326,7 +2299,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                           {new Date(revision.createdAt).toLocaleString()} · by{" "}
                           {revision.createdBy.slice(0, 8)}
                           {revision.label ? (
-                            <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+                            <span className="ml-2 rounded-lg bg-warning-container px-1.5 py-0.5 text-xs font-medium text-on-warning-container">
                               {revision.label}
                             </span>
                           ) : null}
@@ -2341,8 +2314,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                             type="button"
                             disabled={isCurrent}
                             onClick={() => compareWithCurrent(revision)}
-                            className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                            style={{ borderColor: "var(--border)" }}
+                            className="rounded-xl border border-outline-variant px-2 py-1 text-xs disabled:opacity-40"
                           >
                             Compare
                           </button>
@@ -2350,8 +2322,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                             type="button"
                             disabled={archived}
                             onClick={() => void nameVersion(revision.version)}
-                            className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                            style={{ borderColor: "var(--border)" }}
+                            className="rounded-xl border border-outline-variant px-2 py-1 text-xs disabled:opacity-40"
                           >
                             Name…
                           </button>
@@ -2359,8 +2330,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                             type="button"
                             disabled={isCurrent || archived}
                             onClick={() => void restoreVersion(revision.version)}
-                            className="rounded border px-2 py-1 text-xs disabled:opacity-40"
-                            style={{ borderColor: "var(--border)" }}
+                            className="rounded-xl border border-outline-variant px-2 py-1 text-xs disabled:opacity-40"
                           >
                             Restore
                           </button>
@@ -2372,10 +2342,7 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
               )}
             </div>
             {compareDiffs ? (
-              <div
-                className="max-h-64 overflow-y-auto border-t px-4 py-2"
-                style={{ borderColor: "var(--border)" }}
-              >
+              <div className="max-h-64 overflow-y-auto border-t px-4 py-2">
                 <h3 className="text-sm font-semibold">{compareTitle}</h3>
                 {compareDiffs.length === 0 ? (
                   <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
@@ -2390,8 +2357,8 @@ export function DocumentEditor({ artifactId }: { artifactId: string }): JSX.Elem
                           d.kind === "added"
                             ? "rounded bg-emerald-50 px-2 py-1 dark:bg-emerald-950"
                             : d.kind === "removed"
-                              ? "rounded bg-red-50 px-2 py-1 dark:bg-red-950"
-                              : "rounded bg-amber-50 px-2 py-1 dark:bg-amber-950"
+                              ? "rounded-lg bg-error-container px-2 py-1"
+                              : "rounded-lg bg-warning-container px-2 py-1"
                         }
                       >
                         <span className="font-medium capitalize">{d.kind}</span>

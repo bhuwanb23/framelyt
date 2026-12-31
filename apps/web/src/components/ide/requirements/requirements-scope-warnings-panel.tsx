@@ -44,12 +44,12 @@ export function RequirementsScopeWarningsPanel({ projectId, refreshKey }: Props)
         </button>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
       {warnings.length === 0 && !error ? (
-        <p className="text-sm text-muted-foreground">No dependency scope conflicts.</p>
+        <p className="text-sm text-on-surface-variant">No dependency scope conflicts.</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {warnings.map((w) => (
@@ -57,8 +57,8 @@ export function RequirementsScopeWarningsPanel({ projectId, refreshKey }: Props)
               <span
                 className={`mr-1 rounded px-1.5 py-0.5 text-xs font-medium ${
                   w.severity === "ERROR"
-                    ? "bg-destructive text-destructive-foreground"
-                    : "bg-accent text-accent-foreground"
+                    ? "bg-destructive text-error-foreground"
+                    : "bg-secondary-container text-on-secondary-container"
                 }`}
               >
                 {w.severity}

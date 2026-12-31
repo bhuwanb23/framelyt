@@ -104,16 +104,14 @@ export function GenerateDocumentDialog({
         role="dialog"
         aria-modal="true"
         aria-label="Generate document with AI"
-        className="w-[36rem] max-w-[92vw] rounded border bg-[var(--background)] shadow-xl"
-        style={{ borderColor: "var(--border)" }}
+        className="w-[36rem] max-w-[92vw] rounded-xl border border-outline-variant bg-surface-container-lowest text-on-surface shadow-xl"
       >
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="text-base font-semibold">Generate document with AI</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded border px-2 py-1 text-sm"
-            style={{ borderColor: "var(--border)" }}
+            className="rounded-xl border border-outline-variant px-2 py-1 text-sm"
           >
             Close
           </button>
@@ -132,7 +130,7 @@ export function GenerateDocumentDialog({
                 onChange={(event) => setPrompt(event.target.value)}
                 rows={4}
                 placeholder="Create a complete PRD for our onboarding improvement initiative"
-                className="mt-1 w-full rounded border px-2 py-1 text-sm"
+                className="mt-1 w-full rounded-xl border border-outline-variant px-2 py-1 text-sm"
               />
               <div className="mt-3 flex gap-2">
                 <div className="flex-1">
@@ -144,7 +142,7 @@ export function GenerateDocumentDialog({
                     aria-label="Generation document type"
                     value={documentType}
                     onChange={(event) => setDocumentType(event.target.value as DocumentType)}
-                    className="w-full rounded border px-2 py-1 text-sm"
+                    className="w-full rounded-xl border border-outline-variant px-2 py-1 text-sm"
                   >
                     {documentTypeSchema.options.map((option) => (
                       <option key={option} value={option}>
@@ -162,7 +160,7 @@ export function GenerateDocumentDialog({
                     aria-label="Generation template"
                     value={templateId}
                     onChange={(event) => setTemplateId(event.target.value)}
-                    className="w-full rounded border px-2 py-1 text-sm"
+                    className="w-full rounded-xl border border-outline-variant px-2 py-1 text-sm"
                   >
                     <option value="">No template</option>
                     {templates.map((template) => (
@@ -174,7 +172,7 @@ export function GenerateDocumentDialog({
                 </div>
               </div>
               {error ? (
-                <p role="alert" className="mt-3 text-sm text-red-600">
+                <p role="alert" className="mt-3 text-sm text-error">
                   {error}
                 </p>
               ) : null}
@@ -183,7 +181,7 @@ export function GenerateDocumentDialog({
                   type="button"
                   disabled={busy || !prompt.trim()}
                   onClick={() => void generate()}
-                  className="rounded bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-40"
                 >
                   {busy ? "Generating…" : "Generate preview"}
                 </button>
@@ -199,13 +197,13 @@ export function GenerateDocumentDialog({
                 aria-label="Generated document title"
                 value={previewTitle}
                 onChange={(event) => setPreviewTitle(event.target.value)}
-                className="mt-1 w-full rounded border px-2 py-1 text-sm"
+                className="mt-1 w-full rounded-xl border border-outline-variant px-2 py-1 text-sm"
               />
 
               {preview.assumptions.length > 0 ? (
                 <div className="mt-3">
                   <p className="text-sm font-medium">Assumptions (verify before relying)</p>
-                  <ul className="mt-1 list-disc pl-5 text-sm" style={{ color: "var(--muted)" }}>
+                  <ul className="mt-1 list-disc pl-5 text-sm text-on-surface-variant">
                     {preview.assumptions.map((assumption) => (
                       <li key={assumption}>{assumption}</li>
                     ))}
@@ -216,7 +214,7 @@ export function GenerateDocumentDialog({
               {preview.references.length > 0 ? (
                 <div className="mt-3">
                   <p className="text-sm font-medium">Sources used</p>
-                  <ul className="mt-1 list-disc pl-5 text-sm" style={{ color: "var(--muted)" }}>
+                  <ul className="mt-1 list-disc pl-5 text-sm text-on-surface-variant">
                     {preview.references.map((reference) => (
                       <li key={reference.label}>{reference.label}</li>
                     ))}
@@ -224,7 +222,10 @@ export function GenerateDocumentDialog({
                 </div>
               ) : null}
 
-              <div className="mt-3 rounded border p-3" aria-label="Generation preview">
+              <div
+                className="mt-3 rounded-xl border border-outline-variant p-3"
+                aria-label="Generation preview"
+              >
                 {previewLines(preview.content).map((line, index) => (
                   <p
                     key={index}
@@ -238,7 +239,7 @@ export function GenerateDocumentDialog({
               </div>
 
               {error ? (
-                <p role="alert" className="mt-3 text-sm text-red-600">
+                <p role="alert" className="mt-3 text-sm text-error">
                   {error}
                 </p>
               ) : null}
@@ -248,7 +249,7 @@ export function GenerateDocumentDialog({
                   type="button"
                   disabled={busy}
                   onClick={() => void create()}
-                  className="rounded bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary hover:bg-primary/90 disabled:opacity-40"
                 >
                   {busy ? "Creating…" : "Create document"}
                 </button>
@@ -256,8 +257,7 @@ export function GenerateDocumentDialog({
                   type="button"
                   disabled={busy}
                   onClick={() => setPreview(null)}
-                  className="rounded border px-3 py-2 text-sm disabled:opacity-40"
-                  style={{ borderColor: "var(--border)" }}
+                  className="rounded-xl border border-outline-variant px-3 py-2 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface disabled:opacity-40"
                 >
                   Discard preview
                 </button>

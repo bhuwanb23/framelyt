@@ -18,13 +18,9 @@ export function SaveStatus({ status }: { status: SaveStatusKind }): JSX.Element 
     <span
       role="status"
       aria-label={`Save status: ${label}`}
-      className="text-xs"
-      style={{
-        color:
-          status === "conflict" || status === "error"
-            ? "var(--destructive, #dc2626)"
-            : "var(--muted)",
-      }}
+      className={`text-xs ${
+        status === "conflict" || status === "error" ? "text-error" : "text-on-surface-variant"
+      }`}
     >
       {label}
     </span>

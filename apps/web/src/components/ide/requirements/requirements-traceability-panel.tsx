@@ -92,11 +92,11 @@ export function RequirementsTraceabilityPanel({ projectId, requirement, refreshK
     <div aria-label="Traceability matrix" className="flex flex-col gap-3 border-t pt-3">
       <h3 className="text-sm font-semibold">Traceability</h3>
       {rows.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No requirements to trace yet.</p>
+        <p className="text-xs text-on-surface-variant">No requirements to trace yet.</p>
       ) : (
         <table className="w-full text-left text-xs">
           <thead>
-            <tr className="text-muted-foreground">
+            <tr className="text-on-surface-variant">
               <th className="py-1 pr-2 font-medium">Requirement</th>
               <th className="py-1 pr-2 font-medium">Evidence</th>
               <th className="py-1 pr-2 font-medium">Decisions</th>
@@ -125,30 +125,30 @@ export function RequirementsTraceabilityPanel({ projectId, requirement, refreshK
       <div aria-label="Requirement evidence" className="flex flex-col gap-2">
         <h4 className="text-xs font-semibold">Evidence for selected requirement</h4>
         {error ? (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="text-xs text-error">
             {error}
           </p>
         ) : null}
         {!requirement ? (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-on-surface-variant">
             Select a requirement to manage its evidence.
           </p>
         ) : (
           <>
             {evidence.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No evidence attached yet.</p>
+              <p className="text-xs text-on-surface-variant">No evidence attached yet.</p>
             ) : (
               <ul className="flex flex-col gap-1">
                 {evidence.map((e) => (
                   <li key={e.id} className="flex items-center gap-2 text-sm">
                     <span className="flex-1">
                       {e.sourceLocation}
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs text-on-surface-variant">
                         {" "}
                         · {e.verificationStatus}
                       </span>
                       {e.excerpt ? (
-                        <span className="block text-xs text-muted-foreground">“{e.excerpt}”</span>
+                        <span className="block text-xs text-on-surface-variant">“{e.excerpt}”</span>
                       ) : null}
                     </span>
                     <button
@@ -165,7 +165,7 @@ export function RequirementsTraceabilityPanel({ projectId, requirement, refreshK
             )}
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-muted-foreground" htmlFor="ev-location">
+                <label className="text-xs text-on-surface-variant" htmlFor="ev-location">
                   Evidence source location
                 </label>
                 <input
@@ -177,7 +177,7 @@ export function RequirementsTraceabilityPanel({ projectId, requirement, refreshK
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-muted-foreground" htmlFor="ev-excerpt">
+                <label className="text-xs text-on-surface-variant" htmlFor="ev-excerpt">
                   Evidence excerpt
                 </label>
                 <input
@@ -189,7 +189,7 @@ export function RequirementsTraceabilityPanel({ projectId, requirement, refreshK
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-xs text-muted-foreground" htmlFor="ev-verification">
+                <label className="text-xs text-on-surface-variant" htmlFor="ev-verification">
                   Evidence verification
                 </label>
                 <select

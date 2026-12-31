@@ -5,7 +5,7 @@ import type { CapacityPlanDto, RoadmapSchedule } from "@onesource/shared";
 import { calculateRoadmapSchedule, listCapacityPlans } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -58,7 +58,7 @@ export function RoadmapsSchedulingPanel({
     <section
       aria-label="Roadmap schedule"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -69,17 +69,17 @@ export function RoadmapsSchedulingPanel({
     >
       <h4 className="text-sm font-semibold">Schedule</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       {!roadmapId ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select a roadmap to calculate its schedule.
         </p>
       ) : (
         <>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Schedule start date
             <input
               aria-label="Schedule start date"
@@ -89,7 +89,7 @@ export function RoadmapsSchedulingPanel({
               onChange={(e) => setStartDate(e.target.value)}
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Hours per day
             <input
               aria-label="Hours per day"
@@ -99,7 +99,7 @@ export function RoadmapsSchedulingPanel({
               onChange={(e) => setHoursPerDay(e.target.value)}
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Holidays (comma-separated ISO dates)
             <input
               aria-label="Schedule holidays"
@@ -109,7 +109,7 @@ export function RoadmapsSchedulingPanel({
               placeholder="2026-01-01, 2026-01-02"
             />
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Capacity plan check
             <select
               aria-label="Schedule capacity plan"
@@ -169,7 +169,11 @@ export function RoadmapsSchedulingPanel({
                 ))}
               </ul>
               {result.conflicts.map((c) => (
-                <p key={`${c.itemId}-${c.kind}`} className="text-sm" style={{ color: "#dc2626" }}>
+                <p
+                  key={`${c.itemId}-${c.kind}`}
+                  className="text-sm"
+                  style={{ color: "var(--error)" }}
+                >
                   {c.message}
                 </p>
               ))}
@@ -180,7 +184,7 @@ export function RoadmapsSchedulingPanel({
               ))}
             </div>
           ) : (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No schedule calculated yet.
             </p>
           )}

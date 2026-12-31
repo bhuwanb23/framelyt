@@ -29,7 +29,7 @@ function StaticCard({
         display: "block",
         width: "100%",
         textAlign: "left",
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 6,
         padding: "6px 8px",
         background: "transparent",
@@ -38,7 +38,7 @@ function StaticCard({
       }}
     >
       <span className="text-sm font-medium">{item.title}</span>
-      <span className="text-sm" style={{ color: "var(--muted)" }}>
+      <span className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         {item.itemType} · {item.planningStatus}
         {item.priority != null ? ` · P${item.priority}` : ""}
       </span>
@@ -71,7 +71,7 @@ function StaticColumn({
         <StaticCard key={item.id} item={item} onSelectItem={onSelectItem} />
       ))}
       {items.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           No items.
         </p>
       ) : null}

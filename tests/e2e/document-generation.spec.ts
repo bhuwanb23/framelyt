@@ -36,7 +36,12 @@ test("document generation: dialog preview then create opens editable document", 
   await expect(page.getByLabel(/ide shell/i)).toBeVisible();
 
   const explorer = page.getByLabel(/project explorer/i);
-  await explorer.getByRole("button", { name: /generate with ai/i }).click();
+  // Two "Generate with AI" buttons exist (document + canvas groups);
+  // the first is the document-generation entry point.
+  await explorer
+    .getByRole("button", { name: /generate with ai/i })
+    .first()
+    .click();
 
   const dialog = page.getByRole("dialog", { name: /generate document with ai/i });
   await expect(dialog).toBeVisible({ timeout: 15_000 });

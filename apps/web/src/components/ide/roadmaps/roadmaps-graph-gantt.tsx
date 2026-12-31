@@ -34,7 +34,7 @@ export function RoadmapsGanttView({
   const dated = items.filter((i) => i.startDate && i.endDate);
   if (dated.length === 0) {
     return (
-      <p className="text-sm" style={{ color: "var(--muted)" }}>
+      <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         No items with both start and end dates yet — add dates to see bars.
       </p>
     );
@@ -65,7 +65,7 @@ export function RoadmapsGanttView({
                 position: "relative",
                 flex: 1,
                 height: 18,
-                border: "1px solid var(--border, #e4e4e7)",
+                border: "1px solid var(--outline-variant)",
                 borderRadius: 4,
               }}
             >
@@ -78,7 +78,7 @@ export function RoadmapsGanttView({
                   top: 2,
                   bottom: 2,
                   borderRadius: 3,
-                  background: "var(--accent, #2563eb)",
+                  background: "var(--primary)",
                   opacity: 0.75,
                   cursor: onReschedule ? "grab" : undefined,
                   transform:
@@ -165,7 +165,7 @@ export function RoadmapsGraphView({ items }: { items: RoadmapItemDto[] }) {
   return (
     <div>
       {items.length > nodes.length ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Showing first {nodes.length} of {items.length} items.
         </p>
       ) : null}
@@ -183,7 +183,7 @@ export function RoadmapsGraphView({ items }: { items: RoadmapItemDto[] }) {
                   y1={a.y + 12}
                   x2={b.x + 170}
                   y2={b.y + 12}
-                  stroke="var(--muted)"
+                  stroke="var(--on-surface-variant)"
                   strokeWidth={1}
                 />
               );
@@ -200,7 +200,7 @@ export function RoadmapsGraphView({ items }: { items: RoadmapItemDto[] }) {
                 height={24}
                 rx={4}
                 fill="none"
-                stroke="var(--border, #a1a1aa)"
+                stroke="var(--outline-variant)"
               />
               <text x={p.x + 6} y={p.y + 16} fontSize={11} fill="currentColor">
                 {node.title.length > 26 ? `${node.title.slice(0, 26)}…` : node.title}

@@ -10,7 +10,7 @@ import type {
 import { bulkCreateRequirements, extractPreview, generatePreview } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 
 interface Props {
   projectId: string;
@@ -160,7 +160,7 @@ export function RequirementsCapturePanel({ projectId, onCreated }: Props) {
     >
       {notice ? <p className="text-sm">{notice}</p> : null}
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -238,14 +238,14 @@ export function RequirementsCapturePanel({ projectId, onCreated }: Props) {
                 <span>
                   <strong>{c.title}</strong> · {c.reqType} · {c.origin}
                   {c.duplicateOfKey ? (
-                    <span className="ml-1 text-destructive">Duplicate of {c.duplicateOfKey}</span>
+                    <span className="ml-1 text-error">Duplicate of {c.duplicateOfKey}</span>
                   ) : null}
-                  <span className="block text-muted-foreground">{c.description}</span>
+                  <span className="block text-on-surface-variant">{c.description}</span>
                 </span>
               </label>
             ))}
             {extractResult.questions.length > 0 ? (
-              <ul className="list-disc pl-5 text-xs text-muted-foreground">
+              <ul className="list-disc pl-5 text-xs text-on-surface-variant">
                 {extractResult.questions.map((q, i) => (
                   <li key={i}>{q}</li>
                 ))}
@@ -253,7 +253,7 @@ export function RequirementsCapturePanel({ projectId, onCreated }: Props) {
             ) : null}
             <button
               type="button"
-              className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+              className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
               onClick={() => void applyExtract()}
             >
               Create selected extracted requirements
@@ -326,12 +326,12 @@ export function RequirementsCapturePanel({ projectId, onCreated }: Props) {
                   <strong>{r.title}</strong> · {r.reqType}
                   {r.priority ? ` · ${r.priority}` : ""} · {(r.acceptanceCriteria ?? []).length}{" "}
                   criteria
-                  <span className="block text-muted-foreground">{r.description}</span>
+                  <span className="block text-on-surface-variant">{r.description}</span>
                 </span>
               </label>
             ))}
             {genResult.openQuestions.length > 0 ? (
-              <ul className="list-disc pl-5 text-xs text-muted-foreground">
+              <ul className="list-disc pl-5 text-xs text-on-surface-variant">
                 {genResult.openQuestions.map((q, i) => (
                   <li key={i}>{q}</li>
                 ))}
@@ -339,7 +339,7 @@ export function RequirementsCapturePanel({ projectId, onCreated }: Props) {
             ) : null}
             <button
               type="button"
-              className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+              className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
               onClick={() => void applyGenerate()}
             >
               Create selected generated requirements

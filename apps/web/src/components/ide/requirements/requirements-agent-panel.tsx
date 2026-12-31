@@ -21,7 +21,7 @@ const DEP_TYPES = [
   "IMPLEMENTS",
 ] as const;
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 
 interface Props {
   projectId: string;
@@ -133,12 +133,12 @@ export function RequirementsAgentPanel({ projectId, siblings, onListChanged }: P
   return (
     <div aria-label="Requirement agent tools" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Agent tools</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         ASK reads only · PLAN proposes · AGENT drafts (DRAFT requirements only). Every call is
         logged.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -236,7 +236,7 @@ export function RequirementsAgentPanel({ projectId, siblings, onListChanged }: P
       ) : null}
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         disabled={busy}
         onClick={() => void run()}
       >

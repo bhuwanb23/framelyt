@@ -16,7 +16,7 @@ export function SelectionToolbar({
   onAskAi?: () => void;
 }): JSX.Element | null {
   if (!editor) return null;
-  const btn = "rounded px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800";
+  const btn = "rounded-md px-2 py-1 text-xs text-on-primary hover:bg-white/15";
   // 3.4.18: table controls appear when the cursor is inside a table
   // (even with an empty selection); formatting/Ask AI need a selection.
   const inTable = editor.isActive("table");
@@ -25,8 +25,7 @@ export function SelectionToolbar({
       editor={editor}
       options={{ placement: "top", offset: 6 }}
       shouldShow={({ editor: ed }) => ed.isActive("table") || !ed.state.selection.empty}
-      className="flex items-center gap-0.5 rounded border bg-white px-1 py-0.5 shadow dark:bg-neutral-900"
-      style={{ borderColor: "var(--border)" }}
+      className="flex items-center gap-0.5 rounded-lg bg-primary px-1 py-0.5 text-on-primary shadow-md"
     >
       <button
         type="button"

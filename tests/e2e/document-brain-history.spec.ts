@@ -132,12 +132,13 @@ test("3.4.9: link entity inserts a chip, click opens the entity, reload persists
     { timeout: 30_000 },
   );
   await page.getByRole("button", { name: /link entity/i }).click();
-  await expect(page.locator("[data-reference-chip]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-reference-chip]")).toContainText("Login via SSO");
+  const chip = page.locator(".tiptap.document-body [data-reference-chip]").first();
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  await expect(chip).toContainText("Login via SSO");
   await saved;
 
   // Clicking the chip opens the entity tab (title appears outside the chip).
-  await page.locator("[data-reference-chip]").click();
+  await chip.click();
   await expect
     .poll(() => page.getByText("Login via SSO", { exact: true }).count(), {
       timeout: 15_000,
@@ -145,8 +146,8 @@ test("3.4.9: link entity inserts a chip, click opens the entity, reload persists
     .toBeGreaterThanOrEqual(2);
 
   await openDocument(page, "Brain Doc");
-  await expect(page.locator("[data-reference-chip]")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("[data-reference-chip]")).toContainText("Login via SSO");
+  await expect(chip).toBeVisible({ timeout: 15_000 });
+  await expect(chip).toContainText("Login via SSO");
 });
 
 test("3.4.10: insert citation from knowledge search, evidence sidebar shows supported, reload persists", async ({

@@ -9,8 +9,8 @@ import type {
 import { createHandoffDocument, exportRequirements, listBaselines } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
-const btnCls = "rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground";
+const labelCls = "text-xs text-on-surface-variant";
+const btnCls = "rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary";
 
 const KINDS: Array<{ kind: HandoffKind; label: string }> = [
   { kind: "REQUIREMENTS_SPECIFICATION", label: "Requirements specification" },
@@ -104,12 +104,12 @@ export function RequirementsExportPanel({ projectId, refreshKey }: Props) {
   return (
     <div aria-label="Requirements export" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Export &amp; handoff</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         Deterministic exports with stable REQ keys, versions, dependencies, and evidence. A baseline
         scope freezes the approved snapshot; handoff documents land in Document Studio.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -167,7 +167,7 @@ export function RequirementsExportPanel({ projectId, refreshKey }: Props) {
         ))}
       </select>
       {needsBaseline && !baselineId ? (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-on-surface-variant">
           This handoff kind needs a baseline — pick one above.
         </p>
       ) : null}

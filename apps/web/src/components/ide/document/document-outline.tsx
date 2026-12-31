@@ -47,21 +47,20 @@ export function DocumentOutline({
   entries: OutlineEntry[];
 }): JSX.Element {
   return (
-    <nav aria-label="Document outline" className="w-52 shrink-0 overflow-y-auto p-3">
-      <p className="text-xs font-semibold tracking-wide" style={{ color: "var(--muted)" }}>
-        OUTLINE
-      </p>
+    <nav
+      aria-label="Document outline"
+      className="m-3 w-52 shrink-0 self-start overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-3"
+    >
+      <p className="text-xs font-semibold tracking-wide text-on-surface-variant">OUTLINE</p>
       {entries.length === 0 ? (
-        <p className="mt-2 text-xs" style={{ color: "var(--muted)" }}>
-          Headings you add will appear here.
-        </p>
+        <p className="mt-2 text-xs text-on-surface-variant">Headings you add will appear here.</p>
       ) : (
         <ul className="mt-2 space-y-0.5">
           {entries.map((entry) => (
             <li key={entry.id}>
               <button
                 type="button"
-                className="block w-full truncate rounded px-1.5 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="block w-full truncate rounded-lg px-1.5 py-1 text-left text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
                 style={{ paddingLeft: `${6 + (entry.level - 1) * 12}px` }}
                 aria-label={`Go to heading ${entry.text}`}
                 onClick={() => {

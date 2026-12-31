@@ -60,6 +60,7 @@ export function RequirementsWorkspace() {
   const [search, setSearch] = useState("");
   const [lifecycleFilter, setLifecycleFilter] = useState<string>("");
   const [scopeFilter, setScopeFilter] = useState<string>("");
+  const [density, setDensity] = useState<"comfortable" | "compact">("comfortable");
 
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -142,47 +143,47 @@ export function RequirementsWorkspace() {
 
   if (!projectId) {
     return (
-      <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
+      <div className="flex h-full items-center justify-center p-6 text-sm text-on-surface-variant">
         Open a project to use the Requirements Studio.
       </div>
     );
   }
 
   return (
-    <div aria-label="Requirements workspace" className="flex h-full">
+    <div aria-label="Requirements workspace" className="flex h-full gap-4 p-4">
       <nav
         aria-label="Requirements navigator"
-        className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-r p-4"
+        className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
       >
         <div className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold">New requirement</h2>
-          <label className="text-xs text-muted-foreground" htmlFor="req-new-title">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-new-title">
             Requirement title
           </label>
           <input
             id="req-new-title"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             placeholder="Patient can book appointments"
           />
-          <label className="text-xs text-muted-foreground" htmlFor="req-new-description">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-new-description">
             Requirement description
           </label>
           <textarea
             id="req-new-description"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             rows={3}
             value={newDescription}
             onChange={(e) => setNewDescription(e.target.value)}
             placeholder="The system lets patients book an available slot and shows a confirmation."
           />
-          <label className="text-xs text-muted-foreground" htmlFor="req-new-type">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-new-type">
             Requirement type
           </label>
           <select
             id="req-new-type"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             value={newType}
             onChange={(e) => setNewType(e.target.value as RequirementType)}
           >
@@ -192,12 +193,12 @@ export function RequirementsWorkspace() {
               </option>
             ))}
           </select>
-          <label className="text-xs text-muted-foreground" htmlFor="req-new-priority">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-new-priority">
             Requirement priority
           </label>
           <select
             id="req-new-priority"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             value={newPriority}
             onChange={(e) => setNewPriority(e.target.value)}
           >
@@ -209,7 +210,7 @@ export function RequirementsWorkspace() {
           </select>
           <button
             type="button"
-            className="rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+            className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
             onClick={() => void handleCreate()}
           >
             Create requirement
@@ -217,22 +218,22 @@ export function RequirementsWorkspace() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <label className="text-xs text-muted-foreground" htmlFor="req-search">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-search">
             Search requirements
           </label>
           <input
             id="req-search"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search title, description, REQ key…"
           />
-          <label className="text-xs text-muted-foreground" htmlFor="req-lifecycle-filter">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-lifecycle-filter">
             Lifecycle filter
           </label>
           <select
             id="req-lifecycle-filter"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             value={lifecycleFilter}
             onChange={(e) => setLifecycleFilter(e.target.value)}
           >
@@ -243,12 +244,12 @@ export function RequirementsWorkspace() {
               </option>
             ))}
           </select>
-          <label className="text-xs text-muted-foreground" htmlFor="req-scope-filter">
+          <label className="text-xs text-on-surface-variant" htmlFor="req-scope-filter">
             Scope filter
           </label>
           <select
             id="req-scope-filter"
-            className="rounded border px-2 py-1 text-sm"
+            className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-2 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary/40"
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value)}
           >
@@ -261,16 +262,29 @@ export function RequirementsWorkspace() {
           </select>
         </div>
 
-        {loading ? <p className="text-sm text-muted-foreground">Loading requirements…</p> : null}
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-on-surface-variant">List density</span>
+          <button
+            type="button"
+            aria-label="Toggle list density"
+            aria-pressed={density === "compact"}
+            onClick={() => setDensity((d) => (d === "compact" ? "comfortable" : "compact"))}
+            className="rounded-lg border border-outline-variant px-2.5 py-1 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+          >
+            {density === "compact" ? "Compact" : "Comfortable"}
+          </button>
+        </div>
+
+        {loading ? <p className="text-sm text-on-surface-variant">Loading requirements…</p> : null}
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-error">
             {error}
           </p>
         ) : null}
 
         <div aria-label="Requirement list" className="flex flex-col gap-1">
           {requirements.length === 0 && !loading ? (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-on-surface-variant">
               No requirements yet. Capture the first one above.
             </p>
           ) : null}
@@ -279,12 +293,16 @@ export function RequirementsWorkspace() {
               key={r.id}
               type="button"
               onClick={() => setSelectedId(r.id)}
-              className={`rounded border px-2 py-1.5 text-left text-sm ${
-                r.id === selectedId ? "border-primary bg-accent" : ""
+              className={`rounded-lg border border-outline-variant text-left text-on-surface hover:bg-surface-container ${
+                density === "compact" ? "px-2 py-1 text-xs" : "px-2 py-1.5 text-sm"
+              } ${
+                r.id === selectedId
+                  ? "border-primary bg-secondary-container text-on-secondary-container"
+                  : ""
               }`}
             >
               <span className="font-medium">{r.key || "REQ-?"}</span> {r.title}
-              <span className="block text-xs text-muted-foreground">
+              <span className="block text-xs text-on-surface-variant">
                 {r.lifecycle} · {r.reqType}
                 {r.priority ? ` · ${r.priority}` : ""}
               </span>
@@ -293,7 +311,10 @@ export function RequirementsWorkspace() {
         </div>
       </nav>
 
-      <section aria-label="Requirements workbench" className="flex-1 overflow-y-auto p-4">
+      <section
+        aria-label="Requirements workbench"
+        className="min-w-0 flex-1 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm"
+      >
         <div className="flex flex-col gap-4">
           <RequirementsSavedFiltersPanel
             projectId={projectId}

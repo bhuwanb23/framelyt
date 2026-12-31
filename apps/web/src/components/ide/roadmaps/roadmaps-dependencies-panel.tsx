@@ -15,7 +15,7 @@ import {
 } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -83,7 +83,7 @@ export function RoadmapsDependenciesPanel({
     <section
       aria-label="Roadmap dependencies"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -94,12 +94,12 @@ export function RoadmapsDependenciesPanel({
     >
       <h4 className="text-sm font-semibold">Dependencies</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       {!item ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select an item to manage its dependencies.
         </p>
       ) : (
@@ -131,11 +131,11 @@ export function RoadmapsDependenciesPanel({
             })}
           </ul>
           {edges.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
               No dependencies yet.
             </p>
           ) : null}
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Dependency direction
             <select
               aria-label="Dependency direction"
@@ -147,7 +147,7 @@ export function RoadmapsDependenciesPanel({
               <option value="BLOCKS">This item blocks target</option>
             </select>
           </label>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
             Dependency target
             <select
               aria-label="Dependency target"
@@ -179,7 +179,7 @@ export function RoadmapsDependenciesPanel({
           {analysis ? (
             <div className="flex flex-col gap-1">
               {analysis.hasCycle ? (
-                <p className="text-sm" style={{ color: "#dc2626" }}>
+                <p className="text-sm" style={{ color: "var(--error)" }}>
                   Cycle detected in dependencies.
                 </p>
               ) : null}

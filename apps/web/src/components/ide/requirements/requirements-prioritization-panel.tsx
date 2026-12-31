@@ -6,7 +6,7 @@ import { updateRequirement } from "@/lib/api/requirements";
 
 const METHODS = ["", "RICE", "ICE", "IMPACT_EFFORT", "CUSTOM"] as const;
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 
 interface Props {
   requirement: RequirementDto | null;
@@ -58,7 +58,9 @@ export function RequirementsPrioritizationPanel({ requirement, onChanged }: Prop
   }, [reqId, version]);
 
   if (!requirement) {
-    return <p className="text-sm text-muted-foreground">Select a requirement to prioritize it.</p>;
+    return (
+      <p className="text-sm text-on-surface-variant">Select a requirement to prioritize it.</p>
+    );
   }
   const req = requirement;
   const score = req.prioritization?.score;
@@ -118,13 +120,13 @@ export function RequirementsPrioritizationPanel({ requirement, onChanged }: Prop
   return (
     <div aria-label="Prioritization" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Prioritization</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         {score !== undefined
           ? `Score: ${score} (${req.prioritization?.method ?? ""})`
           : "No score computed yet — set a method, fill its inputs, and save."}
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -162,7 +164,7 @@ export function RequirementsPrioritizationPanel({ requirement, onChanged }: Prop
       />
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         disabled={busy}
         onClick={() => void save()}
       >

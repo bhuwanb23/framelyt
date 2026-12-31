@@ -28,8 +28,7 @@ export function ConvertToDiagramButton({
         type="button"
         aria-label="Convert to diagram"
         onClick={() => setOpen(true)}
-        className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
-        style={{ borderColor: "var(--border)" }}
+        className="mt-2 rounded-lg border border-outline-variant px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
       >
         Convert to diagram
       </button>

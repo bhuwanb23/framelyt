@@ -16,7 +16,7 @@ import {
 } from "@/lib/api/roadmaps";
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -102,7 +102,7 @@ export function RoadmapsCapacityPanel({
     <section
       aria-label="Capacity planning"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 8,
         padding: 12,
         display: "flex",
@@ -113,13 +113,13 @@ export function RoadmapsCapacityPanel({
     >
       <h4 className="text-sm font-semibold">Capacity planning</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       {message ? <p className="text-sm">{message}</p> : null}
 
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Capacity plan name
         <input
           aria-label="Capacity plan name"
@@ -128,7 +128,7 @@ export function RoadmapsCapacityPanel({
           onChange={(e) => setPlanName(e.target.value)}
         />
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Capacity unit
         <select
           aria-label="Capacity unit"
@@ -161,7 +161,7 @@ export function RoadmapsCapacityPanel({
         Create capacity plan
       </button>
 
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Capacity plan
         <select
           aria-label="Capacity plan"
@@ -178,7 +178,7 @@ export function RoadmapsCapacityPanel({
         </select>
       </label>
 
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Entry user
         <input
           aria-label="Entry user"
@@ -188,7 +188,7 @@ export function RoadmapsCapacityPanel({
           placeholder="user id"
         />
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Entry role
         <input
           aria-label="Entry role"
@@ -198,7 +198,7 @@ export function RoadmapsCapacityPanel({
           placeholder="optional role"
         />
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Entry period
         <input
           aria-label="Entry period"
@@ -208,7 +208,7 @@ export function RoadmapsCapacityPanel({
           onChange={(e) => setEntryPeriod(e.target.value)}
         />
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Entry kind
         <select
           aria-label="Entry kind"
@@ -222,7 +222,7 @@ export function RoadmapsCapacityPanel({
           <option value="COMMITMENT">COMMITMENT</option>
         </select>
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Entry value
         <input
           aria-label="Entry value"
@@ -232,7 +232,7 @@ export function RoadmapsCapacityPanel({
           onChange={(e) => setEntryValue(e.target.value)}
         />
       </label>
-      <label className="text-sm" style={{ color: "var(--muted)" }}>
+      <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
         Entry item
         <select
           aria-label="Entry item"
@@ -290,7 +290,7 @@ export function RoadmapsCapacityPanel({
           ))}
         </ul>
       ) : (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           No workload yet.
         </p>
       )}

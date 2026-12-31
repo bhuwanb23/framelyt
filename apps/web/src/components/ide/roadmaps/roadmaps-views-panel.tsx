@@ -43,7 +43,7 @@ const STATUSES: RoadmapItemStatus[] = [
 const NNL = ["NOW", "NEXT", "LATER"] as const;
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 8px",
   fontSize: 13,
@@ -52,7 +52,7 @@ const inputStyle: React.CSSProperties = {
 };
 
 const sectionStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 8,
   padding: 12,
   display: "flex",
@@ -61,7 +61,7 @@ const sectionStyle: React.CSSProperties = {
 };
 
 const columnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 8,
   padding: 8,
   minWidth: 150,
@@ -174,7 +174,7 @@ export function RoadmapsViewsPanel({
       aria-label={`Plan item ${item.title}`}
       className="text-sm"
       style={{
-        border: "1px solid var(--border, #e4e4e7)",
+        border: "1px solid var(--outline-variant)",
         borderRadius: 6,
         padding: "6px 8px",
         cursor: "grab",
@@ -186,7 +186,7 @@ export function RoadmapsViewsPanel({
       }}
     >
       <div style={{ fontWeight: 600 }}>{item.title}</div>
-      <div style={{ color: "var(--muted)" }}>
+      <div style={{ color: "var(--on-surface-variant)" }}>
         {item.itemType} · {item.planningStatus}
         {item.priority !== null ? ` · P${item.priority}` : ""}
       </div>
@@ -210,7 +210,7 @@ export function RoadmapsViewsPanel({
       <h5 className="text-sm font-semibold">{label}</h5>
       {columnItems.map(card)}
       {columnItems.length === 0 ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Empty
         </p>
       ) : null}
@@ -303,12 +303,12 @@ export function RoadmapsViewsPanel({
     <section aria-label="Roadmap views" style={sectionStyle}>
       <h4 className="text-sm font-semibold">Roadmap views</h4>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
       <div className="flex gap-2" style={{ flexWrap: "wrap", alignItems: "end" }}>
-        <label className="text-sm" style={{ color: "var(--muted)" }}>
+        <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           View
           <select
             aria-label="Roadmap view type"
@@ -323,7 +323,7 @@ export function RoadmapsViewsPanel({
             ))}
           </select>
         </label>
-        <label className="text-sm" style={{ color: "var(--muted)" }}>
+        <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Filter search
           <input
             aria-label="View filter search"
@@ -332,7 +332,7 @@ export function RoadmapsViewsPanel({
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>
-        <label className="text-sm" style={{ color: "var(--muted)" }}>
+        <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Filter type
           <select
             aria-label="View filter type"
@@ -348,7 +348,7 @@ export function RoadmapsViewsPanel({
             <option value="DELIVERABLE">DELIVERABLE</option>
           </select>
         </label>
-        <label className="text-sm" style={{ color: "var(--muted)" }}>
+        <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Saved view
           <select
             aria-label="Saved view"
@@ -364,7 +364,7 @@ export function RoadmapsViewsPanel({
             ))}
           </select>
         </label>
-        <label className="text-sm" style={{ color: "var(--muted)" }}>
+        <label className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Save view name
           <input
             aria-label="Save view name"
@@ -421,7 +421,7 @@ export function RoadmapsViewsPanel({
       {roadmapId ? (
         renderActive()
       ) : (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
+        <p className="text-sm" style={{ color: "var(--on-surface-variant)" }}>
           Select a roadmap to see its views.
         </p>
       )}

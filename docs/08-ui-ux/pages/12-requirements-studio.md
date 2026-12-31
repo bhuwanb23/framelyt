@@ -62,3 +62,19 @@ with full traceability.
   the signature view — give it a full-bleed mode.
 - Keep landmark labels (`Requirements workspace/navigator/workbench`,
   `Requirement list`) for tests/a11y.
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Frame:** the navigator and workbench are now token cards
+  (`surface-container-lowest`, `outline-variant` borders) with padded
+  breathing room instead of the old full-height split borders.
+- **Density toggle:** the prototype's list-density control now exists —
+  Comfortable/Compact (`aria-label="Toggle list density"`,
+  `aria-pressed`) swaps row padding/type size in the Requirement list.
+- **Rows & fields:** selected rows use `secondary-container`; all
+  navigator inputs/selects/buttons use the token field/button styles.
+- **Panels:** all 19 panels had their legacy palette tokens swapped to
+  the semantic system (`text-on-surface-variant`, `text-error`,
+  `text-on-primary`, secondary-container badges/selected states). Panels
+  remain stacked in the workbench (no tab hiding) so every panel stays
+  reachable and spec-visible; behavior and landmarks are unchanged.

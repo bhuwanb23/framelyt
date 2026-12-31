@@ -23,16 +23,16 @@ import {
  */
 
 const sectionStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 8,
   padding: 12,
   display: "flex",
   flexDirection: "column",
   gap: 8,
 };
-const labelStyle: React.CSSProperties = { fontSize: 12, color: "var(--muted)" };
+const labelStyle: React.CSSProperties = { fontSize: 12, color: "var(--on-surface-variant)" };
 const btnStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
+  border: "1px solid var(--outline-variant)",
   borderRadius: 6,
   padding: "4px 10px",
   fontSize: 13,
@@ -171,7 +171,7 @@ export function RoadmapsCollaborationPanel({
       key={c.id}
       style={{
         marginLeft: indent ? 24 : 0,
-        borderLeft: indent ? "2px solid var(--border, #e4e4e7)" : undefined,
+        borderLeft: indent ? "2px solid var(--outline-variant)" : undefined,
         paddingLeft: indent ? 8 : 0,
         display: "flex",
         flexDirection: "column",
@@ -226,7 +226,7 @@ export function RoadmapsCollaborationPanel({
     <section aria-label="Roadmap collaboration" style={sectionStyle}>
       <h3 style={{ margin: 0, fontSize: 15 }}>Collaboration</h3>
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "var(--danger, #dc2626)" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}

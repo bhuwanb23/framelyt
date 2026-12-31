@@ -47,7 +47,7 @@ interface Props {
 }
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 
 /** Stage 3.8.7 structured editor + 3.8.8 criteria + AI inline actions (preview → apply). */
 export function RequirementsEditorPanel({
@@ -107,7 +107,7 @@ export function RequirementsEditorPanel({
 
   if (!requirement) {
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-on-surface-variant">
         Select a requirement to inspect it, or capture a new one.
       </p>
     );
@@ -238,7 +238,7 @@ export function RequirementsEditorPanel({
     <div aria-label="Requirement detail" className="flex max-w-2xl flex-col gap-3">
       <div className="flex items-baseline gap-2">
         <h2 className="text-base font-semibold">{req.key || "REQ-?"}</h2>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-xs text-on-surface-variant">
           {req.lifecycle} · version {req.version}
         </span>
       </div>
@@ -247,13 +247,13 @@ export function RequirementsEditorPanel({
           type="button"
           data-testid="requirement-open-in-graph"
           onClick={() => openEntityInGraph(ide, requirement.id, "Requirements")}
-          className="rounded border px-2 py-1 text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800"
+          className="rounded border px-2 py-1 text-xs hover:bg-surface-container"
         >
           Open in Impact Graph
         </button>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -443,7 +443,7 @@ export function RequirementsEditorPanel({
       </label>
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         onClick={() => void handleSave()}
       >
         Save requirement
@@ -452,12 +452,12 @@ export function RequirementsEditorPanel({
       <div aria-label="Acceptance criteria" className="flex flex-col gap-2 border-t pt-3">
         <h3 className="text-sm font-semibold">Acceptance criteria</h3>
         {req.acceptanceCriteria.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No criteria yet.</p>
+          <p className="text-sm text-on-surface-variant">No criteria yet.</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {req.acceptanceCriteria.map((c) => (
               <li key={c.id} className="flex items-center gap-2 text-sm">
-                <span className="text-xs text-muted-foreground">{c.format}</span>
+                <span className="text-xs text-on-surface-variant">{c.format}</span>
                 <span className="flex-1">{c.text}</span>
                 <button
                   type="button"
@@ -559,7 +559,7 @@ export function RequirementsEditorPanel({
               </ul>
             ) : null}
             {preview.notes.map((n, i) => (
-              <p key={i} className="text-xs text-muted-foreground">
+              <p key={i} className="text-xs text-on-surface-variant">
                 {n}
               </p>
             ))}
@@ -567,7 +567,7 @@ export function RequirementsEditorPanel({
               {preview.revisedTitle || preview.revisedDescription ? (
                 <button
                   type="button"
-                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-on-primary"
                   onClick={() => void applyText()}
                 >
                   Apply revised text
@@ -576,7 +576,7 @@ export function RequirementsEditorPanel({
               {preview.criteria?.length ? (
                 <button
                   type="button"
-                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-on-primary"
                   onClick={() => void applyCriteria()}
                 >
                   Append criteria
@@ -585,7 +585,7 @@ export function RequirementsEditorPanel({
               {preview.assumptions?.length ? (
                 <button
                   type="button"
-                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-on-primary"
                   onClick={() => void applyAssumptions()}
                 >
                   Append assumptions
@@ -594,7 +594,7 @@ export function RequirementsEditorPanel({
               {preview.splitCandidates?.length ? (
                 <button
                   type="button"
-                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+                  className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-on-primary"
                   onClick={() => void applySplit()}
                 >
                   Create split requirements

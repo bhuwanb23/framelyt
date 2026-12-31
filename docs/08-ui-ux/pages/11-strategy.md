@@ -33,3 +33,23 @@ embedded + linked goals/decisions rail), mirroring Decisions Studio
 (doc 15). Until then, the section tab should show a designed
 empty state (what Strategy will hold + links to explorer Strategy
 group and Overview Product Brain) instead of placeholder text.
+
+## As built — Strategy studio delivered (2026-12-31)
+
+The Strategy section is now a real studio built entirely on existing
+data paths (no new endpoints):
+
+- **Strategy summary:** real counts of strategy documents, linked goals,
+  and recent decisions — no invented scores.
+- **Strategy navigator:** All/Documents/Goals filter tabs, a
+  "New strategy title" + Entity type (Document/Goal) create form, and
+  the combined item list. Creating a Document makes a real
+  `PRODUCT_STRATEGY` document; creating a Goal makes a real `GOAL`
+  Product Brain entity.
+- **Strategy narrative document:** the selected strategy document opens
+  in the real `DocumentEditor` (embedded by artifactId) inside a token
+  card; selecting a goal shows its outcome text with a hint to pick a
+  document; the empty state offers a create affordance.
+- **Linked OKR goals:** live `GOAL` entities with inline create.
+- **Decision log and evidence:** the ten most recent project decisions;
+  a row click opens the Decisions section.

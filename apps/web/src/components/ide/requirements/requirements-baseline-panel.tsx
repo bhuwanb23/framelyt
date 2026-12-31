@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 
 interface Props {
   projectId: string;
@@ -94,12 +94,12 @@ export function RequirementsBaselinePanel({ projectId, refreshKey }: Props) {
   return (
     <div aria-label="Requirement baselines" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Baselines</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         Immutable snapshots of the APPROVED set. Later edits never mutate a baseline — compare shows
         the drift.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -125,7 +125,7 @@ export function RequirementsBaselinePanel({ projectId, refreshKey }: Props) {
       />
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         disabled={busy}
         onClick={() => void create()}
       >
@@ -147,7 +147,7 @@ export function RequirementsBaselinePanel({ projectId, refreshKey }: Props) {
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted-foreground">No baselines yet.</p>
+        <p className="text-xs text-on-surface-variant">No baselines yet.</p>
       )}
       {selected ? (
         <div aria-label="Baseline detail" className="flex flex-col gap-2">
@@ -158,7 +158,7 @@ export function RequirementsBaselinePanel({ projectId, refreshKey }: Props) {
             {selected.items.map((i) => (
               <li key={i.id}>
                 <span className="font-medium">{i.reqKey}</span> {i.title}{" "}
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-on-surface-variant">
                   v{i.entityVersion} · {i.lifecycle} · {i.scope}
                 </span>
               </li>

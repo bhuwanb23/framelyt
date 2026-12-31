@@ -57,3 +57,19 @@ Plus view switcher (graph / Gantt / static views) above the work area.
   milestone diamonds, dependency arrows, today-line. Explorer +
   editor become slim left/right rails that collapse in focus mode.
 - Scenario switching needs an obvious visual delta (ghost bars).
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Frame:** explorer, planning items, and item editor render as token
+  cards (`panelStyle`/`inputStyle` now use `--outline-variant` and
+  `--surface-container-lowest`); selected roadmap/item rows use
+  `secondary-container`; Create/Add/Save are primary token buttons and
+  the Presentation toggle is a token chip. All aria-labels preserved.
+- **Panels (18):** inline CSS-var styles converged on the semantic
+  tokens — `var(--border)` → `var(--outline-variant)` (38 spots),
+  `var(--muted)` → `var(--on-surface-variant)` (74), hard-coded
+  `#dc2626` → `var(--error)` (13), and the gantt's `var(--accent)`
+  fallback → `var(--primary)`.
+- **Data colors kept:** SVG fills that encode meaning (status/category
+  coding in gantt and static views) intentionally stay as-is; only
+  theme chrome colors were tokenized.

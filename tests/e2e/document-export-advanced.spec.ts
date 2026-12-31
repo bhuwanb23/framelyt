@@ -197,9 +197,11 @@ test("3.4.18: find & replace persists, focus toggle hides chrome, branch compare
   await expect(page.locator(".tiptap.document-body:visible")).toContainText("beta beta gamma");
 
   // Focus mode hides the formatting toolbar; toggling restores it.
-  await page.getByRole("button", { name: /focus mode/i }).click();
+  // Scope to the Editor region: the collab dock has its own Focus mode toggle.
+  const editorRegion = page.getByRole("region", { name: "Editor" });
+  await editorRegion.getByRole("button", { name: /focus mode/i }).click();
   await expect(page.getByRole("button", { name: /heading 1/i })).toBeHidden();
-  await page.getByRole("button", { name: /focus mode/i }).click();
+  await editorRegion.getByRole("button", { name: /focus mode/i }).click();
   await expect(page.getByRole("button", { name: /heading 1/i })).toBeVisible();
 
   // Branches: create via UI, edit the branch via API, compare read-only.

@@ -78,7 +78,7 @@ export function RoadmapsAgentPanel(props: { roadmapId: string | null }) {
     <section
       aria-label="Roadmap agent"
       style={{
-        borderTop: "1px solid var(--border)",
+        borderTop: "1px solid var(--outline-variant)",
         padding: "12px 16px",
         display: "flex",
         flexDirection: "column",
@@ -145,7 +145,7 @@ export function RoadmapsAgentPanel(props: { roadmapId: string | null }) {
             <div
               key={index}
               style={{
-                border: "1px solid var(--border)",
+                border: "1px solid var(--outline-variant)",
                 borderRadius: 6,
                 padding: "6px 10px",
                 display: "flex",
@@ -155,7 +155,7 @@ export function RoadmapsAgentPanel(props: { roadmapId: string | null }) {
               }}
             >
               <code style={{ fontSize: 12 }}>{call.tool}</code>
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>
+              <span style={{ fontSize: 12, color: "var(--on-surface-variant)" }}>
                 {JSON.stringify(call.input)}
               </span>
               {call.rationale ? <span style={{ fontSize: 12 }}>{call.rationale}</span> : null}
@@ -177,7 +177,7 @@ export function RoadmapsAgentPanel(props: { roadmapId: string | null }) {
           style={{
             margin: 0,
             fontSize: 11,
-            border: "1px solid var(--border)",
+            border: "1px solid var(--outline-variant)",
             borderRadius: 6,
             padding: 8,
             maxHeight: 320,

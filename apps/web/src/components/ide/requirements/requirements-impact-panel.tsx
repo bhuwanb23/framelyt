@@ -5,7 +5,7 @@ import type { ImpactAnalysis, RequirementDto, RequirementScope } from "@onesourc
 import { previewImpact } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 const SCOPES = ["", "IN_SCOPE", "OUT_OF_SCOPE", "CANDIDATE", "DEFERRED", "UNDER_REVIEW"] as const;
 
 interface Props {
@@ -27,7 +27,9 @@ export function RequirementsImpactPanel({ requirement }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   if (!requirement) {
-    return <p className="text-sm text-muted-foreground">Select a requirement to preview impact.</p>;
+    return (
+      <p className="text-sm text-on-surface-variant">Select a requirement to preview impact.</p>
+    );
   }
   const req = requirement;
 
@@ -55,12 +57,12 @@ export function RequirementsImpactPanel({ requirement }: Props) {
   return (
     <div aria-label="Impact analysis" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Impact analysis</h3>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-xs text-on-surface-variant">
         Describe a proposed change to {req.key} to see what it touches. Preview only — nothing is
         written.
       </p>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -100,7 +102,7 @@ export function RequirementsImpactPanel({ requirement }: Props) {
       </select>
       <button
         type="button"
-        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        className="self-start rounded bg-primary px-3 py-1.5 text-sm font-medium text-on-primary"
         disabled={busy}
         onClick={() => void run()}
       >
@@ -124,17 +126,17 @@ export function RequirementsImpactPanel({ requirement }: Props) {
             <ul className="flex flex-col gap-1">
               {result.affected.map((a, i) => (
                 <li key={`${a.entityId ?? a.title}-${i}`} className="text-sm">
-                  <span className="mr-1 rounded bg-accent px-1.5 py-0.5 text-xs font-medium text-accent-foreground">
+                  <span className="mr-1 rounded-lg bg-secondary-container px-1.5 py-0.5 text-xs font-medium text-on-secondary-container text-accent-foreground">
                     {a.category}
                   </span>
                   <span className="font-medium">{a.key ?? a.entityType}</span> {a.title}{" "}
-                  <span className="text-xs text-muted-foreground">({a.relation})</span>
+                  <span className="text-xs text-on-surface-variant">({a.relation})</span>
                   <span className="block text-xs">{a.suggestion}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">No linked artifacts found.</p>
+            <p className="text-xs text-on-surface-variant">No linked artifacts found.</p>
           )}
         </div>
       ) : null}

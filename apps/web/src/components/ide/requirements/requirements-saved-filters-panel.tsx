@@ -9,7 +9,7 @@ import type {
 import { createSavedFilter, deleteSavedFilter, listSavedFilters } from "@/lib/api/requirements";
 
 const inputCls = "rounded border px-2 py-1 text-sm";
-const labelCls = "text-xs text-muted-foreground";
+const labelCls = "text-xs text-on-surface-variant";
 const btnCls = "rounded border px-2.5 py-1 text-xs";
 
 export interface NavigatorFilters {
@@ -85,7 +85,7 @@ export function RequirementsSavedFiltersPanel({ projectId, filters, onApply, ref
     <div aria-label="Saved filters" className="flex flex-col gap-2 border-t pt-3">
       <h3 className="text-sm font-semibold">Saved filters</h3>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-error">
           {error}
         </p>
       ) : null}
@@ -105,14 +105,14 @@ export function RequirementsSavedFiltersPanel({ projectId, filters, onApply, ref
         </button>
       </div>
       {saved.length === 0 ? (
-        <p className="text-xs text-muted-foreground">No saved filters yet.</p>
+        <p className="text-xs text-on-surface-variant">No saved filters yet.</p>
       ) : (
         <ul className="flex flex-col gap-1">
           {saved.map((f) => (
             <li key={f.id} className="flex items-center gap-2 text-sm">
               <span className="flex-1">
                 <span className="font-medium">{f.name}</span>{" "}
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-on-surface-variant">
                   {[f.search, f.lifecycle, f.scope].filter(Boolean).join(" · ") || "(all)"}
                 </span>
               </span>

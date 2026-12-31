@@ -63,3 +63,21 @@ duplicate the document (no auto-merge).
   separate compare page where possible.
 - Keep `document-body` test hook, outline landmark, and per-block
   comment anchoring intact.
+
+## As built — visual replacement wave (2026-12-31)
+
+- **Toolbar card:** the formatting toolbar is now the prototype's floating
+  card (`rounded-xl border-outline-variant bg-surface-container-lowest`);
+  buttons are token chips with secondary-container active states. All
+  aria-labels and Tiptap behavior unchanged.
+- **Outline aside:** token card with level-indent preserved; the editor
+  surface itself is a `surface-container-lowest` card (the Tiptap content
+  area is untouched).
+- **Selection toolbar:** primary pill (`bg-primary text-on-primary`)
+  instead of the old neutral bubble.
+- **Token sweep:** 75 `rounded border` surfaces gained
+  `border-outline-variant`, 45 inline `borderColor: var(--border)` styles
+  were removed, error text/buttons/badges moved to `error` /
+  `warning-container` tokens, and the generate dialog + save status are
+  fully tokenized. No editor logic, extensions, or selector contracts
+  changed.

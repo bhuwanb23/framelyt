@@ -50,18 +50,19 @@ const ITEM_STATUSES: RoadmapItemStatus[] = [
 ];
 
 const inputStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #d4d4d8)",
-  borderRadius: 6,
-  padding: "4px 8px",
+  border: "1px solid var(--outline-variant)",
+  borderRadius: 8,
+  padding: "6px 8px",
   fontSize: 13,
-  background: "transparent",
+  background: "var(--surface-container-lowest)",
   color: "inherit",
 };
 
 const panelStyle: React.CSSProperties = {
-  border: "1px solid var(--border, #e4e4e7)",
-  borderRadius: 8,
-  padding: 12,
+  border: "1px solid var(--outline-variant)",
+  borderRadius: 12,
+  padding: 16,
+  background: "var(--surface-container-lowest)",
   display: "flex",
   flexDirection: "column",
   gap: 8,
@@ -205,27 +206,18 @@ export function RoadmapsWorkspace() {
       <h3 className="text-base font-semibold">Roadmap Studio</h3>
       <button
         type="button"
-        className="text-sm"
-        style={{
-          alignSelf: "flex-start",
-          border: "1px solid var(--border, #e4e4e7)",
-          borderRadius: 6,
-          padding: "4px 10px",
-          background: "transparent",
-          color: "inherit",
-          cursor: "pointer",
-        }}
+        className="self-start rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-1.5 text-sm text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
         onClick={() => setPresentation((p) => !p)}
       >
         {presentation ? "Exit presentation" : "Presentation"}
       </button>
       {message ? (
-        <p role="status" className="text-sm" style={{ color: "var(--muted)" }}>
+        <p role="status" className="text-sm text-on-surface-variant">
           {message}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="text-sm" style={{ color: "#dc2626" }}>
+        <p role="alert" className="text-sm" style={{ color: "var(--error)" }}>
           {error}
         </p>
       ) : null}
@@ -235,8 +227,8 @@ export function RoadmapsWorkspace() {
         style={{ alignItems: "flex-start", display: presentation ? "none" : undefined }}
       >
         <section aria-label="Roadmap explorer" style={{ ...panelStyle, minWidth: 240 }}>
-          <h4 className="text-sm font-semibold">Roadmaps</h4>
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <h4 className="text-sm font-semibold text-on-surface">Roadmaps</h4>
+          <label className="text-sm text-on-surface-variant">
             Search roadmaps
             <input
               ref={searchInputRef}
@@ -251,11 +243,11 @@ export function RoadmapsWorkspace() {
               <li key={r.id}>
                 <button
                   type="button"
-                  className="text-sm"
-                  style={{
-                    fontWeight: r.id === selectedRoadmapId ? 600 : 400,
-                    textAlign: "left",
-                  }}
+                  className={`w-full rounded-lg border px-2 py-1.5 text-left text-sm ${
+                    r.id === selectedRoadmapId
+                      ? "border-primary bg-secondary-container font-semibold text-on-secondary-container"
+                      : "border-outline-variant text-on-surface hover:bg-surface-container"
+                  }`}
                   onClick={() => setSelectedRoadmapId(r.id)}
                 >
                   {r.title}
@@ -264,11 +256,9 @@ export function RoadmapsWorkspace() {
             ))}
           </ul>
           {roadmaps.length === 0 ? (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
-              No roadmaps yet.
-            </p>
+            <p className="text-sm text-on-surface-variant">No roadmaps yet.</p>
           ) : null}
-          <label className="text-sm" style={{ color: "var(--muted)" }}>
+          <label className="text-sm text-on-surface-variant">
             New roadmap title
             <input
               aria-label="New roadmap title"
@@ -279,7 +269,7 @@ export function RoadmapsWorkspace() {
           </label>
           <button
             type="button"
-            className="text-sm font-semibold"
+            className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
             onClick={() => void handleCreateRoadmap()}
           >
             Create roadmap
@@ -287,7 +277,7 @@ export function RoadmapsWorkspace() {
         </section>
 
         <section aria-label="Roadmap items" style={{ ...panelStyle, flex: 1, minWidth: 280 }}>
-          <h4 className="text-sm font-semibold">Planning items</h4>
+          <h4 className="text-sm font-semibold text-on-surface">Planning items</h4>
           {selectedRoadmapId ? (
             <>
               <ul className="flex flex-col gap-1">
@@ -295,11 +285,11 @@ export function RoadmapsWorkspace() {
                   <li key={item.id}>
                     <button
                       type="button"
-                      className="text-sm"
-                      style={{
-                        textAlign: "left",
-                        fontWeight: item.id === selectedItemId ? 600 : 400,
-                      }}
+                      className={`w-full rounded-lg border px-2 py-1.5 text-left text-sm ${
+                        item.id === selectedItemId
+                          ? "border-primary bg-secondary-container font-semibold text-on-secondary-container"
+                          : "border-outline-variant text-on-surface hover:bg-surface-container"
+                      }`}
                       onClick={() => chooseItem(item)}
                     >
                       {item.itemType} · {item.title} · {item.planningStatus} · v{item.version}
@@ -308,11 +298,11 @@ export function RoadmapsWorkspace() {
                 ))}
               </ul>
               {items.length === 0 ? (
-                <p className="text-sm" style={{ color: "var(--muted)" }}>
+                <p className="text-sm text-on-surface-variant">
                   No items yet. Add the first initiative or feature below.
                 </p>
               ) : null}
-              <label className="text-sm" style={{ color: "var(--muted)" }}>
+              <label className="text-sm text-on-surface-variant">
                 New item title
                 <input
                   aria-label="New item title"
@@ -321,7 +311,7 @@ export function RoadmapsWorkspace() {
                   onChange={(e) => setNewItemTitle(e.target.value)}
                 />
               </label>
-              <label className="text-sm" style={{ color: "var(--muted)" }}>
+              <label className="text-sm text-on-surface-variant">
                 New item type
                 <select
                   aria-label="New item type"
@@ -336,7 +326,7 @@ export function RoadmapsWorkspace() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm" style={{ color: "var(--muted)" }}>
+              <label className="text-sm text-on-surface-variant">
                 Parent item
                 <select
                   aria-label="New item parent"
@@ -354,24 +344,24 @@ export function RoadmapsWorkspace() {
               </label>
               <button
                 type="button"
-                className="text-sm font-semibold"
+                className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
                 onClick={() => void handleAddItem()}
               >
                 Add item
               </button>
             </>
           ) : (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
+            <p className="text-sm text-on-surface-variant">
               Select or create a roadmap to plan its items.
             </p>
           )}
         </section>
 
         <section aria-label="Roadmap item editor" style={{ ...panelStyle, minWidth: 240 }}>
-          <h4 className="text-sm font-semibold">Item editor</h4>
+          <h4 className="text-sm font-semibold text-on-surface">Item editor</h4>
           {selectedItem ? (
             <>
-              <label className="text-sm" style={{ color: "var(--muted)" }}>
+              <label className="text-sm text-on-surface-variant">
                 Item title
                 <input
                   aria-label="Item title"
@@ -380,7 +370,7 @@ export function RoadmapsWorkspace() {
                   onChange={(e) => setEditTitle(e.target.value)}
                 />
               </label>
-              <label className="text-sm" style={{ color: "var(--muted)" }}>
+              <label className="text-sm text-on-surface-variant">
                 Item status
                 <select
                   aria-label="Item status"
@@ -395,7 +385,7 @@ export function RoadmapsWorkspace() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm" style={{ color: "var(--muted)" }}>
+              <label className="text-sm text-on-surface-variant">
                 Item priority
                 <input
                   aria-label="Item priority"
@@ -404,21 +394,19 @@ export function RoadmapsWorkspace() {
                   onChange={(e) => setEditPriority(e.target.value)}
                 />
               </label>
-              <p className="text-sm" style={{ color: "var(--muted)" }}>
+              <p className="text-sm text-on-surface-variant">
                 {selectedItem.itemType} · version {selectedItem.version}
               </p>
               <button
                 type="button"
-                className="text-sm font-semibold"
+                className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary/90"
                 onClick={() => void handleSaveItem()}
               >
                 Save item
               </button>
             </>
           ) : (
-            <p className="text-sm" style={{ color: "var(--muted)" }}>
-              Select an item to edit it.
-            </p>
+            <p className="text-sm text-on-surface-variant">Select an item to edit it.</p>
           )}
         </section>
 

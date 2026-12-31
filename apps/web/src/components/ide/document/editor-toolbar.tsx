@@ -13,8 +13,9 @@ export function EditorToolbar({ editor }: { editor: Editor | null }): JSX.Elemen
   if (!editor) return null;
 
   const btn =
-    "rounded border px-2 py-1 text-xs hover:bg-neutral-100 disabled:opacity-40 dark:hover:bg-neutral-800";
-  const active = "bg-neutral-200 font-semibold dark:bg-neutral-700";
+    "rounded-lg border border-outline-variant px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container hover:text-on-surface disabled:opacity-40";
+  const active =
+    "border-transparent bg-secondary-container font-semibold text-on-secondary-container";
 
   const setLink = (): void => {
     const previous = editor.getAttributes("link").href as string | undefined;
@@ -33,7 +34,10 @@ export function EditorToolbar({ editor }: { editor: Editor | null }): JSX.Elemen
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1" aria-label="Document formatting">
+    <div
+      className="flex flex-wrap items-center gap-1 rounded-xl border border-outline-variant bg-surface-container-lowest p-2 shadow-sm"
+      aria-label="Document formatting"
+    >
       <button
         type="button"
         className={`${btn} ${editor.isActive("heading", { level: 1 }) ? active : ""}`}
@@ -146,7 +150,7 @@ export function EditorToolbar({ editor }: { editor: Editor | null }): JSX.Elemen
       <button type="button" className={btn} aria-label="Insert image" onClick={insertImage}>
         Image
       </button>
-      <span className="mx-1 h-4 w-px" style={{ background: "var(--border)" }} aria-hidden />
+      <span className="mx-1 h-4 w-px bg-outline-variant" aria-hidden />
       <button
         type="button"
         className={`${btn} ${editor.isActive({ textAlign: "left" }) ? active : ""}`}
