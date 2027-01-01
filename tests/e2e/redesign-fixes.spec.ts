@@ -34,13 +34,15 @@ test("signed-in visit to /login redirects to /workspace", async ({ page }) => {
   await expect(page).toHaveURL(/\/workspace/);
 });
 
-test("anonymous workspace routes show the sign-in gate", async ({ page }) => {
+test("anonymous workspace routes redirect to login with callbackUrl", async ({ page }) => {
+  // Wave 6: edge middleware redirects before the route renders
+  // (previously an in-page sign-in gate at the protected URL).
   await page.goto("/workspace/some-workspace-id");
-  await expect(page.getByRole("heading", { name: /sign in required/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^sign in$/i })).toHaveAttribute("href", "/login");
+  await expect(page).toHaveURL(/\/login\?callbackUrl=/, { timeout: 20_000 });
+  expect(page.url()).toContain("callbackUrl=%2Fworkspace%2Fsome-workspace-id");
 
   await page.goto("/workspace");
-  await expect(page.getByRole("heading", { name: /sign in required/i })).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fworkspace$/, { timeout: 20_000 });
 });
 
 test("rail nav is contextual; home selection survives reload", async ({ page }) => {

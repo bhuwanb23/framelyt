@@ -492,8 +492,12 @@ test("session: tabs, panels, explorer restore after reload", async ({ page }) =>
   await expect(page.getByRole("region", { name: /bottom panel/i })).toHaveCount(0);
 });
 
-// 3.1.1: anonymous visit to a project IDE route shows the sign-in block.
+// 3.1.1 + Wave 6: anonymous visit to a project IDE route redirects to
+// /login (edge middleware) with the attempted path as callbackUrl.
 test("project IDE route blocks anonymous users", async ({ page }) => {
   await page.goto("/workspace/some-workspace/projects/some-project");
-  await expect(page.getByRole("heading", { name: /sign in required/i })).toBeVisible();
+  await expect(page).toHaveURL(/\/login\?callbackUrl=/, { timeout: 20_000 });
+  expect(page.url()).toContain(
+    "callbackUrl=%2Fworkspace%2Fsome-workspace%2Fprojects%2Fsome-project",
+  );
 });

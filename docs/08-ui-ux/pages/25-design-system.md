@@ -210,3 +210,15 @@ bg-surface-container-lowest p-4 shadow-sm` with headline headings —
   repro + collab-doc/canvas pass, sync code untouched this wave),
   smoke/ide-shell/document-workspace + presentation-mode/security +
   workspace spots green.
+- Auth route gating (2027-01-01): route protection moved to the edge —
+  `apps/web/src/middleware.ts` (matcher `/workspace`, `/workspace/:path*`,
+  `/settings`) redirects cookie-less requests to
+  `/login?callbackUrl=<attempted path>` before render; login validates
+  and honors the callback (fallback `/workspace`); the three in-page
+  sign-in gates became `SignInRedirect` backstops (workspace list/home,
+  IDE project route, Settings profile). Public/protected table:
+  public `/`, `/login`, `/share/[token]`, `/shared/presentations/[token]`;
+  protected `/workspace*`, `/settings`. Verified: typecheck 21/21,
+  build (edge bundle), ESLint clean, new `auth-gating` 3/3 + updated
+  anonymous specs in smoke/ide-shell-redesign/redesign-fixes +
+  logged-in spots (wave5-surfaces, workspace-redesign) green.

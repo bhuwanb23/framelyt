@@ -98,3 +98,8 @@ unchanged; every aria-label/text contract preserved:
   "Project not found"/"Back to workspace").
 - Verified by `tests/e2e/ide-shell-redesign.spec.ts` + regressions;
   screenshots `brag-output/work/ide-*.png`.
+
+## As built — route gating (2027-01-01)
+
+- The IDE project route (and every protected route) is now gated at the edge: `apps/web/src/middleware.ts` redirects anonymous requests on `/workspace*` and `/settings` to `/login?callbackUrl=<attempted path>` before any page renders (Better Auth `getSessionCookie`, prefix `framelyt`). The in-page sign-in blocks became redirect backstops (`SignInRedirect` in `workspace-gate.tsx`, reused by the IDE route and Settings) for expired/forged cookies whose API calls 401; loading/not-found/error gates are unchanged.
+- Public routes remain `/`, `/login`, `/share/[token]`, `/shared/presentations/[token]`. Verified by `tests/e2e/auth-gating.spec.ts` + updated anonymous assertions in `smoke`/`ide-shell-redesign`/`redesign-fixes`.

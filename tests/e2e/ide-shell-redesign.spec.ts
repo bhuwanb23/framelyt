@@ -96,11 +96,13 @@ test("IDE chrome: breadcrumb, actions, sidebar, status bar, palette, bottom pane
   await expect(page.getByRole("link", { name: /back to workspace/i })).toBeVisible();
 });
 
-test("anonymous IDE route shows the sign-in gate card", async ({ page }) => {
+test("anonymous IDE route redirects to login with callbackUrl", async ({ page }) => {
+  // Wave 6: edge middleware bounces anonymous users to /login before the
+  // IDE route renders (previously an in-page sign-in gate card).
   await page.goto("/workspace/some-workspace/projects/some-project");
-  await expect(page.getByRole("heading", { name: /sign in required/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /go to sign in/i })).toHaveAttribute(
-    "href",
-    "/login",
+  await expect(page).toHaveURL(/\/login\?callbackUrl=/, { timeout: 20_000 });
+  expect(page.url()).toContain(
+    "callbackUrl=%2Fworkspace%2Fsome-workspace%2Fprojects%2Fsome-project",
   );
+  await expect(page.getByRole("heading", { name: /^login$/i })).toBeVisible();
 });

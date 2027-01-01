@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type JSX } from "react";
 import { useParams } from "next/navigation";
-import { Lock, SearchX } from "lucide-react";
+import { SearchX } from "lucide-react";
+import { SignInRedirect } from "@/components/workspace/workspace-gate";
 import type { ProjectDto, WorkspaceDto } from "@onesource/shared";
 import { buttonClassName } from "@/components/ui/button";
 import { WorkspaceShell } from "@/components/ide/workspace-shell";
@@ -12,7 +13,8 @@ import { ApiError, apiFetch } from "@/lib/api-client";
 
 /**
  * 3.1.1 + 3.1.2: IDE route. Access is proven by the backend before content shows.
- * 401 -> sign-in block. 404 -> not-found block. Valid -> full application shell.
+ * 401 -> sign-in redirect (Wave 6 backstop; middleware gates first).
+ * 404 -> not-found block. Valid -> full application shell.
  */
 type Gate =
   | { kind: "loading" }
@@ -90,24 +92,9 @@ export default function ProjectIdePage(): JSX.Element {
     return <GateSkeleton />;
   }
   if (gate.kind === "signin") {
-    return (
-      <div className="flex min-h-dvh items-center justify-center p-6">
-        <section className="flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest p-8 text-center shadow-sm">
-          <span className="flex h-12 w-12 items-center justify-center rounded-lg bg-secondary-container text-on-secondary-container">
-            <Lock size={22} aria-hidden="true" />
-          </span>
-          <div className="flex flex-col gap-1.5">
-            <h1 className="font-headline text-headline-md text-on-surface">Sign in required</h1>
-            <p className="font-body text-body-md text-on-surface-variant">
-              Please sign in to open this project.
-            </p>
-          </div>
-          <a href="/login" className={buttonClassName("primary", "default")}>
-            Go to sign in
-          </a>
-        </section>
-      </div>
-    );
+    // Wave 6: redirect backstop (edge middleware normally bounces
+    // anonymous users to /login before this page renders).
+    return <SignInRedirect />;
   }
   if (gate.kind === "notfound") {
     return (

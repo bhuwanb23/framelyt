@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type JSX } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState, type FormEvent, type JSX } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { signIn, signUp, useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
@@ -9,14 +9,32 @@ import { Input } from "@/components/ui/input";
 
 // Phase 1.7 auth logic (unchanged); Wave 1 redesign restyles to the
 // prototype floating auth card (prototype_ui/html/login.html).
-export default function LoginPage(): JSX.Element {
+// Wave 6: post-auth destination honors a validated ?callbackUrl=
+// (set by the edge middleware gate) and falls back to /workspace.
+function resolveCallbackUrl(raw: string | null): string {
+  if (!raw) return "/workspace";
+  if (
+    !raw.startsWith("/") ||
+    raw.startsWith("//") ||
+    raw === "/login" ||
+    raw.startsWith("/login?") ||
+    raw.startsWith("/login#")
+  ) {
+    return "/workspace";
+  }
+  return raw;
+}
+
+function LoginInner(): JSX.Element {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const callbackUrl = resolveCallbackUrl(searchParams.get("callbackUrl"));
   const { data: session } = useSession();
 
-  // Fix pass: already-signed-in visitors bounce straight to /workspace.
+  // Already-signed-in visitors bounce to the callback target (or /workspace).
   useEffect(() => {
-    if (session?.user) router.replace("/workspace");
-  }, [session, router]);
+    if (session?.user) router.replace(callbackUrl);
+  }, [session, router, callbackUrl]);
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -38,7 +56,7 @@ export default function LoginPage(): JSX.Element {
         setError(result.error.message ?? "Authentication failed");
         return;
       }
-      router.push("/workspace");
+      router.push(callbackUrl);
       router.refresh();
     } catch {
       setError("Can't reach Framelyt right now. Check your connection and try again.");
@@ -50,7 +68,7 @@ export default function LoginPage(): JSX.Element {
   if (session?.user) {
     return (
       <p role="status" className="py-16 text-center font-body text-body-md text-on-surface-variant">
-        Redirecting to your workspaces…
+        Redirecting…
       </p>
     );
   }
@@ -197,5 +215,22 @@ export default function LoginPage(): JSX.Element {
         </section>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage(): JSX.Element {
+  return (
+    <Suspense
+      fallback={
+        <p
+          role="status"
+          className="py-16 text-center font-body text-body-md text-on-surface-variant"
+        >
+          Loading…
+        </p>
+      }
+    >
+      <LoginInner />
+    </Suspense>
   );
 }

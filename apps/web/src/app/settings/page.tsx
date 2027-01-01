@@ -12,6 +12,7 @@ import {
   useSession,
 } from "@/lib/auth-client";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { SignInRedirect } from "@/components/workspace/workspace-gate";
 import {
   DefaultDueDaysField,
   MutedKindsFields,
@@ -58,7 +59,7 @@ function SectionHeading({ title, children }: { title: string; children: string }
 }
 
 function ProfileSection(): JSX.Element {
-  const { data, refetch } = useSession();
+  const { data, isPending, refetch } = useSession();
   const user = data?.user ?? null;
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
@@ -99,17 +100,12 @@ function ProfileSection(): JSX.Element {
   }, [user?.id]);
 
   if (!user) {
-    return (
-      <div>
-        <SectionHeading title="Profile">Your name, password, and active sessions.</SectionHeading>
-        <p className="mt-4 text-sm text-on-surface-variant">
-          Sign in to manage your profile.{" "}
-          <Link href="/login" className="font-medium text-primary underline">
-            Go to sign-in
-          </Link>
-        </p>
-      </div>
-    );
+    // Wave 6: middleware normally redirects anonymous users before this
+    // page renders; this backstop (expired/forged cookie) redirects too.
+    if (isPending) {
+      return <p className="text-sm text-on-surface-variant">Loading profile…</p>;
+    }
+    return <SignInRedirect />;
   }
 
   return (
