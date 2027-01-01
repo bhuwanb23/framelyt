@@ -167,7 +167,7 @@ pnpm test:e2e       # browser end-to-end tests
 pnpm security:check # secret scan
 ```
 
-Set your keys in `.env` using `.env.example` as the guide. Leave the AI provider keys empty to run with the built-in test provider. That provider is deterministic and is for development only.
+`pnpm dev` is the one-command bootstrap: it creates `.env` from `.env.example` on first run (with a generated `BETTER_AUTH_SECRET`), generates the Prisma client, applies migrations to the local SQLite database, and seeds the demo workspace — then starts web and API together. Edit `.env` afterwards to set real keys. Leave the AI provider keys empty to run with the built-in test provider. That provider is deterministic and is for development only.
 
 Docker is available for the local stack:
 
