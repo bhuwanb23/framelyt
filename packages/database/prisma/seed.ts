@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "better-auth/crypto";
 
 // Repeatable seed (1.5.5, set extended in 3.1.12): upsert by stable keys,
 // so re-runs create no duplicates. StudyLoop set is for a local manual
-// demo. The demo user has no password row, so you cannot sign in as it.
-// The E2E integration test builds its own StudyLoop copy with a fresh
-// account and the same names and shape.
+// demo. The demo user also gets a static LOCAL-DEV-ONLY login (below) so
+// `pnpm dev` always has a ready account; never reuse it outside local dev.
+// Override with SEED_DEMO_PASSWORD. The E2E integration test builds its
+// own StudyLoop copy with a fresh account and the same names and shape.
 const prisma = new PrismaClient();
+
+const DEMO_EMAIL = "demo@framelyt.local";
+const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD ?? "DemoPass123!";
 
 const RESEARCH_TEXT =
   "Interview with students at Northgate College. Students said they forget assignment deadlines. " +
@@ -19,14 +24,38 @@ function chunkId(projectId: string, index: number, text: string): string {
 
 async function main(): Promise<void> {
   const demoUser = await prisma.user.upsert({
-    where: { email: "demo@framelyt.local" },
+    where: { email: DEMO_EMAIL },
     update: {},
     create: {
       name: "Demo User",
-      email: "demo@framelyt.local",
+      email: DEMO_EMAIL,
       emailVerified: true,
     },
   });
+
+  // Static local-dev credential for the demo user (Better Auth credential
+  // account shape: providerId "credential", accountId = userId). Reset on
+  // every seed run so the known local password always works after `pnpm dev`.
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const existingAccount = await prisma.account.findFirst({
+    where: { userId: demoUser.id, providerId: "credential" },
+    select: { id: true },
+  });
+  if (existingAccount) {
+    await prisma.account.update({
+      where: { id: existingAccount.id },
+      data: { password: passwordHash },
+    });
+  } else {
+    await prisma.account.create({
+      data: {
+        userId: demoUser.id,
+        providerId: "credential",
+        accountId: demoUser.id,
+        password: passwordHash,
+      },
+    });
+  }
 
   const demoWorkspace = await prisma.workspace.upsert({
     where: { id: "demo-workspace" },
@@ -149,6 +178,7 @@ async function main(): Promise<void> {
   console.log(
     `Seed done. User ${demoUser.id}, workspace ${demoWorkspace.id}, project ${demoProject.id}, StudyLoop ${project.id}`,
   );
+  console.log(`Demo login (local dev only): ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
 }
 
 main()

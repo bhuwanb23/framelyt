@@ -155,6 +155,7 @@ pnpm dev
 - Web: http://localhost:3000
 - API: http://localhost:4000/api/v1/health/live
 - API docs (OpenAPI UI): http://localhost:4000/api/docs
+- Static local-dev login (seeded by `pnpm dev`): `demo@framelyt.local` / `DemoPass123!` — local development only; override with the `SEED_DEMO_PASSWORD` env var. Or create your own account at http://localhost:3000/login.
 
 Other useful commands:
 
