@@ -41,3 +41,7 @@ management in TeamPanel.
 ## As built — inside the global AppFrame shell (2027-01, shell unification)
 
 - `/settings` now renders inside `AppFrame` like every other app page (flush rail with Settings active + shared topbar; AppFrame's content gets a padded scroll region, so the page's own `p-6` was dropped — readable `max-w-6xl` measure kept). Previously it sat standalone under the marketing site header with no app sidebar. Sections, `?section=` deep links, testids, and the anonymous `SignInRedirect` backstop unchanged; `wave5-surfaces` settings test gains an `expect.poll` on the profile-name prefill (effect flush vs visibility race exposed by the faster shell).
+
+## As built — shell-mounted, section param stays live (2027-01, broken-flow fix)
+
+- AppFrame is no longer mounted by this page: `RouteShell` owns the one persistent instance for all app routes (no sidebar remount when navigating here). The page also now syncs its active section when `?section=` changes without a remount (effect on `paramSection`) — same-page deep links from the new app palette switch sections correctly; previously the param was read only on mount.

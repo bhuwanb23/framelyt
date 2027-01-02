@@ -107,3 +107,8 @@ unchanged; every aria-label/text contract preserved:
 ## As built — global shell map (2027-01, shell unification)
 
 - `IdeChrome` (CSS-hide header/footer on the IDE route) is deleted. The root layout now renders `RouteShell`, which assigns chrome structurally by pathname: site header/footer only on `/`; `AppFrame` full-viewport on `/workspace`, `/workspace/:id`, `/settings`; bare on `/login` + share pages; the IDE project route keeps its immersive own chrome (unchanged). AppFrame itself went flush (h-dvh, edge-to-edge rail + topbar strip + padded scroll region) — no more app-inside-a-page-card framing anywhere.
+
+## As built — persistent shell + flow fixes (2027-01, broken-flow fix)
+
+- `RouteShell` now **owns the single AppFrame instance** for app routes (pages render content only), so the sidebar/topbar never remount between `/workspace`, home, and `/settings` — collapse state and ⌘K handling persist. `workspaceId` is derived from the pathname in the shell; the home frame publishes the fetched workspace name via `WorkspaceNameContext` (`useWorkspaceNameSetter`, cleared on unmount) for the rail label. New spec `app-shell-flow` proves collapse survives a rail navigation.
+- AppFrame gained an app-level ⌘K command palette (`app-command-palette.tsx`: nav, settings sections, live workspace switcher, create/theme/sign-out) and a create-workspace modal (`create-workspace-dialog.tsx`); the old focus-a-page-input search and list-only New Workspace focus are gone. Soft sign-out (no full reload), rail brand → `/workspace`, keyed content enter animation (`.shell-content-enter`, reduced-motion safe). IDE route untouched.

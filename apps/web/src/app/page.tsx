@@ -51,7 +51,9 @@ const FEATURES: Array<{
 /** Wave 1 redesign landing; fix pass: honest CTA hierarchy + studio grid. */
 export default function HomePage(): JSX.Element {
   return (
-    <div className="flex flex-col gap-6">
+    // id="status": target of the site header's Status link (hero carries
+    // the live API-health telemetry). Was a dead anchor until 2027-01.
+    <div id="status" className="flex scroll-mt-6 flex-col gap-6">
       <LandingHero />
 
       <section

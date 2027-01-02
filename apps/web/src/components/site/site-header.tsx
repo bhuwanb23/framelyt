@@ -2,22 +2,32 @@
 
 import Link from "next/link";
 import { buttonClassName } from "@/components/ui/button";
+import { useSession } from "@/lib/auth-client";
 import { Brand } from "./brand";
 import { StatusBadge } from "./status-badge";
-
-const NAV_LINKS: Array<{ href: string; label: string }> = [
-  { href: "/workspace", label: "Workspace" },
-  { href: "/settings", label: "Settings" },
-  { href: "/login", label: "Login" },
-  { href: "/#status", label: "Status" },
-];
 
 /**
  * Site header (prototype landing top bar card). RouteShell renders it
  * only on `/` — app pages use the global AppFrame shell and login/share
- * pages are bare (2027-01 shell unification).
+ * pages are bare (2027-01 shell unification). Session-aware (broken-flow
+ * fix): anonymous visitors get Login, signed-in users get Settings —
+ * never both, never a dead "Login" for someone already in.
  */
+const ANON_LINKS: Array<{ href: string; label: string }> = [
+  { href: "/workspace", label: "Workspace" },
+  { href: "/login", label: "Login" },
+  { href: "/#status", label: "Status" },
+];
+
+const SIGNED_LINKS: Array<{ href: string; label: string }> = [
+  { href: "/workspace", label: "Workspace" },
+  { href: "/settings", label: "Settings" },
+  { href: "/#status", label: "Status" },
+];
+
 export function SiteHeader(): React.JSX.Element {
+  const { data } = useSession();
+  const links = data?.user ? SIGNED_LINKS : ANON_LINKS;
   return (
     <header>
       <div className="mx-auto w-full max-w-[1280px] px-4 pt-4">
@@ -25,7 +35,7 @@ export function SiteHeader(): React.JSX.Element {
           <div className="flex items-center gap-8">
             <Brand />
             <nav aria-label="Primary" className="hidden items-center gap-6 md:flex">
-              {NAV_LINKS.map((link) => (
+              {links.map((link) => (
                 <Link
                   key={link.label}
                   href={link.href}

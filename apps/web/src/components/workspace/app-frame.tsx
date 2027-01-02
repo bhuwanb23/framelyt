@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronsUpDown,
   Code,
@@ -17,7 +17,9 @@ import {
 } from "lucide-react";
 import { signOut, useSession } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
-import { Button, buttonClassName } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { AppCommandPalette } from "./app-command-palette";
+import { CreateWorkspaceDialog } from "./create-workspace-dialog";
 import { StatusBadge } from "@/components/site/status-badge";
 
 /**
@@ -37,19 +39,14 @@ export function AppFrame({
   workspaceId,
   projectId,
   workspaceName,
-  onNewWorkspaceAction,
-  searchTargetId = "workspace-search-input",
 }: {
   children: ReactNode;
   workspaceId?: string;
   projectId?: string;
   workspaceName?: string;
-  /** Focuses the page's create-workspace field; defaults to linking /workspace. */
-  onNewWorkspaceAction?: () => void;
-  /** Id of the in-page search input the ⌘K/search controls focus. */
-  searchTargetId?: string;
 }): JSX.Element {
   const pathname = usePathname() ?? "";
+  const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const { data: session } = useSession();
   const user = session?.user;
@@ -60,27 +57,26 @@ export function AppFrame({
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 
-  const focusSearch = (): void => {
-    const target = document.getElementById(searchTargetId);
-    target?.scrollIntoView({ block: "center", behavior: "smooth" });
-    target?.focus({ preventScroll: true });
-  };
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
 
+  // ⌘K opens the app command palette from anywhere in the shell
+  // (2027-01: replaces focus-a-page-input, which was dead on /settings).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        focusSearch();
+        setPaletteOpen(true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchTargetId]);
+  }, []);
 
   const handleSignOut = async (): Promise<void> => {
     await signOut();
-    window.location.href = "/login";
+    router.push("/login");
+    router.refresh();
   };
 
   const navItems: Array<{
@@ -133,7 +129,7 @@ export function AppFrame({
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between px-1">
             <Link
-              href="/"
+              href="/workspace"
               aria-label="Framelyt home"
               className={cn("flex items-center gap-2", collapsed && "justify-center")}
             >
@@ -159,7 +155,7 @@ export function AppFrame({
 
           <button
             type="button"
-            onClick={focusSearch}
+            onClick={() => setPaletteOpen(true)}
             aria-label={collapsed ? "Search" : undefined}
             title={collapsed ? "Search" : undefined}
             className={cn(
@@ -266,7 +262,7 @@ export function AppFrame({
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-outline-variant bg-surface-container-lowest px-4 py-3 md:px-6">
           <button
             type="button"
-            onClick={focusSearch}
+            onClick={() => setPaletteOpen(true)}
             className="hidden max-w-md flex-1 items-center justify-between rounded-md border border-outline-variant bg-surface-container-low px-3.5 py-2 text-on-surface-variant transition-colors duration-state-change ease-state-change hover:border-outline md:flex"
           >
             <span className="flex items-center gap-2">
@@ -278,7 +274,11 @@ export function AppFrame({
             </span>
           </button>
 
-          <Link href="/" aria-label="Framelyt home" className="flex items-center gap-2 md:hidden">
+          <Link
+            href="/workspace"
+            aria-label="Framelyt home"
+            className="flex items-center gap-2 md:hidden"
+          >
             <span
               className="flex h-7 w-7 items-center justify-center rounded-md bg-primary font-headline text-label-lg text-on-primary"
               aria-hidden="true"
@@ -290,17 +290,10 @@ export function AppFrame({
 
           <div className="flex items-center gap-2">
             <StatusBadge className="hidden lg:inline-flex" />
-            {onNewWorkspaceAction ? (
-              <Button onClick={onNewWorkspaceAction}>
-                <Plus size={18} aria-hidden="true" />
-                New Workspace
-              </Button>
-            ) : (
-              <Link href="/workspace" className={buttonClassName("primary", "default")}>
-                <Plus size={18} aria-hidden="true" />
-                New Workspace
-              </Link>
-            )}
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus size={18} aria-hidden="true" />
+              New Workspace
+            </Button>
             <Link
               href="/settings"
               aria-label="Account settings"
@@ -332,9 +325,22 @@ export function AppFrame({
           ))}
         </nav>
 
-        {/* Scrollable content region; pages keep their own inner cards. */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">{children}</div>
+        {/* Scrollable content region; pages keep their own inner cards.
+            Keyed by pathname for the subtle enter animation on route swap. */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+          <div key={pathname} className="shell-content-enter">
+            {children}
+          </div>
+        </div>
       </div>
+      <AppCommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNewWorkspace={() => setCreateOpen(true)}
+        onSignOut={() => void handleSignOut()}
+        workspaceId={workspaceId}
+      />
+      <CreateWorkspaceDialog open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   );
 }

@@ -12,7 +12,6 @@ import {
   useSession,
 } from "@/lib/auth-client";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { AppFrame } from "@/components/workspace/app-frame";
 import { SignInRedirect } from "@/components/workspace/workspace-gate";
 import {
   DefaultDueDaysField,
@@ -360,6 +359,13 @@ function SettingsInner(): JSX.Element {
     router.replace(`${pathname}?section=${key}`, { scroll: false });
   };
 
+  // Sync when the ?section= param changes without a remount (e.g. the
+  // app palette deep-links sections while already on /settings). The
+  // initial state only reads the param on mount.
+  useEffect(() => {
+    if (SECTION_KEYS.has(paramSection)) setSection(paramSection as SectionKey);
+  }, [paramSection]);
+
   const prefsGate = (): JSX.Element => {
     if (prefsState) return <></>;
     return (
@@ -467,10 +473,8 @@ function SettingsInner(): JSX.Element {
 
 export default function SettingsPage(): JSX.Element {
   return (
-    <AppFrame>
-      <Suspense fallback={<div className="text-sm text-on-surface-variant">Loading settings…</div>}>
-        <SettingsInner />
-      </Suspense>
-    </AppFrame>
+    <Suspense fallback={<div className="text-sm text-on-surface-variant">Loading settings…</div>}>
+      <SettingsInner />
+    </Suspense>
   );
 }
