@@ -67,14 +67,17 @@ function LoginInner(): JSX.Element {
 
   if (session?.user) {
     return (
-      <p role="status" className="py-16 text-center font-body text-body-md text-on-surface-variant">
+      <p
+        role="status"
+        className="flex flex-1 items-center justify-center py-16 text-center font-body text-body-md text-on-surface-variant"
+      >
         Redirecting…
       </p>
     );
   }
 
   return (
-    <div className="relative flex flex-col items-center">
+    <div className="relative flex flex-1 flex-col items-center">
       <div
         className="pointer-events-none absolute top-1/2 left-1/2 h-[560px] w-[560px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-blush opacity-80 blur-3xl"
         aria-hidden="true"
@@ -224,7 +227,7 @@ export default function LoginPage(): JSX.Element {
       fallback={
         <p
           role="status"
-          className="py-16 text-center font-body text-body-md text-on-surface-variant"
+          className="flex flex-1 items-center justify-center py-16 text-center font-body text-body-md text-on-surface-variant"
         >
           Loading…
         </p>

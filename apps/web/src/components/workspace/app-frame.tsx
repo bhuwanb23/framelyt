@@ -22,7 +22,10 @@ import { StatusBadge } from "@/components/site/status-badge";
 
 /**
  * Shared shell for the workspace pages (prototype_ui/html workspace_list /
- * workspace_home "Shared Shell"): collapsible left rail + top bar.
+ * workspace_home "Shared Shell"): collapsible left rail + top bar. Since
+ * the 2027-01 shell unification this is the ONE global app shell: flush
+ * full-viewport (h-dvh) on /workspace, workspace home, and /settings —
+ * no floating card inside a page column.
  *
  * Fix pass: the rail nav is CONTEXTUAL — Workspaces always; Workspace Home
  * only with a workspaceId; Open IDE only with a projectId. No Landing/Login
@@ -119,11 +122,11 @@ export function AppFrame({
   });
 
   return (
-    <div className="flex items-start gap-4">
+    <div className="flex h-dvh w-full overflow-hidden">
       {/* Left navigation rail (shared shell) */}
       <aside
         className={cn(
-          "sticky top-4 hidden h-[calc(100dvh-7rem)] shrink-0 flex-col justify-between rounded-xl border border-outline-variant bg-surface-container-lowest p-4 shadow-sm transition-all duration-state-change ease-state-change md:flex",
+          "hidden h-full shrink-0 flex-col justify-between border-r border-outline-variant bg-surface-container-lowest p-4 transition-all duration-state-change ease-state-change md:flex",
           collapsed ? "w-[76px]" : "w-60",
         )}
       >
@@ -259,8 +262,8 @@ export function AppFrame({
       </aside>
 
       {/* Main column: top bar + mobile nav + page content */}
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <header className="flex items-center justify-between gap-4 rounded-xl border border-outline-variant bg-surface-container-lowest px-6 py-3 shadow-sm">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center justify-between gap-4 border-b border-outline-variant bg-surface-container-lowest px-4 py-3 md:px-6">
           <button
             type="button"
             onClick={focusSearch}
@@ -310,7 +313,7 @@ export function AppFrame({
 
         <nav
           aria-label="Workspace navigation"
-          className="flex gap-2 overflow-x-auto pb-1 md:hidden"
+          className="flex shrink-0 gap-2 overflow-x-auto px-4 pb-1 pt-3 md:hidden"
         >
           {navItems.map(({ href, label, active }) => (
             <Link
@@ -329,7 +332,8 @@ export function AppFrame({
           ))}
         </nav>
 
-        {children}
+        {/* Scrollable content region; pages keep their own inner cards. */}
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">{children}</div>
       </div>
     </div>
   );

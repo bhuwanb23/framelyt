@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { buttonClassName } from "@/components/ui/button";
 import { Brand } from "./brand";
 import { StatusBadge } from "./status-badge";
@@ -14,29 +13,11 @@ const NAV_LINKS: Array<{ href: string; label: string }> = [
 ];
 
 /**
- * Site header (prototype landing top bar card). On /login it renders the
- * prototype's slim brand + status row instead. Rendered by the root layout
- * as a direct <header> child so IdeChrome can hide it on IDE routes.
+ * Site header (prototype landing top bar card). RouteShell renders it
+ * only on `/` — app pages use the global AppFrame shell and login/share
+ * pages are bare (2027-01 shell unification).
  */
-export function SiteHeader(): React.JSX.Element | null {
-  const pathname = usePathname() ?? "";
-
-  // Workspace pages render their own shared AppFrame shell (Wave 2).
-  if (pathname === "/workspace" || pathname.startsWith("/workspace/")) {
-    return null;
-  }
-
-  if (pathname === "/login") {
-    return (
-      <header>
-        <div className="mx-auto flex w-full max-w-[1280px] items-center justify-between px-4 pt-4">
-          <Brand />
-          <StatusBadge operationalLabel="All systems operational" />
-        </div>
-      </header>
-    );
-  }
-
+export function SiteHeader(): React.JSX.Element {
   return (
     <header>
       <div className="mx-auto w-full max-w-[1280px] px-4 pt-4">

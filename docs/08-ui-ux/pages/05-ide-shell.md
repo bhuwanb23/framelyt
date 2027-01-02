@@ -103,3 +103,7 @@ unchanged; every aria-label/text contract preserved:
 
 - The IDE project route (and every protected route) is now gated at the edge: `apps/web/src/middleware.ts` redirects anonymous requests on `/workspace*` and `/settings` to `/login?callbackUrl=<attempted path>` before any page renders (Better Auth `getSessionCookie`, prefix `framelyt`). The in-page sign-in blocks became redirect backstops (`SignInRedirect` in `workspace-gate.tsx`, reused by the IDE route and Settings) for expired/forged cookies whose API calls 401; loading/not-found/error gates are unchanged.
 - Public routes remain `/`, `/login`, `/share/[token]`, `/shared/presentations/[token]`. Verified by `tests/e2e/auth-gating.spec.ts` + updated anonymous assertions in `smoke`/`ide-shell-redesign`/`redesign-fixes`.
+
+## As built — global shell map (2027-01, shell unification)
+
+- `IdeChrome` (CSS-hide header/footer on the IDE route) is deleted. The root layout now renders `RouteShell`, which assigns chrome structurally by pathname: site header/footer only on `/`; `AppFrame` full-viewport on `/workspace`, `/workspace/:id`, `/settings`; bare on `/login` + share pages; the IDE project route keeps its immersive own chrome (unchanged). AppFrame itself went flush (h-dvh, edge-to-edge rail + topbar strip + padded scroll region) — no more app-inside-a-page-card framing anywhere.

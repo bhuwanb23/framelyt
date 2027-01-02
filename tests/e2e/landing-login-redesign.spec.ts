@@ -36,9 +36,10 @@ test("login: prototype card, password toggle, sign-up flow preserved", async ({ 
 
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: /^login$/i })).toBeVisible();
-  // Slim header: brand + live status pill, no primary nav.
-  await expect(page.getByRole("link", { name: /framelyt home/i })).toBeVisible();
-  await expect(page.getByText(/all systems operational/i)).toBeVisible({ timeout: 15000 });
+  // Bare chrome (2027-01 shell unification): no site header/banner on
+  // /login — the auth card carries the page alone.
+  await expect(page.getByRole("banner")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /framelyt home/i })).toHaveCount(0);
 
   // Password visibility toggle flips the input type.
   const password = page.getByLabel(/password/i);

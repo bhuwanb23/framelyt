@@ -12,6 +12,7 @@ import {
   useSession,
 } from "@/lib/auth-client";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { AppFrame } from "@/components/workspace/app-frame";
 import { SignInRedirect } from "@/components/workspace/workspace-gate";
 import {
   DefaultDueDaysField,
@@ -29,7 +30,9 @@ import { cn } from "@/lib/utils";
  * Collaboration defaults / Presence (user-scoped collaboration
  * preferences, shared with the sidebar Team tab). AI preferences and a
  * global Workspace section are deferred: neither has a backend yet.
- * Deep-linkable via ?section=<key>.
+ * Deep-linkable via ?section=<key>. Rendered inside the global AppFrame
+ * shell like every app page (2027-01 unification); the marketing site
+ * header now appears only on `/`.
  */
 
 type SectionKey =
@@ -367,7 +370,7 @@ function SettingsInner(): JSX.Element {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl p-6">
+    <div className="mx-auto w-full max-w-6xl">
       <div className="flex items-center gap-3">
         <Link
           href="/workspace"
@@ -464,10 +467,10 @@ function SettingsInner(): JSX.Element {
 
 export default function SettingsPage(): JSX.Element {
   return (
-    <Suspense
-      fallback={<div className="p-6 text-sm text-on-surface-variant">Loading settings…</div>}
-    >
-      <SettingsInner />
-    </Suspense>
+    <AppFrame>
+      <Suspense fallback={<div className="text-sm text-on-surface-variant">Loading settings…</div>}>
+        <SettingsInner />
+      </Suspense>
+    </AppFrame>
   );
 }

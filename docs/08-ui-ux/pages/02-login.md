@@ -90,3 +90,7 @@ first invalid field, autocomplete attributes (`name`, `email`,
 
 - `/login?callbackUrl=<path>` is honored on all three post-auth exits (signed-in bounce, sign-in, sign-up): the value is validated (must be a single-slash absolute path, never `/login` itself) and falls back to `/workspace`. The edge middleware sets it when redirecting anonymous users from protected routes; `useSearchParams` is read inside a `<Suspense>` boundary (`LoginInner`).
 - Verified by `tests/e2e/auth-gating.spec.ts` (sign-up from a gated `/settings?section=presence` lands back on that section; signed-in `/login?callbackUrl=/settings` bounces to `/settings`).
+
+## As built — bare chrome (2027-01, shell unification)
+
+- `/login` no longer renders the slim site header row: `RouteShell` (root layout) gives `/login` (and `/share/*`) a bare full-height column — the auth card centers in the viewport alone. Marketing header/footer now exist only on `/`. Card, mode toggle, password visibility, `callbackUrl` logic all unchanged; `landing-login-redesign` spec updated to assert the absence of banner/brand link.

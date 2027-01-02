@@ -222,3 +222,16 @@ bg-surface-container-lowest p-4 shadow-sm` with headline headings —
   build (edge bundle), ESLint clean, new `auth-gating` 3/3 + updated
   anonymous specs in smoke/ide-shell-redesign/redesign-fixes +
   logged-in spots (wave5-surfaces, workspace-redesign) green.
+
+## As built — RouteShell: one shell map for every route (2027-01)
+
+Standing pattern: chrome is chosen structurally in `components/site/route-shell.tsx` by pathname — no CSS hiding, no per-page header checks.
+
+| Route                                       | Chrome                                                                      |
+| ------------------------------------------- | --------------------------------------------------------------------------- |
+| `/`                                         | SiteHeader + 1280px column + SiteFooter (only route with marketing chrome)  |
+| `/workspace`, `/workspace/:id`, `/settings` | Global `AppFrame`: flush full-viewport rail + topbar + padded scroll region |
+| IDE project route                           | Immersive own chrome, full viewport (unchanged)                             |
+| `/login`, `/share/*`, `/shared/*`           | Bare full-height; pages carry their own branding                            |
+
+`SiteHeader`/`SiteFooter` lost their pathname self-hiding branches (landing-only now). E2E: auth-gating/smoke/landing-login/ide-shell/redesign-fixes/workspace-redesign/wave5-surfaces green (2 intentional spec updates: login bare-chrome assertions, settings name-prefill poll); screenshots `shell-{landing,login,workspaces,home,settings,ide}-{light,dark}.png`.

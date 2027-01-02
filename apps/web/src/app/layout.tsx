@@ -2,10 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Instrument_Sans, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "./globals.css";
-import { IdeChrome } from "@/components/ide/shell/ide-chrome";
 import { ApiHealthProvider } from "@/components/site/health-context";
-import { SiteFooter } from "@/components/site/site-footer";
-import { SiteHeader } from "@/components/site/site-header";
+import { RouteShell } from "@/components/site/route-shell";
 
 // Wave 1 redesign fonts (self-hosted via next/font; variables consumed by
 // tailwind.config.ts fontFamily + globals.css body rule).
@@ -34,10 +32,10 @@ export const metadata: Metadata = {
 };
 
 /**
- * 3.1.2: the IDE route owns the full viewport (h-dvh, no page scroll) — the
- * header/footer hide there via IdeChrome. Every other page gets the Wave 1
- * site shell (prototype header card + footer) at a 1280px content width.
- * Header/main/footer stay direct children of IdeChrome for its selectors.
+ * Global shell map (2027-01 unification): RouteShell decides chrome by
+ * route — site header/footer only on `/`, the shared AppFrame fills the
+ * viewport on workspace/settings routes, the IDE route stays immersive,
+ * and login/share pages are bare. No CSS hiding.
  */
 export default function RootLayout({ children }: { children: ReactNode }): React.JSX.Element {
   return (
@@ -58,11 +56,7 @@ export default function RootLayout({ children }: { children: ReactNode }): React
       </head>
       <body>
         <ApiHealthProvider>
-          <IdeChrome>
-            <SiteHeader />
-            <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6">{children}</main>
-            <SiteFooter />
-          </IdeChrome>
+          <RouteShell>{children}</RouteShell>
         </ApiHealthProvider>
       </body>
     </html>

@@ -136,7 +136,9 @@ test("settings: sections switch, deep link works, reduced motion persists", asyn
   await page.getByTestId("settings-nav-profile").click();
   const nameInput = page.getByTestId("settings-name-input");
   await expect(nameInput).toBeVisible({ timeout: 20_000 });
-  expect((await nameInput.inputValue()).length).toBeGreaterThan(0);
+  // Poll: the prefill effect flushes after first paint, so an immediate
+  // read can race it (exposed by the faster AppFrame shell, 2027-01).
+  await expect.poll(async () => (await nameInput.inputValue()).length).toBeGreaterThan(0);
 
   await page.getByTestId("settings-nav-appearance").click();
   await expect(

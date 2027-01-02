@@ -1,18 +1,13 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /**
  * Site footer (prototype landing footer): mono copyright + theme switch.
- * Direct <footer> child of the layout so IdeChrome hides it on IDE routes.
- * Workspace pages render their own AppFrame shell instead (Wave 2).
+ * RouteShell renders it only on `/` (2027-01 shell unification) — app
+ * pages use the global AppFrame shell, login/share pages are bare.
  */
-export function SiteFooter(): React.JSX.Element | null {
-  const pathname = usePathname() ?? "";
-  if (pathname === "/workspace" || pathname.startsWith("/workspace/")) {
-    return null;
-  }
+export function SiteFooter(): React.JSX.Element {
   return (
     <footer>
       <div className="mx-auto w-full max-w-[1280px] px-4 pb-4">
